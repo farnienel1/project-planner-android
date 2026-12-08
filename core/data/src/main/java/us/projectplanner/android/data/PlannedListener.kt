@@ -1,0 +1,180 @@
+package us.projectplanner.android.data
+
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.Filter
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
+import java.util.Date
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Every document a plan's listeners hold now, merged by document id, first source first. */
+data class PlannedRows(
+    val documents: List<StoredDocument>,
+    /** True until every source has answered from the server (the list may then only grow). */
+    val fromCache: Boolean,
+    /** Sources that failed and are being retried. The screen shows its offline "Last updated" state. */
+    val failedSources: Int,
+)
+
+/**
+ * Runs a rulebook read plan as live Firestore listeners: one per plan entry (one per document for
+ * [PlannedQuery.Documents]), merged by document id. The Android twin of iOS `FirebaseBackend.listenPlannedSources`
+ * and web `subscribeOrgPlan`. Plumbing only: which reads run is the plan's answer.
+ *
+ * - [dateFromMs] adds `date >= that moment` to `bookings` and `managerSiteBookings`, as iOS `bookingReadSources` does.
+ *   While Firestore is still building the index for it ("failed precondition"), that source listens without the bound.
+ * - A failed query source counts as answered (from cache, no rows) and is attached again after 2, 4, 8 … 60 seconds.
+ *   A single job document that fails is not listed and not retried (an operative may not read it), as on iOS.
+ * - With no source at all, one empty server answer.
+ */
+interface PlannedListener {
+    /** Live rows of a plan's queries under `organizations/{organizationId}`. */
+    fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long? = null): Flow<PlannedRows>
+
+    /** Live top-level `users` of the organisation. */
+    fun listenUsers(organizationId: String): Flow<PlannedRows>
+}
+
+/** [PlannedListener] on Firestore. */
+class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListener {
+
+    override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+        val base = db.collection("organizations").document(organizationId)
+        return run(sourcesFor(base::collection, queries, dateFromMs))
+    }
+
+    /**
+     * The organisation's people: top-level `users` where `organizationId ==` the id (iOS `userDocuments(whereOrganizationIdEquals:)`).
+     * iOS also lists members whose document stores the organisation as a reference or path; that roster merge comes with
+     * the People screen.
+     */
+    override fun listenUsers(organizationId: String): Flow<PlannedRows> =
+        run(listOf(Source.Q(db.collection("users").whereEqualTo("organizationId", organizationId), null)))
+
+    private fun run(sources: List<Source>): Flow<PlannedRows> = callbackFlow {
+        if (sources.isEmpty()) {
+            trySend(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
+            awaitClose { }
+            return@callbackFlow
+        }
+
+        val latest = arrayOfNulls<List<StoredDocument>>(sources.size)
+        val cached = BooleanArray(sources.size) { true }
+        val failed = BooleanArray(sources.size)
+        val registrations = arrayOfNulls<ListenerRegistration>(sources.size)
+        // Every callback, retry and the close run on this one background thread: the arrays have one owner, and turning a
+        // large collection into JSON never blocks the screen.
+        val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "planned-listener").apply { isDaemon = true } }
+        var closed = false
+
+        fun emit() {
+            val seen = HashSet<String>()
+            val merged = ArrayList<StoredDocument>()
+            for (docs in latest) for (doc in docs.orEmpty()) if (seen.add(doc.id)) merged.add(doc)
+            val complete = latest.all { it != null } && cached.none { it }
+            trySend(PlannedRows(merged, fromCache = !complete, failedSources = failed.count { it }))
+        }
+
+        fun attach(index: Int, query: Query, fallback: Query?, attempt: Int) {
+            registrations[index]?.remove()
+            registrations[index] = query.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    if (fallback != null && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
+                        attach(index, fallback, null, attempt)
+                        return@addSnapshotListener
+                    }
+                    latest[index] = latest[index] ?: emptyList()
+                    cached[index] = true
+                    failed[index] = true
+                    emit()
+                    worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null) return@addSnapshotListener
+                failed[index] = false
+                latest[index] = snapshot.documents.map { StoredDocument(it.id, FirestoreJson.document(it.data)) }
+                cached[index] = snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()
+                emit()
+            }
+        }
+
+        worker.execute { if (!closed) sources.forEachIndexed { index, source ->
+            when (source) {
+                is Source.Q -> attach(index, source.query, source.withoutDateBound, attempt = 0)
+                is Source.Doc -> registrations[index] = source.ref.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
+                    if (error != null) {
+                        // Answered (refused or gone): simply not listed.
+                        latest[index] = emptyList()
+                        cached[index] = false
+                        emit()
+                        return@addSnapshotListener
+                    }
+                    if (snapshot == null) return@addSnapshotListener
+                    latest[index] = if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList()
+                    cached[index] = snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()
+                    emit()
+                }
+            }
+        } }
+        awaitClose {
+            worker.execute {
+                closed = true
+                registrations.forEach { it?.remove() }
+                worker.shutdownNow()
+            }
+        }
+    }.buffer(Channel.CONFLATED) // Each emission is the whole merged list: only the newest matters, none is ever dropped silently.
+
+    private sealed interface Source {
+        data class Q(val query: Query, val withoutDateBound: Query?) : Source
+        data class Doc(val ref: com.google.firebase.firestore.DocumentReference) : Source
+    }
+
+    private fun sourcesFor(collection: (String) -> CollectionReference, queries: List<PlannedQuery>, dateFromMs: Long?): List<Source> {
+        fun bounded(name: String, query: Query): Source {
+            val dated = name == "bookings" || name == "managerSiteBookings"
+            if (!dated || dateFromMs == null) return Source.Q(query, null)
+            return Source.Q(query.whereGreaterThanOrEqualTo("date", Timestamp(Date(dateFromMs))), query)
+        }
+        return queries.flatMap { plan ->
+            val base = collection(plan.collection)
+            when (plan) {
+                is PlannedQuery.All -> listOf(bounded(plan.collection, base))
+                is PlannedQuery.Documents -> plan.ids.filter { it.isNotEmpty() && !it.contains('/') }.map { Source.Doc(base.document(it)) }
+                is PlannedQuery.Where -> {
+                    if (plan.values.isEmpty()) emptyList()
+                    else listOf(bounded(
+                        plan.collection,
+                        if (plan.op == "==") base.whereEqualTo(plan.field, plan.values[0]) else base.whereIn(plan.field, plan.values),
+                    ))
+                }
+                is PlannedQuery.AnyOf -> {
+                    // iOS `ownLeaveQuery`: a part with no values is left out (Firestore refuses an empty `in`).
+                    val filters = plan.parts.filter { it.second.isNotEmpty() }.map { (field, values) -> Filter.inArray(field, values) }
+                    when (filters.size) {
+                        0 -> emptyList()
+                        1 -> listOf(Source.Q(base.where(filters[0]), null))
+                        else -> listOf(Source.Q(base.where(Filter.or(*filters.toTypedArray())), null))
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** iOS `plannedListenerRetryDelay`: 2, 4, 8, 16, 32, then 60 seconds. */
+        fun retryDelayMs(attempt: Int): Long = minOf(60_000L, 1000L shl (attempt.coerceIn(0, 6) + 1))
+    }
+}

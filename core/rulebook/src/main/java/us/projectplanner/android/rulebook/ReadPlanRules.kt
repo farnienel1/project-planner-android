@@ -1,0 +1,281 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+/*
+ * Typed calls for what the organisation's data is read from (rulebook §17 "Reads are enforced", §9, §27): who the
+ * viewer is, which Firestore queries they may run, how far back bookings are downloaded, and the readers that turn each
+ * stored document into the shape every app uses. Each names the iOS wrapper it mirrors. Nothing is decided here.
+ *
+ * A null answer means the engine had no answer: the caller reads nothing and the screen says "Couldn't load the rules —
+ * try again". It never falls back to a whole collection or a guessed list (iOS does in places; Android does not).
+ */
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+private fun strings(values: List<String>): JsonArray = JsonArray(values.map(::JsonPrimitive))
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.asStrings(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+// MARK: - The viewer (rulebook §2, §11, §17)
+
+/**
+ * `taskViewerRole(user)`: the staff role from the person's level (`permissionLevelOf`), as `{ isSuperAdmin, isAdmin,
+ * isManager, isOperativeMode }`. [user] is the raw `users/{uid}` document.
+ *
+ * Web (`lib/permissions.ts staffAccountRole`) and iOS (`UserStore.staffAccountRole`) each build this role in their own
+ * code, from slightly different flags; this is the only builder in the rulebook, so Android uses it (proposal P15).
+ */
+suspend fun RulebookEngine.taskViewerRole(user: JsonObject): JsonObject? =
+    call("taskViewerRole", args(user)).valueOrNull() as? JsonObject
+
+/** `effectivePermissions(user)`: every permission toggle in effect. iOS: `AppUser.effectivePermissions`. */
+suspend fun RulebookEngine.effectivePermissions(user: JsonObject): JsonObject? =
+    call("effectivePermissions", args(user)).valueOrNull() as? JsonObject
+
+/**
+ * `personIdSet(person, roster)`: every id the person goes by (own, former invite ids, same-email ids and the roster
+ * rows that are them). iOS: `CanonicalBusinessEngine.personIdSet`.
+ */
+suspend fun RulebookEngine.personIdSet(person: JsonObject, roster: JsonArray): List<String>? =
+    call("personIdSet", args(person, roster)).valueOrNull().asStrings()
+
+/**
+ * `bookingIdsForAccount(account, operatives)`: the ids the signed-in account's own bookings and leave may be stored
+ * under. [account] is `{ id, email, formerIds, aliasIds }`; [operatives] are `{ id, email }` rows.
+ * iOS: `CanonicalBusinessEngine.bookingIdsForAccount` (iOS falls back to its own list without an answer; Android doesn't).
+ */
+suspend fun RulebookEngine.bookingIdsForAccount(account: JsonObject, operatives: JsonArray): List<String>? =
+    call("bookingIdsForAccount", args(account, operatives)).valueOrNull().asStrings()
+
+// MARK: - Security switches (rulebook §17, platformConfig/app)
+
+/** `securitySwitchOn(config, organizationId, name)`. iOS: `SecuritySwitchContext.switches`. */
+suspend fun RulebookEngine.securitySwitchOn(config: JsonObject?, organizationId: String, name: String): Boolean? =
+    call("securitySwitchOn", args(config ?: JsonNull, JsonPrimitive(organizationId), JsonPrimitive(name)))
+        .valueOrNull().asBool()
+
+/** `operativeOwnLeaveEnabled(config, organizationId)`. iOS: `SecuritySwitchContext.operativeOwnLeaveEnabled`. */
+suspend fun RulebookEngine.operativeOwnLeaveEnabled(config: JsonObject?, organizationId: String): Boolean? =
+    call("operativeOwnLeaveEnabled", args(config ?: JsonNull, JsonPrimitive(organizationId))).valueOrNull().asBool()
+
+// MARK: - Query plans (rulebook §17)
+
+/**
+ * One Firestore read a plan names, in the plan's own words. Turning it into a Firestore query is plumbing in core/data.
+ */
+sealed interface PlannedQuery {
+    val collection: String
+
+    /** The whole collection. */
+    data class All(override val collection: String) : PlannedQuery
+
+    /** Single documents by id (an operative's jobs). */
+    data class Documents(override val collection: String, val ids: List<String>) : PlannedQuery
+
+    /** `field in values` (or `==` when [op] is "=="). */
+    data class Where(override val collection: String, val field: String, val op: String, val values: List<String>) : PlannedQuery
+
+    /** `a in [...] OR b in [...]` (own leave). Parts with no values are left out by the caller. */
+    data class AnyOf(override val collection: String, val parts: List<Pair<String, List<String>>>) : PlannedQuery
+}
+
+/** Reads the `queries` of a plan. Null when any entry has a shape this app doesn't know: read nothing, never guess. */
+internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
+    val queries = (plan as? JsonObject)?.get("queries") as? JsonArray ?: return null
+    return queries.map { raw ->
+        val q = raw as? JsonObject ?: return null
+        val collection = q["collection"].asText() ?: return null
+        when (q["kind"].asText()) {
+            "all" -> PlannedQuery.All(collection)
+            "documents" -> PlannedQuery.Documents(collection, q["ids"].asStrings() ?: return null)
+            "own" -> {
+                val anyOf = q["anyOf"] as? JsonArray
+                if (anyOf != null) {
+                    PlannedQuery.AnyOf(collection, anyOf.map { part ->
+                        val p = part as? JsonObject ?: return null
+                        if (p["op"].asText() != "in") return null
+                        (p["field"].asText() ?: return null) to (p["values"].asStrings() ?: return null)
+                    })
+                } else {
+                    val op = q["op"].asText() ?: return null
+                    if (op != "in" && op != "==") return null
+                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null)
+                }
+            }
+            else -> return null
+        }
+    }
+}
+
+/**
+ * `jobQueryPlan(viewer, { documentIds, enforced })`: the job reads (`projects`, `smallWorks`). [documentIds] are the
+ * job ids of an operative's own bookings. iOS: `FirebaseBackend.jobReadSources`.
+ */
+suspend fun RulebookEngine.jobQueryPlan(viewer: JsonObject, documentIds: List<String>, enforced: Boolean): List<PlannedQuery>? =
+    plannedQueries(
+        call(
+            "jobQueryPlan",
+            args(viewer, JsonObject(mapOf("documentIds" to strings(documentIds), "enforced" to JsonPrimitive(enforced)))),
+        ).valueOrNull(),
+    )
+
+/**
+ * `bookingQueryPlan(viewer, visibleJobIds, { ownBookingIds, enforced })`: the reads of `bookings`,
+ * `managerSiteBookings` and `subcontractorBookings`. iOS: `FirebaseBackend.bookingReadSources` (which passes
+ * `ownBookingIds` only when it has some; so does this).
+ */
+suspend fun RulebookEngine.bookingQueryPlan(viewer: JsonObject, ownBookingIds: List<String>, enforced: Boolean): List<PlannedQuery>? {
+    val options = buildMap {
+        if (ownBookingIds.isNotEmpty()) put("ownBookingIds", strings(ownBookingIds))
+        put("enforced", JsonPrimitive(enforced))
+    }
+    return plannedQueries(call("bookingQueryPlan", args(viewer, JsonArray(emptyList()), JsonObject(options))).valueOrNull())
+}
+
+/**
+ * `leaveQueryPlan(viewer, { ownIds, email, operativeOwnLeave })`: the `holidayBookings` reads.
+ * iOS: `FirebaseBackend.leaveReadDecision` / `LeaveReadDecision.decide`.
+ */
+suspend fun RulebookEngine.leaveQueryPlan(
+    viewer: JsonObject,
+    ownIds: List<String>,
+    email: String?,
+    operativeOwnLeave: Boolean,
+): List<PlannedQuery>? = plannedQueries(
+    call(
+        "leaveQueryPlan",
+        args(viewer, JsonObject(mapOf(
+            "ownIds" to strings(ownIds),
+            "email" to str(email),
+            "operativeOwnLeave" to JsonPrimitive(operativeOwnLeave),
+        ))),
+    ).valueOrNull(),
+)
+
+// MARK: - How far back bookings are downloaded (rulebook §1)
+
+/** [startDayKey] null means the whole collection. [reload]: the download must restart from an earlier day. */
+data class BookingLoadStart(val startDayKey: String?, val reload: Boolean)
+
+/** `bookingLoadStart({ loadedFromDayKey, neededDayKeys })`. iOS: `CanonicalBusinessEngine.bookingLoadStart`. */
+suspend fun RulebookEngine.bookingLoadStart(loadedFromDayKey: String?, neededDayKeys: List<String>): BookingLoadStart? {
+    val row = call(
+        "bookingLoadStart",
+        args(JsonObject(mapOf("loadedFromDayKey" to str(loadedFromDayKey), "neededDayKeys" to strings(neededDayKeys)))),
+        memo = true,
+    ).valueOrNull() as? JsonObject ?: return null
+    val start = row["startDayKey"]
+    val startKey = if (start == null || start is JsonNull) null else start.asText() ?: return null
+    return BookingLoadStart(startKey, row["reload"].asBool() ?: return null)
+}
+
+/** `organizationWeekDayKeys(dayKey, zone).startDayKey`: the organisation's Monday. iOS: `organizationWeekStartDayKey`. */
+suspend fun RulebookEngine.organizationWeekStartDayKey(dayKey: String, timeZone: String): String? =
+    (call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject)
+        ?.get("startDayKey").asText()?.takeIf { it.isNotEmpty() }
+
+/** `dayKeyInOrganizationZone(iso, zone)`: the organisation's day for a moment. iOS: same name. */
+suspend fun RulebookEngine.dayKeyInOrganizationZone(isoInstant: String, timeZone: String): String? =
+    call("dayKeyInOrganizationZone", args(JsonPrimitive(isoInstant), JsonPrimitive(timeZone))).valueOrNull().asText()
+
+/** `organizationDayStartMs(dayKey, zone)`: the moment the organisation's day starts. iOS: `date(fromDayKey:)`. */
+suspend fun RulebookEngine.organizationDayStartMs(dayKey: String, timeZone: String): Long? =
+    (call("organizationDayStartMs", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.doubleOrNull?.toLong()
+
+// MARK: - Document readers (rulebook §27: every app reads a stored document the same way)
+
+/** Documents per engine trip in [readEach]. Plumbing, not a rule. */
+const val READ_EACH_PER_TRIP = 250
+
+/** One stored document, as Firestore gave it (already turned into JSON). */
+data class StoredDocument(val id: String, val data: JsonObject)
+
+/**
+ * Runs one rulebook reader over many documents in one trip: `reader(id, data, ...trailing)` per document.
+ * Null when the engine had no answer for any of them (the list would be incomplete). A document the reader
+ * rejects (returns null) is left out, as on iOS and web.
+ */
+suspend fun RulebookEngine.readEach(
+    reader: String,
+    documents: List<StoredDocument>,
+    trailing: List<JsonElement> = emptyList(),
+): List<JsonObject>? {
+    if (documents.isEmpty()) return emptyList()
+    // In trips of READ_EACH_PER_TRIP, so one trip stays well inside the engine's per-call time limit.
+    val answers = documents.chunked(READ_EACH_PER_TRIP).flatMap { part ->
+        batch(part.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
+    }
+    return answers.mapNotNull { answer ->
+        val value = (answer as? RuleAnswer.Value ?: return null).json
+        value as? JsonObject
+    }
+}
+
+private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
+
+/**
+ * `parseBookingDocument(id, data, { timeZone })` → its `booking` when `ok`. A document that fails to read is left
+ * out, as iOS `BookingStore` does. iOS: `CanonicalBusinessEngine.parseBookingDocument`.
+ */
+suspend fun RulebookEngine.parseBookings(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parseBookingDocument", documents, listOf(zone(timeZone)))?.okRows("booking")
+
+/** `parseManagerSiteBookingDocument(id, data, { timeZone })` → `booking` when `ok`. */
+suspend fun RulebookEngine.parseManagerSiteBookings(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parseManagerSiteBookingDocument", documents, listOf(zone(timeZone)))?.okRows("booking")
+
+private fun List<JsonObject>.okRows(field: String): List<JsonObject> =
+    mapNotNull { row -> if (row["ok"].asBool() == true) row[field] as? JsonObject else null }
+
+/** `parseSubcontractorBookingDocument(id, data, { timeZone })`. */
+suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parseSubcontractorBookingDocument", documents, listOf(zone(timeZone)))
+
+/** `parseSubcontractorDocument(id, data)`. */
+suspend fun RulebookEngine.parseSubcontractors(documents: List<StoredDocument>): List<JsonObject>? =
+    readEach("parseSubcontractorDocument", documents)
+
+/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. */
+suspend fun RulebookEngine.parseJobs(documents: List<StoredDocument>, collection: String, timeZone: String): List<JsonObject>? =
+    readEach(
+        "parseJobDocument",
+        documents,
+        listOf(JsonObject(mapOf("kind" to JsonPrimitive(collection), "timeZone" to JsonPrimitive(timeZone)))),
+    )
+
+/** `parseOperativeDocument(id, data, timeZone)`. */
+suspend fun RulebookEngine.parseOperatives(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parseOperativeDocument", documents, listOf(JsonPrimitive(timeZone)))
+
+/** `parseManagerDocument(id, data)`. */
+suspend fun RulebookEngine.parseManagers(documents: List<StoredDocument>): List<JsonObject>? =
+    readEach("parseManagerDocument", documents)
+
+/** `parseUserDocument(id, data, { timeZone })` for the roster. */
+suspend fun RulebookEngine.parseUsers(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parseUserDocument", documents, listOf(zone(timeZone)))
+
+/**
+ * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call (the reader looks across documents).
+ * iOS: `CanonicalBusinessEngine.parseHolidayDocuments`.
+ */
+suspend fun RulebookEngine.parseHolidays(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? {
+    val docs = JsonArray(documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    val rows = call("parseHolidayDocuments", args(docs, JsonPrimitive(timeZone))).valueOrNull() as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
+}

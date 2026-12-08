@@ -1,0 +1,306 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.bookingIdsForAccount
+import us.projectplanner.android.rulebook.bookingLoadStart
+import us.projectplanner.android.rulebook.bookingQueryPlan
+import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.jobQueryPlan
+import us.projectplanner.android.rulebook.leaveQueryPlan
+import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
+import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseHolidays
+import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseManagers
+import us.projectplanner.android.rulebook.parseOperatives
+import us.projectplanner.android.rulebook.parseSubcontractorBookings
+import us.projectplanner.android.rulebook.parseSubcontractors
+import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+
+/** A live list read through a rulebook reader. */
+sealed interface Live {
+    /** The engine had no answer for the plan or the reader: "Couldn't load the rules — try again". Never a guess. */
+    data object RulesUnavailable : Live
+
+    data class Rows(
+        val items: List<JsonObject>,
+        /** Not every source has answered from the server yet. */
+        val fromCache: Boolean,
+        /** Sources that failed and are retrying: the offline "Last updated" state. */
+        val failedSources: Int,
+    ) : Live
+}
+
+/** The signed-in person as every read plan takes them (`JobAccessViewer`), and their own booking ids. */
+data class ReadViewer(
+    /** `{ role, toggles, uid, ids, email }`. */
+    val viewer: JsonObject,
+    /** `bookingIdsForAccount`. */
+    val ownBookingIds: List<String>,
+    /** The users-document email, for `leaveQueryPlan`. */
+    val email: String?,
+    /** `securitySwitchOn(config, org, "enforcedReads")`. */
+    val enforcedReads: Boolean,
+    /** `operativeOwnLeaveEnabled(config, org)`. */
+    val operativeOwnLeave: Boolean,
+)
+
+/** Where the viewer is. */
+sealed interface ViewerState {
+    data object Loading : ViewerState
+    data object RulesUnavailable : ViewerState
+    data class Ready(val viewer: ReadViewer) : ViewerState
+}
+
+/** `bookingLoadStart`'s answer as a Firestore bound: null [fromMs] downloads the whole collection. */
+sealed interface DownloadStart {
+    data object Loading : DownloadStart
+    data object RulesUnavailable : DownloadStart
+    data class From(val fromMs: Long?) : DownloadStart
+}
+
+/**
+ * The open organisation's data, live, read the way iOS `FirebaseBackend` and web `subscribeOrgPlan` read it: every
+ * query from a rulebook plan (`jobQueryPlan`, `bookingQueryPlan`, `leaveQueryPlan`), every document through a rulebook
+ * reader (`parse*Document`). No screen decides what to read.
+ *
+ * Built once per session (the organisation never changes under it: a switch makes a new [Session] and a new one of
+ * these). The lists are shared while anyone collects them and stop 5 s after the last collector goes.
+ *
+ * @param platformConfig `platformConfig/app`, for the security switches (null: unread, so both switches are off,
+ *   which the rulebook's switch functions answer for themselves).
+ * @param neededDayKeys the days the screens need bookings for (`YYYY-MM-DD`, organisation days); `bookingLoadStart`
+ *   decides where the booking download starts and whether it must restart earlier.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OrganizationData(
+    private val engine: RulebookEngine,
+    private val listener: PlannedListener,
+    private val session: Session,
+    platformConfig: Flow<JsonObject?>,
+    neededDayKeys: Flow<List<String>>,
+    private val scope: CoroutineScope,
+) {
+    private val org = session.organizationId
+    private val zone = session.timeZone
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+    private fun all(collection: String) = listOf<PlannedQuery>(PlannedQuery.All(collection))
+
+    private fun read(
+        queries: List<PlannedQuery>?,
+        dateFromMs: Long? = null,
+        parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
+    ): Flow<Live> {
+        if (queries == null) return flowOf(Live.RulesUnavailable)
+        return listener.listen(org, queries, dateFromMs)
+            .distinctUntilChanged()
+            .map { rows ->
+                val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
+                Live.Rows(items, rows.fromCache, rows.failedSources)
+            }
+            .distinctUntilChanged()
+    }
+
+    // MARK: Lists every staff member reads whole (iOS OperativeStore, ManagerStore, SubcontractorStore, UserStore)
+
+    val operatives: Flow<Live> = read(all("operatives")) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
+    val managers: Flow<Live> = read(all("managers")) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
+    val subcontractors: Flow<Live> = read(all("subcontractors")) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
+
+    /** Top-level `users` where `organizationId == org` (iOS `UserStore` roster). */
+    val users: Flow<Live> = listener.listenUsers(org)
+        .distinctUntilChanged()
+        .map { rows ->
+            val items = engine.parseUsers(rows.documents, zone) ?: return@map Live.RulesUnavailable
+            Live.Rows(items, rows.fromCache, rows.failedSources)
+        }
+        .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
+
+    // MARK: The viewer (iOS JobAccessContext)
+
+    /**
+     * Loading while the people lists load; RulesUnavailable when a list or a viewer rule had no answer. No plan is ever
+     * made on a guess, and the screens can tell "still loading" from "Couldn't load the rules".
+     */
+    val viewer: Flow<ViewerState> = combine(users, operatives, platformConfig) { users, operatives, config ->
+        if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@combine ViewerState.RulesUnavailable
+        users as Live.Rows
+        operatives as Live.Rows
+        buildViewer(users.items, operatives.items, config)?.let(ViewerState::Ready) ?: ViewerState.RulesUnavailable
+    }.onStart { emit(ViewerState.Loading) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    private suspend fun buildViewer(roster: List<JsonObject>, operatives: List<JsonObject>, config: JsonObject?): ReadViewer? {
+        val role = engine.taskViewerRole(session.userDocument) ?: return null
+        val permissions = engine.effectivePermissions(session.userDocument) ?: return null
+        // Every id the person goes by, the same-email users documents included (`personIdSet` over the roster).
+        val ids = engine.personIdSet(session.user, JsonArray(roster)) ?: return null
+        val email = session.user.text("email")?.trim()?.ifEmpty { null }
+        val account = JsonObject(mapOf(
+            "id" to JsonPrimitive(session.uid),
+            "email" to (email?.let(::JsonPrimitive) ?: JsonNull),
+            "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
+            // `parseUserDocument` has no same-email list (iOS and web build one in app code); `personIdSet` above is
+            // the rulebook's answer for the same people, so its ids are the aliases.
+            "aliasIds" to JsonArray(ids.map(::JsonPrimitive)),
+        ))
+        val rows = JsonArray(operatives.map { row ->
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
+        })
+        val own = engine.bookingIdsForAccount(account, rows) ?: return null
+        val viewer = JsonObject(mapOf(
+            "role" to role,
+            "toggles" to JsonObject(mapOf(
+                "projects" to JsonPrimitive(permissions.flag("projects") == true),
+                "smallWorks" to JsonPrimitive(permissions.flag("smallWorks") == true),
+            )),
+            "uid" to JsonPrimitive(session.uid),
+            "ids" to JsonArray(ids.map(::JsonPrimitive)),
+            // The reader's matching key (`emailKey`: trimmed, lower case), as iOS `buildJobAccessViewer` passes it.
+            "email" to (session.user.text("emailKey")?.ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
+        ))
+        return ReadViewer(
+            viewer = viewer,
+            ownBookingIds = own,
+            email = email,
+            enforcedReads = engine.securitySwitchOn(config, org, "enforcedReads") ?: return null,
+            operativeOwnLeave = engine.operativeOwnLeaveEnabled(config, org) ?: return null,
+        )
+    }
+
+    // MARK: Where the booking download starts (iOS noteScheduleNeedsDate)
+
+    /**
+     * `bookingLoadStart` over the days the screens need. An empty list is skipped: the download never starts unbounded
+     * by accident (iOS always starts from a day; the whole history is a separate, explicit request, not built yet).
+     */
+    val downloadStart: Flow<DownloadStart> = flow {
+        var loadedFrom: String? = null
+        var started = false
+        emit(DownloadStart.Loading)
+        neededDayKeys.filter { it.isNotEmpty() }.collect { needed ->
+            val start = engine.bookingLoadStart(loadedFrom, needed)
+            if (start == null) {
+                if (!started) emit(DownloadStart.RulesUnavailable)
+                return@collect
+            }
+            if (started && !start.reload) return@collect
+            val key = start.startDayKey
+            val ms = if (key == null) null else engine.organizationDayStartMs(key, zone)
+            if (key != null && ms == null) {
+                if (!started) emit(DownloadStart.RulesUnavailable)
+                return@collect
+            }
+            loadedFrom = key
+            started = true
+            emit(DownloadStart.From(ms))
+        }
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    // MARK: Bookings (iOS BookingStore, ManagerScheduleStore, SubcontractorBookingStore)
+
+    /** The booking plan and its start; null while loading; a null plan inside means the engine had no answer. */
+    private val bookingPlan: Flow<Planned> = combine(viewer, downloadStart) { viewer, start ->
+        when {
+            viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
+            viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
+            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.enforcedReads)
+                ?.let { Planned.Ready(it, start.fromMs) } ?: Planned.RulesUnavailable
+        }
+    }.distinctUntilChanged()
+
+    private sealed interface Planned {
+        data object Loading : Planned
+        data object RulesUnavailable : Planned
+        data class Ready(val queries: List<PlannedQuery>, val dateFromMs: Long?) : Planned
+    }
+
+    private fun Flow<Planned>.rows(filter: (PlannedQuery) -> Boolean, parse: suspend (List<StoredDocument>) -> List<JsonObject>?): Flow<Live?> =
+        flatMapLatest { planned ->
+            when (planned) {
+                Planned.Loading -> flowOf(null)
+                Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
+                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, parse)
+            }
+        }
+
+    private fun bookingsOf(collection: String, parse: suspend (List<StoredDocument>) -> List<JsonObject>?): Flow<Live?> =
+        bookingPlan.rows({ it.collection == collection }, parse).shareIn(scope, sharing, 1)
+
+    /** Labour bookings. Null while loading. */
+    val bookings: Flow<Live?> = bookingsOf("bookings") { engine.parseBookings(it, zone) }
+    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings") { engine.parseManagerSiteBookings(it, zone) }
+    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings") { engine.parseSubcontractorBookings(it, zone) }
+
+    // MARK: Jobs (iOS ProjectStore)
+
+    /**
+     * Projects and small works, from `jobQueryPlan` with every labour booking's `projectId` as `documentIds` (as web
+     * `replanOperativeJobs` passes them; the plan uses them only for an operative). Waits for the bookings, so an
+     * operative never sees a false "no jobs"; the listeners restart only when the plan itself changes, so staff keep
+     * their whole-collection listeners while bookings change.
+     */
+    private val jobPlan: Flow<Planned> = combine(viewer, bookings) { viewer, bookings ->
+        when {
+            viewer is ViewerState.RulesUnavailable || bookings is Live.RulesUnavailable -> Planned.RulesUnavailable
+            viewer !is ViewerState.Ready || bookings !is Live.Rows -> Planned.Loading
+            else -> {
+                val ids = bookings.items.mapNotNull { it.text("projectId")?.trim()?.ifEmpty { null } }.distinct().sorted()
+                engine.jobQueryPlan(viewer.viewer.viewer, ids, viewer.viewer.enforcedReads)
+                    ?.let { Planned.Ready(it, null) } ?: Planned.RulesUnavailable
+            }
+        }
+    }.distinctUntilChanged()
+
+    val jobs: Flow<Live?> = combine(
+        jobPlan.rows({ it.collection == "projects" }) { engine.parseJobs(it, "projects", zone) },
+        jobPlan.rows({ it.collection == "smallWorks" }) { engine.parseJobs(it, "smallWorks", zone) },
+    ) { a, b ->
+        when {
+            a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
+            a is Live.Rows && b is Live.Rows -> Live.Rows(a.items + b.items, a.fromCache || b.fromCache, a.failedSources + b.failedSources)
+            else -> null
+        }
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    // MARK: Annual leave (iOS HolidayStore)
+
+    private val leavePlan: Flow<Planned> = viewer.map { viewer ->
+        when (viewer) {
+            ViewerState.Loading -> Planned.Loading
+            ViewerState.RulesUnavailable -> Planned.RulesUnavailable
+            is ViewerState.Ready -> engine.leaveQueryPlan(
+                viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.email, viewer.viewer.operativeOwnLeave,
+            )?.let { Planned.Ready(it, null) } ?: Planned.RulesUnavailable
+        }
+    }.distinctUntilChanged()
+
+    val leave: Flow<Live?> = leavePlan.rows({ true }) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+}
