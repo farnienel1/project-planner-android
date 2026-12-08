@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -68,12 +70,13 @@ private object Palette {
 fun WorksListScreen(kind: WorksKind, session: Session, shared: SessionDataViewModel, viewModel: WorksListViewModel) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind.key) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    WorksListContent(kind, ui, onChoose = viewModel::choose)
+    val nav = LocalNavigator.current
+    WorksListContent(kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) })
 }
 
 /** The list for one state, with no live data (tests). */
 @Composable
-internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit) {
+internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, onOpen: (String) -> Unit = {}) {
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -110,7 +113,7 @@ internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -
                         )
                     }
                     else -> items(rows, key = { it.id }) { row ->
-                        JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp))
+                        JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }
                     }
                 }
                 item { Spacer(Modifier.height(20.dp)) }
@@ -188,7 +191,7 @@ private fun Chip(kind: WorksKind, tab: String, title: String, selectedTab: Strin
 
 /** iOS `WorksDashboardCard`, without the progress ring and the days-left tag (iPhone-only rules, proposal P19). */
 @Composable
-private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier: Modifier) {
+private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier
@@ -197,6 +200,7 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
             .clip(shape)
             .background(Color.White)
             .border(1.dp, Palette.Line, shape)
+            .clickable(role = Role.Button, onClick = onClick)
             .testTag("${kind.tag}.row.${row.id}"),
     ) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(kind.accent))

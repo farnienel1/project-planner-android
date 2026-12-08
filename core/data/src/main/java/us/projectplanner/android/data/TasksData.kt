@@ -1,0 +1,432 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TaskWords
+import us.projectplanner.android.rulebook.constant
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.valueOrNull
+import us.projectplanner.android.rulebook.deadlineAssignedProjectIds
+import us.projectplanner.android.rulebook.deadlineAssignmentsDocumentId
+import us.projectplanner.android.rulebook.filterTasks
+import us.projectplanner.android.rulebook.keyLabelList
+import us.projectplanner.android.rulebook.liveCollection
+import us.projectplanner.android.rulebook.parseTasks
+import us.projectplanner.android.rulebook.sortTasksForTab
+import us.projectplanner.android.rulebook.taskAccess
+import us.projectplanner.android.rulebook.taskAssigneeDisplay
+import us.projectplanner.android.rulebook.taskItemsTicked
+import us.projectplanner.android.rulebook.taskPersonKeys
+import us.projectplanner.android.rulebook.taskShortDateText
+import us.projectplanner.android.rulebook.taskScopeFor
+import us.projectplanner.android.rulebook.taskTabCounts
+import us.projectplanner.android.rulebook.taskTabKeys
+import us.projectplanner.android.rulebook.taskWords
+import us.projectplanner.android.rulebook.tasksAssignedToViewer
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.visibleTasksForViewer
+
+/**
+ * The organisation's `tasks`, live, read the way iOS `ProjectTaskStore.startLiveUpdates` reads them: the rulebook's
+ * listen register (`liveCollection("tasks")`: the whole `organizations/{orgId}/tasks` collection, as every app reads
+ * it; there is no task query plan), each document through `parseTaskDocument`. Any other answer from the register is
+ * a shape this app doesn't know: read nothing, "Couldn't load the rules".
+ */
+fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<Live> = flow {
+    val register = engine.liveCollection("tasks")
+    if (register?.text("path") != "organizations/{orgId}/tasks") {
+        emit(Live.RulesUnavailable)
+        return@flow
+    }
+    emitAll(
+        listener.listen(session.organizationId, listOf(PlannedQuery.All("tasks")))
+            .distinctUntilChanged()
+            .map { rows ->
+                engine.parseTasks(rows.documents, session.timeZone)?.let { Live.Rows(it, rows.fromCache, rows.failedSources) }
+                    ?: Live.RulesUnavailable
+            },
+    )
+}.distinctUntilChanged()
+
+/**
+ * The stored ids of the jobs whose deadlines name the signed-in operative (`deadlineAssignedProjectIds` over
+ * `settings/{DEADLINE_ASSIGNMENTS_DOCUMENT_ID}`, every id the person goes by, mapped back to the loaded jobs' ids), as
+ * `{ id }` rows. iOS: `ProjectsView.refreshDeadlineAssignedProjectIds` (operative mode only; anyone else: none).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun operativeDeadlineJobIds(
+    engine: RulebookEngine,
+    listener: PlannedListener,
+    session: Session,
+    viewer: Flow<ViewerState>,
+    jobs: Flow<Live?>,
+): Flow<Live?> = viewer
+    .map { state ->
+        when (state) {
+            ViewerState.Loading -> null
+            ViewerState.RulesUnavailable -> false to emptyList<String>()
+            is ViewerState.Ready -> operativeMode(state.viewer.viewer) to ((state.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
+        }
+    }
+    .distinctUntilChanged()
+    .flatMapLatest<Pair<Boolean, List<String>>?, Live?> { need ->
+        when {
+            need == null -> flowOf(null)
+            !need.first -> flowOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0))
+            else -> flow<Live?> {
+                val id = engine.deadlineAssignmentsDocumentId()
+                if (id.isNullOrBlank()) {
+                    emit(Live.RulesUnavailable)
+                    return@flow
+                }
+                val ids = need.second
+                emitAll(combine(listener.listenDocument("organizations/${session.organizationId}/settings/$id"), jobs) { doc, jobRows ->
+                    deadlineIdsOf(engine, doc, jobRows, ids)
+                })
+            }
+        }
+    }
+    .distinctUntilChanged()
+
+private suspend fun deadlineIdsOf(engine: RulebookEngine, doc: PlannedRows, jobRows: Live?, personIds: List<String>): Live? = when (jobRows) {
+    null -> null
+    Live.RulesUnavailable -> Live.RulesUnavailable
+    is Live.Rows -> {
+        val jobIds = jobRows.items.mapNotNull { it.text("id") }
+        engine.deadlineAssignedProjectIds(doc.documents.firstOrNull()?.data, personIds, jobIds)
+            ?.let { found -> Live.Rows(found.map { JsonObject(mapOf("id" to JsonPrimitive(it))) }, doc.fromCache, doc.failedSources) }
+            ?: Live.RulesUnavailable
+    }
+}
+
+/** `taskViewerRole`'s operative mode, as the read viewer carries it. */
+internal fun operativeMode(viewer: JsonObject): Boolean =
+    ((viewer["role"] as? JsonObject)?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
+
+/** One tab's tasks and every tab's count, for one list of tasks. */
+data class TaskSlice(
+    /** `taskTabCounts`: `active`, `overdue`, `completed`. */
+    val counts: Map<String, Int>,
+    /** Per tab key: the tasks whose `taskTabKeys` hold it, in `sortTasksForTab` order. */
+    val tabs: Map<String, List<JsonObject>>,
+)
+
+/** A task's assignees as the iPhone lists them: managers, then operatives, one name per person. */
+data class TaskPeople(val managers: List<String>, val operatives: List<String>, val anyRemoved: Boolean)
+
+/** Every visible task with its rulebook answers. */
+sealed interface TaskBoardState {
+    data object Loading : TaskBoardState
+    data object RulesUnavailable : TaskBoardState
+    data class Ready(
+        /** `visibleTasksForViewer`. */
+        val visible: List<JsonObject>,
+        /** `tasksAssignedToViewer` over [visible], by id. */
+        val mineIds: Set<String>,
+        /** The viewer's `taskViewerRole`. */
+        val role: JsonObject,
+        /** `taskAccess(role)`. */
+        val access: Map<String, Boolean>,
+        /** `taskScopeFor(role, null)`: the scope shown first. */
+        val defaultScope: String,
+        /** `TASK_SCOPES` and `TASK_TABS`, in order. */
+        val scopes: List<Pair<String, String>>,
+        val tabLabels: List<Pair<String, String>>,
+        /** `taskTabKeys`, `taskWords`, by task id. */
+        val tabKeys: Map<String, List<String>>,
+        val words: Map<String, TaskWords>,
+        val people: Map<String, TaskPeople>,
+        /** The loaded jobs, by id (the task's job line). */
+        val jobs: Map<String, JsonObject>,
+        val nowMs: Long,
+        val fromCache: Boolean,
+        val failedSources: Int,
+    ) : TaskBoardState
+}
+
+/** The Tasks hub: the scope shown (`taskScopeFor`) and its tasks by tab. */
+sealed interface TaskHubState {
+    data object Loading : TaskHubState
+    data object RulesUnavailable : TaskHubState
+    data class Ready(val board: TaskBoardState.Ready, val scope: String, val slice: TaskSlice) : TaskHubState
+}
+
+/** A job's Tasks page: the job's visible tasks by tab, and the active ones assigned to the viewer ("Assigned to me"). */
+sealed interface JobTasksState {
+    data object Loading : JobTasksState
+    data object RulesUnavailable : JobTasksState
+    data class Ready(val board: TaskBoardState.Ready, val slice: TaskSlice, val mine: List<JsonObject>) : JobTasksState
+}
+
+/** One task's page. */
+sealed interface TaskDetailState {
+    data object Loading : TaskDetailState
+    data object RulesUnavailable : TaskDetailState
+
+    /** Not among the tasks this person may see (deleted, or never theirs). */
+    data object NotFound : TaskDetailState
+
+    data class Ready(
+        val board: TaskBoardState.Ready,
+        val task: JsonObject,
+        /** `taskShortDateText` of the organisation day it was created (`dayKeyInOrganizationZone`); null without a date. */
+        val createdDay: String?,
+        /** `taskShortDateText` of the organisation day it was completed; null when not completed. */
+        val completedDay: String?,
+        /** `taskItemTicked` for each checklist item, in order. */
+        val ticked: List<Boolean>,
+        /** `TASK_COPY.detail.reassign`: the note shown when someone on the task was removed. */
+        val reassignNote: String,
+    ) : TaskDetailState
+}
+
+/**
+ * Tasks (RULEBOOK §34), read only: the Tasks hub, a job's Tasks page and a task's page. iOS: `TaskStoreAnswers`,
+ * `TasksDetailView`, `ProjectDetailView.tasksContent`, `CompletedTaskDetailView`. Which tasks a person sees, which tab
+ * each is under, the counts, the order and every word are the rulebook's.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class TasksData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    listener: PlannedListener,
+    private val session: Session,
+    scope: CoroutineScope,
+    nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+    val tasks: Flow<Live> = organizationTasks(engine, listener, session).shareIn(scope, sharing, 1)
+
+    private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
+
+    val board: Flow<TaskBoardState> = combine(
+        listOf(org.viewer, tasks, org.jobs, org.users, org.operatives, org.managers, midnight),
+    ) { it.toList() }
+        .mapLatest { build(it) }
+        .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
+
+    private suspend fun build(values: List<Any?>): TaskBoardState {
+        val viewer = values[0] as ViewerState
+        val lists = values.subList(1, 6).map { it as Live? }
+        val now = values[6] as Long
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return TaskBoardState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || lists.any { it == null }) return TaskBoardState.Loading
+        val (tasks, jobs, users, operatives, managers) = lists.map { it as Live.Rows }
+        val no = TaskBoardState.RulesUnavailable
+        val zone = session.timeZone
+        val role = viewer.viewer.viewer["role"] as? JsonObject ?: return no
+
+        val operativeRows = operatives.items.map { row ->
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
+        }
+        val managerRows = managers.items.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
+        val email = session.user.text("email")?.let(::JsonPrimitive) ?: JsonNull
+        // iOS `RulebookRosterLists.levelRow(viewer)`: the stored level flags with the id and email.
+        val levelViewer = JsonObject(session.userDocument + mapOf("id" to JsonPrimitive(session.uid), "email" to email))
+        val input = JsonObject(mapOf(
+            "viewer" to levelViewer,
+            "tasks" to JsonArray(tasks.items),
+            "jobs" to JsonArray(jobs.items),
+            "roster" to JsonArray(users.items),
+            "operatives" to JsonArray(operativeRows),
+            "managers" to JsonArray(managerRows),
+        ))
+        val visible = engine.visibleTasksForViewer(input) ?: return no
+        val mine = engine.tasksAssignedToViewer(JsonObject(input + mapOf(
+            "viewer" to JsonObject(mapOf("id" to JsonPrimitive(session.uid), "email" to email)),
+            "tasks" to JsonArray(visible),
+        ))) ?: return no
+        val access = engine.taskAccess(role) ?: return no
+        val defaultScope = engine.taskScopeFor(role, null) ?: return no
+        val scopes = engine.keyLabelList("TASK_SCOPES") ?: return no
+        val tabs = engine.keyLabelList("TASK_TABS") ?: return no
+        val tabKeys = engine.taskTabKeys(visible, now, zone) ?: return no
+        val words = engine.taskWords(visible, now, zone) ?: return no
+        val people = people(visible, users.items, operatives.items, managers.items, managerRows, operativeRows) ?: return no
+        val rows = listOf(tasks, jobs, users, operatives, managers)
+        return TaskBoardState.Ready(
+            visible = visible,
+            mineIds = mine.mapNotNull { it.text("id") }.toSet(),
+            role = role,
+            access = access,
+            defaultScope = defaultScope,
+            scopes = scopes,
+            tabLabels = tabs,
+            tabKeys = tabKeys,
+            words = words,
+            people = people,
+            jobs = jobs.items.associateBy { it.text("id").orEmpty() },
+            nowMs = now,
+            fromCache = rows.any { it.fromCache },
+            failedSources = rows.sumOf { it.failedSources },
+        )
+    }
+
+    /**
+     * Each task's assignee names, managers first, one per person (`taskPersonKeys`), each written by
+     * `taskAssigneeDisplay` ("Removed user" when the row is gone). iOS: `TaskPeopleRulebook.assigneeNames`.
+     */
+    private suspend fun people(
+        tasks: List<JsonObject>,
+        users: List<JsonObject>,
+        operatives: List<JsonObject>,
+        managers: List<JsonObject>,
+        managerRows: List<JsonObject>,
+        operativeRows: List<JsonObject>,
+    ): Map<String, TaskPeople>? {
+        val keys = engine.taskPersonKeys(JsonObject(mapOf(
+            "managers" to JsonArray(managerRows),
+            "operatives" to JsonArray(operativeRows),
+            "roster" to JsonArray(users),
+        ))) ?: return null
+        val managersById = managers.associateBy { it.text("id")?.lowercase() }
+        val operativesById = operatives.associateBy { it.text("id")?.lowercase() }
+        val usersById = users.associateBy { it.text("id")?.lowercase() }
+        return tasks.associate { task ->
+            fun ids(many: String, one: String) = ((task[many] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()) +
+                listOfNotNull(task.text(one))
+            val seen = HashSet<String>()
+            val picked = ArrayList<Pair<Boolean, JsonObject?>>()
+            for (id in ids("assignedManagerIds", "assignedManagerId")) {
+                val key = id.lowercase()
+                if (seen.add(keys[key] ?: "id:$key")) picked += true to (managersById[key] ?: usersById[key])
+            }
+            for (id in ids("assignedOperativeIds", "assignedOperativeId")) {
+                val key = id.lowercase()
+                if (seen.add(keys[key] ?: "id:$key")) picked += false to (operativesById[key] ?: usersById[key])
+            }
+            val names = engine.taskAssigneeDisplay(picked.map { it.second }) ?: return null
+            val all = picked.zip(names)
+            task.text("id").orEmpty() to TaskPeople(
+                managers = all.filter { it.first.first }.map { it.second.first },
+                operatives = all.filter { !it.first.first }.map { it.second.first },
+                anyRemoved = names.any { it.second },
+            )
+        }
+    }
+
+    /** Counts and sorted tabs for [tasks] (part of the board). Null when the engine had no answer. */
+    suspend fun slice(board: TaskBoardState.Ready, tasks: List<JsonObject>): TaskSlice? {
+        val counts = engine.taskTabCounts(tasks, board.nowMs, session.timeZone) ?: return null
+        val tabs = board.tabLabels.associate { (tab, _) ->
+            val inTab = tasks.filter { board.tabKeys[it.text("id")].orEmpty().contains(tab) }
+            tab to (engine.sortTasksForTab(inTab, tab, board.nowMs, session.timeZone) ?: return null)
+        }
+        return TaskSlice(counts, tabs)
+    }
+
+    /**
+     * A job's visible tasks: `filterTasks` with the job as its project or small works filter, over every loaded job
+     * (`locations`), as iOS `ProjectDetailView.myProjectTasksAfterFilters` with no other filter on.
+     */
+    suspend fun jobTasks(board: TaskBoardState.Ready, jobId: String): List<JsonObject>? {
+        val job = board.jobs[jobId] ?: return emptyList()
+        val filterKey = if (job.text("collection") == "smallWorks") "smallWorksId" else "projectId"
+        // iOS `TaskViewingRulebook.locations`: `smallWorks` for a small works document, else `project`.
+        val locations = board.jobs.values.map { row ->
+            JsonObject(mapOf(
+                "id" to (row["id"] ?: JsonNull),
+                "kind" to JsonPrimitive(if (row.text("collection") == "smallWorks") "smallWorks" else "project"),
+                "code" to (row["jobNumber"] ?: JsonNull),
+                "name" to (row["siteName"] ?: JsonNull),
+            ))
+        }
+        return engine.filterTasks(
+            board.visible,
+            JsonObject(mapOf(filterKey to JsonPrimitive(jobId))),
+            JsonObject(mapOf(
+                "locations" to JsonArray(locations),
+                "personKeys" to JsonObject(emptyMap()),
+                "nowMs" to JsonPrimitive(board.nowMs.toDouble()),
+                "timeZone" to JsonPrimitive(session.timeZone),
+            )),
+        )
+    }
+
+    /** The hub for the scope the person picked ([choice]; null: the rulebook's default), through `taskScopeFor`. */
+    fun hub(choice: Flow<String?>): Flow<TaskHubState> = combine(board, choice) { b, c -> b to c }
+        .mapLatest { (b, c) ->
+            when (b) {
+                TaskBoardState.Loading -> TaskHubState.Loading
+                TaskBoardState.RulesUnavailable -> TaskHubState.RulesUnavailable
+                is TaskBoardState.Ready -> {
+                    val scope = engine.taskScopeFor(b.role, c)
+                    val tasks = when (scope) {
+                        "everyone" -> b.visible
+                        "mine" -> b.visible.filter { it.text("id") in b.mineIds }
+                        else -> null
+                    }
+                    val slice = tasks?.let { slice(b, it) }
+                    if (scope == null || slice == null) TaskHubState.RulesUnavailable else TaskHubState.Ready(b, scope, slice)
+                }
+            }
+        }
+        .distinctUntilChanged()
+
+    /** A job's Tasks page. */
+    fun job(jobId: String): Flow<JobTasksState> = board
+        .mapLatest { b ->
+            when (b) {
+                TaskBoardState.Loading -> JobTasksState.Loading
+                TaskBoardState.RulesUnavailable -> JobTasksState.RulesUnavailable
+                is TaskBoardState.Ready -> {
+                    val tasks = jobTasks(b, jobId)
+                    val slice = tasks?.let { slice(b, it) }
+                    // iOS "Assigned to me": the job's tasks under Active that are assigned to the viewer, Active order.
+                    val mine = slice?.tabs?.get("active")?.filter { it.text("id") in b.mineIds }
+                    if (slice == null || mine == null) JobTasksState.RulesUnavailable else JobTasksState.Ready(b, slice, mine)
+                }
+            }
+        }
+        .distinctUntilChanged()
+
+    /** One task's page. */
+    fun task(taskId: String): Flow<TaskDetailState> = board
+        .mapLatest { b ->
+            when (b) {
+                TaskBoardState.Loading -> TaskDetailState.Loading
+                TaskBoardState.RulesUnavailable -> TaskDetailState.RulesUnavailable
+                is TaskBoardState.Ready -> {
+                    val task = b.visible.firstOrNull { it.text("id") == taskId }
+                    if (task == null) TaskDetailState.NotFound else detail(b, task) ?: TaskDetailState.RulesUnavailable
+                }
+            }
+        }
+        .distinctUntilChanged()
+
+    private suspend fun detail(b: TaskBoardState.Ready, task: JsonObject): TaskDetailState.Ready? {
+        suspend fun dayText(field: String): Pair<Boolean, String?> {
+            val ms = (task[field] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toLong() ?: return true to null
+            val key = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(ms), session.timeZone) ?: return false to null
+            val text = engine.taskShortDateText(key) ?: return false to null
+            return true to text
+        }
+        val created = dayText("createdAtMs")
+        val completed = dayText("completedAtMs")
+        if (!created.first || !completed.first) return null
+        val itemIds = (task["items"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.text("id") } ?: emptyList()
+        val ticked = engine.taskItemsTicked(task, itemIds) ?: return null
+        val copy = engine.constant("TASK_COPY").valueOrNull() as? JsonObject ?: return null
+        val reassign = (copy["detail"] as? JsonObject)?.text("reassign") ?: return null
+        return TaskDetailState.Ready(b, task, created.second, completed.second, ticked, reassign)
+    }
+}
