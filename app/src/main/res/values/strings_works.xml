@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Projects and Small works cards and search (iOS WorksDashboardListStyle, WorksDashboardCard). -->
+    <string name="works_search_projects">Search projects, addresses</string>
+    <string name="works_search_small_works">Search small works, addresses</string>
+    <string name="works_no_match_projects">No projects match your search.</string>
+    <string name="works_no_match_small_works">No small works match your search.</string>
+    <string name="works_open">Open ›</string>
+    <string name="works_progress">%1$d%%</string>
+</resources>

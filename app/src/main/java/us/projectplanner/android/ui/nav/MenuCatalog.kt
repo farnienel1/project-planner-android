@@ -95,25 +95,38 @@ sealed interface MenuTarget {
     data class Tab(val name: String) : MenuTarget
 }
 
-data class MenuEntry(@StringRes val title: Int, val icon: ImageVector, val target: MenuTarget, val tag: String, @StringRes val subtitle: Int? = null)
+/**
+ * A row of the More sheet. [page] is its `NAVIGATION_PAGE_KEYS` key: the row shows only when the rulebook's
+ * `navigationPages` lists it. A row with no key (no rulebook page rule yet) always shows.
+ */
+data class MenuEntry(
+    @StringRes val title: Int,
+    val icon: ImageVector,
+    val target: MenuTarget,
+    val tag: String,
+    @StringRes val subtitle: Int? = null,
+    val page: String? = null,
+)
 
 data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
 
 /**
  * iOS `MainMenuCatalog`: the same rows, in the same sections and order.
  *
- * Known issue #16: who sees which row is decided on iOS and web in app code, and they disagree (proposal P17), so
- * Android lists every row; each page applies the rulebook's own read and permission rules to what it shows.
+ * Rows with a page key ([MenuEntry.page], the keys iOS `MainMenuCatalog` and web ask `navigationPages` about: Projects,
+ * Small Works, Operatives, Managers, Annual Leave, Wholesalers, Sub Contractors, Settings, Help) show only when the
+ * rulebook gives the person that page (RULEBOOK §35, known issue #16). The other rows have no rulebook page rule yet
+ * and always show; each page still applies the rulebook's own read and permission rules to what it shows.
  */
 object MenuCatalog {
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
             MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients"),
-            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects"),
-            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks"),
-            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives"),
-            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers"),
-            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave"),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects"),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks"),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives", page = "operatives"),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers", page = "managers"),
+            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave"),
             MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview"),
             MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule"),
             MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings"),
@@ -128,9 +141,9 @@ object MenuCatalog {
             MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications"),
             MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications"),
             MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes"),
-            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers"),
+            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers"),
             MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle),
-            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Open(Routes.SUBCONTRACTORS), "menu.subcontractors"),
+            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Open(Routes.SUBCONTRACTORS), "menu.subcontractors", page = "subContractors"),
         )),
         MenuSection(R.string.menu_section_team, listOf(
             MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser"),
@@ -139,10 +152,18 @@ object MenuCatalog {
         MenuSection(R.string.menu_section_app, listOf(
             MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications"),
             MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings"),
-            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings"),
-            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help"),
+            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings"),
+            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help", page = "help"),
         )),
     )
+
+    /**
+     * The sections as [pages] (the rulebook's `navigationPages` answer) allows: a row with a page key shows only when
+     * [pages] holds it; a section left with no rows is dropped. Order is the catalogue's.
+     */
+    fun sectionsFor(pages: Set<String>): List<MenuSection> = sections
+        .map { section -> section.copy(entries = section.entries.filter { it.page == null || it.page in pages }) }
+        .filter { it.entries.isNotEmpty() }
 
     /** The title of a page, for its header while the page itself is not built yet. */
     fun titleOf(route: String): Int? = sections.flatMap { it.entries }.firstOrNull { (it.target as? MenuTarget.Open)?.route == route }?.title

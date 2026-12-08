@@ -18,7 +18,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.defaultWorksListTab
 import us.projectplanner.android.rulebook.hasMyWorksList
-import us.projectplanner.android.rulebook.jobWorkStatus
+import us.projectplanner.android.rulebook.WorksCard
+import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.myWorksEmptyTitle
 import us.projectplanner.android.rulebook.myWorksList
 import us.projectplanner.android.rulebook.myWorksPicksPath
@@ -26,6 +27,7 @@ import us.projectplanner.android.rulebook.myWorksTabLabel
 import us.projectplanner.android.rulebook.parseMyWorksPicks
 import us.projectplanner.android.rulebook.visibleJobs
 import us.projectplanner.android.rulebook.worksInTab
+import us.projectplanner.android.rulebook.worksCards
 import us.projectplanner.android.rulebook.worksListMembership
 import us.projectplanner.android.rulebook.worksTabCounts
 
@@ -46,6 +48,11 @@ sealed interface WorksListState {
         val counts: Map<String, Int>,
         /** Each visible job's `jobWorkStatus`, by id. */
         val statuses: Map<String, String>,
+        /**
+         * Each visible (and My list) job's card, by id: `jobWorkStatus`, `worksCardProgress`, `worksCardDeadline`,
+         * `jobTypeDisplay`, `jobManagerDisplayName` (known issue #12), asked in one batch per list update.
+         */
+        val cards: Map<String, WorksCard>,
         /** `defaultWorksListTab`: `mine` when the person has My Projects / My Small works, else `active`. */
         val defaultTab: String,
         /** `hasMyWorksList`. */
@@ -64,7 +71,8 @@ sealed interface WorksListState {
 /**
  * The open organisation's Projects (`kind` = `projects`) or Small works (`smallWorks`) list (RULEBOOK §17, §21). iOS:
  * `WorksListScreenCache` through `CanonicalBusinessEngine.worksListMembership`, `visibleJobs`, `worksTabCounts`,
- * `myWorksList`. Kotlin decides nothing: which jobs, which tab, which status and the My list are the rulebook's.
+ * `myWorksList`. Kotlin decides nothing: which jobs, which tab, which status and the My list are the rulebook's, and so
+ * is every card's ring, days chip, type chip and manager line (`worksCards`, RULEBOOK §21 1.122.0).
  *
  * The visibility context holds the organisation's tasks (`organizationTasks`) and, for an operative, the jobs whose
  * deadlines name them (`operativeDeadlineJobIds`), as iOS `WorksListContextBuilder` passes them (known issue #11).
@@ -135,7 +143,7 @@ class WorksListData(
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val list: Flow<WorksListState> = combine(
-        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, midnight, picksWaited),
+        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, org.users, midnight, picksWaited),
     ) { it.toList() }
         .mapLatest { build(it) }
         .distinctUntilChanged()
@@ -143,9 +151,9 @@ class WorksListData(
 
     private suspend fun build(values: List<Any?>): WorksListState {
         val viewer = values[0] as ViewerState
-        val lists = values.subList(1, 9).map { it as Live? }
-        val now = DailyOverviewInput.iso(values[9] as Long)
-        val waited = values[10] as Boolean
+        val lists = values.subList(1, 10).map { it as Live? }
+        val now = DailyOverviewInput.iso(values[10] as Long)
+        val waited = values[11] as Boolean
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return WorksListState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return WorksListState.Loading
         val rows = lists.map { it as Live.Rows }
@@ -153,6 +161,7 @@ class WorksListData(
         val picksDoc = rows[5]
         val taskRows = rows[6]
         val deadlineJobIds = rows[7].items.mapNotNull { it["id"] }
+        val users = rows[8]
         val who = viewer.viewer.viewer
         val zone = session.timeZone
 
@@ -170,10 +179,6 @@ class WorksListData(
         val tabs = listOf("active", "upcoming", "completed").associateWith { tab ->
             engine.worksInTab(visible, tab, now, zone) ?: return WorksListState.RulesUnavailable
         }
-        val statuses = visible.associate { job ->
-            val id = (job["id"] as? JsonPrimitive)?.content.orEmpty()
-            id to (engine.jobWorkStatus(job, now, zone) ?: return WorksListState.RulesUnavailable)
-        }
         val defaultTab = engine.defaultWorksListTab(who) ?: return WorksListState.RulesUnavailable
         val hasMine = engine.hasMyWorksList(who) ?: return WorksListState.RulesUnavailable
         val label = engine.myWorksTabLabel(kind) ?: return WorksListState.RulesUnavailable
@@ -185,6 +190,11 @@ class WorksListData(
             val parsed = engine.parseMyWorksPicks(picksDoc.items.firstOrNull()) ?: return WorksListState.RulesUnavailable
             engine.myWorksList(jobs.items, parsed, who, context, kind) ?: return WorksListState.RulesUnavailable
         }
+        // Every card the list can show (the tabs are parts of `visible`; the My list may hold others), in one batch.
+        val carded = (visible + mine.orEmpty()).distinctBy { (it["id"] as? JsonPrimitive)?.content.orEmpty() }
+        val roster = jobManagerRoster(managers.items, users.items, session.organizationId)
+        val cardList = engine.worksCards(carded, now, zone, roster) ?: return WorksListState.RulesUnavailable
+        val cards = carded.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(cardList).toMap()
         val role = who["role"] as? JsonObject
         val operativeMode = (role?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
         return WorksListState.Ready(
@@ -193,7 +203,11 @@ class WorksListData(
             counts = listOf("all", "active", "upcoming", "completed").associateWith { key ->
                 (counts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return WorksListState.RulesUnavailable
             },
-            statuses = statuses,
+            statuses = visible.associate { job ->
+                val id = (job["id"] as? JsonPrimitive)?.content.orEmpty()
+                id to (cards[id]?.status ?: return WorksListState.RulesUnavailable)
+            },
+            cards = cards,
             defaultTab = defaultTab,
             hasMine = hasMine,
             mine = mine,
