@@ -26,7 +26,7 @@ class SiteAuditContentTest {
 
     private val audit = SiteAuditView(
         id = "a1", type = "Snags", customTitle = "Handover", jobNumber = "P1", jobName = "High Street", authorName = "Bo Boss",
-        dayKey = "2026-12-07", createdAtMs = 1796634000000,
+        dayKey = "2026-12-07", dayText = "7 Dec 2026", createdAtMs = 1796634000000,
         items = listOf(
             SiteAuditItemView("i1", "Crack", "Hall", "", "Fill it", "https://files.test/crack.jpg"),
             SiteAuditItemView("i2", "Paint", "", "", "", null),
@@ -79,7 +79,7 @@ class SiteAuditContentTest {
     @Test fun personalAuditsWithTheRulebooksNote() {
         val personal = PersonalAuditsPage(
             "Personal", "Only you can see your personal site audits.",
-            listOf(PersonalAuditView("pa1", "Site audit (General) · J-1 Shop · Tue 8 Dec", "General", "J-1", "Shop", "", "2026-12-08", "Bo",
+            listOf(PersonalAuditView("pa1", "Site audit (General) · J-1 Shop · Tue 8 Dec", "General", "J-1", "Shop", "", "2026-12-08", "8 Dec 2026", "Bo",
                 listOf(PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", null)))),
         )
         rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personal), onBack = {}, onOpen = {}) }
@@ -92,5 +92,30 @@ class SiteAuditContentTest {
         rule.setContent { SiteAuditJobsContent(PageState.Ready(listOf(AuditJobRow("p1", "P1", "High Street", "1 High St"))), "projects", onBack = {}, onOpen = { opened += it }) }
         rule.onNodeWithTag("siteAuditJobs.row.p1").performClick()
         assertEquals(listOf("p1"), opened)
+    }
+
+    /** `parseSiteAuditDocument` / `parsePersonalSiteAuditDocument` do not dedupe ids: duplicates must not crash the lists. */
+    @Test fun duplicateIdsDoNotCrashTheLists() {
+        val item = audit.items.first()
+        val doubled = audit.copy(items = listOf(item, item.copy(title = "Crack again")))
+        rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(audits = listOf(doubled, doubled.copy(customTitle = "Second")))), onBack = {}, onOpen = {}) }
+        rule.onNodeWithText("Second").assertExists()
+    }
+
+    @Test fun duplicateItemIdsDoNotCrashTheDetail() {
+        val item = audit.items.first()
+        val doubled = page.copy(audits = listOf(audit.copy(items = listOf(item, item.copy(title = "Crack again")))))
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(doubled), "a1", onBack = {}, onOpenPhoto = {}) }
+        rule.onNodeWithText("2. Crack again").assertExists()
+    }
+
+    @Test fun duplicatePersonalItemIdsDoNotCrash() {
+        val item = PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", null)
+        val personal = PersonalAuditsPage(
+            "Personal", "Only you can see your personal site audits.",
+            listOf(PersonalAuditView("pa1", "Audit", "General", "J-1", "Shop", "", "2026-12-08", "8 Dec 2026", "Bo", listOf(item, item.copy(title = "Window")))),
+        )
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personal), "pa1", "Europe/London", onBack = {}) }
+        rule.onNodeWithText("2. Window").assertExists()
     }
 }

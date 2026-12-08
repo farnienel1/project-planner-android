@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
@@ -21,11 +22,13 @@ import us.projectplanner.android.rulebook.mergeHealthSafetyRowCopies
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.variationDateTextEach
 
 /**
  * An issued toolbox talk or sent RAMS. [status] is `healthSafetyIssueStatus`: `complete`, `awaiting` or `scheduled`.
  * [title] is the RAMS title, else the job's stored talk title, else the talk id (the iPhone's bundled library titles are
- * Swift only). [weekDayKey] is set for a talk ("W/C …"), [sentAtMs] for RAMS ("Sent …").
+ * Swift only). [weekDayKey] is set for a talk ("W/C …"), [sentAtMs] for RAMS ("Sent …"). [weekText] is
+ * `taskDateText(weekDayKey)`, [sentText] is `variationDateText(sentAtMs)` (organisation zone).
  */
 data class HsIssueView(
     val id: String,
@@ -35,15 +38,20 @@ data class HsIssueView(
     val rams: Boolean,
     val weekDayKey: String?,
     val sentAtMs: Long?,
+    val weekText: String?,
+    val sentText: String?,
     val status: String,
     val recipients: Int,
 )
 
-/** A RAMS document. [url] is `safeExternalUrl` of its file (null: "No file"). */
-data class HsRamsView(val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val fileName: String?, val url: String?)
+/**
+ * A RAMS document. [url] is `safeExternalUrl` of its file (null: "No file"). [uploadedText] is `variationDateText`
+ * of [uploadedAtMs] in the organisation zone (null when there is no upload moment).
+ */
+data class HsRamsView(val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?)
 
-/** Another H&S document (safe isolation, COSHH, permits…). */
-data class HsOtherView(val id: String, val title: String, val trade: String?, val category: String, val uploadedAtMs: Long?, val fileName: String?, val url: String?)
+/** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] as on [HsRamsView]. */
+data class HsOtherView(val id: String, val title: String, val trade: String?, val category: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?)
 
 /** A job's Health & Safety page. */
 data class HealthSafetyPage(
@@ -106,6 +114,12 @@ class HealthSafetyData(
         val statuses = engine.healthSafetyIssueStatuses(issues, signatures) ?: return SiteState.RulesUnavailable
         val urls = engine.safeExternalUrls((ramsRows + otherRows).map { it.text("fileURL") }) ?: return SiteState.RulesUnavailable
 
+        // Day texts from the rulebook: `taskDateText` for the week's day key, `variationDateText` for moments.
+        val weekKeys = issues.map { if (it.text("ramsDocumentId") == null) it.text("weekCommencingDayKey") else null }
+        val weekTexts = engine.dayKeyTextEach(weekKeys.map { it.orEmpty() }) ?: return SiteState.RulesUnavailable
+        val moments = issues.map { it.siteNumber("issuedAtMs") } + (ramsRows + otherRows).map { it.siteNumber("uploadedAtMs") }
+        val momentTexts = engine.variationDateTextEach(moments, session.timeZone) ?: return SiteState.RulesUnavailable
+
         val ramsById = ramsRows.associateBy { it.text("id").orEmpty() }
         val talkById = talks.associateBy { it.text("id").orEmpty() }
         val issueViews = issues.mapIndexed { index, issue ->
@@ -121,6 +135,8 @@ class HealthSafetyData(
                 rams = ramsId != null,
                 weekDayKey = if (ramsId == null) issue.text("weekCommencingDayKey") else null,
                 sentAtMs = if (ramsId != null) issue.siteLong("issuedAtMs") else null,
+                weekText = if (weekKeys[index] != null) weekTexts[index].ifEmpty { null } else null,
+                sentText = if (ramsId != null) momentTexts[index].ifEmpty { null } else null,
                 status = statuses[index],
                 recipients = (issue["recipientUserIds"] as? JsonArray)?.size ?: 0,
             )
@@ -133,6 +149,7 @@ class HealthSafetyData(
                 version = sitePlainNumber(row.siteNumber("version") ?: 1.0),
                 status = row.text("status").orEmpty(),
                 uploadedAtMs = row.siteLong("uploadedAtMs"),
+                uploadedText = momentTexts[issues.size + index].ifEmpty { null },
                 fileName = row.text("fileName"),
                 url = urls[index],
             )
@@ -144,6 +161,7 @@ class HealthSafetyData(
                 trade = row.text("trade"),
                 category = row.text("category").orEmpty(),
                 uploadedAtMs = row.siteLong("uploadedAtMs"),
+                uploadedText = momentTexts[issues.size + ramsRows.size + index].ifEmpty { null },
                 fileName = row.text("fileName"),
                 url = urls[ramsRows.size + index],
             )

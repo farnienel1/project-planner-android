@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.jobWorkStatus
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.siteMapPins
@@ -38,7 +39,12 @@ data class SiteMapJobView(
 )
 
 /** The site map's job list for one organisation day. */
-data class SiteMapPage(val dayKey: String, val jobs: List<SiteMapJobView>)
+data class SiteMapPage(
+    val dayKey: String,
+    /** `deadlineDayText(dayKey, withYear = true)`: "Fri 11 Dec 2026", the day label. */
+    val dayText: String,
+    val jobs: List<SiteMapJobView>,
+)
 
 /**
  * The site map's jobs for an organisation day (RULEBOOK §21, `siteMapPins`): every live job the session reads, with the
@@ -107,6 +113,7 @@ class SiteMapData(
                 status = status,
             )
         }
-        return SiteState.Ready(SiteMapPage(day, views), offline = rows.any { it.failedSources > 0 })
+        val dayText = engine.deadlineDayText(day, withYear = true) ?: return SiteState.RulesUnavailable
+        return SiteState.Ready(SiteMapPage(day, dayText, views), offline = rows.any { it.failedSources > 0 })
     }
 }

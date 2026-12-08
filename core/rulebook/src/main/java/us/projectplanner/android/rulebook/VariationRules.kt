@@ -55,6 +55,10 @@ suspend fun RulebookEngine.variationTrackerOrder(rows: List<JsonObject>): List<S
 suspend fun RulebookEngine.variationListTotals(rows: List<JsonObject>): JsonObject? =
     call("variationListTotals", args(JsonArray(rows))).valueOrNull() as? JsonObject
 
+/** `openVariationCount(rows)`: not deleted and status `open`. iOS: `CanonicalBusinessEngine.openVariationCount`. */
+suspend fun RulebookEngine.openVariationCount(rows: List<JsonObject>): Int? =
+    call("openVariationCount", args(JsonArray(rows))).valueOrNull().numberOrNull()?.toInt()
+
 /** `variationTotals(row)` for many rows in one trip. iOS: `variationTotals`. */
 suspend fun RulebookEngine.variationTotalsEach(rows: List<JsonObject>): List<JsonObject>? =
     each("variationTotals", rows.map { args(it) })?.map { it as? JsonObject ?: return null }

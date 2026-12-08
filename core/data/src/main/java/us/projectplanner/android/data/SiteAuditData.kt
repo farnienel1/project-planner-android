@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
 import us.projectplanner.android.rulebook.parseSiteAudits
@@ -37,6 +38,8 @@ data class SiteAuditView(
     val authorName: String,
     /** The audit's organisation day (`dayKey`). */
     val dayKey: String?,
+    /** `taskDateText(dayKey)`: "11 Dec 2026". */
+    val dayText: String,
     val createdAtMs: Long?,
     val items: List<SiteAuditItemView>,
 )
@@ -56,6 +59,8 @@ data class PersonalAuditView(
     val jobName: String,
     val customTitle: String,
     val dayKey: String,
+    /** `taskDateText(date)`: "11 Dec 2026". */
+    val dayText: String,
     val authorName: String,
     val items: List<PersonalAuditItemView>,
 )
@@ -106,6 +111,7 @@ class SiteAuditData(
 internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObject>): List<SiteAuditView>? {
     val items = parsed.map { it.siteRows("items") }
     val urls = engine.safeExternalUrls(items.flatten().map { it.text("imageURL") }) ?: return null
+    val days = engine.dayKeyTextEach(parsed.map { it.text("dayKey").orEmpty() }) ?: return null
     var at = 0
     return parsed.mapIndexed { index, audit ->
         SiteAuditView(
@@ -116,6 +122,7 @@ internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObj
             jobName = audit.text("projectName").orEmpty(),
             authorName = audit.text("authorName").orEmpty(),
             dayKey = audit.text("dayKey"),
+            dayText = days[index],
             createdAtMs = audit.siteLong("createdAtMs"),
             items = items[index].map { item ->
                 SiteAuditItemView(
@@ -162,6 +169,7 @@ class PersonalSiteAuditData(
         val parsed = engine.parsePersonalSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
         val mine = engine.personalSiteAuditsFor(parsed, session.uid) ?: return SiteState.RulesUnavailable
         val titles = engine.personalSiteAuditTitles(mine) ?: return SiteState.RulesUnavailable
+        val days = engine.dayKeyTextEach(mine.map { it.text("date").orEmpty() }) ?: return SiteState.RulesUnavailable
         val views = mine.mapIndexed { index, audit ->
             PersonalAuditView(
                 id = audit.text("id").orEmpty(),
@@ -171,6 +179,7 @@ class PersonalSiteAuditData(
                 jobName = audit.text("jobName").orEmpty(),
                 customTitle = audit.text("customTitle").orEmpty(),
                 dayKey = audit.text("date").orEmpty(),
+                dayText = days[index],
                 authorName = audit.text("authorName").orEmpty(),
                 items = audit.siteRows("items").map { item ->
                     PersonalAuditItemView(

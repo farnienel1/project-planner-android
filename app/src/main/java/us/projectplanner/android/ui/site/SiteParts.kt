@@ -26,7 +26,6 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -38,26 +37,17 @@ fun <T> SiteState<T>.asPage(): PageState<T> = when (this) {
     is SiteState.Ready -> PageState.Ready(value, offline)
 }
 
-/** Display only: dates and moments written the iPhone's way, in the organisation's zone (never the phone's). */
+/**
+ * Display only. Day texts come from the rulebook (`taskDateText`, `deadlineDayText`, `variationDateText`, worked out in
+ * the data layer). The rulebook exports no date-and-time text, so [moment] stays here (known issue, proposal P28):
+ * "11 Dec 2026, 14:05" in the organisation's zone (never the phone's).
+ */
 object SiteText {
-    private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
-    private val weekday = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.UK)
     private val moment = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.UK)
-
-    /** "11 Dec 2026" from a day key; the key itself when it is not one. */
-    fun day(dayKey: String?): String = dayKey?.let { runCatching { LocalDate.parse(it).format(day) }.getOrDefault(it) }.orEmpty()
-
-    /** "Fri 11 Dec 2026" from a day key (the site map's day label, iOS "EEE d MMM yyyy"). */
-    fun weekday(dayKey: String?): String = dayKey?.let { runCatching { LocalDate.parse(it).format(weekday) }.getOrDefault(it) }.orEmpty()
 
     /** "11 Dec 2026, 14:05" for a moment, in [timeZone]. */
     fun moment(ms: Long?, timeZone: String): String = ms?.let {
         runCatching { Instant.ofEpochMilli(it).atZone(ZoneId.of(timeZone)).format(moment) }.getOrNull()
-    }.orEmpty()
-
-    /** "11 Dec 2026" for a moment, in [timeZone]. */
-    fun momentDay(ms: Long?, timeZone: String): String = ms?.let {
-        runCatching { Instant.ofEpochMilli(it).atZone(ZoneId.of(timeZone)).format(day) }.getOrNull()
     }.orEmpty()
 
     /** Hours as the iPhone writes them (`formatHours`): "8", "7.5". */

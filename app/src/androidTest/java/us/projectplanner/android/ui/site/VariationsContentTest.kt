@@ -39,7 +39,7 @@ class VariationsContentTest {
     private val page = VariationsPage(
         job = SiteJob("p1", "projects", "P1", "High Street"), allowed = true, trackerEnabled = true,
         variations = listOf(variation("v1", "VO-001", "open"), variation("v2", "VO-002", "submitted", "Moved wall").copy(previousNumbers = emptyList(), raisedBy = "Pat Lee")),
-        hours = 16.0, cost = "£600.00",
+        openCount = 1, hours = 16.0, cost = "£600.00",
     )
 
     @Test fun theListShowsTheRulebooksTotalsAndCards() {
@@ -95,5 +95,12 @@ class VariationsContentTest {
     @Test fun aMissingVariationIsNotFound() {
         rule.setContent { VariationDetailContent(PageState.Ready(page), "gone", "Europe/London", onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("variation.notFound").assertIsDisplayed()
+    }
+
+    /** The readers do not dedupe ids: two variations with one id must not crash the list. */
+    @Test fun duplicateIdsDoNotCrashTheList() {
+        val twin = variation("v1", "VO-009", "open", "Twin")
+        rule.setContent { VariationsListContent(PageState.Ready(page.copy(variations = page.variations + twin)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithText("Twin").assertExists()
     }
 }

@@ -133,6 +133,8 @@ class SiteDataTest {
         assertEquals(listOf("open", "submitted", "closed", "open"), page.variations.map { it.status })
         assertEquals(8.0, page.hours, 0.0)
         assertEquals("£300.00", page.cost)
+        // `openVariationCount`: v1 and v5 (v3 is removed).
+        assertEquals(2, page.openCount)
     }
 
     @Test fun aVariationsCardAndDetailComeFromTheRulebook() = runTest(timeout = 120.seconds) {
@@ -151,9 +153,24 @@ class SiteDataTest {
 
     @Test fun operativesDontSeeVariations() = runTest(timeout = 120.seconds) {
         val w = world(variations, uid = "op-uid")
-        val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
-        assertEquals(false, page.allowed)
-        assertTrue(page.variations.isEmpty())
+        val state = VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading }
+        assertTrue("got $state", state is SiteState.Ready)
+        state as SiteState.Ready
+        assertEquals(false, state.value.allowed)
+        assertEquals(false, state.offline)
+        assertTrue(state.value.variations.isEmpty())
+        assertEquals("P1", state.value.job.jobNumber)
+    }
+
+    /** `variationLineTotal` counts a missing or zero quantity as 1, so the line shows only the cost, never "0 × …". */
+    @Test fun aCostLineWithNoQuantityShowsJustTheCost() = runTest(timeout = 120.seconds) {
+        val w = world(mapOf("variations" to listOf(
+            doc("q1", "parentId" to "p-now", "voNumber" to "VO-001", "sequence" to 1, "status" to "open", "heading" to "Skips",
+                "customLines" to listOf(mapOf("name" to "Skip", "cost" to 150), mapOf("name" to "Van", "quantity" to 0, "cost" to 80))),
+        )))
+        val lines = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page).variations.single().costLines
+        assertEquals(listOf("£150.00", "£80.00"), lines.map { it.each })
+        assertEquals(listOf("£150.00", "£80.00"), lines.map { it.total })
     }
 
     @Test fun aTrackerTurnedOffListsNewestFirst() = runTest(timeout = 120.seconds) {
@@ -185,6 +202,7 @@ class SiteDataTest {
         val audit = page.audits.first()
         assertEquals("Snags", audit.type)
         assertEquals("2026-12-07", audit.dayKey)
+        assertEquals("7 Dec 2026", audit.dayText)
         assertEquals(listOf("https://files.test/crack.jpg", null), audit.items.map { it.photoUrl })
     }
 
@@ -204,6 +222,7 @@ class SiteDataTest {
         assertEquals("Only you can see your personal site audits.", page.note)
         assertEquals(listOf("pa1"), page.audits.map { it.id })
         assertEquals("Site audit (General) · J-1 Shop · Tue 8 Dec", page.audits.first().title)
+        assertEquals("8 Dec 2026", page.audits.first().dayText)
     }
 
     // MARK: Health & Safety
@@ -227,6 +246,7 @@ class SiteDataTest {
         assertEquals(listOf("Ladders"), page.issues.map { it.title })
         assertEquals("complete", page.issues.single().status)
         assertEquals("2026-12-07", page.issues.single().weekDayKey)
+        assertEquals("7 Dec 2026", page.issues.single().weekText)
         assertEquals(listOf("R1"), page.rams.map { it.id })
         assertEquals("https://files.test/rams.pdf", page.rams.single().url)
         assertEquals(listOf("COSHH"), page.others.map { it.title })
@@ -245,6 +265,7 @@ class SiteDataTest {
         val w = world()
         val page = ready(SiteMapData(engine, w.org, w.session, flowOf("2026-12-08"), w.scope).page)
         assertEquals("2026-12-08", page.dayKey)
+        assertEquals("Tue 8 Dec 2026", page.dayText)
         val job = page.jobs.single()
         assertEquals("p-now", job.id)
         assertEquals("projects", job.kind)

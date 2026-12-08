@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -126,7 +126,7 @@ internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, o
         title = stringResource(R.string.site_map_title),
         tag = "siteMap",
         onBack = onBack,
-        subtitle = page?.let { SiteText.weekday(it.dayKey) },
+        subtitle = page?.dayText,
         header = {
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Legend(ProjectBlue, stringResource(R.string.site_map_project))
@@ -146,7 +146,7 @@ internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, o
         }
         stateItems(state, "siteMap") { ready ->
             if (ready.jobs.isEmpty()) item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
-            else items(ready.jobs, key = { it.id }) { job -> JobCard(job) }
+            else itemsIndexed(ready.jobs, key = { index, job -> "$index-${job.id}" }) { _, job -> JobCard(job) }
         }
     }
 }

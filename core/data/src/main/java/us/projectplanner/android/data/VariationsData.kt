@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
@@ -21,6 +24,7 @@ import us.projectplanner.android.rulebook.canViewRemovedEvidence
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.mergeVariationSources
+import us.projectplanner.android.rulebook.openVariationCount
 import us.projectplanner.android.rulebook.organizationCurrencyCode
 import us.projectplanner.android.rulebook.parseVariationDocuments
 import us.projectplanner.android.rulebook.parseVariationLogDocument
@@ -42,7 +46,10 @@ data class VariationLabour(val trade: String, val text: String)
 /** A material line: name and the quantity as stored ("3", "1-"), as the iPhone shows it. */
 data class VariationMaterial(val name: String, val quantity: String)
 
-/** A custom or subcontractor line: its `variationLineTotal` and "q × cost", in the organisation's money (`formatMoney`). */
+/**
+ * A custom or subcontractor line: its `variationLineTotal` and "q × cost" (just the cost when the stored quantity is
+ * missing or zero, as `variationLineTotal` counts it as 1), in the organisation's money (`formatMoney`).
+ */
 data class VariationCost(val title: String, val detail: String, val subcontractor: Boolean, val total: String, val each: String)
 
 /** An evidence file. [url] is `safeExternalUrl`'s answer: null when the link may not be opened. */
@@ -96,6 +103,8 @@ data class VariationsPage(
     val trackerEnabled: Boolean,
     /** The variations not removed, in the tracker's order (`variationTrackerOrder`), or newest first with the tracker off. */
     val variations: List<VariationView>,
+    /** `openVariationCount(rows)`: the "Open" figure. */
+    val openCount: Int,
     /** `variationListTotals.labourHours`. */
     val hours: Double,
     /** `variationListTotals.costTotal` in money; null unless costs may be seen and any cost line exists. */
@@ -114,24 +123,65 @@ data class VariationsPage(
 class VariationsData(
     private val engine: RulebookEngine,
     private val org: OrganizationData,
-    listener: PlannedListener,
+    private val listener: PlannedListener,
     private val session: Session,
     private val jobId: String,
     private val kind: String,
     scope: CoroutineScope,
 ) {
-    private val organization = listener.listenOrganization(session.organizationId)
-    private val collection = listener.listen(session.organizationId, listOf(PlannedQuery.Where("variations", "parentId", "==", listOf(jobId))))
-    private val fallback = listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId"))
-    private val itemDocs = listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem"))))
-    private val tracker = listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId))
+    /**
+     * `canSeeVariations(role)` from the viewer first: null while the viewer loads, [SiteState.RulesUnavailable] when the
+     * engine has no answer. Nothing else of this job's variations is listened to until it says yes.
+     */
+    private val access: Flow<Access> = org.viewer
+        .mapLatest { viewer ->
+            when (viewer) {
+                is ViewerState.RulesUnavailable -> Access.RulesUnavailable
+                !is ViewerState.Ready -> Access.Loading
+                else -> {
+                    val role = viewer.viewer.viewer["role"] as? JsonObject
+                    when (role?.let { engine.canSeeVariations(it) }) {
+                        null -> Access.RulesUnavailable
+                        true -> Access.Allowed
+                        false -> Access.Denied
+                    }
+                }
+            }
+        }
+        .distinctUntilChanged()
 
-    val page: Flow<SiteState<VariationsPage>> = combine(
-        listOf(org.viewer, org.jobs, org.users, organization, collection, fallback, itemDocs, tracker),
-    ) { it.toList() }
-        .mapLatest { build(it) }
+    val page: Flow<SiteState<VariationsPage>> = access
+        .flatMapLatest { gate ->
+            when (gate) {
+                Access.Loading -> flowOf(SiteState.Loading)
+                Access.RulesUnavailable -> flowOf(SiteState.RulesUnavailable)
+                // Not allowed: only the job header, no variations read, and never the offline line.
+                Access.Denied -> org.jobs.map { jobs ->
+                    when (jobs) {
+                        is Live.RulesUnavailable -> SiteState.RulesUnavailable
+                        !is Live.Rows -> SiteState.Loading
+                        else -> SiteState.Ready(
+                            VariationsPage(SiteJob.find(jobs.items, jobId, kind), allowed = false, trackerEnabled = false, variations = emptyList(), openCount = 0, hours = 0.0, cost = null),
+                            offline = false,
+                        )
+                    }
+                }
+                Access.Allowed -> combine(
+                    listOf(
+                        org.viewer, org.jobs, org.users,
+                        listener.listenOrganization(session.organizationId),
+                        listener.listen(session.organizationId, listOf(PlannedQuery.Where("variations", "parentId", "==", listOf(jobId)))),
+                        listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId")),
+                        listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem")))),
+                        listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId)),
+                    ),
+                ) { it.toList() }.mapLatest { build(it) }
+            }
+        }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    private enum class Access { Loading, RulesUnavailable, Allowed, Denied }
 
     private suspend fun build(values: List<Any?>): SiteState<VariationsPage> {
         val viewer = values[0] as ViewerState
@@ -145,9 +195,6 @@ class VariationsData(
         val offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
         val job = SiteJob.find(jobs.items, jobId, kind)
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
-
-        val allowed = engine.canSeeVariations(role) ?: return SiteState.RulesUnavailable
-        if (!allowed) return SiteState.Ready(VariationsPage(job, allowed = false, trackerEnabled = false, variations = emptyList(), hours = 0.0, cost = null), offline)
 
         val fromCollection = engine.parseVariationDocuments(collectionRows.documents) ?: return SiteState.RulesUnavailable
         val fromFallback = engine.parseVariationLogDocument(jobId, fallbackRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
@@ -171,6 +218,7 @@ class VariationsData(
         val canSeeCosts = engine.canSeeVariationCosts(role) ?: return SiteState.RulesUnavailable
         val canViewRemoved = engine.canViewRemovedEvidence(role) ?: return SiteState.RulesUnavailable
         val currency = engine.organizationCurrencyCode(organizationRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
+        val openCount = engine.openVariationCount(live) ?: return SiteState.RulesUnavailable
         val listTotals = engine.variationListTotals(live) ?: return SiteState.RulesUnavailable
         val totals = engine.variationTotalsEach(live) ?: return SiteState.RulesUnavailable
         val previous = engine.variationPreviousNumbersEach(live) ?: return SiteState.RulesUnavailable
@@ -210,7 +258,7 @@ class VariationsData(
                     detail = if (!subcontractor) line.text("description").orEmpty() else if (quote.isEmpty()) "Subcontractor" else "Subcontractor · Quote $quote",
                     subcontractor = subcontractor,
                     total = money.getValue(total),
-                    each = "${sitePlainNumber(line.siteNumber("quantity") ?: 0.0)} × ${money.getValue(line.siteNumber("cost") ?: 0.0)}",
+                    each = eachText(line.siteNumber("quantity"), money.getValue(line.siteNumber("cost") ?: 0.0)),
                 )
             }
             val evidence = evidenceRows[index].map { file ->
@@ -256,6 +304,7 @@ class VariationsData(
                 allowed = true,
                 trackerEnabled = trackerOn,
                 variations = views,
+                openCount = openCount,
                 hours = listTotals.siteNumber("labourHours") ?: 0.0,
                 cost = if (canSeeCosts && hasCostLines(listTotals)) money.getValue(listTotals.siteNumber("costTotal") ?: 0.0) else null,
             ),
@@ -263,6 +312,14 @@ class VariationsData(
         )
     }
 }
+
+/**
+ * The "q × cost" line under a cost line. `variationLineTotal` counts a missing or zero quantity as 1, so then only the
+ * cost is shown (never "0 × £50" beside a £50 total). Known gap (proposal P28): the rulebook has no `variationLineText`;
+ * until it does, this only joins the stored quantity and the rulebook's money text.
+ */
+internal fun eachText(quantity: Double?, cost: String): String =
+    if (quantity == null || quantity == 0.0) cost else "${sitePlainNumber(quantity)} × $cost"
 
 /** The rows of a list field of a reader's answer. */
 internal fun JsonObject.siteRows(name: String): List<JsonObject> = (this[name] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()

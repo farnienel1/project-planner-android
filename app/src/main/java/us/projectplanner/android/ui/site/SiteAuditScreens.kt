@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Folder
@@ -208,7 +208,7 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
     ) {
         stateItems(state, "siteAudits") { page ->
             if (page.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audits_empty), "siteAudits.empty") }
-            else items(page.audits, key = { it.id }) { audit -> AuditCard(audit) { onOpen(audit.id) } }
+            else itemsIndexed(page.audits, key = { index, audit -> "$index-${audit.id}" }) { _, audit -> AuditCard(audit) { onOpen(audit.id) } }
         }
     }
 }
@@ -229,7 +229,7 @@ private fun AuditCard(audit: SiteAuditView, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SitePill(audit.type, colour, tint)
                 Spacer(Modifier.weight(1f))
-                Text(SiteText.day(audit.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
             }
             Text(audit.customTitle.ifEmpty { audit.jobName }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             Text(audit.authorName, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
@@ -273,11 +273,11 @@ internal fun SiteAuditDetailContent(state: PageState<SiteAuditsPage>, auditId: S
                         InfoRow(stringResource(R.string.site_audit_custom_title), shown.customTitle)
                     }
                     RowDivider(14.dp)
-                    InfoRow(stringResource(R.string.site_audit_date), SiteText.day(shown.dayKey))
+                    InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
                 }
             }
             item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
-            items(shown.items.withIndex().toList(), key = { it.value.id }) { (index, item) -> AuditItemCard(index + 1, item, onOpenPhoto) }
+            itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item -> AuditItemCard(index + 1, item, onOpenPhoto) }
         }
     }
 }
@@ -353,11 +353,11 @@ internal fun PersonalSiteAuditContent(state: PageState<PersonalAuditsPage>, audi
                 PPCard(tag = "personalAudit.summary") {
                     InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
                     RowDivider(14.dp)
-                    InfoRow(stringResource(R.string.site_audit_date), SiteText.day(shown.dayKey))
+                    InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
                 }
             }
             item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
-            items(shown.items.withIndex().toList(), key = { it.value.id }) { (index, item) ->
+            itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
                 PPCard(tag = "personalAudit.item.${item.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${index + 1}. ${item.title.ifEmpty { stringResource(R.string.site_audit_untitled) }}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)

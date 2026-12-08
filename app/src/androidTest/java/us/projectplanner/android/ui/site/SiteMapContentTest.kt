@@ -21,6 +21,7 @@ class SiteMapContentTest {
 
     private val page = SiteMapPage(
         "2026-12-08",
+        "Tue 8 Dec 2026",
         listOf(SiteMapJobView("p1", "projects", "P1", "High Street", "Acme", "", "1 High St, Leeds", 3, 3, "active")),
     )
 

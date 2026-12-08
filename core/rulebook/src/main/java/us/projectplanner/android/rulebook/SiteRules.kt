@@ -87,3 +87,14 @@ suspend fun RulebookEngine.healthSafetyIssueStatuses(issues: List<JsonObject>, s
  */
 suspend fun RulebookEngine.siteMapPins(input: JsonObject): List<JsonObject>? =
     call("siteMapPins", args(input)).valueOrNull().objects()
+
+// MARK: - Day texts
+
+/**
+ * `taskDateText(dayKey)` for many day keys: "11 Dec 2026" (blank for a key that is not one). The rulebook's plain
+ * day-key text; site audits and Health & Safety use it for their days. Null when any answer is missing.
+ */
+suspend fun RulebookEngine.dayKeyTextEach(dayKeys: List<String>): List<String>? {
+    if (dayKeys.isEmpty()) return emptyList()
+    return batch(dayKeys.map { RuleCall("taskDateText", args(JsonPrimitive(it))) }).map { it.valueOrNull().textOrNull() ?: return null }
+}

@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -101,7 +101,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, timeZone = session.timeZone, onBack = onBack, onOpenFile = { openSafeLink(context, it) })
+    HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { openSafeLink(context, it) })
 }
 
 /**
@@ -114,7 +114,6 @@ internal fun HealthSafetyContent(
     kind: String,
     tab: String?,
     onTab: (String) -> Unit,
-    timeZone: String,
     onBack: () -> Unit,
     onOpenFile: (String) -> Unit,
 ) {
@@ -163,12 +162,12 @@ internal fun HealthSafetyContent(
                 "tracking" -> {
                     item { SectionTitle(stringResource(R.string.hs_issued_talks)) }
                     if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
-                    else items(ready.issues, key = { it.id }) { issue -> IssueCard(issue, timeZone) }
+                    else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue) }
                 }
                 "rams" -> {
                     item { SectionTitle(stringResource(R.string.hs_rams)) }
                     if (ready.rams.isEmpty()) item { Empty(stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty") }
-                    else items(ready.rams, key = { it.id }) { doc ->
+                    else itemsIndexed(ready.rams, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
                         DocumentRow(
                             tag = "healthSafety.rams.${doc.id}",
                             icon = Icons.Rounded.Description,
@@ -176,7 +175,7 @@ internal fun HealthSafetyContent(
                             tile = HS.BlueBg,
                             title = doc.title,
                             meta = stringResource(R.string.hs_rams_meta, doc.trade, doc.version),
-                            uploaded = doc.uploadedAtMs?.let { stringResource(R.string.hs_uploaded, SiteText.momentDay(it, timeZone)) },
+                            uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
                             badge = doc.status.replaceFirstChar { it.titlecase(Locale.UK) },
                             url = doc.url,
                             onOpenFile = onOpenFile,
@@ -186,7 +185,7 @@ internal fun HealthSafetyContent(
                 else -> {
                     item { SectionTitle(stringResource(R.string.hs_other_title)) }
                     if (ready.others.isEmpty()) item { Empty(stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty") }
-                    else items(ready.others, key = { it.id }) { doc ->
+                    else itemsIndexed(ready.others, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
                         DocumentRow(
                             tag = "healthSafety.other.${doc.id}",
                             icon = Icons.Rounded.Folder,
@@ -194,7 +193,7 @@ internal fun HealthSafetyContent(
                             tile = PPInk.SlateTint,
                             title = doc.title,
                             meta = (doc.trade ?: stringResource(R.string.hs_general)) + " · " + categoryText(doc.category),
-                            uploaded = doc.uploadedAtMs?.let { stringResource(R.string.hs_uploaded, SiteText.momentDay(it, timeZone)) },
+                            uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
                             badge = null,
                             url = doc.url,
                             onOpenFile = onOpenFile,
@@ -221,7 +220,7 @@ private fun Empty(title: String, message: String, tag: String) {
 }
 
 @Composable
-private fun IssueCard(issue: HsIssueView, timeZone: String) {
+private fun IssueCard(issue: HsIssueView) {
     val (label, colour, tint) = when (issue.status) {
         "complete" -> Triple(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg)
         "scheduled" -> Triple(stringResource(R.string.hs_status_scheduled), HS.Violet, HS.VioletBg)
@@ -235,8 +234,8 @@ private fun IssueCard(issue: HsIssueView, timeZone: String) {
                 Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
                 val meta = listOfNotNull(issue.reference?.takeIf { it.isNotEmpty() }, issue.trade?.takeIf { it.isNotEmpty() }).joinToString(" · ")
                 if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
-                val week = issue.weekDayKey?.let { stringResource(R.string.hs_week, SiteText.day(it)) }
-                    ?: issue.sentAtMs?.let { stringResource(R.string.hs_sent, SiteText.momentDay(it, timeZone)) }
+                val week = issue.weekText?.let { stringResource(R.string.hs_week, it) }
+                    ?: issue.sentText?.let { stringResource(R.string.hs_sent, it) }
                 week?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
             }
             Spacer(Modifier.width(6.dp))

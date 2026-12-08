@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -144,7 +144,8 @@ fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, share
 @Composable
 internal fun VariationsListContent(state: PageState<VariationsPage>, filter: String, onFilter: (String) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val page = (state as? PageState.Ready)?.value
-    val count = { status: String -> page?.variations?.count { it.status == status } ?: 0 }
+    // "Open" is the rulebook's `openVariationCount`; the other segments group each variation's own (rulebook) status.
+    val count = { status: String -> if (status == "open") page?.openCount ?: 0 else page?.variations?.count { it.status == status } ?: 0 }
     PPPage(
         title = stringResource(R.string.variations_title),
         tag = "variations",
@@ -193,7 +194,7 @@ internal fun VariationsListContent(state: PageState<VariationsPage>, filter: Str
             if (shown.isEmpty()) {
                 item { EmptyCard(stringResource(R.string.variations_empty), "variations.empty") }
             } else {
-                items(shown, key = { it.id }) { variation -> VariationCard(variation) { onOpen(variation.id) } }
+                itemsIndexed(shown, key = { index, variation -> "$index-${variation.id}" }) { _, variation -> VariationCard(variation) { onOpen(variation.id) } }
             }
         }
     }
