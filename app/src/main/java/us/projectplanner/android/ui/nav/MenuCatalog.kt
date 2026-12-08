@@ -60,6 +60,16 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** A job's Tasks page: args `id` and `kind`. */
+    const val JOB_TASKS = "jobTasks"
+    /** A job's Site Location page: args `id` and `kind`. */
+    const val JOB_LOCATION = "jobLocation"
+    /** A job's Manage section not built on Android yet: args `id`, `kind` and `section` (a `JobTile` name). */
+    const val JOB_SECTION = "jobSection"
+    /** A task's page: arg `id`. */
+    const val TASK = "task"
+    /** One deadline of a job: args `id`, `kind` and `deadline`. */
+    const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
     /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */
