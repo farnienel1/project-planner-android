@@ -40,6 +40,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.MenuCatalog
+import us.projectplanner.android.ui.nav.MenuTarget
+import us.projectplanner.android.ui.nav.Page
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 
 /**
  * The main tabs, in the iPhone's order (iOS `ContentView.swift` `defaultPrimaryTabItems` / `defaultSecondaryTabItems`).
@@ -68,11 +81,10 @@ val MoreTabs = listOf(MainTab.AnnualLeave, MainTab.Settings)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainTabs(content: @Composable (MainTab) -> Unit) {
-    var selected by rememberSaveable { mutableStateOf(MainTab.Home) }
+fun MainTabs(selected: MainTab, onSelect: (MainTab) -> Unit, content: @Composable (MainTab) -> Unit) {
     var moreOpen by rememberSaveable { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
-    BackHandler(enabled = selected != MainTab.Home) { selected = MainTab.Home }
+    BackHandler(enabled = selected != MainTab.Home) { onSelect(MainTab.Home) }
 
     Scaffold(
         bottomBar = {
@@ -80,7 +92,7 @@ fun MainTabs(content: @Composable (MainTab) -> Unit) {
                 PrimaryTabs.forEach { tab ->
                     NavigationBarItem(
                         selected = selected == tab,
-                        onClick = { selected = tab },
+                        onClick = { onSelect(tab) },
                         icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                         label = { Text(stringResource(tab.label)) },
                         modifier = Modifier.testTag(tab.tag),
@@ -109,19 +121,35 @@ fun MainTabs(content: @Composable (MainTab) -> Unit) {
     }
 
     if (moreOpen) {
-        ModalBottomSheet(onDismissRequest = { moreOpen = false }) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-                MoreTabs.forEach { tab ->
-                    ListItem(
-                        headlineContent = { Text(stringResource(tab.label)) },
-                        leadingContent = { Icon(painterResource(tab.icon), contentDescription = null) },
-                        modifier = Modifier
-                            .testTag("more.${tab.tag}")
-                            .clickable(role = Role.Button) {
-                                selected = tab
-                                moreOpen = false
-                            },
-                    )
+        val nav = LocalNavigator.current
+        ModalBottomSheet(onDismissRequest = { moreOpen = false }, containerColor = PPInk.Page) {
+            // iOS `MainMenuMoreSheet`: the catalogue's sections as grouped cards.
+            LazyColumn(Modifier.navigationBarsPadding().padding(bottom = 16.dp).testTag("more.sheet")) {
+                item {
+                    Text(stringResource(R.string.menu_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                }
+                MenuCatalog.sections.forEach { section ->
+                    item { GroupTitle(stringResource(section.title)) }
+                    item {
+                        PPCard {
+                            section.entries.forEachIndexed { index, entry ->
+                                if (index > 0) RowDivider()
+                                MenuRow(
+                                    title = stringResource(entry.title),
+                                    icon = entry.icon,
+                                    tag = entry.tag,
+                                    subtitle = entry.subtitle?.let { stringResource(it) },
+                                    onClick = {
+                                        moreOpen = false
+                                        when (val target = entry.target) {
+                                            is MenuTarget.Open -> nav.open(Page(target.route))
+                                            is MenuTarget.Tab -> MainTab.entries.firstOrNull { it.name == target.name }?.let(onSelect)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

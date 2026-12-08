@@ -1,0 +1,297 @@
+package us.projectplanner.android.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.R
+import us.projectplanner.android.ui.theme.PPColor
+
+/**
+ * The shared page parts, after iOS `PPDesign` (`PPTheme`, `PPMenuComponents`, `ppContentSheet`, grouped cards).
+ * Drawing only: no rule is decided here. Every new page uses these so the app looks like one app.
+ */
+object PPInk {
+    val Ink = Color(0xFF0E1726)
+    val Ink2 = Color(0xFF46556B)
+    val Ink3 = Color(0xFF7A879B)
+    val Line = Color(0xFFE2E8F2)
+    val Page = Color(0xFFF2F4F8)
+    val Card = Color.White
+    val Green = Color(0xFF0EA97C)
+    val GreenTint = Color(0xFFE1F7EF)
+    val Amber = Color(0xFFC98400)
+    val AmberTint = Color(0xFFFCF3DA)
+    val Red = Color(0xFFD93A3F)
+    val RedTint = Color(0xFFFDE8E8)
+    val Blue = Color(0xFF2563C9)
+    val BlueTint = Color(0xFFE6EFFC)
+    val Slate = Color(0xFF64748B)
+    val SlateTint = Color(0xFFEDF1F6)
+    val Violet = Color(0xFF7C4DDB)
+    val VioletTint = Color(0xFFEFE8FC)
+}
+
+/** The three states every live page has before its data: waiting, no rules, or ready. */
+sealed interface PageState<out T> {
+    data object Loading : PageState<Nothing>
+    data object RulesUnavailable : PageState<Nothing>
+    data class Ready<T>(val value: T, val offline: Boolean = false) : PageState<T>
+}
+
+/**
+ * A pushed page: the navy header (back chevron, title, optional subtitle and header content) over a scrolling body.
+ * [tag] prefixes the test tags (`$tag.page`, `$tag.back`, `$tag.title`), as the iOS accessibility identifiers.
+ */
+@Composable
+fun PPPage(
+    title: String,
+    tag: String,
+    onBack: (() -> Unit)?,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    header: @Composable ColumnScope.() -> Unit = {},
+    body: LazyListScope.() -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
+        item {
+            Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                    if (onBack != null) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    actions()
+                }
+                Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
+                header()
+            }
+        }
+        body()
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+/** Draws [state]: a spinner, "Couldn't load the rules — try again", or [ready] (with "Last updated" when offline). */
+fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, ready: LazyListScope.(T) -> Unit) {
+    when (state) {
+        PageState.Loading -> item { LoadingRow(tag) }
+        PageState.RulesUnavailable -> item {
+            Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("$tag.rulesUnavailable"))
+        }
+        is PageState.Ready -> {
+            if (state.offline) item {
+                Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
+            }
+            ready(state.value)
+        }
+    }
+}
+
+@Composable
+fun LoadingRow(tag: String) {
+    Row(Modifier.padding(24.dp).testTag("$tag.loading"), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(stringResource(R.string.loading), color = PPInk.Ink3)
+    }
+}
+
+/** A rounded section title ("Upcoming leave", "Your team"). */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = null) {
+    Column(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
+        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+    }
+}
+
+/** A small caps group title ("NAVIGATE", "PERSONAL"). */
+@Composable
+fun GroupTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink3, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
+}
+
+/** A white rounded card on the page (iOS grouped card, radius 16). */
+@Composable
+fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(radius)
+    Column(
+        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        content = content,
+    )
+}
+
+/** A card with a coloured stripe down its left edge (job, leave and booking cards). */
+@Composable
+fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(stripe))
+        Column(Modifier.padding(14.dp), content = content)
+    }
+}
+
+/** A tinted rounded icon square (iOS `PPIconTile`). */
+@Composable
+fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(background), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRow`). */
+@Composable
+fun MenuRow(
+    title: String,
+    icon: ImageVector,
+    tag: String,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    detail: String? = null,
+    tint: Color = PPColor.BrandLight,
+    tile: Color = PPInk.BlueTint,
+    titleColor: Color = PPInk.Ink,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon, tint, tile)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 8.dp)) }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+    }
+}
+
+/** A thin line between rows inside a card. */
+@Composable
+fun RowDivider(start: Dp = 60.dp) {
+    Box(Modifier.padding(start = start).fillMaxWidth().height(1.dp).background(PPInk.Line))
+}
+
+/** A label and its value on one line ("Client · Acme"). */
+@Composable
+fun InfoRow(label: String, value: String?, tag: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+        Spacer(Modifier.width(12.dp))
+        Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A status capsule with a dot ("Active", "Pending approval"). */
+@Composable
+fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Modifier) {
+    Row(modifier.clip(CircleShape).background(tint).padding(horizontal = 11.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour)
+    }
+}
+
+/** An empty-state card ("Nothing is waiting for you…"). */
+@Composable
+fun EmptyCard(text: String, tag: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = PPInk.Ink3,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(18.dp).testTag(tag),
+    )
+}
+
+/** A white stat tile on the navy header (count over label), as the iPhone's hero tiles. */
+@Composable
+fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.height(IntrinsicSize.Min).clip(shape).background(Color.White)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Tab, onClick = onClick) else Modifier)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    ) {
+        Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 1)
+        }
+    }
+}
+
+/** A filter chip on the navy header (selected = white on accent). */
+@Composable
+fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.BrandLight, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = if (selected) PPInk.Ink else Color.White,
+        modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
+            .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
+    )
+}
+
+/** Initials in a navy circle, for people rows. */
+@Composable
+fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy) {
+    val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+    Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+    }
+}
