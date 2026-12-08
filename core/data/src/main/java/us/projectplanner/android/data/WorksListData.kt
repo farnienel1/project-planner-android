@@ -66,8 +66,8 @@ sealed interface WorksListState {
  * `WorksListScreenCache` through `CanonicalBusinessEngine.worksListMembership`, `visibleJobs`, `worksTabCounts`,
  * `myWorksList`. Kotlin decides nothing: which jobs, which tab, which status and the My list are the rulebook's.
  *
- * Known issue #11: the visibility context has no tasks and no deadlines yet (they come with the Tasks slice), so an
- * operative sees the jobs of their bookings only, not those of their tasks and deadlines.
+ * The visibility context holds the organisation's tasks (`organizationTasks`) and, for an operative, the jobs whose
+ * deadlines name them (`operativeDeadlineJobIds`), as iOS `WorksListContextBuilder` passes them (known issue #11).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorksListData(
@@ -80,7 +80,15 @@ class WorksListData(
     nowMs: () -> Long = System::currentTimeMillis,
     /** How long the My list waits for the server before showing the pre-fill (iOS `serverWaitSeconds`). */
     picksWaitMs: Long = 5_000,
+    /** The organisation's tasks as `parseTaskDocument` read them (a screen that already listens passes its own). */
+    taskSource: Flow<Live?> = organizationTasks(engine, listener, session),
 ) {
+    private val tasks: Flow<Live?> = taskSource.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    /** An operative's deadline jobs (`deadlineAssignedProjectIds`); none for anyone else, as iOS. */
+    private val deadlineJobs: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, org.viewer, org.jobs)
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
     /**
      * The person's saved My lists (`myWorksPicksPath`), live, only for people with a My list (`hasMyWorksList`; iOS
      * listens to nothing otherwise). `fromCache` stays false once the server has answered, even if a later read fails
@@ -127,7 +135,7 @@ class WorksListData(
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val list: Flow<WorksListState> = combine(
-        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, midnight, picksWaited),
+        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, midnight, picksWaited),
     ) { it.toList() }
         .mapLatest { build(it) }
         .distinctUntilChanged()
@@ -135,14 +143,16 @@ class WorksListData(
 
     private suspend fun build(values: List<Any?>): WorksListState {
         val viewer = values[0] as ViewerState
-        val lists = values.subList(1, 7).map { it as Live? }
-        val now = DailyOverviewInput.iso(values[7] as Long)
-        val waited = values[8] as Boolean
+        val lists = values.subList(1, 9).map { it as Live? }
+        val now = DailyOverviewInput.iso(values[9] as Long)
+        val waited = values[10] as Boolean
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return WorksListState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return WorksListState.Loading
         val rows = lists.map { it as Live.Rows }
         val (jobs, managers, operatives, bookings, managerBookings) = rows
         val picksDoc = rows[5]
+        val taskRows = rows[6]
+        val deadlineJobIds = rows[7].items.mapNotNull { it["id"] }
         val who = viewer.viewer.viewer
         val zone = session.timeZone
 
@@ -151,9 +161,8 @@ class WorksListData(
             "operatives" to JsonArray(operatives.items),
             "bookings" to JsonArray(bookings.items),
             "managerSiteBookings" to JsonArray(managerBookings.items),
-            // Known issue #11: tasks and deadlines arrive with the Tasks slice.
-            "tasks" to JsonArray(emptyList()),
-            "deadlineJobIds" to JsonArray(emptyList()),
+            "tasks" to JsonArray(taskRows.items),
+            "deadlineJobIds" to JsonArray(deadlineJobIds),
         ))
         val members = engine.worksListMembership(jobs.items, kind) ?: return WorksListState.RulesUnavailable
         val visible = engine.visibleJobs(members, who, context) ?: return WorksListState.RulesUnavailable

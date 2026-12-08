@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A job's page, its Tasks and Deadlines, the Tasks hub and a task's page (iPhone wording). -->
+<resources>
+    <!-- Job page (ProjectDetailView) -->
+    <string name="job_title_project">Project</string>
+    <string name="job_title_small_work">Small work</string>
+    <string name="job_loading">Loading the job…</string>
+    <string name="job_unavailable">Project unavailable</string>
+    <string name="job_unavailable_body">Pull to refresh and try again.</string>
+    <string name="job_open_task">Open task</string>
+    <string name="job_open_tasks">Open tasks</string>
+    <string name="job_manage">Manage</string>
+    <string name="job_details">Details</string>
+    <string name="job_client">Client</string>
+    <string name="job_manager">Manager</string>
+    <string name="job_timeline">Timeline</string>
+    <string name="job_description">Description</string>
+    <string name="job_no_description">No description added</string>
+    <string name="job_location">Location</string>
+    <string name="job_location_hint">Address, map and directions</string>
+    <string name="job_site_location">Site Location</string>
+    <string name="job_site_location_unavailable">Site Location not available</string>
+    <string name="job_tile_scheduling">Scheduling</string>
+    <string name="job_tile_view">View</string>
+    <string name="job_tile_tasks">My Tasks</string>
+    <string name="job_tile_tasks_operative">Tasks</string>
+    <string name="job_tile_materials">Materials</string>
+    <string name="job_tile_health_safety">H&amp;S</string>
+    <string name="job_tile_deadlines">Deadlines</string>
+    <string name="job_tile_site_audit">Site Audit</string>
+    <string name="job_tile_variations">Variations</string>
+
+    <!-- Tasks inside a job (ProjectDetailView.tasksContent) -->
+    <string name="job_tasks_title">Tasks</string>
+    <string name="job_tasks_assigned_to_me">Assigned to me</string>
+    <string name="job_tasks_pill_count">%1$s · %2$d</string>
+    <string name="job_tasks_empty_active">No active tasks</string>
+    <string name="job_tasks_empty_active_body">Create your first task to get started. Break it into checklist items, assign it to your team, and set a deadline.</string>
+    <string name="job_tasks_empty_completed">No completed tasks</string>
+    <string name="job_tasks_empty_completed_body">Completed tasks for this project will appear here.</string>
+    <string name="job_tasks_empty_mine">Nothing assigned to you</string>
+    <string name="job_tasks_empty_mine_body">When someone assigns you on a task, it will show here.</string>
+    <string name="job_tasks_empty_overdue">No overdue tasks</string>
+    <string name="job_tasks_empty_overdue_body">Overdue tasks still appear under Active. This filter shows only tasks past their due date.</string>
+    <string name="task_created_by">Created by %1$s</string>
+
+    <!-- Tasks hub (TasksDetailView) -->
+    <string name="tasks_title">Tasks</string>
+    <string name="tasks_loading">Loading tasks…</string>
+    <string name="tasks_empty_completed">No completed tasks</string>
+    <string name="tasks_empty_overdue">No overdue tasks</string>
+    <string name="tasks_empty_active_mine">Nothing assigned to you</string>
+    <string name="tasks_empty_active_everyone">No active tasks</string>
+    <string name="tasks_empty_active_everyone_body">Active tasks from every project and small work appear here.</string>
+    <string name="tasks_empty_active_mine_body">When someone assigns you on a task, it will show here.</string>
+    <string name="tasks_empty_completed_everyone_body">Completed tasks from every project and small work appear here.</string>
+    <string name="tasks_empty_completed_mine_body">Completed tasks assigned to you will appear here.</string>
+    <string name="tasks_empty_overdue_body">Overdue tasks also stay under Active. This tab shows only tasks past their due date.</string>
+    <string name="tasks_checklist_count">%1$d of %2$d items</string>
+    <string name="tasks_no_checklist">No checklist</string>
+
+    <!-- Task page (CompletedTaskDetailView) -->
+    <string name="task_title">Task</string>
+    <string name="task_not_found">This task is no longer available.</string>
+    <string name="task_details_caps">DETAILS</string>
+    <string name="task_created_by_label">Created by</string>
+    <string name="task_due">Due</string>
+    <string name="task_assigned_to">Assigned to</string>
+    <string name="task_nobody_assigned">Nobody assigned</string>
+    <string name="task_checklist_caps">CHECKLIST</string>
+    <string name="task_checklist_done">%1$d of %2$d done</string>
+    <string name="task_attachments_caps">ATTACHMENTS · %1$d files</string>
+    <string name="task_completion_caps">COMPLETION</string>
+    <string name="task_completed_by">Completed by</string>
+    <string name="task_completion_notes">Notes</string>
+    <string name="task_photo">Photo %1$d</string>
+    <string name="task_file">File</string>
+
+    <!-- Deadlines (DLScreens) -->
+    <string name="deadlines_title">Deadlines</string>
+    <string name="deadlines_loading">Loading deadlines…</string>
+    <string name="deadlines_pick_job">Open a project or small work to see its deadlines.</string>
+    <string name="deadlines_empty_all">No deadlines yet</string>
+    <string name="deadlines_empty_all_body_project">Add the key dates for this project — first fix, sign-offs, handovers — and they will show here in order of urgency.</string>
+    <string name="deadlines_empty_all_body_small_work">Add the key dates for this small work — first fix, sign-offs, handovers — and they will show here in order of urgency.</string>
+    <string name="deadlines_empty_overdue">Nothing overdue</string>
+    <string name="deadlines_empty_behind">Everything on pace</string>
+    <string name="deadlines_empty_week">Nothing due this week</string>
+    <string name="deadlines_empty_completed">Nothing completed yet</string>
+    <string name="deadlines_empty_other_body">Nothing matches this filter right now. Switch back to All to see the full programme.</string>
+    <string name="deadline_title">Deadline</string>
+    <string name="deadline_progress_caps">PROGRESS</string>
+    <string name="deadline_pace">%1$s: %2$s by today.</string>
+    <string name="deadline_progress">%1$d%%</string>
+    <string name="deadline_due">Due</string>
+    <string name="deadline_starts">Starts</string>
+    <string name="deadline_location">Location</string>
+    <string name="deadline_trade">Trade</string>
+    <string name="deadline_responsible">Responsible</string>
+    <string name="deadline_reminder">Reminder</string>
+    <string name="deadline_reminder_days">%1$d days before, and on the day</string>
+    <string name="deadline_not_set">Not set</string>
+    <string name="deadline_unassigned">Unassigned</string>
+    <string name="deadline_none">None</string>
+    <string name="deadline_scope">Scope</string>
+    <string name="deadline_critical">On the critical path</string>
+    <string name="deadline_not_found">This deadline is no longer available.</string>
+</resources>

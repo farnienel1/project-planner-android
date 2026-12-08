@@ -1,0 +1,88 @@
+package us.projectplanner.android.ui.job
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.JobTile
+
+@RunWith(AndroidJUnit4::class)
+class JobDetailContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun ready(operativeMode: Boolean = false, location: String? = "1 High Street", description: String? = "Fit-out") = JobUi.Ready(
+        smallWorks = false, jobNumber = "P-104", siteName = "High Street", client = if (operativeMode) null else "Acme", status = "active",
+        typeLabel = "CAT A", openTasks = 2, operativeMode = operativeMode,
+        tiles = listOf(
+            JobTileUi(JobTile.Scheduling, 1, danger = true),
+            JobTileUi(JobTile.Tasks, 2, danger = false),
+            JobTileUi(JobTile.Deadlines, null, danger = false),
+        ),
+        managers = "Mo Manager", timeline = "01 Dec 26 – 20 Dec 26", description = description, location = location, offline = false,
+    )
+
+    private val opened = mutableListOf<JobTile>()
+    private var locations = 0
+
+    private fun show(ui: JobUi) = rule.setContent { JobDetailContent(ui, onBack = {}, onOpenTile = { opened += it }, onOpenLocation = { locations++ }) }
+
+    @Test fun theHeroAndTiles() {
+        show(ready())
+        rule.onNodeWithTag("job.title").assertTextEquals("P-104")
+        rule.onNodeWithText("High Street").assertIsDisplayed()
+        rule.onNodeWithTag("job.hero.client").assertTextEquals("Acme")
+        rule.onNodeWithTag("job.hero.type").assertTextEquals("CAT A")
+        rule.onNodeWithText("Open tasks").assertIsDisplayed()
+        rule.onNodeWithTag("job.tile.Scheduling.badge").assertTextEquals("1")
+        rule.onNodeWithTag("job.tile.Tasks.badge").assertTextEquals("2")
+        rule.onNodeWithText("My Tasks").assertIsDisplayed()
+        rule.onNodeWithTag("job.tile.Deadlines").performClick()
+        assertEquals(listOf(JobTile.Deadlines), opened)
+    }
+
+    @Test fun theDetailsAndLocation() {
+        show(ready())
+        rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.location"))
+        rule.onNodeWithText("Mo Manager").assertIsDisplayed()
+        rule.onNodeWithText("01 Dec 26 – 20 Dec 26").assertIsDisplayed()
+        rule.onNodeWithText("1 High Street").assertIsDisplayed()
+        rule.onNodeWithTag("job.location").performClick()
+        assertEquals(1, locations)
+    }
+
+    @Test fun anOperativeSeesNoClientAndTheirTasksTile() {
+        show(ready(operativeMode = true, description = null, location = null))
+        rule.onNodeWithText("Tasks").assertIsDisplayed()
+        rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.location"))
+        rule.onNodeWithText("No description added").assertIsDisplayed()
+        rule.onNodeWithText("Address, map and directions").assertIsDisplayed()
+    }
+
+    @Test fun noRulesSaysSo() {
+        show(JobUi.RulesUnavailable)
+        rule.onNodeWithTag("job.rulesUnavailable").assertIsDisplayed()
+    }
+
+    @Test fun theLocationPage() {
+        rule.setContent { JobLocationContent(ready(location = null), onBack = {}) }
+        rule.onNodeWithTag("jobLocation.address").assertTextEquals("Site Location not available")
+    }
+
+    @Test fun thePinWhenThereIsNoAddress() {
+        val job = kotlinx.serialization.json.JsonObject(mapOf(
+            "latitude" to kotlinx.serialization.json.JsonPrimitive(51.5),
+            "longitude" to kotlinx.serialization.json.JsonPrimitive(-0.12345678),
+        ))
+        assertEquals("51.50000, -0.12346", JobDetailViewModel.location(job))
+    }
+}
