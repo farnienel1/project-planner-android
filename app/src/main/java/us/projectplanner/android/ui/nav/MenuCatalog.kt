@@ -72,6 +72,19 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** Settings pages (iOS `SettingsView` rows). */
+    const val MY_PROFILE = "myProfile"
+    const val APPEARANCE = "appearance"
+    const val MY_NOTIFICATIONS = "myNotifications"
+    const val PRIVACY_TERMS = "privacyTerms"
+    const val SWITCH_ORGANISATION = "switchOrganisation"
+    const val SIGN_IN_PASSWORD = "signInPassword"
+    const val DELETE_MY_ACCOUNT = "deleteMyAccount"
+    const val DATA_HEALTH = "dataHealth"
+    /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
+    const val HELP_TOPIC = "helpTopic"
+    /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
+    const val ORGANISATION_SETTINGS_PAGE = "organisationSettingsPage"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */

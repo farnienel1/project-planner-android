@@ -1,0 +1,316 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.activePaymentRunSummary
+import us.projectplanner.android.rulebook.bankHolidayCountryTitle
+import us.projectplanner.android.rulebook.bankHolidayRegionLabel
+import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
+import us.projectplanner.android.rulebook.currencyOption
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.displayOrganizationName
+import us.projectplanner.android.rulebook.enabledScheduleLocations
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.formatMaterialCutOffClock
+import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.lineManagerReminderSummary
+import us.projectplanner.android.rulebook.monthDayOrdinal
+import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.parseCompanyDetails
+import us.projectplanner.android.rulebook.parseInvoicing
+import us.projectplanner.android.rulebook.parseWarningDetection
+import us.projectplanner.android.rulebook.payePaydayHelp
+import us.projectplanner.android.rulebook.payePayrunLabel
+import us.projectplanner.android.rulebook.payePayrunPeriod
+import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
+import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.safeExternalUrl
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.weekdayDayRateNote
+import us.projectplanner.android.rulebook.weekdayPaidDayPreview
+import us.projectplanner.android.rulebook.weekdayPaidHours
+import us.projectplanner.android.rulebook.weekendDayPreview
+
+/** Company details (`parseCompanyDetails`). */
+data class CompanyDetailsView(
+    val name: String,
+    val abbreviation: String?,
+    val countryTitle: String,
+    /** `bankHolidayRegionLabel(bankHolidayRegionId)`, null when none is stored. */
+    val regionLabel: String?,
+    val addressLines: List<String>,
+)
+
+/** Currency (`resolveOrganizationCurrency`, `currencyOption`, `formatMoney(1250)` as iOS's example). */
+data class CurrencyView(val code: String, val title: String, val symbol: String, val example: String)
+
+/** Working hours & overtime: today's policy (`payrollTimePolicyTimeline(...).current`) and the rulebook's previews. */
+data class WorkingHoursView(
+    val dayStart: String,
+    val dayEnd: String,
+    /** `weekdayPaidHours`. */
+    val paidHours: Double,
+    /** `weekdayPaidDayPreview(policy).line`. */
+    val paidDayLine: String,
+    /** `weekdayDayRateNote`. */
+    val dayRateNote: String,
+    val breakMinutes: Int,
+    val breakPaid: Boolean,
+    val weekdayMultiplier: Double,
+    /** `weekendDayPreview(policy, "saturday" | "sunday").summary`. */
+    val saturday: String,
+    val sunday: String,
+    /** A change is scheduled (`payrollTimePolicyTimeline.scheduled`); its editing is a write and comes later. */
+    val scheduledFrom: String?,
+)
+
+/** Annual leave defaults (`parseAnnualLeaveDefaults`). */
+data class LeaveDefaultsView(
+    val daysPerYear: Double,
+    val startMonth: Int,
+    val endMonth: Int,
+    val carriesOver: Boolean,
+    val maxCarryOverDays: Double?,
+    val regionLabel: String?,
+)
+
+/** Warnings (`parseWarningDetection`). */
+data class WarningsView(
+    /** `parseWarningDetection(...).clashLookaheadMode`: `numberOfDays`, `endOfInvoicingPeriod` or `endOfWorkingWeek`. */
+    val mode: String,
+    val days: Int,
+    val detectClashes: Boolean,
+    val includeWeekends: Boolean,
+    val saturday: WeekendCoverView,
+    val sunday: WeekendCoverView,
+    val excludedCount: Int,
+    /** `activePaymentRunSummary(...).label` for the invoicing mode, null when not configured. */
+    val paymentRun: String?,
+)
+
+data class WeekendCoverView(val enabled: Boolean, val start: String?, val end: String?)
+
+/** Material cut-off (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`). */
+data class CutOffView(val on: Boolean, val time: String, val saturday: Boolean, val sunday: Boolean)
+
+/** Payment runs & timesheets (`parseInvoicing`, `activePaymentRunSummary`, `payePayrunPeriod`). */
+data class PayRunsView(
+    /** `activePaymentRunSummary(...).label`, null when not configured. */
+    val current: String?,
+    /** `date_ranges` or `recurring_timeframe`. */
+    val runMode: String,
+    /** "1st – 15th" per range (`monthDayOrdinal`). */
+    val ranges: List<String>,
+    /** The ranges' start and end days as parsed ("1-15" on the hub, as iOS). */
+    val rangeDays: List<Pair<Int, Int>>,
+    /** Recurring run start and end days ("Monday"), from `capitalizeTimesheetWeekday`. */
+    val recurringStart: String,
+    val recurringEnd: String,
+    /** `specific_dates` or `recurring_weekday`. */
+    val payDateMode: String,
+    /** "20th" per payment date. */
+    val paymentDates: List<String>,
+    val recurringPayDay: String,
+    /** `lineManagerReminderSummary`. */
+    val lineManagerReminder: String,
+    val noteToUsers: String,
+    /** `payePayrunLabel(payePayrunPeriod(org, today))`, null when no PAYE payday is set. */
+    val paye: String?,
+    /** `PAYE_PAYDAY_HELP`. */
+    val payeHelp: String,
+)
+
+/** The organisation settings hub and its read-only pages (iOS `OrganisationSettingsHubView` and the pages it opens). */
+data class OrganisationSettings(
+    /** `displayOrganizationName(parseCompanyDetails.name)`. */
+    val name: String,
+    val countryTitle: String,
+    /** `safeExternalUrl(companyLogoURL)`. */
+    val logoUrl: String?,
+    val company: CompanyDetailsView,
+    val currency: CurrencyView,
+    val hours: WorkingHoursView,
+    val leave: LeaveDefaultsView,
+    /** `enabledScheduleLocations(settings.myScheduleOptions)` titles. */
+    val scheduleLocations: List<String>,
+    val warnings: WarningsView,
+    val cutOff: CutOffView,
+    val payRuns: PayRunsView,
+)
+
+/**
+ * The organisation document through the rulebook's parsers, read only (A70–A76). The document goes in as stored;
+ * every value shown is a parser's or formatter's answer. iOS reads the same fields in `FirebaseBackend` (organisation
+ * decode) and `Rulebook+OrganisationSettings.swift`.
+ *
+ * Left out because iOS works them out in Swift (proposal P23): the role counts on the hub, the owner line, the "Since"
+ * pill, the working-hours clamping (`sanitizePolicy`).
+ *
+ * Warnings: only the top-level `warningDetection` map goes to `parseWarningDetection`. Web and iOS first merge it with
+ * `settings.warningDetection` through `resolveWarningDetectionRaw(topLevel, nested)` (it fills
+ * `excludedUserIdsFromUnbookedWarnings` from the nested map when the top level has none, and uses the nested map when
+ * there is no top-level one). That function is not exported in `canonical-manifest.json`, so Android cannot call it,
+ * and copying it into Kotlin would be a second rule: an organisation that stores its warning settings only under
+ * `settings.warningDetection` shows the rulebook's defaults here until web exports it (proposal for the owner).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OrganisationSettingsData(
+    private val engine: RulebookEngine,
+    organizationDocument: Flow<Live>,
+    private val session: Session,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    val state: Flow<AccountLoad<OrganisationSettings>> = combine(
+        organizationDocument,
+        organizationMidnights(engine, session.timeZone, nowMs),
+    ) { doc, now -> doc to now }
+        .mapLatest { (doc, now) -> if (doc is Live.Rows) build(doc, now) else AccountLoad.RulesUnavailable }
+        .distinctUntilChanged()
+
+    private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
+
+    private fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+
+    private suspend fun build(doc: Live.Rows, now: Long): AccountLoad<OrganisationSettings> {
+        val unavailable = AccountLoad.RulesUnavailable
+        // No organisation document: every value here is read from it, so the page has no answer to show ("Couldn't load
+        // the rules — try again"), whether the read came from the server, the cache or a failed source. Never a spinner
+        // that never ends; a later snapshot with the document replaces this state.
+        val org = doc.items.firstOrNull() ?: return unavailable
+        val zone = session.timeZone
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+
+        val details = engine.parseCompanyDetails(org) ?: return unavailable
+        val name = engine.displayOrganizationName(details.text("name")) ?: return unavailable
+        val country = engine.bankHolidayCountryTitle(details.text("countryCode")) ?: return unavailable
+        val regionId = details.text("bankHolidayRegionId")?.trim()?.ifEmpty { null }
+        val region = regionId?.let { engine.bankHolidayRegionLabel(it) ?: return unavailable }
+        val logo = engine.safeExternalUrl(details.text("companyLogoURL")?.ifEmpty { null }) ?: return unavailable
+        val company = CompanyDetailsView(
+            name = name,
+            abbreviation = details.text("documentAbbreviation")?.trim()?.ifEmpty { null },
+            countryTitle = country,
+            regionLabel = region,
+            addressLines = listOf("officeAddressLine1", "officeAddressLine2", "officeCity", "officeCounty", "officePostcode")
+                .mapNotNull { details.text(it)?.trim()?.ifEmpty { null } },
+        )
+
+        val code = engine.resolveOrganizationCurrency(org) ?: return unavailable
+        val option = engine.currencyOption(code) ?: return unavailable
+        val currency = CurrencyView(
+            code = option.text("code") ?: code,
+            title = option.text("title").orEmpty(),
+            symbol = option.text("symbol").orEmpty(),
+            example = engine.formatMoney(1250.0, code) ?: return unavailable,
+        )
+
+        val timeline = engine.payrollTimePolicyTimeline(org, today, zone) ?: return unavailable
+        val policy = timeline.obj("current") ?: return unavailable
+        val preview = engine.weekdayPaidDayPreview(policy) ?: return unavailable
+        val hours = WorkingHoursView(
+            dayStart = policy.text("standardDayStart").orEmpty(),
+            dayEnd = policy.text("standardDayEnd").orEmpty(),
+            paidHours = engine.weekdayPaidHours(policy) ?: return unavailable,
+            paidDayLine = preview.text("line").orEmpty(),
+            dayRateNote = engine.weekdayDayRateNote(policy) ?: return unavailable,
+            breakMinutes = policy.number("unpaidBreakMinutes")?.toInt() ?: 0,
+            breakPaid = policy.flag("breakPaid") == true,
+            weekdayMultiplier = policy.number("weekdayOutsideStandardMultiplier") ?: return unavailable,
+            saturday = engine.weekendDayPreview(policy, "saturday", zone)?.text("summary") ?: return unavailable,
+            sunday = engine.weekendDayPreview(policy, "sunday", zone)?.text("summary") ?: return unavailable,
+            scheduledFrom = timeline.obj("scheduled")?.text("effectiveFrom"),
+        )
+
+        val leaveDefaults = engine.parseAnnualLeaveDefaults(org.obj("annualLeaveDefaults")) ?: return unavailable
+        val leave = LeaveDefaultsView(
+            daysPerYear = leaveDefaults.number("daysPerYear") ?: return unavailable,
+            startMonth = leaveDefaults.number("startMonth")?.toInt() ?: return unavailable,
+            endMonth = leaveDefaults.number("endMonth")?.toInt() ?: return unavailable,
+            carriesOver = leaveDefaults.flag("carriesOver") == true,
+            maxCarryOverDays = leaveDefaults.number("maxCarryOverDays"),
+            regionLabel = region,
+        )
+
+        val settings = org.obj("settings")
+        val locations = engine.enabledScheduleLocations(settings?.obj("myScheduleOptions"))?.mapNotNull { it.text("title") } ?: return unavailable
+
+        val invoicingRaw = org.obj("invoicing")
+        val summary = engine.activePaymentRunSummary(invoicingRaw, now, zone) ?: return unavailable
+        val runLabel = summary.takeUnless { it.flag("notConfigured") == true }?.text("label")
+
+        val detection = engine.parseWarningDetection(org.obj("warningDetection")) ?: return unavailable
+        val coverage = detection.obj("weekendCoverage")
+        fun cover(day: String) = coverage?.obj(day).let { WeekendCoverView(it?.flag("enabled") == true, it?.text("start"), it?.text("end")) }
+        val warnings = WarningsView(
+            mode = detection.text("clashLookaheadMode") ?: return unavailable,
+            days = detection.number("clashLookaheadDays")?.toInt() ?: return unavailable,
+            detectClashes = detection.flag("detectClashes") == true,
+            includeWeekends = detection.flag("includeWeekendsForUnbookedLabour") == true,
+            saturday = cover("saturday"),
+            sunday = cover("sunday"),
+            excludedCount = (detection["excludedUserIdsFromUnbookedWarnings"] as? JsonArray)?.size ?: 0,
+            paymentRun = runLabel,
+        )
+
+        val clock = engine.resolveMaterialCutOffClock(settings) ?: return unavailable
+        val cutOff = CutOffView(
+            on = clock.flag("materialOrderCutOff") == true,
+            time = engine.formatMaterialCutOffClock(clock) ?: return unavailable,
+            saturday = clock.flag("materialCutOffOnSaturday") == true,
+            sunday = clock.flag("materialCutOffOnSunday") == true,
+        )
+
+        val invoicing = engine.parseInvoicing(invoicingRaw) ?: return unavailable
+        suspend fun ordinal(value: JsonElement?): String? = value?.let { engine.monthDayOrdinal(it) }
+        val ranges = (invoicing["paymentRunDateRanges"] as? JsonArray)?.map { range ->
+            val r = range as? JsonObject ?: return unavailable
+            "${ordinal(r["startDay"]) ?: return unavailable} – ${ordinal(r["endDay"]) ?: return unavailable}"
+        } ?: return unavailable
+        val payDates = (invoicing["paymentDates"] as? JsonArray)?.map { ordinal(it) ?: return unavailable } ?: return unavailable
+        val payePeriod = engine.payePayrunPeriod(org, today) ?: return unavailable
+        val payRuns = PayRunsView(
+            current = runLabel,
+            runMode = invoicing.text("paymentRunMode") ?: return unavailable,
+            ranges = ranges,
+            rangeDays = (invoicing["paymentRunDateRanges"] as JsonArray).map { range ->
+                val r = range as JsonObject
+                (r.number("startDay")?.toInt() ?: 0) to (r.number("endDay")?.toInt() ?: 0)
+            },
+            recurringStart = engine.capitalizeTimesheetWeekday(invoicing.text("recurringRunStartDay").orEmpty()) ?: return unavailable,
+            recurringEnd = engine.capitalizeTimesheetWeekday(invoicing.text("recurringRunEndDay").orEmpty()) ?: return unavailable,
+            payDateMode = invoicing.text("paymentDateMode") ?: return unavailable,
+            paymentDates = payDates,
+            recurringPayDay = engine.capitalizeTimesheetWeekday(invoicing.text("recurringPaymentDay").orEmpty()) ?: return unavailable,
+            lineManagerReminder = engine.lineManagerReminderSummary(invoicing["lineManagerReminderDaysBeforePayday"]) ?: return unavailable,
+            noteToUsers = invoicing.text("noteToUsers").orEmpty(),
+            paye = payePeriod.value?.let { engine.payePayrunLabel(it) ?: return unavailable },
+            payeHelp = engine.payePaydayHelp() ?: return unavailable,
+        )
+
+        return AccountLoad.Ready(
+            OrganisationSettings(
+                name = name,
+                countryTitle = country,
+                logoUrl = logo.value,
+                company = company,
+                currency = currency,
+                hours = hours,
+                leave = leave,
+                scheduleLocations = locations,
+                warnings = warnings,
+                cutOff = cutOff,
+                payRuns = payRuns,
+            ),
+            offline = doc.failedSources > 0,
+        )
+    }
+}

@@ -1,0 +1,114 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// Organisation settings, read only (RULEBOOK §4.3 working hours, §4.4 invoicing, §4.5 PAYE payday, §5 warnings, §9 leave
+// defaults, §16 material cut-off, §24 company details). iOS: `Rulebook+OrganisationSettings.swift`,
+// `Rulebook+PayrollPolicyState.swift`, `Rulebook+Warnings.swift`, `Rulebook+PayeOvertime.swift`. The organisation
+// document goes in as stored; Kotlin reads nothing out of it by itself.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private suspend fun RulebookEngine.answer(function: String, vararg values: JsonElement): JsonElement? =
+    call(function, args(*values)).valueOrNull()
+
+/** `parseCompanyDetails(orgDocument)`: name, address, country, abbreviation, logo, region. iOS: `CanonicalBusinessEngine.parseCompanyDetails`. */
+suspend fun RulebookEngine.parseCompanyDetails(organization: JsonObject): JsonObject? =
+    answer("parseCompanyDetails", organization) as? JsonObject
+
+/** `bankHolidayCountryTitle(code)`: "United Kingdom". iOS: `CountryCapitalDirectory` / `launchCountryOptions`. */
+suspend fun RulebookEngine.bankHolidayCountryTitle(countryCode: String?): String? =
+    answer("bankHolidayCountryTitle", str(countryCode)).asText()
+
+/** `bankHolidayRegionLabel(id)`: "England & Wales". iOS: `CanonicalBusinessEngine.bankHolidayRegionLabel`. */
+suspend fun RulebookEngine.bankHolidayRegionLabel(regionId: String?): String? =
+    answer("bankHolidayRegionLabel", str(regionId)).asText()
+
+/**
+ * `payrollTimePolicyTimeline(orgDocument, todayKey, timeZone)`: `{ current, prior, scheduled… }` with a due scheduled
+ * change counted from its day. iOS: `CanonicalBusinessEngine.payrollTimePolicyTimeline` (`applyPayrollPolicyFields`).
+ */
+suspend fun RulebookEngine.payrollTimePolicyTimeline(organization: JsonObject, todayKey: String, timeZone: String): JsonObject? =
+    answer("payrollTimePolicyTimeline", organization, JsonPrimitive(todayKey), JsonPrimitive(timeZone)) as? JsonObject
+
+/** `weekdayPaidHours(policy)`. iOS: `CanonicalBusinessEngine.weekdayPaidHours`. */
+suspend fun RulebookEngine.weekdayPaidHours(policy: JsonObject): Double? =
+    (answer("weekdayPaidHours", policy) as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+
+/** `weekdayPaidDayPreview(policy)`: `{ start, end, paidHours, line }`. iOS: `CanonicalBusinessEngine.weekdayPaidDayPreview`. */
+suspend fun RulebookEngine.weekdayPaidDayPreview(policy: JsonObject): JsonObject? =
+    answer("weekdayPaidDayPreview", policy) as? JsonObject
+
+/** `weekdayDayRateNote(policy)`. iOS: `CanonicalBusinessEngine.weekdayDayRateNote`. */
+suspend fun RulebookEngine.weekdayDayRateNote(policy: JsonObject): String? =
+    answer("weekdayDayRateNote", policy).asText()
+
+/** `weekendDayPreview(policy, "saturday" | "sunday", timeZone)`: `{ summary, rows }`. iOS: `CanonicalBusinessEngine.weekendDayPreview`. */
+suspend fun RulebookEngine.weekendDayPreview(policy: JsonObject, weekday: String, timeZone: String): JsonObject? =
+    answer("weekendDayPreview", policy, JsonPrimitive(weekday), JsonPrimitive(timeZone)) as? JsonObject
+
+/** `weekendLunchBreakCopy(policy, weekday)`: `{ title, detail }`. iOS: `CanonicalBusinessEngine.weekendLunchBreakCopy`. */
+suspend fun RulebookEngine.weekendLunchBreakCopy(policy: JsonObject, weekday: String): JsonObject? =
+    answer("weekendLunchBreakCopy", policy, JsonPrimitive(weekday)) as? JsonObject
+
+/** `parseWarningDetection(raw)`. iOS: `OrgWarningDetectionSettings(firestoreRaw:)` through `parseWarningDetection`. */
+suspend fun RulebookEngine.parseWarningDetection(raw: JsonObject?): JsonObject? =
+    answer("parseWarningDetection", raw ?: JsonNull) as? JsonObject
+
+/** `resolveMaterialCutOffClock({ organizationSettings })`. iOS: `OrgMaterialCutOff.resolve`. */
+suspend fun RulebookEngine.resolveMaterialCutOffClock(organizationSettings: JsonObject?): JsonObject? =
+    answer("resolveMaterialCutOffClock", JsonObject(mapOf("organizationSettings" to (organizationSettings ?: JsonNull)))) as? JsonObject
+
+/** `formatMaterialCutOffClock(clock)`: "14:30". iOS: `CanonicalBusinessEngine.formatMaterialCutOffClock`. */
+suspend fun RulebookEngine.formatMaterialCutOffClock(clock: JsonObject): String? =
+    answer("formatMaterialCutOffClock", clock).asText()
+
+/** `parseInvoicing(raw)`. iOS: `organizationInvoicingFromFirestore`. */
+suspend fun RulebookEngine.parseInvoicing(raw: JsonObject?): JsonObject? =
+    answer("parseInvoicing", raw ?: JsonNull) as? JsonObject
+
+/** `activePaymentRunSummary(invoicing, nowMs, timeZone)`: `{ notConfigured, start, end, payDate, label }`. iOS: same name. */
+suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowMs: Long, timeZone: String): JsonObject? =
+    answer("activePaymentRunSummary", invoicing ?: JsonNull, JsonPrimitive(nowMs), JsonPrimitive(timeZone)) as? JsonObject
+
+/** `monthDayOrdinal(day)`: "15th". iOS: `CanonicalBusinessEngine.monthDayOrdinal`. */
+suspend fun RulebookEngine.monthDayOrdinal(day: JsonElement): String? =
+    answer("monthDayOrdinal", day).asText()
+
+/** `capitalizeTimesheetWeekday(day)`: "Monday". iOS: `CanonicalBusinessEngine.capitalizeTimesheetWeekday`. */
+suspend fun RulebookEngine.capitalizeTimesheetWeekday(day: String): String? =
+    answer("capitalizeTimesheetWeekday", JsonPrimitive(day)).asText()
+
+/** `lineManagerReminderSummary(days)`. iOS: `CanonicalBusinessEngine.lineManagerReminderSummary`. */
+suspend fun RulebookEngine.lineManagerReminderSummary(days: JsonElement?): String? =
+    answer("lineManagerReminderSummary", days ?: JsonNull).asText()
+
+/** `payePayrunPeriod(orgDocument, dayKey)`: today's PAYE payrun `{ start, end, payDate }`, or null when no payday is set. */
+suspend fun RulebookEngine.payePayrunPeriod(organization: JsonObject, dayKey: String): Answered<JsonObject>? =
+    when (val v = answer("payePayrunPeriod", organization, JsonPrimitive(dayKey))) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (v as? JsonObject)?.let { Answered(it) }
+    }
+
+/** `payePayrunLabel(payrun)`: "PAYE payrun: 29 Nov – 28 Dec · paid 28 Dec". iOS: `CanonicalBusinessEngine.payePayrunLabel`. */
+suspend fun RulebookEngine.payePayrunLabel(payrun: JsonObject): String? =
+    answer("payePayrunLabel", payrun).asText()
+
+/** `PAYE_PAYDAY_HELP`. */
+suspend fun RulebookEngine.payePaydayHelp(): String? =
+    constant("PAYE_PAYDAY_HELP").valueOrNull().asText()
+
+/** `enabledScheduleLocations(options)`: `[{ id, title, locationType }]`. iOS: `CanonicalBusinessEngine.enabledScheduleLocations`. */
+suspend fun RulebookEngine.enabledScheduleLocations(options: JsonObject?): List<JsonObject>? =
+    answer("enabledScheduleLocations", options ?: JsonNull).objects()
