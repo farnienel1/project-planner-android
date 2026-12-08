@@ -190,7 +190,7 @@ class TasksDataTest {
     @Test fun anOperativeGetsNoDeadlineListYet() = runTest(timeout = 120.seconds) {
         val w = world("op-uid", "operative")
         val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
-        assertEquals(DeadlinesState.RulesUnavailable, state)
+        assertEquals(DeadlinesState.NotForOperativesYet, state)
     }
 
     /** Known issue #11: an operative's list holds the jobs of their bookings, tasks and deadlines (`visibleJobs`). */
