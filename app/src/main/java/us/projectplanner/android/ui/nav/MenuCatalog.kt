@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.ui.graphics.vector.ImageVector
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.tabs.MainTab
 
 /** The page names. Each feature's page is drawn by [PageRegistry]. */
 object Routes {
@@ -93,11 +94,11 @@ object MenuCatalog {
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
             MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients"),
-            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab("Projects"), "menu.projects"),
-            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab("SmallWorks"), "menu.smallWorks"),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects"),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks"),
             MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives"),
             MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers"),
-            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab("AnnualLeave"), "menu.annualLeave"),
+            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave"),
             MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview"),
             MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule"),
             MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings"),
@@ -123,7 +124,7 @@ object MenuCatalog {
         MenuSection(R.string.menu_section_app, listOf(
             MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications"),
             MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings"),
-            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab("Settings"), "menu.settings"),
+            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings"),
             MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help"),
         )),
     )

@@ -22,8 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +38,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.displayName
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.ui.overview.DailyOverviewScreen
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.overview.GlanceCard
 import us.projectplanner.android.ui.overview.OverviewUi
@@ -55,11 +54,8 @@ import us.projectplanner.android.ui.theme.PPColor
 @Composable
 fun HomeScreen(session: Session, shared: SessionDataViewModel, overview: DailyOverviewViewModel) {
     LaunchedEffect(session) { overview.open(session, shared) }
-    var showOverview by rememberSaveable { mutableStateOf(false) }
-    if (showOverview) {
-        DailyOverviewScreen(overview, onClose = { showOverview = false })
-        return
-    }
+    // One Daily Overview page for the whole app (also opened from More): Home's card resets it to today, then opens it.
+    val nav = LocalNavigator.current
     val canOpen by overview.canOpen.collectAsStateWithLifecycle()
     val today by overview.today.collectAsStateWithLifecycle()
     Column(
@@ -95,7 +91,7 @@ fun HomeScreen(session: Session, shared: SessionDataViewModel, overview: DailyOv
                 modifier = Modifier.testTag("home.organisation"),
             )
             if (canOpen == true) {
-                TodayCard(today, onOpen = { overview.goToToday(); showOverview = true }, modifier = Modifier.padding(top = 18.dp))
+                TodayCard(today, onOpen = { overview.goToToday(); nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
             }
         }
         Column(Modifier.padding(16.dp)) {
