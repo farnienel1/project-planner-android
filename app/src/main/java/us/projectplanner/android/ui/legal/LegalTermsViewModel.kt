@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.text
 import javax.inject.Inject
 
 data class LegalTermsUi(
@@ -51,7 +52,8 @@ class LegalTermsViewModel @Inject constructor(
         viewModelScope.launch {
             val result = writer.accept(
                 userId = session.uid,
-                email = session.email,
+                // As web and iOS: the email stored on users/{uid}, else the sign-in email.
+                email = session.user.text("email")?.ifBlank { null } ?: session.email,
                 organizationName = session.organizationName,
                 version = pack.version,
                 authorisedToBind = isSuperAdmin && _ui.value.authorisedToBind,

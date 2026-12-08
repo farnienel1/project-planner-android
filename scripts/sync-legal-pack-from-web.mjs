@@ -21,7 +21,8 @@ const packPath = join(web, 'lib/legal/customerLegalPack.ts')
 const processorsPath = join(web, 'lib/legal/processors.ts')
 const out = join(root, 'app/src/main/assets/legal/customer-legal-pack.json')
 
-// 1. The rulebook constants, from the packed script Android already runs.
+// 1. The rulebook constants, from the packed script Android already runs. Run this after a rulebook sync, so the
+//    mirrored script and web's text are from the same web commit.
 const bundle = readFileSync(join(root, 'core/rulebook/src/main/assets/canonical/canonical-business.js'), 'utf8')
 const sandbox = {}
 vm.createContext(sandbox)
@@ -52,7 +53,7 @@ source = source
   .replace(/^export type \w+ =[^]*?\n(?=\n|export )/gm, '')
   .replace(/^export function [^]*$/m, '')
   .replace(/: LegalDocument\[\]/g, '')
-  .replace(/ as const/g, '')
+  .replace(/\} as const$/gm, '}')
   .replace(/^export /gm, '')
 const context = { ...values }
 vm.createContext(context)
