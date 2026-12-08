@@ -1,0 +1,202 @@
+package us.projectplanner.android.ui.materials
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.components.PageState
+
+@RunWith(AndroidJUnit4::class)
+class MaterialsContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val days = (7..13).map { d ->
+        val key = "2026-12-%02d".format(d)
+        MaterialsDayChip(key, listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[d - 7], "$d", selected = d == 8, hasLines = d == 8 || d == 10)
+    }
+    private val draft = MaterialLineUi(
+        id = "m1", name = "Twin & Earth 2.5mm", brand = "Prysmian", code = "TE25", size = "", category = "", hasLink = false, fromCatalogue = true,
+        quantity = "2no 50m drums", status = "draft", who = "Ada Admin", sentRelative = null,
+    )
+    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", sentRelative = "5 days ago")
+
+    private fun ready(lines: List<MaterialLineUi> = listOf(draft, ordered), operative: Boolean = false, history: Boolean = true) = PageState.Ready(
+        JobMaterialsUi(
+            weekTitle = "7 – 13 Dec 2026", weekCount = 3, days = days, selectedDayMonth = "8 Dec", selectedMedium = "8 Dec 2026",
+            lines = lines, canViewHistory = history, operativeMode = operative,
+        ),
+    )
+
+    private val weeks = mutableListOf<Int>()
+    private val picked = mutableListOf<Int>()
+    private var historyOpened = 0
+
+    private fun show(ui: PageState<JobMaterialsUi>) = rule.setContent {
+        JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ })
+    }
+
+    @Test fun theWeekStripAndTheDaysLines() {
+        show(ready())
+        rule.onNodeWithTag("materials.title").assertTextEquals("Materials")
+        rule.onNodeWithTag("materials.week.title").assertTextEquals("7 – 13 Dec 2026")
+        rule.onNodeWithTag("materials.week.count").assertTextEquals("3 items this week")
+        rule.onNodeWithTag("materials.day.2026-12-10.dot", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("materials.day.2026-12-08.dot", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("materials.dayTitle").assertTextEquals("8 Dec · 2 items")
+        rule.onNodeWithTag("materials.line.m1.quantity").assertTextEquals("2no 50m drums")
+        rule.onNodeWithTag("materials.line.m1.subtitle").assertTextEquals("Prysmian · TE25")
+        rule.onNodeWithTag("materials.line.m1.status").assertTextEquals("DRAFT")
+        rule.onNodeWithTag("materials.line.m1.meta").assertTextEquals("Not yet sent")
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m2"))
+        rule.onNodeWithTag("materials.line.m2.status").assertTextEquals("ORDERED")
+        rule.onNodeWithTag("materials.line.m2.meta").assertTextEquals("Ada Admin · 5 days ago")
+        rule.onNodeWithTag("materials.line.m2.subtitle").assertTextEquals("Custom item · no catalogue match")
+    }
+
+    @Test fun theArrowsMoveTheWeekAndADayIsChosen() {
+        show(ready())
+        rule.onNodeWithTag("materials.week.next").performClick()
+        rule.onNodeWithTag("materials.week.previous").performClick()
+        rule.onNodeWithTag("materials.day.2026-12-10").performClick()
+        assertEquals(listOf(1, -1), weeks)
+        assertEquals(listOf(3), picked)
+    }
+
+    @Test fun theHistoryButtonOnlyWhenTheRulebookAllows() {
+        show(ready(history = false))
+        rule.onNodeWithTag("materials.history").assertDoesNotExist()
+    }
+
+    @Test fun theHistoryButtonOpensTheHistory() {
+        show(ready())
+        rule.onNodeWithTag("materials.history").performClick()
+        assertEquals(1, historyOpened)
+    }
+
+    @Test fun anEmptyDayForStaffAndForAnOperative() {
+        show(ready(lines = emptyList()))
+        rule.onNodeWithText("No materials for 8 Dec 2026").assertIsDisplayed()
+        rule.onNodeWithText("Add what you need delivered on this day.").assertIsDisplayed()
+    }
+
+    @Test fun anEmptyDayForAnOperative() {
+        show(ready(lines = emptyList(), operative = true))
+        rule.onNodeWithTag("materials.empty").assertTextEquals("No materials for this day")
+    }
+
+    @Test fun noRulesSaysSo() {
+        show(PageState.RulesUnavailable)
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    @Test fun theHistoryListsSendsAndOpensOne() {
+        val send = MaterialSendUi(
+            id = "s1", isQuote = false, sentAt = "5 Dec 2026 at 09:00", itemCount = 1, sentBy = "Ada Admin",
+            recipients = listOf(RecipientUi("Sam", "sam@cef.test", "CEF"), RecipientUi("Tia", "tia@x.test", null), RecipientUi("Uma", "uma@x.test", null)),
+            lines = listOf(SendLineUi("Twin & Earth", "2no 50m drums")),
+        )
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(listOf(send)), onBack = {}) }
+        rule.onNodeWithTag("materialsHistory.title").assertTextEquals("Quote & order history")
+        rule.onNodeWithTag("materialsHistory.send.s1.kind", useUnmergedTree = true).assertTextEquals("ORDER")
+        rule.onNodeWithText("1 item · sent by Ada Admin", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("materialsHistory.send.s1.to", useUnmergedTree = true).assertTextEquals("To: Sam (CEF), Tia +1 more")
+        rule.onNodeWithTag("materialsHistory.send.s1.toggle").performClick()
+        rule.onNodeWithText("MATERIALS ON THIS ORDER").assertIsDisplayed()
+        rule.onNodeWithText("2no 50m drums", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun anEmptyHistory() {
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(emptyList()), onBack = {}) }
+        rule.onNodeWithText("No quotes or orders for this job yet").assertIsDisplayed()
+    }
+
+    private val twin = CatalogueRowUi("c-twin", "Twin & Earth 2.5mm", "Prysmian", "TE25", "Drum", "50m", "", "Electrical", "2 Nov 2026", "Ada Admin")
+    private val socket = CatalogueRowUi("c-socket", "Socket", "N/A", null, "Each", "", "", "Other", null, "")
+
+    @Test fun theCatalogueOpensACategoryAndAnItem() {
+        val opened = mutableListOf<String>()
+        val ui = PageState.Ready(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin)), CatalogueGroupUi("Other", listOf(socket))), null))
+        rule.setContent { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = { opened += it }) }
+        rule.onNodeWithTag("catalogue.count").assertTextEquals("2")
+        rule.onNodeWithTag("catalogue.row.c-twin").assertDoesNotExist()
+        rule.onNodeWithTag("catalogue.group.Electrical").performClick()
+        rule.onNodeWithTag("catalogue.row.c-twin.unit", useUnmergedTree = true).assertTextEquals("Drum · 50m in one")
+        rule.onNodeWithTag("catalogue.row.c-twin").performClick()
+        assertEquals(listOf("c-twin"), opened)
+    }
+
+    @Test fun aCatalogueSearchShowsItsMatches() {
+        val ui = PageState.Ready(CatalogueUi(2, emptyList(), listOf(socket)))
+        rule.setContent { MaterialCatalogueContent(ui, "sock", onBack = {}, onSearch = {}, onItem = {}) }
+        rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 matches")
+        rule.onNodeWithTag("catalogue.row.c-socket.brand", useUnmergedTree = true).assertTextEquals("N/A")
+        rule.onNodeWithTag("catalogue.row.c-socket.unit", useUnmergedTree = true).assertTextEquals("Each")
+    }
+
+    @Test fun noCatalogueMatch() {
+        rule.setContent { MaterialCatalogueContent(PageState.Ready(CatalogueUi(2, emptyList(), emptyList())), "zz", onBack = {}, onSearch = {}, onItem = {}) }
+        rule.onNodeWithTag("catalogue.noMatch").assertTextEquals("No items match")
+    }
+
+    @Test fun anItemsDetails() {
+        rule.setContent { CatalogueItemContent(PageState.Ready(twin), onBack = {}) }
+        rule.onNodeWithTag("catalogueItem.title").assertTextEquals("Item details")
+        rule.onNodeWithText("Code: TE25").assertIsDisplayed()
+        rule.onNodeWithText("Drum · 50m in one").assertIsDisplayed()
+        rule.onNodeWithText("2 Nov 2026 by Ada Admin").assertIsDisplayed()
+    }
+
+    @Test fun aRemovedItemSaysSo() {
+        rule.setContent { CatalogueItemContent(PageState.Ready(null), onBack = {}) }
+        rule.onNodeWithTag("catalogueItem.gone").assertIsDisplayed()
+    }
+
+    private val acme = WholesalerUi(
+        "w-acme", "acme electrical", "Electrical", "1 High St, Leeds", "AC-1",
+        listOf(ContactUi("c1", "Al", "al@acme.test", true), ContactUi("c2", "Bea", "", false), ContactUi("c3", "Cy", "cy@acme.test", false)),
+    )
+
+    @Test fun wholesalersListTheirContacts() {
+        val opened = mutableListOf<String>()
+        rule.setContent { WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = { opened += it }) }
+        rule.onNodeWithTag("wholesalers.count").assertTextEquals("1")
+        rule.onNodeWithTag("wholesalers.contacts").assertTextEquals("3")
+        rule.onNodeWithTag("wholesalers.row.w-acme.contacts", useUnmergedTree = true).assertTextEquals("3 contacts")
+        rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contacts")
+        rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("wholesalers.row.w-acme").performClick()
+        assertEquals(listOf("w-acme"), opened)
+    }
+
+    @Test fun noWholesalersYet() {
+        rule.setContent { WholesalersContent(PageState.Ready(emptyList()), onBack = {}, onWholesaler = {}) }
+        rule.onNodeWithText("No wholesalers yet").assertIsDisplayed()
+    }
+
+    @Test fun aWholesalersContactsAndDetails() {
+        rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}) }
+        rule.onNodeWithTag("wholesaler.name").assertTextEquals("acme electrical")
+        // GroupTitle upper-cases its text.
+        rule.onNodeWithText("CONTACTS · 3").assertIsDisplayed()
+        rule.onNodeWithTag("wholesaler.contact.c1.email", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("wholesaler.contact.c2.email", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("wholesaler.page").performScrollToNode(hasTestTag("wholesaler.account"))
+        rule.onNodeWithText("AC-1", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("1 High St, Leeds", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun aRemovedWholesalerSaysSo() {
+        rule.setContent { WholesalerContent(PageState.Ready(null), onBack = {}) }
+        rule.onNodeWithTag("wholesaler.gone").assertIsDisplayed()
+    }
+}

@@ -1,0 +1,521 @@
+package us.projectplanner.android.ui.materials
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+
+/** iOS `MaterialsOrderingTheme` (light). */
+internal object MaterialsTheme {
+    val Primary = PPColor.BrandLight
+    val PrimaryTint = Color(0xFFE3F2FE)
+    val Success = PPInk.Green
+    val Well = PPInk.SlateTint
+}
+
+// MARK: - A job's materials
+
+@Composable
+fun JobMaterialsScreen(session: Session, shared: SessionDataViewModel, viewModel: JobMaterialsViewModel, jobId: String, onBack: () -> Unit, onHistory: () -> Unit) {
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    JobMaterialsContent(ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory)
+}
+
+/** The page for one state, with no live data (tests). Read only: Add, edit, delete and send come with the write layer. */
+@Composable
+internal fun JobMaterialsContent(ui: PageState<JobMaterialsUi>, onBack: () -> Unit, onWeek: (Int) -> Unit, onDay: (Int) -> Unit, onHistory: () -> Unit) {
+    val ready = (ui as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.materials_title),
+        tag = "materials",
+        onBack = onBack,
+        header = { if (ready != null) WeekHeader(ready, onWeek, onDay) },
+    ) {
+        stateItems(ui, "materials") { m ->
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
+                        modifier = Modifier.weight(1f).testTag("materials.dayTitle"),
+                    )
+                    if (m.canViewHistory) {
+                        Text(
+                            stringResource(R.string.materials_history_button),
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                            modifier = Modifier.clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
+                                .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
+                        )
+                    }
+                }
+            }
+            if (m.lines.isEmpty()) {
+                item {
+                    if (m.operativeMode) {
+                        Text(
+                            stringResource(R.string.materials_empty_operative),
+                            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp).testTag("materials.empty"),
+                        )
+                    } else {
+                        PPCard(tag = "materials.empty") {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom, size = 52.dp)
+                                Spacer(Modifier.height(14.dp))
+                                Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(6.dp))
+                                Text(stringResource(R.string.materials_empty_admin_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(m.lines, key = { it.id }) { line -> MaterialLineCard(line) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.materials_week_previous), "materials.week.previous") { onWeek(-1) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(m.weekTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, modifier = Modifier.testTag("materials.week.title"))
+                Text(stringResource(R.string.materials_week_items, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
+            }
+            NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.materials_week_next), "materials.week.next") { onWeek(1) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            m.days.forEachIndexed { index, day ->
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier.weight(1f).clip(shape)
+                        .background(if (day.selected) Color.White else if (day.hasLines) PPColor.OnNavyFill else Color.Transparent)
+                        .then(if (day.selected) Modifier else Modifier.border(0.5.dp, PPColor.OnNavyStroke, shape))
+                        .clickable(role = Role.Tab) { onDay(index) }
+                        .testTag("materials.day.${day.dayKey}"),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val ink = if (day.selected) PPColor.Navy else if (day.hasLines) Color.White else PPColor.OnNavySecondary
+                        Text(day.weekday, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink)
+                        Text(day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+                    }
+                    if (day.hasLines && !day.selected) {
+                        Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).clip(CircleShape).background(PPColor.WarningAmber).testTag("materials.day.${day.dayKey}.dot"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(36.dp).clip(CircleShape).background(PPColor.OnNavyFill).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = Color.White) }
+}
+
+@Composable
+private fun MaterialLineCard(line: MaterialLineUi) {
+    PPCard(tag = "materials.line.${line.id}") {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
+                        Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        line.quantity,
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                        modifier = Modifier.clip(CircleShape).background(MaterialsTheme.PrimaryTint).padding(horizontal = 8.dp, vertical = 5.dp).testTag("materials.line.${line.id}.quantity"),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(line.status, "materials.line.${line.id}.status")
+                    Spacer(Modifier.width(6.dp))
+                    val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
+                    else listOfNotNull(line.who.ifEmpty { null }, line.sentRelative).joinToString(" · ")
+                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, maxLines = 1, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
+                }
+            }
+        }
+    }
+}
+
+/** iOS `MaterialItem.subtitleLine`: brand · code · Size: x · category, else a link note, else "Custom item". */
+@Composable
+private fun subtitle(line: MaterialLineUi): String? {
+    val parts = listOfNotNull(
+        line.brand.ifEmpty { null },
+        line.code.ifEmpty { null },
+        line.size.ifEmpty { null }?.let { stringResource(R.string.materials_size, it) },
+        line.category.ifEmpty { null },
+    )
+    return when {
+        parts.isNotEmpty() -> parts.joinToString(" · ")
+        line.hasLink -> stringResource(R.string.materials_product_link)
+        !line.fromCatalogue -> stringResource(R.string.materials_custom_item)
+        else -> null
+    }
+}
+
+/** iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. */
+@Composable
+private fun StatusPill(status: String, tag: String) {
+    val (label, fg, bg) = when (status) {
+        "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, MaterialsTheme.Primary)
+        "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, MaterialsTheme.Success)
+        else -> Triple(stringResource(R.string.materials_status_draft), PPInk.Ink3, MaterialsTheme.Well)
+    }
+    Text(
+        label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg,
+        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 4.dp).testTag(tag),
+    )
+}
+
+// MARK: - Quote & order history
+
+@Composable
+fun JobMaterialHistoryScreen(session: Session, shared: SessionDataViewModel, viewModel: JobMaterialHistoryViewModel, jobId: String, onBack: () -> Unit) {
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    JobMaterialHistoryContent(ui, onBack)
+}
+
+@Composable
+internal fun JobMaterialHistoryContent(ui: PageState<List<MaterialSendUi>>, onBack: () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
+    PPPage(
+        title = stringResource(R.string.materials_history_title),
+        tag = "materialsHistory",
+        onBack = onBack,
+        subtitle = stringResource(R.string.materials_history_subtitle),
+    ) {
+        stateItems(ui, "materialsHistory") { sends ->
+            if (sends.isEmpty()) {
+                item {
+                    PPCard(tag = "materialsHistory.empty") {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(6.dp))
+                            Text(stringResource(R.string.materials_history_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            } else {
+                item { Spacer(Modifier.height(12.dp)) }
+                items(sends, key = { it.id }) { send ->
+                    val open = send.id in expanded
+                    SendCard(send, open) { expanded = if (open) expanded - send.id else expanded + send.id }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) {
+    val family = if (send.isQuote) PPFamily.Plan else PPFamily.Sites
+    PPCard(tag = "materialsHistory.send.${send.id}") {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(14.dp).testTag("materialsHistory.send.${send.id}.toggle"), verticalAlignment = Alignment.Top) {
+            IconTile(if (send.isQuote) Icons.Rounded.Description else Icons.Rounded.Inventory2, Color.White, family.bottom)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(if (send.isQuote) R.string.materials_history_quote else R.string.materials_history_order),
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = family.bottom,
+                        modifier = Modifier.clip(CircleShape).background(family.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag("materialsHistory.send.${send.id}.kind"),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(send.sentAt, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+                }
+                Spacer(Modifier.height(4.dp))
+                val count = if (send.itemCount == 1) stringResource(R.string.materials_history_one_item) else stringResource(R.string.materials_history_items, send.itemCount)
+                Text(stringResource(R.string.materials_history_sent_by, count, send.sentBy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = if (open) Int.MAX_VALUE else 2, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
+                if (!open && send.lines.isNotEmpty()) {
+                    Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2)
+                }
+            }
+            Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3)
+        }
+        if (open) {
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+                Text(stringResource(R.string.materials_history_sent_to), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                send.recipients.forEach { r ->
+                    Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialsTheme.Well).padding(10.dp)) {
+                        Text(r.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(r.email, fontSize = 12.sp, color = PPInk.Ink3)
+                        r.firm?.let { Text(it, fontSize = 11.sp, color = MaterialsTheme.Primary) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(if (send.isQuote) R.string.materials_history_on_quote else R.string.materials_history_on_order),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3,
+                )
+                send.lines.forEachIndexed { i, line ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("materialsHistory.send.${send.id}.line.$i"), verticalAlignment = Alignment.CenterVertically) {
+                        Text(line.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                        Text(line.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.Primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** iOS `recipientSummary`: "To: A (Firm), B +N more", or "No recipients recorded". */
+@Composable
+private fun recipients(list: List<RecipientUi>): String {
+    val names = list.map { r -> if (r.firm != null) "${r.name} (${r.firm})" else r.name }
+    return when {
+        names.isEmpty() -> stringResource(R.string.materials_history_no_recipients)
+        names.size <= 2 -> stringResource(R.string.materials_history_to, names.joinToString(", "))
+        else -> stringResource(R.string.materials_history_to_more, names.take(2).joinToString(", "), names.size - 2)
+    }
+}
+
+// MARK: - Material catalogue
+
+@Composable
+fun MaterialCatalogueScreen(session: Session, shared: SessionDataViewModel, viewModel: MaterialCatalogueViewModel, onBack: () -> Unit, onItem: (String) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    MaterialCatalogueContent(ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem)
+}
+
+/** Read only: Upload / Download, Add item, edit and remove come with the write layer. */
+@Composable
+internal fun MaterialCatalogueContent(ui: PageState<CatalogueUi>, query: String, onBack: () -> Unit, onSearch: (String) -> Unit, onItem: (String) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
+    val total = (ui as? PageState.Ready)?.value?.total
+    PPPage(
+        title = stringResource(R.string.catalogue_title),
+        tag = "catalogue",
+        onBack = onBack,
+        header = {
+            if (total != null) {
+                Spacer(Modifier.height(14.dp))
+                Text(stringResource(R.string.catalogue_eyebrow).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$total", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("catalogue.count"))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.catalogue_items), style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
+                }
+            }
+        },
+    ) {
+        item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onSearch) }
+        stateItems(ui, "catalogue") { c ->
+            val matches = c.matches
+            when {
+                matches != null && matches.isEmpty() -> item {
+                    Text(stringResource(R.string.catalogue_no_match), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("catalogue.noMatch"))
+                }
+                matches != null -> {
+                    item { Text(stringResource(R.string.catalogue_matches, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
+                    items(matches, key = { "m.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
+                }
+                c.total == 0 -> item {
+                    PPCard(tag = "catalogue.empty") {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom, size = 52.dp)
+                            Spacer(Modifier.height(12.dp))
+                            Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(6.dp))
+                            Text(stringResource(R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+                else -> c.groups.forEach { group ->
+                    val open = group.category in expanded
+                    item(key = "g.${group.category}") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = if (open) expanded - group.category else expanded + group.category }
+                                .padding(horizontal = 20.dp, vertical = 10.dp).testTag("catalogue.group.${group.category}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconTile(Icons.Rounded.Category, Color.White, PPFamily.Trade.bottom)
+                            Spacer(Modifier.width(13.dp))
+                            Text(group.category.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                            Text(
+                                if (group.rows.size == 1) stringResource(R.string.catalogue_one_item) else stringResource(R.string.catalogue_n_items, group.rows.size),
+                                style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3,
+                            )
+                            Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3)
+                        }
+                    }
+                    if (open) items(group.rows, key = { "i.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchField(value: String, placeholder: String, tag: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPInk.Ink3) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+    )
+}
+
+/** "Drum · 50m in one", or the unit's label alone (iOS `materialCatalogueUnitSummary`). */
+@Composable
+private fun unitSummary(row: CatalogueRowUi): String =
+    if (row.content.isEmpty()) row.unitLabel else stringResource(R.string.catalogue_unit_in_one, row.unitLabel, row.content)
+
+@Composable
+private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
+    PPCard(tag = "catalogue.row.${row.id}", onClick = onClick) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(row.brand, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("catalogue.row.${row.id}.brand"))
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.code?.let { Chip(it, MaterialsTheme.Primary, MaterialsTheme.PrimaryTint, mono = true) }
+                    Chip(unitSummary(row), PPInk.Ink3, MaterialsTheme.Well, tag = "catalogue.row.${row.id}.unit")
+                    if (row.size.isNotEmpty()) Chip(stringResource(R.string.materials_size, row.size), PPInk.Ink3, MaterialsTheme.Well)
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, fg: Color, bg: Color, mono: Boolean = false, tag: String? = null) {
+    Text(
+        text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = fg, fontFamily = if (mono) FontFamily.Monospace else null,
+        modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    )
+}
+
+@Composable
+fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewModel: CatalogueItemViewModel, id: String, onBack: () -> Unit) {
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    CatalogueItemContent(ui, onBack)
+}
+
+/** iOS `MaterialCatalogueDetailView`, read only: Edit and "Remove from catalogue" come with the write layer. */
+@Composable
+internal fun CatalogueItemContent(ui: PageState<CatalogueRowUi?>, onBack: () -> Unit) {
+    PPPage(title = stringResource(R.string.catalogue_item_title), tag = "catalogueItem", onBack = onBack) {
+        stateItems(ui, "catalogueItem") { row ->
+            if (row == null) {
+                item { EmptyCard(stringResource(R.string.catalogue_item_gone), "catalogueItem.gone") }
+                return@stateItems
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+            item {
+                PPCard(tag = "catalogueItem.head") {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(row.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        Text(row.brand, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        row.code?.let { Text(stringResource(R.string.catalogue_code, it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialsTheme.Primary) }
+                    }
+                }
+            }
+            item {
+                PPCard {
+                    InfoRow(stringResource(R.string.catalogue_order_unit), unitSummary(row), "catalogueItem.unit")
+                    RowDivider(14.dp)
+                    InfoRow(stringResource(R.string.catalogue_size), row.size.ifEmpty { "—" }, "catalogueItem.size")
+                    RowDivider(14.dp)
+                    InfoRow(stringResource(R.string.catalogue_category), row.category.ifEmpty { "—" }, "catalogueItem.category")
+                    if (row.added != null) {
+                        RowDivider(14.dp)
+                        InfoRow(stringResource(R.string.catalogue_added), stringResource(R.string.catalogue_added_value, row.added, row.addedBy), "catalogueItem.added")
+                    }
+                }
+            }
+        }
+    }
+}

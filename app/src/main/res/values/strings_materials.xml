@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A job's materials (iOS MaterialsView, MaterialsProjectListUI, AdminManagerMaterialsView). -->
+    <string name="materials_title">Materials</string>
+    <string name="materials_week_previous">Previous week</string>
+    <string name="materials_week_next">Next week</string>
+    <string name="materials_week_items">%1$d items this week</string>
+    <string name="materials_day_title">%1$s · %2$d items</string>
+    <string name="materials_history_button">Quote/Order History</string>
+    <string name="materials_empty_operative">No materials for this day</string>
+    <string name="materials_empty_admin_title">No materials for %1$s</string>
+    <string name="materials_empty_admin_detail">Add what you need delivered on this day.</string>
+    <string name="materials_status_draft">Draft</string>
+    <string name="materials_status_sent_for_quote">Sent for quote</string>
+    <string name="materials_status_ordered">Ordered</string>
+    <string name="materials_not_yet_sent">Not yet sent</string>
+    <string name="materials_size">Size: %1$s</string>
+    <string name="materials_product_link">Product link attached</string>
+    <string name="materials_custom_item">Custom item · no catalogue match</string>
+
+    <!-- Quote & order history (iOS MaterialsOrderHistorySheet). -->
+    <string name="materials_history_title">Quote &amp; order history</string>
+    <string name="materials_history_subtitle">Every quote and order sent for this job</string>
+    <string name="materials_history_empty_title">No quotes or orders for this job yet</string>
+    <string name="materials_history_empty_detail">When you send a quote or order to a wholesaler, it appears here.</string>
+    <string name="materials_history_quote">QUOTE</string>
+    <string name="materials_history_order">ORDER</string>
+    <string name="materials_history_sent_by">%1$s · sent by %2$s</string>
+    <string name="materials_history_one_item">1 item</string>
+    <string name="materials_history_items">%1$d items</string>
+    <string name="materials_history_no_recipients">No recipients recorded</string>
+    <string name="materials_history_to">To: %1$s</string>
+    <string name="materials_history_to_more">To: %1$s +%2$d more</string>
+    <string name="materials_history_sent_to">SENT TO</string>
+    <string name="materials_history_on_quote">MATERIALS ON THIS QUOTE</string>
+    <string name="materials_history_on_order">MATERIALS ON THIS ORDER</string>
+
+    <!-- Material catalogue (iOS MaterialCatalogueRootView, MaterialCatalogueDetailView). -->
+    <string name="catalogue_title">Material catalogue</string>
+    <string name="catalogue_eyebrow">Catalogue</string>
+    <string name="catalogue_items">items</string>
+    <string name="catalogue_search">Search by name, brand or code</string>
+    <string name="catalogue_matches">%1$d matches</string>
+    <string name="catalogue_no_match">No items match</string>
+    <string name="catalogue_empty_title">No catalogue items yet</string>
+    <string name="catalogue_empty_detail">Add materials manually or update the catalogue from a CSV.</string>
+    <string name="catalogue_one_item">1 item</string>
+    <string name="catalogue_n_items">%1$d items</string>
+    <string name="catalogue_unit_in_one">%1$s · %2$s in one</string>
+    <string name="catalogue_item_title">Item details</string>
+    <string name="catalogue_code">Code: %1$s</string>
+    <string name="catalogue_order_unit">Order unit</string>
+    <string name="catalogue_size">Size</string>
+    <string name="catalogue_category">Category</string>
+    <string name="catalogue_added">Added</string>
+    <string name="catalogue_added_value">%1$s by %2$s</string>
+    <string name="catalogue_item_gone">This item is no longer in the catalogue.</string>
+
+    <!-- Wholesalers (iOS WholesalersListContent, WholesalerDetailView). -->
+    <string name="wholesalers_title">Wholesalers</string>
+    <string name="wholesalers_eyebrow">YOUR WHOLESALERS</string>
+    <string name="wholesalers_one">Wholesaler</string>
+    <string name="wholesalers_many">Wholesalers</string>
+    <string name="wholesalers_contact_one">Contact</string>
+    <string name="wholesalers_contact_many">Contacts</string>
+    <string name="wholesalers_empty_title">No wholesalers yet</string>
+    <string name="wholesalers_empty_detail">Add your first wholesaler to send material orders and quote requests from your projects.</string>
+    <string name="wholesalers_contacts_one">1 contact</string>
+    <string name="wholesalers_contacts_many">%1$d contacts</string>
+    <string name="wholesalers_primary">PRIMARY</string>
+    <string name="wholesalers_no_email">No email</string>
+    <string name="wholesalers_more_contacts">+%1$d more contacts</string>
+    <string name="wholesaler_title">Wholesaler</string>
+    <string name="wholesaler_contacts_header">CONTACTS · %1$d</string>
+    <string name="wholesaler_no_contacts">Add your first contact in Edit.</string>
+    <string name="wholesaler_details">DETAILS</string>
+    <string name="wholesaler_address">Address</string>
+    <string name="wholesaler_account_number">ACCOUNT NUMBER</string>
+    <string name="wholesaler_copy">Copy account number</string>
+    <string name="wholesaler_email">Email %1$s</string>
+    <string name="wholesaler_gone">This wholesaler is no longer stored.</string>
+</resources>

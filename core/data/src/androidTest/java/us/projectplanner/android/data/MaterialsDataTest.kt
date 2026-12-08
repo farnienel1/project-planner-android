@@ -1,0 +1,228 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Materials, the material catalogue, wholesalers and qualifications from stored documents, through the rulebook's
+ * readers and rules, as the app runs them. Today is Tuesday 8 December 2026 in London (week Monday 7 – Sunday 13).
+ * Ada is the admin; Ollie is an operative with an `operatives` row.
+ */
+@RunWith(AndroidJUnit4::class)
+class MaterialsDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private fun at(iso: String) = Timestamp(Instant.parse(iso).epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private fun line(id: String, job: String, day: String, name: String, addedAt: String, vararg more: Pair<String, Any?>) = doc(
+        id, "projectId" to job, "material" to name, "quantity" to 2, "orderUnit" to "Drum", "contentAmount" to 50, "contentMeasure" to "m",
+        "date" to at("${day}T12:00:00Z"), "status" to "draft", "addedBy" to "Ada Admin", "addedAt" to at(addedAt), *more,
+    )
+
+    private val stored = mapOf(
+        "users" to listOf(
+            doc("ada", "organizationId" to "orgA", "email" to "ada@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true),
+            doc("ollie", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true),
+            doc("nina", "organizationId" to "orgA", "email" to "nina@example.test", "role" to "operative", "firstName" to "Nina", "surname" to "New", "passwordSet" to true),
+        ),
+        "operatives" to listOf(
+            doc(
+                "op-ollie", "firstName" to "Ollie", "lastName" to "Op", "email" to "ollie@example.test", "isActive" to true,
+                "qualifications" to listOf(mapOf("id" to "Q1", "name" to "ECS Gold Card"), mapOf("id" to "Q2", "name" to "CSCS")),
+                "qualificationExpiryDates" to mapOf("Q1" to at("2027-01-01T00:00:00Z")),
+                "qualificationCertificateURLs" to mapOf("Q2" to "https://example.test/cscs.pdf"),
+            ),
+        ),
+        "materials" to listOf(
+            line("m-today-old", "job1", "2026-12-08", "Twin & Earth 2.5mm", "2026-12-01T09:00:00Z", "brand" to "Prysmian", "productCode" to "TE25"),
+            line("m-today-new", "job1", "2026-12-08", "Back box", "2026-12-02T09:00:00Z", "status" to "ordered", "lastSentAt" to at("2026-12-03T09:00:00Z")),
+            line("m-thursday", "job1", "2026-12-10", "Socket", "2026-12-01T09:00:00Z"),
+            line("m-next-week", "job1", "2026-12-15", "Trunking", "2026-12-01T09:00:00Z"),
+            line("m-other-job", "job2", "2026-12-08", "Copper pipe", "2026-12-01T09:00:00Z"),
+        ),
+        "materialSendRecords" to listOf(
+            doc(
+                "s-old", "projectId" to "job1", "requestType" to "Quote", "sentAt" to at("2026-12-01T09:00:00Z"), "sentBy" to "Ada Admin",
+                "recipients" to listOf(mapOf("name" to "Sam", "email" to "sam@cef.test", "wholesalerName" to "CEF")),
+                "lines" to listOf(mapOf("materialId" to "m1", "name" to "Cable", "quantity" to 3, "unit" to "Box")),
+            ),
+            doc(
+                "s-new", "projectId" to "job1", "requestType" to "Order", "sentAt" to at("2026-12-05T09:00:00Z"), "sentBy" to "Ada Admin",
+                "recipients" to emptyList<Any>(),
+                "lines" to listOf(mapOf("materialId" to "m2", "name" to "Twin & Earth", "quantity" to 2, "unit" to "Drum", "quantityText" to "2no 50m drums")),
+            ),
+            doc("s-other", "projectId" to "job2", "requestType" to "Order", "sentAt" to at("2026-12-06T09:00:00Z"), "sentBy" to "Ada Admin"),
+        ),
+        "materialCatalogue" to listOf(
+            doc("c-twin", "name" to "Twin & Earth 2.5mm", "brand" to "Prysmian", "productCode" to "TE25", "category" to "Electrical", "orderUnit" to "Drum", "contentAmount" to 50, "contentMeasure" to "m", "createdAt" to at("2026-11-02T10:00:00Z"), "createdByName" to "Ada Admin"),
+            doc("c-socket", "name" to "Socket", "brand" to "Custom", "orderUnit" to "Each", "size" to "1.0"),
+            doc("c-pipe", "name" to "Copper pipe", "category" to "Plumbing", "orderUnit" to "Length", "size" to "15mm"),
+        ),
+        "wholesalers" to listOf(
+            doc("w-zeta", "name" to "Zeta Supplies", "contacts" to listOf(mapOf("name" to "Zoe", "email" to "zoe@zeta.test"))),
+            doc("w-acme", "name" to "acme electrical", "trade" to "Electrical", "accountNumber" to "AC-1", "contacts" to listOf(mapOf("name" to "Al", "email" to "al@acme.test"), mapOf("name" to "Bea", "email" to ""))),
+        ),
+        "qualifications" to listOf(
+            doc("Q2", "name" to "CSCS", "section" to "Health, Safety & Environment"),
+            doc("Q1", "name" to "ECS Gold Card", "section" to "Electrical", "code" to "EL-ECS", "awardingBody" to "JIB"),
+            doc("Q3", "name" to "First aid"),
+        ),
+    )
+
+    /** Rows for each plan entry, `in` filters applied as Firestore would. */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { q ->
+                val docs = stored[q.collection].orEmpty()
+                when (q) {
+                    is PlannedQuery.Where -> docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
+                    else -> docs
+                }
+            }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(emptyList(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
+    }
+
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+    private val listener = Listener(stored)
+
+    private suspend fun session(uid: String): Session {
+        val raw = stored.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        return Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
+    }
+
+    private suspend fun org(session: Session) =
+        OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+
+    private suspend fun <T> ready(flow: Flow<ReadState<T>>): T {
+        val state = flow.first { it !is ReadState.Loading }
+        assertTrue("got $state", state is ReadState.Ready)
+        return (state as ReadState.Ready).value
+    }
+
+    private suspend fun materials(uid: String, weekOffset: Int = 0, dayIndex: Int? = null): JobMaterials {
+        val session = session(uid)
+        return ready(JobMaterialsData(engine, org(session), listener, session, "job1", scope, now).state(weekOffset, dayIndex))
+    }
+
+    @Test fun aJobsWeekIsTheOrganisationsWithTodaySelected() = runTest(timeout = 120.seconds) {
+        val m = materials("ada")
+        assertEquals("2026-12-08", m.todayKey)
+        assertEquals((7..13).map { "2026-12-%02d".format(it) }, m.weekDays)
+        assertEquals("2026-12-08", m.selectedDay)
+        assertEquals(3, m.weekCount)
+        assertEquals(setOf("2026-12-08", "2026-12-10"), m.daysWithLines)
+        // Newest added first; the other job's line is not read.
+        assertEquals(listOf("m-today-new", "m-today-old"), m.dayLines.map { it.row.text("id") })
+        assertEquals("2no 50m drums", m.dayLines.first().row.text("quantityText"))
+        assertEquals("ordered", m.dayLines.first().row.text("status"))
+    }
+
+    @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {
+        materials("ada").let { assertEquals(true, it.canViewHistory); assertEquals(false, it.operativeMode) }
+        materials("ollie").let { assertEquals(false, it.canViewHistory); assertEquals(true, it.operativeMode) }
+    }
+
+    @Test fun theWeekMovesAndKeepsTheChosenDay() = runTest(timeout = 120.seconds) {
+        val next = materials("ada", weekOffset = 1, dayIndex = 1)
+        assertEquals("2026-12-14", next.weekDays.first())
+        assertEquals("2026-12-15", next.selectedDay)
+        assertEquals(listOf("m-next-week"), next.dayLines.map { it.row.text("id") })
+        // Away from this week with no day chosen: Monday.
+        assertEquals("2026-11-30", materials("ada", weekOffset = -1).selectedDay)
+        assertEquals(listOf("m-thursday"), materials("ada", dayIndex = 3).dayLines.map { it.row.text("id") })
+    }
+
+    @Test fun theHistoryIsTheJobsSendsNewestFirst() = runTest(timeout = 120.seconds) {
+        val sends = ready(JobMaterialHistoryData(engine, listener, session("ada"), "job1").state)
+        assertEquals(listOf("s-new", "s-old"), sends.map { it.record.text("id") })
+        assertEquals(listOf("order", "quote"), sends.map { it.record.text("requestType") })
+        // Stored text as sent; without one, the rulebook's own words.
+        assertEquals(listOf("2no 50m drums"), sends[0].lineTexts)
+        assertEquals(listOf("3 Boxes"), sends[1].lineTexts)
+    }
+
+    @Test fun theCatalogueGroupsAndSearches() = runTest(timeout = 120.seconds) {
+        val data = MaterialCatalogueData(engine, listener, session("ada"), scope)
+        val all = ready(data.state(""))
+        assertEquals(listOf("Copper pipe", "Socket", "Twin & Earth 2.5mm"), all.items.map { it.row.text("name") })
+        assertEquals(listOf("Electrical", "Other", "Plumbing"), all.groups.map { it.category })
+        assertNull(all.matches)
+        val twin = all.items.last()
+        assertEquals("Drum", twin.unitLabel)
+        assertEquals("50m", twin.texts.content)
+        assertEquals("Prysmian", twin.texts.brand)
+        assertEquals("2026-11-02", twin.addedDayKey)
+        val socket = all.items[1]
+        assertEquals("N/A", socket.texts.brand)
+        assertEquals("", socket.texts.size)
+        assertEquals(listOf("Twin & Earth 2.5mm"), ready(data.state("TE25")).matches?.map { it.row.text("name") })
+        assertEquals(emptyList<String>(), ready(data.state("zzzz")).matches?.map { it.row.text("name") })
+        assertEquals("c-pipe", ready(data.item("c-pipe"))?.row?.text("id"))
+        assertNull(ready(data.item("gone")))
+    }
+
+    @Test fun wholesalersAreByNameWithOnePrimaryContact() = runTest(timeout = 120.seconds) {
+        val data = WholesalersData(engine, listener, session("ada"), scope)
+        val list = ready(data.list)
+        assertEquals(listOf("acme electrical", "Zeta Supplies"), list.map { it.text("name") })
+        val acme = ready(data.wholesaler("w-acme"))!!
+        val contacts = (acme["contacts"] as JsonArray).map { it as JsonObject }
+        assertEquals(listOf("Al", "Bea"), contacts.map { it.text("name") })
+        assertEquals(1, contacts.count { (it["isPrimary"] as JsonPrimitive).content == "true" })
+        assertNull(ready(data.wholesaler("gone")))
+    }
+
+    @Test fun theQualificationLibraryHasTheRulebooksChipsAndSearch() = runTest(timeout = 120.seconds) {
+        val data = QualificationLibraryData(engine, listener, session("ada"), scope)
+        val all = ready(data.state("", null))
+        assertEquals(3, all.total)
+        assertEquals("All", all.section)
+        assertEquals(listOf("All" to 3, "Electrical" to 1, "Health & Safety" to 1, "Other" to 1), all.chips.map { it.label to it.count })
+        assertEquals(listOf("CSCS", "ECS Gold Card", "First aid"), all.rows.map { it.text("name") })
+        assertEquals(listOf("ECS Gold Card"), ready(data.state("", "Electrical")).rows.map { it.text("name") })
+        assertEquals(listOf("CSCS"), ready(data.state("cscs", null)).rows.map { it.text("name") })
+    }
+
+    @Test fun myQualificationsComeFromMyOperativeRow() = runTest(timeout = 120.seconds) {
+        val session = session("ollie")
+        val mine = ready(MyQualificationsData(engine, org(session), session).state)
+        assertTrue("got $mine", mine is MyQualifications.Listed)
+        val items = (mine as MyQualifications.Listed).items
+        assertEquals(listOf("ECS Gold Card", "CSCS"), items.map { it.row.text("name") })
+        assertEquals(listOf("2027-01-01", null), items.map { it.expiryDayKey })
+        assertEquals("https://example.test/cscs.pdf", items[1].row.text("certificateUrl"))
+    }
+
+    @Test fun someoneWithNoOperativeRowIsNotLinked() = runTest(timeout = 120.seconds) {
+        val session = session("nina")
+        assertEquals(MyQualifications.NotLinked, ready(MyQualificationsData(engine, org(session), session).state))
+    }
+}

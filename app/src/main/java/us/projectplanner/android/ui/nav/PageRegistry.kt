@@ -16,6 +16,14 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.materials.CatalogueItemScreen
+import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
+import us.projectplanner.android.ui.materials.JobMaterialsScreen
+import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
+import us.projectplanner.android.ui.materials.WholesalerScreen
+import us.projectplanner.android.ui.materials.WholesalersScreen
+import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
+import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
 /**
@@ -34,6 +42,23 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { overview.open(session, shared) }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
+        Routes.JOB_MATERIALS -> JobMaterialsScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
+            onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
+        )
+        Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onItem = { nav.open(Routes.MATERIAL_CATALOGUE_ITEM, "id" to it) },
+        )
+        Routes.MATERIAL_CATALOGUE_ITEM -> CatalogueItemScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.WHOLESALERS -> WholesalersScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
+        )
+        Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         else -> NotBuiltYet(page)
     }
 }
