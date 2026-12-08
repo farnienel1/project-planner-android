@@ -85,7 +85,7 @@ data class LeaveDefaultsView(
 
 /** Warnings (`parseWarningDetection`). */
 data class WarningsView(
-    /** `numberOfDays`, `invoicingPeriod` or `fullWeek`. */
+    /** `parseWarningDetection(...).clashLookaheadMode`: `numberOfDays`, `endOfInvoicingPeriod` or `endOfWorkingWeek`. */
     val mode: String,
     val days: Int,
     val detectClashes: Boolean,
@@ -153,8 +153,14 @@ data class OrganisationSettings(
  * decode) and `Rulebook+OrganisationSettings.swift`.
  *
  * Left out because iOS works them out in Swift (proposal P23): the role counts on the hub, the owner line, the "Since"
- * pill, the merge of `warningDetection` with `settings.warningDetection` (iOS and web `resolveWarningDetectionRaw`:
- * Android passes the top-level map only), the working-hours clamping (`sanitizePolicy`).
+ * pill, the working-hours clamping (`sanitizePolicy`).
+ *
+ * Warnings: only the top-level `warningDetection` map goes to `parseWarningDetection`. Web and iOS first merge it with
+ * `settings.warningDetection` through `resolveWarningDetectionRaw(topLevel, nested)` (it fills
+ * `excludedUserIdsFromUnbookedWarnings` from the nested map when the top level has none, and uses the nested map when
+ * there is no top-level one). That function is not exported in `canonical-manifest.json`, so Android cannot call it,
+ * and copying it into Kotlin would be a second rule: an organisation that stores its warning settings only under
+ * `settings.warningDetection` shows the rulebook's defaults here until web exports it (proposal for the owner).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrganisationSettingsData(
@@ -167,7 +173,7 @@ class OrganisationSettingsData(
         organizationDocument,
         organizationMidnights(engine, session.timeZone, nowMs),
     ) { doc, now -> doc to now }
-        .mapLatest { (doc, now) -> build(doc as Live.Rows, now) }
+        .mapLatest { (doc, now) -> if (doc is Live.Rows) build(doc, now) else AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
     private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
@@ -176,8 +182,10 @@ class OrganisationSettingsData(
 
     private suspend fun build(doc: Live.Rows, now: Long): AccountLoad<OrganisationSettings> {
         val unavailable = AccountLoad.RulesUnavailable
-        // No organisation document yet: wait (an admin only opens this page with the organisation loaded, as iOS).
-        val org = doc.items.firstOrNull() ?: return if (doc.fromCache || doc.failedSources > 0) AccountLoad.Loading else unavailable
+        // No organisation document: every value here is read from it, so the page has no answer to show ("Couldn't load
+        // the rules — try again"), whether the read came from the server, the cache or a failed source. Never a spinner
+        // that never ends; a later snapshot with the document replaces this state.
+        val org = doc.items.firstOrNull() ?: return unavailable
         val zone = session.timeZone
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
 

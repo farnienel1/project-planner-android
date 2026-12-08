@@ -38,7 +38,8 @@
     <string name="appearance_light">Light mode</string>
     <string name="appearance_dark">Dark mode</string>
     <string name="appearance_system">System</string>
-    <string name="appearance_footer">Light keeps the usual white screens. Dark uses black and white. Match system follows your phone\'s appearance setting.</string>
+    <!-- Android only for now: the shared page colours are light, so Dark and System are shown disabled. -->
+    <string name="appearance_dark_later">Dark mode is coming later. For now the app always uses Light mode.</string>
 
     <!-- My Profile (iOS SettingsProfileDetailView) -->
     <string name="profile_section_image">Profile image</string>

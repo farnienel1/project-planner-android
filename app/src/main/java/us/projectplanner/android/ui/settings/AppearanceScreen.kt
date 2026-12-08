@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,59 +9,63 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dagger.hilt.android.lifecycle.HiltViewModel
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.theme.PPColor
-import javax.inject.Inject
 
-/** Appearance (iOS `AppearanceSettingsView`): the colour mode, kept on this phone. */
-@HiltViewModel
-class AppearanceViewModel @Inject constructor(private val store: AppearanceStore) : ViewModel() {
-    val choice = store.choice
-
-    fun choose(choice: ThemeChoice) = store.choose(choice)
+/**
+ * Appearance (iOS `AppearanceSettingsView`). The shared page parts use fixed light colours (`PPInk`), so a dark theme
+ * would barely change anything yet: only Light is offered and shown as chosen; Dark and System are shown disabled with
+ * a line saying dark mode comes later. `MainActivity` always uses the light theme until then.
+ */
+@Composable
+fun AppearanceScreen(onBack: () -> Unit) {
+    AppearanceContent(onBack = onBack)
 }
 
 @Composable
-fun AppearanceScreen(viewModel: AppearanceViewModel, onBack: () -> Unit) {
-    val choice by viewModel.choice.collectAsStateWithLifecycle()
-    AppearanceContent(choice, onChoose = viewModel::choose, onBack = onBack)
-}
-
-@Composable
-internal fun AppearanceContent(choice: ThemeChoice, onChoose: (ThemeChoice) -> Unit, onBack: () -> Unit) {
+internal fun AppearanceContent(onBack: () -> Unit) {
     PPPage(title = stringResource(R.string.account_appearance), tag = "appearanceSettings", onBack = onBack) {
         item { GroupTitle(stringResource(R.string.appearance_colour_mode)) }
         item {
             SettingsCard {
                 ThemeChoice.entries.forEachIndexed { index, theme ->
                     if (index > 0) CardDivider()
+                    val available = theme == ThemeChoice.Light
                     Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { onChoose(theme) }.padding(horizontal = 16.dp, vertical = 14.dp)
+                        Modifier.fillMaxWidth()
+                            .semantics { role = Role.RadioButton; selected = available; if (!available) disabled() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                             .testTag("appearanceSettings.row.$index"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(theme.label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        if (theme == choice) {
+                        Text(
+                            stringResource(theme.label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = if (available) PPInk.Ink else PPInk.Ink.copy(alpha = 0.38f),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (available) {
                             Icon(Icons.Rounded.Check, contentDescription = null, tint = PPColor.BrandLight, modifier = Modifier.testTag("appearanceSettings.row.$index.checkmark"))
                         }
                     }
                 }
             }
         }
-        item { SettingsFooter(stringResource(R.string.appearance_footer)) }
+        item { SettingsFooter(stringResource(R.string.appearance_dark_later), "appearanceSettings.darkLater") }
     }
 }

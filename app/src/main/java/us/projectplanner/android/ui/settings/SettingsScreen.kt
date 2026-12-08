@@ -71,11 +71,11 @@ fun SettingsScreen(
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val rules by viewModel.rulesLabel.collectAsStateWithLifecycle()
     val hub by viewModel.hub.collectAsStateWithLifecycle()
-    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     SettingsContent(
         hub = hub,
-        appearance = appearance,
+        // Only Light is offered for now (see `AppearanceContent`).
+        appearance = ThemeChoice.Light,
         rulesLabel = rules,
         onOpen = { route, args -> nav.open(route, *args.toList().toTypedArray()) },
         onSignOut = onSignOut,

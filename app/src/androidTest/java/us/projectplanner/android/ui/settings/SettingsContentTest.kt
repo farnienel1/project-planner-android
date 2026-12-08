@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -66,11 +67,12 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.rulesUnavailable").assertIsDisplayed()
     }
 
-    @Test fun appearanceShowsTheChoice() {
-        var chosen: ThemeChoice? = null
-        rule.setContent { AppearanceContent(ThemeChoice.Dark, onChoose = { chosen = it }, onBack = {}) }
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertIsDisplayed()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}").performClick()
-        assertEquals(ThemeChoice.Light, chosen)
+    @Test fun appearanceOffersLightOnlyForNow() {
+        rule.setContent { AppearanceContent(onBack = {}) }
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark").assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}").assertIsNotEnabled()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsNotEnabled()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertDoesNotExist()
+        rule.onNodeWithTag("appearanceSettings.darkLater").assertIsDisplayed()
     }
 }

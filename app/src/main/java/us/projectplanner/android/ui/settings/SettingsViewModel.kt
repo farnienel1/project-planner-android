@@ -29,7 +29,6 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val config: PlatformConfigRepository,
-    private val appearanceStore: AppearanceStore,
 ) : ViewModel() {
     /** "Rules x.y.z" from the rulebook (§15, `rulebookVersionLabel`), or null while loading or if it had no answer. */
     private val label = MutableStateFlow<String?>(null)
@@ -40,8 +39,6 @@ class SettingsViewModel @Inject constructor(
     val hub: StateFlow<AccountLoad<SettingsHub>> = data
         .flatMapLatest { it?.hub ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
-
-    val appearance: StateFlow<ThemeChoice> = appearanceStore.choice
 
     init {
         viewModelScope.launch {

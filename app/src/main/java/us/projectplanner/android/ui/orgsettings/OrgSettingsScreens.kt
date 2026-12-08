@@ -358,8 +358,8 @@ internal fun OrgSettingsPageContent(section: OrgSection, settings: AccountLoad<O
                     item {
                         SettingsCard {
                             val mode = when (w.mode) {
-                                "invoicingPeriod" -> R.string.org_warnings_mode_invoicing
-                                "fullWeek" -> R.string.org_warnings_mode_week
+                                "endOfInvoicingPeriod" -> R.string.org_warnings_mode_invoicing
+                                "endOfWorkingWeek" -> R.string.org_warnings_mode_week
                                 else -> R.string.org_warnings_mode_days
                             }
                             ValueRow(stringResource(mode), "", "$tag.mode")
@@ -367,7 +367,7 @@ internal fun OrgSettingsPageContent(section: OrgSection, settings: AccountLoad<O
                                 CardDivider()
                                 ValueRow(stringResource(R.string.org_warnings_days_ahead), w.days.toString(), "$tag.days")
                             }
-                            if (w.mode == "invoicingPeriod") {
+                            if (w.mode == "endOfInvoicingPeriod") {
                                 CardDivider()
                                 ValueRow(stringResource(R.string.org_warnings_active_run), w.paymentRun ?: stringResource(R.string.org_pay_not_configured), "$tag.paymentRun")
                             }

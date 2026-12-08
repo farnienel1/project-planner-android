@@ -63,6 +63,22 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Saturday: not a working day").assertIsDisplayed()
     }
 
+    /** The modes `parseWarningDetection` returns (`parseClashLookaheadMode`), as `OrganisationSettingsData` passes them. */
+    @Test fun warningsShowTheRulebooksLookaheadMode() {
+        val invoicing = settings.copy(warnings = settings.warnings.copy(mode = "endOfInvoicingPeriod", paymentRun = "1 Dec – 15 Dec"))
+        rule.setContent { OrgSettingsPageContent(OrgSection.Warnings, AccountLoad.Ready(invoicing), onBack = {}) }
+        rule.onNodeWithText("Invoicing period").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.warnings.paymentRun").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.warnings.days").assertDoesNotExist()
+    }
+
+    @Test fun warningsShowTheWorkingWeekMode() {
+        val week = settings.copy(warnings = settings.warnings.copy(mode = "endOfWorkingWeek"))
+        rule.setContent { OrgSettingsPageContent(OrgSection.Warnings, AccountLoad.Ready(week), onBack = {}) }
+        rule.onNodeWithText("Full week").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.warnings.paymentRun").assertDoesNotExist()
+    }
+
     @Test fun noRulesSaysSo() {
         rule.setContent { OrgSettingsPageContent(OrgSection.Company, AccountLoad.RulesUnavailable, onBack = {}) }
         rule.onNodeWithTag("orgSettings.company.rulesUnavailable").assertIsDisplayed()

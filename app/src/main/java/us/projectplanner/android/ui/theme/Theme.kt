@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Colour tokens from iOS `PPDesign/PPTheme.swift` (`PPColor`), the visual parity target. UI only: no rules here.
- * Light/dark mode is a per-platform choice (rulebook §15): Settings → Appearance (`AppearanceStore`, on the phone only).
+ * Light/dark mode is a per-platform choice (rulebook §15). For now the app is always light (`MainActivity`).
  */
 object PPColor {
     val Navy = Color(0xFF0E1A2E)

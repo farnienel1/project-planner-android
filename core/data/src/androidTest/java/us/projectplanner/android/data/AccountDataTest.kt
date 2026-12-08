@@ -19,6 +19,8 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.employmentLabels
+import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -55,15 +57,24 @@ class AccountDataTest {
         ),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>,
+        private val organisationFromCache: Boolean = false,
+        private val organisationFailed: Int = 0,
+    ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) =
+            flowOf(PlannedRows(stored["organization"].orEmpty(), organisationFromCache, organisationFailed))
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun account(uid: String, docs: Map<String, List<StoredDocument>> = stored()): Pair<AccountData, Session> {
+    private suspend fun account(
+        uid: String,
+        docs: Map<String, List<StoredDocument>> = stored(),
+        platformConfig: JsonObject? = null,
+    ): Pair<AccountData, Session> {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -71,7 +82,7 @@ class AccountDataTest {
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
         val listener = Listener(docs)
         val scope = CoroutineScope(Dispatchers.Default)
-        val config = MutableStateFlow<JsonObject?>(null)
+        val config = MutableStateFlow(platformConfig)
         val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope, nowMs = now)
         return AccountData(engine, org, listener, session, config, scope, nowMs = now) to session
     }
@@ -112,5 +123,59 @@ class AccountDataTest {
         assertEquals("United Kingdom", settings.company.countryTitle)
         assertEquals("GBP", settings.currency.code)
         assertTrue("paid hours are the rulebook's", settings.hours.paidHours > 0)
+    }
+
+    private fun withOrganisation(vararg pairs: Pair<String, Any?>) =
+        stored() + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", *pairs)))
+
+    /** The mode is `parseWarningDetection`'s own answer (`parseClashLookaheadMode`), not the stored alias. */
+    @Test fun warningsModeIsTheRulebooksLookaheadMode() = runTest(timeout = 120.seconds) {
+        suspend fun modeFor(stored: String): String {
+            val (data, session) = account("ada", withOrganisation("warningDetection" to mapOf("clashLookaheadMode" to stored)))
+            return ready(OrganisationSettingsData(engine, data.organizationDocument, session, now).state.first { it !is AccountLoad.Loading }).warnings.mode
+        }
+        assertEquals("endOfInvoicingPeriod", modeFor("invoicing"))
+        assertEquals("endOfWorkingWeek", modeFor("week"))
+        assertEquals("numberOfDays", modeFor("days"))
+    }
+
+    /** No organisation document, read from the cache or a failed source: "Couldn't load the rules", never a spinner. */
+    @Test fun organisationSettingsWithoutTheDocumentSayRulesUnavailable() = runTest(timeout = 120.seconds) {
+        for ((fromCache, failed) in listOf(true to 0, false to 1, false to 0)) {
+            val docs = stored() + ("organization" to emptyList())
+            val raw = docs.getValue("users").first { it.id == "ada" }.data
+            val person = (engine.call("parseUserDocument", JsonArray(listOf(
+                JsonPrimitive("ada"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+            ))) as RuleAnswer.Value).json as JsonObject
+            val session = Session("ada", person.text("email"), "orgA", "Acme Build", zone, "admin", person, raw)
+            val listener = Listener(docs, organisationFromCache = fromCache, organisationFailed = failed)
+            val scope = CoroutineScope(Dispatchers.Default)
+            val config = MutableStateFlow<JsonObject?>(null)
+            val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope, nowMs = now)
+            val data = AccountData(engine, org, listener, session, config, scope, nowMs = now)
+            val load = OrganisationSettingsData(engine, data.organizationDocument, session, now).state.first { it !is AccountLoad.Loading }
+            assertEquals("fromCache=$fromCache failed=$failed", AccountLoad.RulesUnavailable, load)
+        }
+    }
+
+    /**
+     * The employment change is stored only in the pay profile (private pay on): it is laid over the raw users document
+     * and read by `parseUserDocument`, so `employmentTypeOnDay` sees the change dated 20 December and today (8 December)
+     * is still self-employed. The rate also comes from the profile.
+     */
+    @Test fun myProfileReadsTheEmploymentChangeFromThePayProfile() = runTest(timeout = 120.seconds) {
+        val path = engine.payProfilePath("orgA", "ollie")!!
+        val docs = stored() + (path to listOf(doc("ollie",
+            "payBasis" to "day", "dayRate" to 200,
+            "employmentType" to "paye",
+            "employmentTypeTransitionFrom" to "self_employed",
+            "employmentTypeEffectiveAt" to at("2026-12-20T00:00:00Z"),
+        )))
+        val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+        val profile = ready(account("ollie", docs, privatePay).first.profile.first { it !is AccountLoad.Loading })
+        val labels = engine.employmentLabels()!!
+        assertEquals(labels.text("selfEmployed"), profile.employment)
+        assertEquals("day", profile.rateBasis)
+        assertTrue("a rate from the pay profile", profile.rate != null)
     }
 }

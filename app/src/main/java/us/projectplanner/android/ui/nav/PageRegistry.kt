@@ -47,7 +47,7 @@ fun PageRegistry(page: Page, session: Session) {
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(), onBack = nav::back)
-        Routes.APPEARANCE -> AppearanceScreen(hiltViewModel(), onBack = nav::back)
+        Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
         Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(), onBack = nav::back)
         Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(), onBack = nav::back)
         Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })

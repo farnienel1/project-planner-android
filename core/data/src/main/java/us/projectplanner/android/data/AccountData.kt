@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.notificationPreferenceCopy
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseNotifications
 import us.projectplanner.android.rulebook.parseOrganizationName
+import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUserNotificationPreferences
 import us.projectplanner.android.rulebook.payProfilePath
@@ -234,11 +235,16 @@ class AccountData(
         val orgDoc = doc.items.firstOrNull()
         val user = session.user
 
-        val shown = when (pay) {
-            PayProfileRead.Off -> user
-            is PayProfileRead.On -> engine.overlayPayProfile(user, pay.profile) ?: return unavailable
+        // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
+        // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
+        // them (overlaying onto the already-parsed person would miss `employmentTypeEffectiveAt`, which the reader turns
+        // into `employmentTypeEffectiveAtMs`).
+        val stored = when (pay) {
+            PayProfileRead.Off -> session.userDocument
+            is PayProfileRead.On -> engine.overlayPayProfile(session.userDocument, pay.profile) ?: return unavailable
             PayProfileRead.RulesUnavailable -> return unavailable
         }
+        val shown = engine.parseUserDocument(session.uid, stored, session.timeZone) ?: return unavailable
         val rates = engine.readStoredRates(shown) ?: return unavailable
         val basis = rates.text("payBasis")
         val amount = when (basis) {
@@ -306,14 +312,12 @@ class AccountData(
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val permissions = engine.effectivePermissions(session.userDocument) ?: return unavailable
         val materials = engine.canManageMaterialCatalogue(role) ?: return unavailable
-        val operativeMode = role.flag("isOperativeMode") == true
         val audience = JsonObject(mapOf(
             "role" to role,
             "catalogue" to JsonObject(mapOf(
                 "projects" to JsonPrimitive(permissions.flag("projects") == true),
                 "smallWorks" to JsonPrimitive(permissions.flag("smallWorks") == true),
             )),
-            "canManageClients" to JsonPrimitive(!operativeMode),
             "canManageMaterials" to JsonPrimitive(materials),
         ))
         val keys = engine.visibleNotificationPreferenceKeys(audience) ?: return unavailable
@@ -346,7 +350,7 @@ class AccountData(
         val ids = (viewer.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
         val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId) ?: return unavailable
         val now = nowMs()
-        val role = session.user.text("accountKind") ?: session.permissionLevel
+        val role = session.permissionLevel
         val kept = ArrayList<Pair<JsonObject, Double>>()
         for (row in parsed) {
             if (engine.inboxNotificationVisibleToUser(row, ids, now) ?: return unavailable) {
