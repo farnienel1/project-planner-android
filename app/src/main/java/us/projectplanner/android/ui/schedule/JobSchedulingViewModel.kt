@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -81,34 +82,50 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
     private var jobId = ""
     private var smallWorks = false
     private var session: Session? = null
-    private var needDays: (List<String>) -> Unit = {}
-    private var opened = false
+    private var need: ((List<String>) -> Unit)? = null
+    private val neededDays = MutableStateFlow<List<String>>(emptyList())
+    private val visits = PageVisit(viewModelScope)
 
-    val ui: StateFlow<JobSchedulingUi> = combine(gate, data, week) { g, d, w -> Triple(g, d, w) }
-        .flatMapLatest { (g, d, w) ->
-            when (g) {
-                Gate.Asking -> flowOf(JobSchedulingUi.Loading)
-                Gate.Unanswered -> flowOf(JobSchedulingUi.RulesUnavailable)
-                Gate.Locked -> flowOf(JobSchedulingUi.Locked)
-                Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else d.week(jobId, w).map(::present)
-            }
+    /** The visit shown; the screen shows Loading until its own visit has started. */
+    val visit: StateFlow<String?> = visits.visit
+
+    val ui: StateFlow<JobSchedulingUi> = merge(
+        combine(gate, data, week) { g, d, w -> Triple(g, d, w) }
+            .flatMapLatest { (g, d, w) ->
+                when (g) {
+                    Gate.Asking -> flowOf(JobSchedulingUi.Loading)
+                    Gate.Unanswered -> flowOf(JobSchedulingUi.RulesUnavailable)
+                    Gate.Locked -> flowOf(JobSchedulingUi.Locked)
+                    Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else d.week(jobId, w).map(::present)
+                }
+            },
+        neededDays.askedWhileShown<JobSchedulingUi> { need },
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobSchedulingUi.Loading)
+
+    /**
+     * Opens [jobId]'s grid for the page visit [visit] (a token the page keeps with `rememberSaveable`). The same visit
+     * again (rotation, back from a page above) keeps the week shown; a new visit or another job starts on this week.
+     */
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String) {
+        val started = visits.start(visit) {
+            gate.value = Gate.Asking
+            data.value = null
+            week.value = null
+            neededDays.value = emptyList()
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobSchedulingUi.Loading)
-
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?) {
-        if (opened) return
-        opened = true
+        if (!started) return
         this.session = session
         this.jobId = jobId
         smallWorks = kind == "smallWorks"
-        viewModelScope.launch {
+        val scope = visits.scope
+        scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }) { engine.canScheduleOperatives(session.userDocument) }
             if (!may) {
                 gate.value = Gate.Locked
                 return@launch
             }
-            data.value = JobScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, viewModelScope))
-            needDays = { days -> shared.need("jobScheduling", days) }
+            data.value = JobScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
+            need = { days -> shared.need("jobScheduling", days) }
             askUntilAnswered({ gate.value = Gate.Unanswered }) {
                 engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { show(it); true }
             }
@@ -119,15 +136,15 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
     /** The week before or after. */
     fun shift(weeks: Int) {
         val current = week.value ?: return
-        viewModelScope.launch { engine.addCalendarDayKeys(current, 7 * weeks)?.let(::show) }
+        visits.scope.launch { engine.addCalendarDayKeys(current, 7 * weeks)?.let(::show) }
     }
 
     private fun show(dayKey: String) {
         week.value = dayKey
         val session = session ?: return
-        viewModelScope.launch {
+        visits.scope.launch {
             val answer = engine.organizationWeek(dayKey, session.timeZone) ?: return@launch
-            needDays((answer["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty())
+            neededDays.value = (answer["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
         }
     }
 

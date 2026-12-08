@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.warnings
 
+import java.util.UUID
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,8 +48,11 @@ import us.projectplanner.android.ui.theme.PPFamily
 
 @Composable
 fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: WarningsViewModel, onClose: () -> Unit) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
+    val shown by viewModel.visit.collectAsStateWithLifecycle()
+    val latest by viewModel.ui.collectAsStateWithLifecycle()
+    val ui = if (shown == visit) latest else WarningsUi.Loading
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
     WarningsContent(ui, onClose = onClose, onSort = viewModel::sort)
@@ -134,7 +138,8 @@ private fun ClashCardView(card: ClashCard) {
                 if (i > 0) RowDivider(start = 0.dp)
                 Column(Modifier.padding(vertical = 8.dp).testTag("warnings.clash.${card.key}.booking.${b.id}")) {
                     Text(b.place, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Text(stringResource(R.string.warnings_booking_row, b.start, b.end, b.hoursLabel), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    val (start, end) = b.start to b.end
+                    Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
                 }
             }
         }

@@ -53,6 +53,18 @@ class WarningsContentTest {
         rule.onNodeWithText("Approved clashes").assertIsDisplayed()
     }
 
+    @Test fun aBookingWithNoTimesShowsItsHoursOnly() {
+        // `slotInterval` null (an overtime slot when the day ends at 20:00 or later): no time range, never a blank screen.
+        val late = ClashCard("b5|b6", "operative", "2026-12-08", "Ollie Op", listOf(
+            ClashBooking("b5", "C1 One", null, null, "2h"),
+            ClashBooking("b6", "C2 Two", "07:30", "16:00", "8h"),
+        ))
+        show(WarningsUi.Ready(listOf(late), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b5|b6"))
+        rule.onNodeWithTag("warnings.clash.b5|b6.booking.b5").assertIsDisplayed()
+        rule.onNodeWithText("2h").assertIsDisplayed()
+    }
+
     @Test fun noRulesSaysSo() {
         show(WarningsUi.RulesUnavailable)
         rule.onNodeWithTag("warnings.rulesUnavailable").assertIsDisplayed()

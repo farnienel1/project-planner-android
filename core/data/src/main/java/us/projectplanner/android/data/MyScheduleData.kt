@@ -103,7 +103,8 @@ class MyScheduleData(
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return MyScheduleState.Loading
         val (orgDoc, users, operatives, bookings, managerBookings, leave, jobs) = Seven(rows)
         val managers = rows[7]
-        val orgData = orgDoc.items.firstOrNull() ?: return MyScheduleState.Loading
+        val orgData = orgDoc.items.firstOrNull()
+            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else MyScheduleState.Loading
         val read = viewer.viewer
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable

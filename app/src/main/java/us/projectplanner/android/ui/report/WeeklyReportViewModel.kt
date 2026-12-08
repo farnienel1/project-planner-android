@@ -20,6 +20,7 @@ import us.projectplanner.android.data.WeeklyReportData
 import us.projectplanner.android.data.WeeklyReportState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
+import us.projectplanner.android.ui.schedule.PageVisit
 import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -55,7 +56,10 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
     private val data = MutableStateFlow<WeeklyReportData?>(null)
     private val quick = MutableStateFlow(QuickRange.ThisWeek)
     private val custom = MutableStateFlow<ReportRange?>(null)
-    private var opened = false
+    private val visits = PageVisit(viewModelScope)
+
+    /** The visit shown; the screen shows Loading until its own visit has started. */
+    val visit: StateFlow<String?> = visits.visit
 
     val ui: StateFlow<WeeklyReportUi> = combine(gate, data, quick, custom) { g, d, q, c -> Pick(g, d, q, c) }
         .flatMapLatest { p ->
@@ -70,16 +74,23 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
 
     private data class Pick(val gate: Gate, val data: WeeklyReportData?, val quick: QuickRange, val custom: ReportRange?)
 
-    fun open(session: Session, shared: SessionDataViewModel) {
-        if (opened) return
-        opened = true
-        viewModelScope.launch {
+    /** Opens the page for the visit [visit] (a token the page keeps with `rememberSaveable`); a new visit starts on this week. */
+    fun open(session: Session, shared: SessionDataViewModel, visit: String) {
+        val started = visits.start(visit) {
+            gate.value = Gate.Asking
+            data.value = null
+            quick.value = QuickRange.ThisWeek
+            custom.value = null
+        }
+        if (!started) return
+        val scope = visits.scope
+        scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }) { engine.canOpenWeeklyReport(session.userDocument) }
             if (!may) {
                 gate.value = Gate.Locked
                 return@launch
             }
-            data.value = WeeklyReportData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, viewModelScope))
+            data.value = WeeklyReportData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
             gate.value = Gate.Open
         }
     }
@@ -91,15 +102,25 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
     /** A custom range from the date pickers (organisation day keys); the text is the rulebook's. */
     fun pickCustom(startDayKey: String, endDayKey: String) {
         val source = data.value ?: return
-        viewModelScope.launch {
-            val text = source.text(startDayKey, endDayKey)
+        val (start, end) = customRange(startDayKey, endDayKey)
+        visits.scope.launch {
+            val text = source.text(start, end)
             if (text == null) {
                 gate.value = Gate.Unanswered
                 return@launch
             }
-            custom.value = ReportRange(startDayKey, endDayKey, text)
+            custom.value = ReportRange(start, end, text)
             quick.value = QuickRange.Custom
         }
+    }
+
+    companion object {
+        /**
+         * The custom range as iOS `WeeklyReportView` keeps it: a start after the end moves the end to the start (the end
+         * picker only offers days on or after the start). Day keys (`YYYY-MM-DD`) compare as text.
+         */
+        internal fun customRange(startDayKey: String, endDayKey: String): Pair<String, String> =
+            startDayKey to (if (endDayKey < startDayKey) startDayKey else endDayKey)
     }
 
     private fun present(state: WeeklyReportState, q: QuickRange, c: ReportRange?): WeeklyReportUi = when (state) {

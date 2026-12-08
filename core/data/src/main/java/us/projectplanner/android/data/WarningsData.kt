@@ -28,8 +28,8 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
 import us.projectplanner.android.rulebook.warningScopeFor
 
-/** One booking in a clash card. */
-data class ClashBooking(val id: String, val place: String, val start: String, val end: String, val hoursLabel: String)
+/** One booking in a clash card. [start] and [end] are null when the rulebook gives the slot no times that day. */
+data class ClashBooking(val id: String, val place: String, val start: String?, val end: String?, val hoursLabel: String)
 
 /** One clash warning: an operative cluster (`operativeClashGroups`) or a manager / admin clash (`managerClashGroups`). */
 data class ClashCard(
@@ -118,12 +118,15 @@ class WarningsData(
         val now = values[9] as Long
         val unavailable = WarningsState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || decisions is DecisionsState.RulesUnavailable) return unavailable
-        // The scan waits for every input (iOS `WarningInputsReadiness`), the approvals included.
+        // The scan waits for every input (iOS `WarningInputsReadiness`), the approvals included. When the approvals
+        // can't be read, no clash is shown as active on a guess: "Couldn't load the rules — try again" until they can.
+        if (decisions is DecisionsState.Failed) return unavailable
         if (viewer !is ViewerState.Ready || decisions !is DecisionsState.Ready) return WarningsState.Loading
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return WarningsState.Loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]
         val labour = rows[4]; val schedule = rows[5]; val jobs = rows[6]
-        val orgData = orgDoc.items.firstOrNull() ?: return WarningsState.Loading
+        val orgData = orgDoc.items.firstOrNull()
+            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else WarningsState.Loading
         val read = viewer.viewer
         val fromCache = rows.any { it.fromCache }
         val failed = rows.sumOf { it.failedSources }
@@ -142,7 +145,9 @@ class WarningsData(
         val booked = (labourRows + scheduleRows).mapNotNull { it.text("dayKey") }.distinct().sorted()
         val scan = clashScanDaysFor(engine, orgData, booked, now, zone) ?: return unavailable
         val scanDays = (scan["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet() ?: return unavailable
-        val notice = scan.text("fallbackReason")?.let { reason -> (engine.warningLookaheadFallbackNotice(reason) ?: return unavailable).value }
+        // As iOS `warningScanWindow`: the window's own reason, else why the saved number of days could not be used.
+        val reason = scan.text("fallbackReason") ?: detection.text("clashLookaheadDaysFallback")
+        val notice = reason?.let { why -> (engine.warningLookaheadFallbackNotice(why) ?: return unavailable).value }
 
         if (detection.flag("detectClashes") == false) {
             return WarningsState.Ready(emptyList(), emptyList(), notice, fromCache, failed)

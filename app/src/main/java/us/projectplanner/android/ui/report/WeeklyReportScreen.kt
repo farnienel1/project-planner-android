@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.report
 
+import java.util.UUID
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +60,11 @@ import java.time.ZoneOffset
 
 @Composable
 fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel: WeeklyReportViewModel, onClose: () -> Unit) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
+    val shown by viewModel.visit.collectAsStateWithLifecycle()
+    val latest by viewModel.ui.collectAsStateWithLifecycle()
+    val ui = if (shown == visit) latest else WeeklyReportUi.Loading
     // `canOpenWeeklyReport` false: the page closes (iOS dismisses it).
     LaunchedEffect(ui) { if (ui == WeeklyReportUi.Locked) onClose() }
     WeeklyReportContent(ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom)
@@ -135,9 +140,13 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
         val endKey = ready.selected.endDayKey
         DayPicker(
             initialKey = if (picking == Picking.Start) startKey else endKey,
+            // As iOS: the end picker offers only days on or after the start.
+            earliestKey = if (picking == Picking.End) startKey else null,
             onDismiss = { picking = Picking.None },
             onPicked = { key ->
-                if (picking == Picking.Start) onCustom(key, endKey) else onCustom(startKey, key)
+                // A start after the end moves the end with it (iOS `customDateBinding`).
+                val (start, end) = if (picking == Picking.Start) WeeklyReportViewModel.customRange(key, endKey) else WeeklyReportViewModel.customRange(startKey, key)
+                onCustom(start, end)
                 picking = Picking.None
             },
         )
@@ -166,9 +175,17 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayPicker(initialKey: String, onDismiss: () -> Unit, onPicked: (String) -> Unit) {
-    val initial = runCatching { LocalDate.parse(initialKey).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-    val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
+private fun DayPicker(initialKey: String, earliestKey: String?, onDismiss: () -> Unit, onPicked: (String) -> Unit) {
+    fun millis(key: String?) = key?.let { runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() }
+    val initial = millis(initialKey)
+    val earliest = millis(earliestKey)
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = initial,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = earliest == null || utcTimeMillis >= earliest
+            override fun isSelectableYear(year: Int) = earliest == null || year >= Instant.ofEpochMilli(earliest).atZone(ZoneOffset.UTC).year
+        },
+    )
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

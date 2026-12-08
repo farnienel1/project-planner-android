@@ -63,21 +63,24 @@ class ScheduleDataTest {
         "acceptedBookingClashes" to emptyList(),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    /** Stored documents; each collection named in [failing] (or "organization") answers as a refused read, retrying. */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val failing: Set<String> = emptySet()) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+            if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), true, 1))
+            else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) =
+            if ("organization" in failing) flowOf(PlannedRows(emptyList(), true, 1)) else flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun sources(uid: String, docs: Map<String, List<StoredDocument>> = stored): ScheduleSources {
+    private suspend fun sources(uid: String, docs: Map<String, List<StoredDocument>> = stored, failing: Set<String> = emptySet()): ScheduleSources {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
-        val listener = Listener(docs)
+        val listener = Listener(docs, failing)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         val days = listOf("2026-12-06") + week + (14..31).map { "2026-12-%02d".format(it) }
@@ -158,5 +161,37 @@ class ScheduleDataTest {
         assertEquals("2026-11-30" to "2026-12-06", ready.lastWeek.startDayKey to ready.lastWeek.endDayKey)
         assertTrue(ready.thisWeek.text.isNotBlank())
         assertTrue(ready.invoicingPeriod.startDayKey <= "2026-12-08" && ready.invoicingPeriod.endDayKey >= "2026-12-08")
+    }
+
+    @Test fun aSavedNumberOfDaysThatCantBeUsedSaysSo() = runTest(timeout = 120.seconds) {
+        // "Set number of days" with no number saved: the scan uses 7 days and the page says why
+        // (`parseWarningDetection(...).clashLookaheadDaysFallback`, as iOS `warningScanWindow`).
+        val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
+            "warningDetection" to mapOf("clashLookaheadMode" to "numberOfDays"))))
+        val state = WarningsData(engine, sources("ada", docs)).clashes("oldest").first { it !is WarningsState.Loading }
+        assertTrue("got $state", state is WarningsState.Ready)
+        assertTrue("no notice", !(state as WarningsState.Ready).fallbackNotice.isNullOrBlank())
+    }
+
+    @Test fun aSlotWithNoTimesThatDayIsPricedWithoutATimeRange() = runTest(timeout = 120.seconds) {
+        // A day that ends at 21:00 leaves no overtime window: `slotInterval` answers null, which is not "no answer".
+        val policy = JsonObject(mapOf("standardDayStart" to JsonPrimitive("08:00"), "standardDayEnd" to JsonPrimitive("21:00")))
+        val booking = JsonObject(mapOf("id" to JsonPrimitive("b9"), "timeSlot" to JsonPrimitive("OVERTIME")))
+        val priced = sources("ada").price(booking, "2026-12-08", policy)
+        assertNotNull("no engine answer", priced)
+        assertEquals(null to null, priced!!.start to priced.end)
+        assertTrue(priced.hoursLabel.isNotBlank())
+    }
+
+    @Test fun noOrganisationDocumentIsNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
+        val failed = sources("ollie", failing = setOf("organization"))
+        assertEquals(MyScheduleState.RulesUnavailable, MyScheduleData(engine, failed).week("2026-12-08").first { it !is MyScheduleState.Loading })
+        assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization"))).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
+        assertEquals(WarningsState.RulesUnavailable, WarningsData(engine, sources("ada", failing = setOf("organization"))).clashes("oldest").first { it !is WarningsState.Loading })
+    }
+
+    @Test fun approvalsThatCantBeReadAreNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
+        val state = WarningsData(engine, sources("ada", failing = setOf("warningResolutions"))).clashes("oldest").first { it !is WarningsState.Loading }
+        assertEquals(WarningsState.RulesUnavailable, state)
     }
 }

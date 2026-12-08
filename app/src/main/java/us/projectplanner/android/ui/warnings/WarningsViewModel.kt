@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.ClashCard
@@ -23,7 +25,9 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.constantText
 import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.ui.schedule.PageVisit
 import us.projectplanner.android.ui.schedule.askUntilAnswered
+import us.projectplanner.android.ui.schedule.askedWhileShown
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -56,23 +60,39 @@ class WarningsViewModel @Inject constructor(private val engine: RulebookEngine) 
     private val gate = MutableStateFlow(Gate.Asking)
     private val data = MutableStateFlow<WarningsData?>(null)
     private val direction = MutableStateFlow<String?>(null)
-    private var opened = false
+    private var need: ((List<String>) -> Unit)? = null
+    private val visits = PageVisit(viewModelScope)
 
-    val ui: StateFlow<WarningsUi> = combine(gate, data, direction) { g, d, s -> Triple(g, d, s) }
-        .flatMapLatest { (g, d, s) ->
-            when (g) {
-                Gate.Asking -> flowOf(WarningsUi.Loading)
-                Gate.Unanswered -> flowOf(WarningsUi.RulesUnavailable)
-                Gate.Locked -> flowOf(WarningsUi.Locked)
-                Gate.Open -> if (d == null || s == null) flowOf(WarningsUi.Loading) else d.clashes(s).map { present(it, s) }
-            }
+    /** The visit shown; the screen shows Loading until its own visit has started. */
+    val visit: StateFlow<String?> = visits.visit
+
+    /**
+     * The clashes, and while they are shown the scan's booking days (`need("warnings", …)`): the organisation listener,
+     * the midnight loop and the bookings window all stop 5 s after the page leaves the screen.
+     */
+    val ui: StateFlow<WarningsUi> = merge(
+        combine(gate, data, direction) { g, d, s -> Triple(g, d, s) }
+            .flatMapLatest { (g, d, s) ->
+                when (g) {
+                    Gate.Asking -> flowOf(WarningsUi.Loading)
+                    Gate.Unanswered -> flowOf(WarningsUi.RulesUnavailable)
+                    Gate.Locked -> flowOf(WarningsUi.Locked)
+                    Gate.Open -> if (d == null || s == null) flowOf(WarningsUi.Loading) else d.clashes(s).map { present(it, s) }
+                }
+            },
+        data.flatMapLatest { d -> d?.scanWindow()?.filterNotNull() ?: emptyFlow() }.askedWhileShown<WarningsUi> { need },
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarningsUi.Loading)
+
+    /** Opens Warnings for the page visit [visit] (a token the page keeps with `rememberSaveable`). */
+    fun open(session: Session, shared: SessionDataViewModel, visit: String) {
+        val started = visits.start(visit) {
+            gate.value = Gate.Asking
+            data.value = null
+            direction.value = null
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarningsUi.Loading)
-
-    fun open(session: Session, shared: SessionDataViewModel) {
-        if (opened) return
-        opened = true
-        viewModelScope.launch {
+        if (!started) return
+        val scope = visits.scope
+        scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }) {
                 engine.taskViewerRole(session.userDocument)?.let { engine.canViewStaffWarnings(it) }
             }
@@ -86,10 +106,9 @@ class WarningsViewModel @Inject constructor(private val engine: RulebookEngine) 
                 return@launch
             }
             direction.value = start
-            val warnings = WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, viewModelScope))
-            data.value = warnings
+            need = { days -> shared.need("warnings", days) }
+            data.value = WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
             gate.value = Gate.Open
-            warnings.scanWindow().filterNotNull().collect { days -> shared.need("warnings", days) }
         }
     }
 

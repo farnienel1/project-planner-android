@@ -23,7 +23,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.approvedWarningKeys
 import us.projectplanner.android.rulebook.bookingHoursLabel
 import us.projectplanner.android.rulebook.bookingJobId
-import us.projectplanner.android.rulebook.dailyOverviewSettings
+import us.projectplanner.android.rulebook.dailyOverviewSettingsBatch
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatClockMinutes
 import us.projectplanner.android.rulebook.normalizeDocumentId
@@ -41,6 +41,12 @@ import us.projectplanner.android.rulebook.warningResolutionRecords
 sealed interface DecisionsState {
     /** A listener has not answered, or was refused: nothing reads as approved (iOS `clashMarkerDecisions()` nil). */
     data object NotLoaded : DecisionsState
+
+    /**
+     * A listener was refused or failed and is retrying: still nothing reads as approved. Screens that wait for the
+     * approvals (Warnings) say so instead of waiting for ever.
+     */
+    data object Failed : DecisionsState
     data object RulesUnavailable : DecisionsState
 
     /**
@@ -61,9 +67,13 @@ data class PricedBooking(
     val hoursLabel: String,
     /** `payrollMultipliedHours(result)`, or null when no hours are at a multiplier. */
     val overtime: JsonObject?,
-    /** "07:30" / "16:00": the stored custom times, else `slotInterval` under the day's working hours. */
-    val start: String,
-    val end: String,
+    /**
+     * "07:30" / "16:00": the stored custom times, else `slotInterval` under the day's working hours. Both null when the
+     * rulebook says the slot has no times that day (`slotInterval` null: an evening or overtime slot when the day ends
+     * at 20:00 or later); the row then shows its hours without a time range.
+     */
+    val start: String?,
+    val end: String?,
 )
 
 /**
@@ -100,7 +110,7 @@ class ScheduleSources(
         listener.listen(session.organizationId, listOf(PlannedQuery.All("warningResolutions"))),
         listener.listen(session.organizationId, listOf(PlannedQuery.All("acceptedBookingClashes"))),
     ) { resolutions, accepted ->
-        if (resolutions.failedSources > 0 || accepted.failedSources > 0) return@combine DecisionsState.NotLoaded
+        if (resolutions.failedSources > 0 || accepted.failedSources > 0) return@combine DecisionsState.Failed
         val records = engine.warningResolutionRecords(resolutions.documents, zone) ?: return@combine DecisionsState.RulesUnavailable
         val resolved = engine.resolvedWarningKeys(records) ?: return@combine DecisionsState.RulesUnavailable
         val approved = engine.approvedWarningKeys(records) ?: return@combine DecisionsState.RulesUnavailable
@@ -119,17 +129,40 @@ class ScheduleSources(
      * working-hours state (`payrollPolicyState`, which the clash rules read per booking day). Null when the engine had
      * no answer, or (the rulebook's own answer) the organisation document is not loaded.
      */
-    suspend fun settings(orgData: JsonObject, dayKeys: List<String>, now: Long): Map<String, JsonObject>? =
-        dayKeys.distinct().associateWith { key ->
-            engine.dailyOverviewSettings(JsonObject(mapOf(
+    suspend fun settings(orgData: JsonObject, dayKeys: List<String>, now: Long): Map<String, JsonObject>? {
+        val wanted = dayKeys.distinct()
+        // The answer depends on the organisation document, the day and `now` only: kept until the document or the
+        // organisation's day changes, and the missing days asked in one trip (`dailyOverviewSettings`, batched).
+        val known = synchronized(settingsLock) {
+            if (settingsNow != now || (settingsOrg !== orgData && settingsOrg != orgData)) {
+                settingsOrg = orgData
+                settingsNow = now
+                settingsByDay.clear()
+            }
+            HashMap(settingsByDay)
+        }
+        val missing = wanted.filter { it !in known }
+        val answers = engine.dailyOverviewSettingsBatch(missing.map { key ->
+            JsonObject(mapOf(
                 "organizationId" to JsonPrimitive(session.organizationId),
                 "liveOrganizationId" to JsonPrimitive(session.organizationId),
                 "data" to orgData,
                 "dayKey" to JsonPrimitive(key),
                 "timeZone" to JsonPrimitive(zone),
                 "now" to JsonPrimitive(DailyOverviewInput.iso(now)),
-            ))) ?: return null
+            ))
+        }) ?: return null
+        val found = missing.zip(answers).toMap()
+        synchronized(settingsLock) {
+            if (settingsOrg === orgData && settingsNow == now) settingsByDay.putAll(found)
         }
+        return wanted.associateWith { known[it] ?: found.getValue(it) }
+    }
+
+    private val settingsLock = Any()
+    private var settingsOrg: JsonObject? = null
+    private var settingsNow: Long? = null
+    private val settingsByDay = HashMap<String, JsonObject>()
 
     /**
      * The rows whose stored instant falls on one of the organisation days [firstDayKey]…[lastDayKey], each with its
@@ -191,10 +224,15 @@ class ScheduleSources(
         val (start, end) = if (storedStart != null && storedEnd != null) {
             storedStart to storedEnd
         } else {
-            val interval = engine.slotInterval(input, policy) ?: return null
-            val s = (interval["start"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return null
-            val e = (interval["end"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return null
-            (engine.formatClockMinutes(s) ?: return null) to (engine.formatClockMinutes(e) ?: return null)
+            // A JSON null is the rulebook's own answer (no times for this slot that day), not a missing answer.
+            val interval = (engine.slotInterval(input, policy) ?: return null).value
+            if (interval == null) {
+                null to null
+            } else {
+                val s = (interval["start"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return null
+                val e = (interval["end"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return null
+                (engine.formatClockMinutes(s) ?: return null) to (engine.formatClockMinutes(e) ?: return null)
+            }
         }
         return PricedBooking(booking, dayKey, result, label, overtime.value, start, end)
     }
@@ -231,5 +269,12 @@ class ScheduleSources(
 
         /** A list's rows when every list has answered, else Loading / RulesUnavailable (for `combine` builders). */
         fun ready(vararg lists: Live?): List<Live.Rows>? = if (lists.any { it !is Live.Rows }) null else lists.map { it as Live.Rows }
+
+        /**
+         * True when the organisation document will not arrive as things stand: its read failed (and is retrying), or
+         * the server answered that there is none. The screen then says "Couldn't load the rules — try again" instead of
+         * waiting for ever. While only the cache has answered it may still come, so the screen keeps loading.
+         */
+        fun organizationDocumentMissing(doc: Live.Rows): Boolean = doc.items.isEmpty() && (doc.failedSources > 0 || !doc.fromCache)
     }
 }

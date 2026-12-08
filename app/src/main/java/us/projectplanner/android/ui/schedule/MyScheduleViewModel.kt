@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -40,8 +41,9 @@ data class ScheduleBookingUi(
     /** "office", "working_from_home", "site_survey", "project", "small_work", "custom", or "labour". Picks the icon. */
     val kind: String,
     val title: String,
-    val start: String,
-    val end: String,
+    /** Null (both) when the rulebook gives the slot no times that day: the row shows its hours only. */
+    val start: String?,
+    val end: String?,
     val hoursLabel: String,
     /** `payrollMultipliedHours(...).text`, shown as "OT …". */
     val overtime: String?,
@@ -95,26 +97,41 @@ class MyScheduleViewModel @Inject constructor(private val engine: RulebookEngine
     private val data = MutableStateFlow<MyScheduleData?>(null)
     private val selected = MutableStateFlow<String?>(null)
     private var session: Session? = null
-    private var needDays: (List<String>) -> Unit = {}
+    private var need: ((List<String>) -> Unit)? = null
+    private val neededDays = MutableStateFlow<List<String>>(emptyList())
+    private val visits = PageVisit(viewModelScope)
 
-    val ui: StateFlow<MyScheduleUi> = combine(mode, data, selected) { m, d, s -> Triple(m, d, s) }
-        .flatMapLatest { (m, d, s) ->
-            when (m) {
-                Mode.Asking -> flowOf(MyScheduleUi.Loading)
-                Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
-                Mode.Locked -> flowOf(MyScheduleUi.Locked)
-                else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else d.week(s).map { present(it, s, m == Mode.Operative) }
-            }
+    /** The visit shown; the screen shows Loading until its own visit has started. */
+    val visit: StateFlow<String?> = visits.visit
+
+    val ui: StateFlow<MyScheduleUi> = merge(
+        combine(mode, data, selected) { m, d, s -> Triple(m, d, s) }
+            .flatMapLatest { (m, d, s) ->
+                when (m) {
+                    Mode.Asking -> flowOf(MyScheduleUi.Loading)
+                    Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
+                    Mode.Locked -> flowOf(MyScheduleUi.Locked)
+                    else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else d.week(s).map { present(it, s, m == Mode.Operative) }
+                }
+            },
+        neededDays.askedWhileShown<MyScheduleUi> { need },
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyScheduleUi.Loading)
+
+    /**
+     * Opens My Schedule for the page visit [visit] (a token the page keeps with `rememberSaveable`). The same visit again
+     * (rotation, back from Warnings) keeps the day shown; a new visit starts on today.
+     */
+    fun open(session: Session, shared: SessionDataViewModel, visit: String) {
+        val started = visits.start(visit) {
+            mode.value = Mode.Asking
+            data.value = null
+            selected.value = null
+            neededDays.value = emptyList()
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyScheduleUi.Loading)
-
-    private var opened = false
-
-    fun open(session: Session, shared: SessionDataViewModel) {
-        if (opened) return
-        opened = true
+        if (!started) return
         this.session = session
-        viewModelScope.launch {
+        val scope = visits.scope
+        scope.launch {
             val operative = askUntilAnswered({ mode.value = Mode.Unanswered }) {
                 engine.taskViewerRole(session.userDocument)?.flag("isOperativeMode")
             }
@@ -123,9 +140,9 @@ class MyScheduleViewModel @Inject constructor(private val engine: RulebookEngine
                 if (may) Mode.Manager else Mode.Locked
             }
             if (next != Mode.Locked) {
-                val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, viewModelScope)
+                val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
                 data.value = MyScheduleData(engine, sources)
-                needDays = { days -> shared.need("mySchedule", days) }
+                need = { days -> shared.need("mySchedule", days) }
                 // Today in the organisation's zone (never the phone's).
                 askUntilAnswered({ mode.value = Mode.Unanswered }) {
                     engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { select(it); true }
@@ -139,19 +156,19 @@ class MyScheduleViewModel @Inject constructor(private val engine: RulebookEngine
     fun select(dayKey: String) {
         selected.value = dayKey
         val session = session ?: return
-        viewModelScope.launch {
+        visits.scope.launch {
             val week = engine.organizationWeek(dayKey, session.timeZone) ?: return@launch
             val start = week.text("startDayKey") ?: return@launch
             val before = engine.addCalendarDayKeys(start, -1) ?: return@launch
             val keys = (week["dayKeys"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
-            needDays((listOf(before) + keys).sorted())
+            neededDays.value = (listOf(before) + keys).sorted()
         }
     }
 
     /** The day before or after (manager view), or the week before or after (operative view: ±7). */
     fun shift(days: Int) {
         val current = selected.value ?: return
-        viewModelScope.launch { engine.addCalendarDayKeys(current, days)?.let(::select) }
+        visits.scope.launch { engine.addCalendarDayKeys(current, days)?.let(::select) }
     }
 
     private fun present(state: MyScheduleState, selectedKey: String, operative: Boolean): MyScheduleUi = when (state) {

@@ -39,7 +39,11 @@ fun PageRegistry(page: Page, session: Session) {
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
-        Routes.JOB_SCHEDULING -> JobSchedulingScreen(session, shared, hiltViewModel(), jobId = page.arg("id").orEmpty(), kind = page.arg("kind"), onClose = nav::back)
+        Routes.JOB_SCHEDULING -> {
+            // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
+            val jobId = page.arg("id").orEmpty()
+            JobSchedulingScreen(session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back)
+        }
         Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
         Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
         else -> NotBuiltYet(page)

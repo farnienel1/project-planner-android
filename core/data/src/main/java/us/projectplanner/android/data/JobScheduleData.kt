@@ -102,7 +102,8 @@ class JobScheduleData(
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return JobScheduleState.Loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]; val firms = rows[4]
         val labour = rows[5]; val schedule = rows[6]; val subBookings = rows[7]; val leave = rows[8]; val jobs = rows[9]
-        val orgData = orgDoc.items.firstOrNull() ?: return JobScheduleState.Loading
+        val orgData = orgDoc.items.firstOrNull()
+            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else JobScheduleState.Loading
         val job = jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return JobScheduleState.NotFound
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable

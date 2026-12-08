@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import java.util.UUID
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,8 +50,13 @@ import us.projectplanner.android.ui.theme.PPFamily
 
 @Composable
 fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewModel: JobSchedulingViewModel, jobId: String, kind: String?, onClose: () -> Unit) {
-    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    // This visit of the page (kept across rotation and pages above it, new when the page is opened again).
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
+    val shown by viewModel.visit.collectAsStateWithLifecycle()
+    val latest by viewModel.ui.collectAsStateWithLifecycle()
+    // Until this visit has started, the view model may still hold the last visit's grid: never show it.
+    val ui = if (shown == visit) latest else JobSchedulingUi.Loading
     JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift)
 }
 

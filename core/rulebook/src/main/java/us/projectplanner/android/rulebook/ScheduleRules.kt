@@ -95,9 +95,24 @@ suspend fun RulebookEngine.payrollMultipliedHours(result: JsonObject): Maybe<Jso
     return if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
 }
 
-/** `slotInterval(booking, standardDay)`: `{ start, end }` minutes of the booking's times. iOS: `CanonicalBusinessEngine.slotInterval`. */
-suspend fun RulebookEngine.slotInterval(booking: JsonObject, standardDay: JsonElement): JsonObject? =
-    call("slotInterval", args(booking, standardDay), memo = true).valueOrNull() as? JsonObject
+/**
+ * `slotInterval(booking, standardDay)`: `{ start, end }` minutes of the booking's times. iOS:
+ * `CanonicalBusinessEngine.slotInterval`. [Maybe.value] null is the rulebook's own "no times" (an EVENING or OVERTIME
+ * slot when the day ends too late for one); the wrapper's null is no answer.
+ */
+suspend fun RulebookEngine.slotInterval(booking: JsonObject, standardDay: JsonElement): Maybe<JsonObject>? {
+    val value = call("slotInterval", args(booking, standardDay), memo = true).valueOrNull() ?: return null
+    return if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
+}
+
+/**
+ * `dailyOverviewSettings(input)` for several days in one trip to the engine (the same call as
+ * [dailyOverviewSettings], one per input, in order). Null when any one had no answer.
+ */
+suspend fun RulebookEngine.dailyOverviewSettingsBatch(inputs: List<JsonObject>): List<JsonObject>? {
+    if (inputs.isEmpty()) return emptyList()
+    return batch(inputs.map { RuleCall("dailyOverviewSettings", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+}
 
 // MARK: - Clashes and warnings (§5, §10, §17)
 

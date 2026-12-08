@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import java.util.UUID
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,8 +72,13 @@ import us.projectplanner.android.ui.theme.PPFamily
 
 @Composable
 fun MyScheduleScreen(session: Session, shared: SessionDataViewModel, viewModel: MyScheduleViewModel, onClose: () -> Unit, onOpenWarnings: () -> Unit) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
-    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    // This visit of the page (kept across rotation and Warnings above it, new when My Schedule is opened again).
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
+    val shown by viewModel.visit.collectAsStateWithLifecycle()
+    val latest by viewModel.ui.collectAsStateWithLifecycle()
+    // Until this visit has started, the view model may still hold the last visit's day: never show it.
+    val ui = if (shown == visit) latest else MyScheduleUi.Loading
     MyScheduleContent(ui, onClose = onClose, onShift = viewModel::shift, onSelect = viewModel::select, onOpenWarnings = onOpenWarnings)
 }
 
@@ -286,7 +293,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
                 b.overtime?.let {
                     Text(
                         stringResource(R.string.schedule_ot_chip, it),
