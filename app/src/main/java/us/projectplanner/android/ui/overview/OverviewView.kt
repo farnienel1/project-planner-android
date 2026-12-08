@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.rulebook.text
 
@@ -70,7 +71,7 @@ data class OverviewView(
                 empty = d.bool("empty"),
                 fromCache = state.fromCache,
                 offline = state.failedSources > 0,
-                holidaysMissing = !state.bankHolidaysLoaded,
+                holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )
         }
     }

@@ -7,6 +7,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -53,13 +58,38 @@ class AnnualLeaveDataTest {
         ),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    /**
+     * The stored documents as listeners. For the [cacheFirst] keys (a collection, or a document path) the phone's cache
+     * answers first with nothing; the server's rows follow after [serverDelayMs], or never when [offline].
+     */
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>,
+        private val cacheFirst: Set<String> = emptySet(),
+        private val serverDelayMs: Long = 0,
+        private val offline: Boolean = false,
+    ) : PlannedListener {
+        private fun answer(keys: List<String>, rows: List<StoredDocument>): Flow<PlannedRows> =
+            if (keys.none { it in cacheFirst }) flowOf(PlannedRows(rows, false, 0))
+            else flow {
+                emit(PlannedRows(emptyList(), fromCache = true, failedSources = 0))
+                if (offline) awaitCancellation()
+                delay(serverDelayMs)
+                emit(PlannedRows(rows, fromCache = false, failedSources = 0))
+            }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+            answer(queries.map { it.collection }, queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id })
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = answer(listOf(path), stored[path].orEmpty())
     }
+
+    /** Settled: the page, the bank holidays of the months shown and the balance have all answered. */
+    private fun settled(s: AnnualLeaveState) = s !is AnnualLeaveState.Loading &&
+        (s !is AnnualLeaveState.Ready || (s.bankHolidayStatus != HolidayStatus.Loading && s.balance != LeaveBalance.Loading))
+
+    private val leaveSwitch = mapOf("operativeOwnLeaveOrganizationIds" to listOf("orgA"))
+    private val privatePayOn = FirestoreJson.document(leaveSwitch + ("privatePayOrganizationIds" to listOf("orgA")))
+    private val payPath = "organizations/orgA/payProfiles/ollie"
 
     private suspend fun state(
         uid: String,
@@ -67,21 +97,35 @@ class AnnualLeaveDataTest {
         monthOffset: Int = 0,
         nager: NagerDateSource = FakeNagerDate(),
     ): AnnualLeaveState.Ready {
+        val result = data(uid, docs, nager = nager).state(monthOffset).first(::settled)
+        assertTrue("got $result", result is AnnualLeaveState.Ready)
+        return result as AnnualLeaveState.Ready
+    }
+
+    /** Every state until (and with) the first that [last] accepts. */
+    private suspend fun statesUntil(data: AnnualLeaveData, last: (AnnualLeaveState) -> Boolean): List<AnnualLeaveState> =
+        data.state(0).transformWhile { emit(it); !last(it) }.toList()
+
+    private suspend fun data(
+        uid: String,
+        docs: Map<String, List<StoredDocument>> = stored(),
+        listener: PlannedListener = Listener(docs),
+        nager: NagerDateSource = FakeNagerDate(),
+        /** `platformConfig/app` as the balance reads it; by default the server's copy with the leave switch on. */
+        config: Flow<PlatformConfigRead> = flowOf(PlatformConfigRead(FirestoreJson.document(leaveSwitch), answered = true)),
+        waitMs: Long = 5_000,
+    ): AnnualLeaveData {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
-        val listener = Listener(docs)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         // The leave switch on for this organisation, so an operative's own leave is read (`operativeOwnLeaveEnabled`).
-        val config = MutableStateFlow<JsonObject?>(FirestoreJson.document(mapOf("operativeOwnLeaveOrganizationIds" to listOf("orgA"))))
-        val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope, nowMs = now)
-        val data = AnnualLeaveData(engine, org, listener, session, BankHolidays(engine, nager), config, scope, nowMs = now)
-        val result = data.state(monthOffset).first { it !is AnnualLeaveState.Loading }
-        assertTrue("got $result", result is AnnualLeaveState.Ready)
-        return result as AnnualLeaveState.Ready
+        val orgConfig = MutableStateFlow<JsonObject?>(FirestoreJson.document(leaveSwitch))
+        val org = OrganizationData(engine, listener, session, orgConfig, flowOf(emptyList()), scope, nowMs = now)
+        return AnnualLeaveData(engine, org, listener, session, BankHolidays(engine, nager), config, scope, nowMs = now, waitMs = waitMs)
     }
 
     private fun kind(state: AnnualLeaveState.Ready, key: String) = state.dayKinds.getValue(key).text("kind")
@@ -217,7 +261,7 @@ class AnnualLeaveDataTest {
         assertEquals("Christmas Day", s.bankHolidays["2026-12-25"])
         // England & Wales by default: Scotland's own day is not one.
         assertEquals(null, s.bankHolidays["2026-11-30"])
-        assertTrue(s.bankHolidaysLoaded)
+        assertEquals(HolidayStatus.Loaded, s.bankHolidayStatus)
     }
 
     @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {
@@ -227,9 +271,9 @@ class AnnualLeaveDataTest {
         fun n(key: String) = (shown.balance[key] as JsonPrimitive).content.toDouble()
         assertEquals(true, (shown.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
         // 3 days (11–15 Dec) + 2 days (24–29 Dec, Christmas and Boxing Day left out) taken; half a day waiting.
-        assertEquals(5.0, n("allowanceTaken"))
-        assertEquals(0.5, n("allowancePending"))
-        assertEquals(19.5, n("remaining"))
+        assertEquals(5.0, n("allowanceTaken"), 0.0001)
+        assertEquals(0.5, n("allowancePending"), 0.0001)
+        assertEquals(19.5, n("remaining"), 0.0001)
         assertEquals(null, shown.adjustmentLabel)
         // The country asked for is the rulebook's (GB), for the years the balance and the month need.
         assertTrue(nager.asked.all { it.second == "GB" })
@@ -249,7 +293,7 @@ class AnnualLeaveDataTest {
     @Test fun withoutTheBankHolidaysTheBalanceIsHidden() = runTest(timeout = 120.seconds) {
         val s = state("ollie", christmas(), nager = FakeNagerDate(failing = true))
         assertEquals(LeaveBalance.HolidaysMissing, s.balance)
-        assertEquals(false, s.bankHolidaysLoaded)
+        assertEquals(HolidayStatus.Missing, s.bankHolidayStatus)
         assertTrue(s.bankHolidays.isEmpty())
         // The page still shows the leave, worked out without them.
         assertEquals(4.0, s.mine.first { it.record.text("id") == "h-xmas" }.days, 0.0)
@@ -267,5 +311,88 @@ class AnnualLeaveDataTest {
         val s = state("mia", christmas())
         assertEquals(emptyList<TeamDayEntry>(), s.teamDays.getValue("2026-12-25"))
         assertEquals(listOf("approvedFull"), s.teamDays.getValue("2026-12-29").map { it.kind })
+    }
+
+    // MARK: Slow and cache-only sources (review fixes): the page never waits for the balance's own reads
+
+    private fun ready(s: AnnualLeaveState) = s as? AnnualLeaveState.Ready
+
+    /** Offline with no saved pay record: the page shows at once; only the balance waits, then says so. */
+    @Test fun anOfflinePayRecordNeverHoldsThePage() = runTest(timeout = 120.seconds) {
+        val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
+        val data = data("ollie", docs, Listener(docs, cacheFirst = setOf(payPath), offline = true),
+            config = flowOf(PlatformConfigRead(privatePayOn, answered = true)), waitMs = 1_000)
+        val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
+        val first = states.firstNotNullOf(::ready)
+        assertEquals(LeaveBalance.Loading, first.balance)
+        assertTrue("the leave shows while the balance waits", first.mine.any { it.record.text("id") == "h-xmas" })
+        assertTrue("never a figure without the pay record", states.none { ready(it)?.balance is LeaveBalance.Shown })
+    }
+
+    /** The pay record only in the phone's cache at first: the balance waits for the server, never "no pay record". */
+    @Test fun aCachedPayRecordWaitsForTheServer() = runTest(timeout = 120.seconds) {
+        val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
+        val data = data("ollie", docs, Listener(docs, cacheFirst = setOf(payPath), serverDelayMs = 300),
+            config = flowOf(PlatformConfigRead(privatePayOn, answered = true)))
+        val states = statesUntil(data) { ready(it)?.balance is LeaveBalance.Shown }
+        assertTrue(states.none { ready(it)?.balance == LeaveBalance.PayRecordUnavailable })
+        assertEquals(19.5, ((ready(states.last())!!.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
+    }
+
+    /** A cache miss on `platformConfig/app` is not "privatePay off": the balance waits until the server answers. */
+    @Test fun aCacheMissOnTheSwitchesIsNotOff() = runTest(timeout = 120.seconds) {
+        val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
+        val config = MutableStateFlow(PlatformConfigRead(null, answered = false))
+        val data = data("ollie", docs, config = config)
+        val first = data.state(0).first { it is AnnualLeaveState.Ready } as AnnualLeaveState.Ready
+        assertEquals(LeaveBalance.Loading, first.balance)
+        config.value = PlatformConfigRead(privatePayOn, answered = true)
+        assertTrue(data.state(0).first { ready(it)?.balance is LeaveBalance.Shown } is AnnualLeaveState.Ready)
+    }
+
+    /** No answer on the switches within the wait: still not "off" (which would show a figure), but said so. */
+    @Test fun switchesThatNeverAnswerHideTheBalance() = runTest(timeout = 120.seconds) {
+        val data = data("ollie", christmas(), config = flowOf(PlatformConfigRead(null, answered = false)), waitMs = 1_000)
+        val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
+        assertTrue(states.none { ready(it)?.balance is LeaveBalance.Shown })
+    }
+
+    private val adjusted = christmas() + ("annualLeaveAdjustments" to listOf(
+        doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada"),
+    ))
+
+    /** Adjustments the phone's cache has none of are unknown, not "none": no balance until the server answers. */
+    @Test fun cacheEmptyAdjustmentsAreNotFinal() = runTest(timeout = 120.seconds) {
+        val data = data("ollie", adjusted, Listener(adjusted, cacheFirst = setOf("annualLeaveAdjustments"), serverDelayMs = 300))
+        val states = statesUntil(data) { ready(it)?.balance is LeaveBalance.Shown }
+        val shown = ready(states.last())!!.balance as LeaveBalance.Shown
+        assertEquals("+2 days", shown.adjustmentLabel)
+        assertEquals(21.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
+    }
+
+    @Test fun adjustmentsOnlyFromAnEmptyCacheAreSaidToHaveFailed() = runTest(timeout = 120.seconds) {
+        val data = data("ollie", adjusted, Listener(adjusted, cacheFirst = setOf("annualLeaveAdjustments"), offline = true), waitMs = 1_000)
+        val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.AdjustmentsFailed }
+        assertTrue(states.none { ready(it)?.balance is LeaveBalance.Shown })
+    }
+
+    /** A slow Nager.Date: the page shows first (holidays loading), the balance follows when they arrive. */
+    @Test fun slowBankHolidaysNeverHoldThePage() = runTest(timeout = 120.seconds) {
+        val data = data("ollie", christmas(), nager = FakeNagerDate(delayMs = 4_000))
+        val first = data.state(0).first { it is AnnualLeaveState.Ready } as AnnualLeaveState.Ready
+        assertEquals(HolidayStatus.Loading, first.bankHolidayStatus)
+        assertEquals(LeaveBalance.Loading, first.balance)
+        val later = data.state(0).first(::settled) as AnnualLeaveState.Ready
+        assertEquals(HolidayStatus.Loaded, later.bankHolidayStatus)
+        assertEquals(2.0, later.mine.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+        assertEquals(19.5, ((later.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
+    }
+
+    /** Browsing to a year whose holidays can't be had hides them there, never the balance of this leave year. */
+    @Test fun anUncachedYearElsewhereKeepsTheBalance() = runTest(timeout = 120.seconds) {
+        val s = state("ollie", christmas(), monthOffset = 14, nager = FakeNagerDate(failingYears = setOf(2028)))
+        assertEquals("2028-02", s.monthKey)
+        assertEquals(HolidayStatus.Missing, s.bankHolidayStatus)
+        assertTrue(s.balance is LeaveBalance.Shown)
     }
 }

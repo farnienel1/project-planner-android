@@ -3,6 +3,11 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,8 +40,11 @@ sealed interface DailyOverviewState {
         val operatives: List<JsonObject>,
         /** The region's bank holiday day keys passed to `dailyOverviewDay` (the day's calendar year). */
         val bankHolidayDayKeys: List<String>,
-        /** False when the bank holidays could not be loaded: the day was built without them and the screen says so. */
-        val bankHolidaysLoaded: Boolean,
+        /**
+         * The day's bank holidays: loading (the day is built without them meanwhile, no notice), loaded, or missing (built
+         * without them and the screen says so).
+         */
+        val bankHolidayStatus: HolidayStatus,
         /** Not every source has answered from the server yet. */
         val fromCache: Boolean,
         /** Sources that failed and are retrying: the offline "Last updated" state. */
@@ -57,7 +65,8 @@ sealed interface DailyOverviewState {
  *
  * @param bankHolidays the organisation region's bank holidays (`bankHolidaysForRegion`, RULEBOOK 1.121.0), passed as
  *   `settings.bankHolidayDayKeys` (known issue #9). When they cannot be loaded the day is built without them and
- *   [DailyOverviewState.Ready.bankHolidaysLoaded] is false.
+ *   [DailyOverviewState.Ready.bankHolidayStatus] says so.
+ *   They load on their own ([BankHolidays.watch]): the day never waits for Nager.Date.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DailyOverviewData(
@@ -65,7 +74,7 @@ class DailyOverviewData(
     private val org: OrganizationData,
     listener: PlannedListener,
     private val session: Session,
-    private val bankHolidays: BankHolidays,
+    bankHolidays: BankHolidays,
     scope: CoroutineScope,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -77,12 +86,22 @@ class DailyOverviewData(
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
+    /** The calendar years of the days opened so far. */
+    private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** The region's bank holidays, loaded on their own. */
+    private val holidays: StateFlow<BankHolidayYears> = bankHolidays
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
+
     /** The day [dayKey] (`YYYY-MM-DD`, an organisation day), live. */
     fun day(dayKey: String): Flow<DailyOverviewState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.subcontractors, org.jobs,
-            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, midnight,
+            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, midnight, holidays,
         )
+        // The day's calendar year (only the day shown is asked about); a malformed key is the rules' to refuse below.
+        dayKey.take(4).toIntOrNull()?.let { year -> holidayYears.update { it + year } }
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
             .distinctUntilChanged()
@@ -92,7 +111,8 @@ class DailyOverviewData(
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 10).map { it as Live? }
         val now = values[10] as Long
-        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return DailyOverviewState.RulesUnavailable
+        val holidays = values[11] as BankHolidayYears
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || holidays.rulesUnavailable) return DailyOverviewState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return DailyOverviewState.Loading
         val rows = lists.map { it as Live.Rows }
         val (orgDoc, users, operatives, subcontractors, jobs) = rows
@@ -114,9 +134,7 @@ class DailyOverviewData(
             "now" to JsonPrimitive(DailyOverviewInput.iso(now)),
         ))) ?: return DailyOverviewState.RulesUnavailable
         val aliases = engine.rosterUserIdAliases(users.items) ?: return DailyOverviewState.RulesUnavailable
-        // The region's bank holidays of the day's calendar year (only the day shown is asked about).
         val year = dayKey.take(4).toIntOrNull() ?: return DailyOverviewState.RulesUnavailable
-        val holidays = bankHolidays.load(orgData, listOf(year)) as? BankHolidayLoad.Ready ?: return DailyOverviewState.RulesUnavailable
 
         val input = DailyOverviewInput.build(
             dayKey = dayKey,
@@ -145,7 +163,7 @@ class DailyOverviewData(
             users = users.items,
             operatives = operatives.items,
             bankHolidayDayKeys = holidays.dayKeys,
-            bankHolidaysLoaded = holidays.complete,
+            bankHolidayStatus = holidays.status(listOf(year)),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )

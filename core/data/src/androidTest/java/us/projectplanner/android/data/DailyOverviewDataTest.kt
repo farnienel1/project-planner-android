@@ -161,7 +161,8 @@ class DailyOverviewDataTest {
     private val tuesdayHoliday = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-08", "Test Day", country = null)))
 
     private suspend fun ready(docs: Map<String, List<StoredDocument>>, nager: NagerDateSource, dayKey: String = "2026-12-08"): DailyOverviewState.Ready {
-        val state = overview(adminSession(), docs, nager = nager).day(dayKey).first { it !is DailyOverviewState.Loading }
+        val state = overview(adminSession(), docs, nager = nager).day(dayKey)
+            .first { it !is DailyOverviewState.Loading && (it as? DailyOverviewState.Ready)?.bankHolidayStatus != HolidayStatus.Loading }
         assertTrue("got $state", state is DailyOverviewState.Ready)
         return state as DailyOverviewState.Ready
     }
@@ -169,7 +170,7 @@ class DailyOverviewDataTest {
     @Test fun aBankHolidayInsideLeaveIsNotALeaveDay() = runTest(timeout = 120.seconds) {
         val holiday = ready(leaveOverTuesday, tuesdayHoliday)
         assertEquals(listOf("2026-12-08"), holiday.bankHolidayDayKeys)
-        assertTrue(holiday.bankHolidaysLoaded)
+        assertEquals(HolidayStatus.Loaded, holiday.bankHolidayStatus)
         assertEquals(emptyList<String>(), holiday.day["holidayIds"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty())
         // Control: Wednesday is still a leave day.
         val wednesday = ready(leaveOverTuesday, tuesdayHoliday, "2026-12-09")
@@ -185,9 +186,20 @@ class DailyOverviewDataTest {
 
     @Test fun withoutTheBankHolidaysTheDayStillShows() = runTest(timeout = 120.seconds) {
         val state = ready(leaveOverTuesday, FakeNagerDate(failing = true))
-        assertEquals(false, state.bankHolidaysLoaded)
+        assertEquals(HolidayStatus.Missing, state.bankHolidayStatus)
         assertEquals(emptyList<String>(), state.bankHolidayDayKeys)
         assertEquals(listOf("h1"), state.day["holidayIds"]?.jsonArray?.map { it.jsonPrimitive.content })
+    }
+
+    /** Review fix: a slow Nager.Date never holds the day; it shows first and takes the bank holiday when it arrives. */
+    @Test fun aSlowBankHolidaySourceNeverHoldsTheDay() = runTest(timeout = 120.seconds) {
+        val slow = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-08", "Test Day", country = null)), delayMs = 4_000)
+        val day = overview(adminSession(), leaveOverTuesday, nager = slow).day("2026-12-08")
+        val first = day.first { it !is DailyOverviewState.Loading } as DailyOverviewState.Ready
+        assertEquals(HolidayStatus.Loading, first.bankHolidayStatus)
+        val later = day.first { (it as? DailyOverviewState.Ready)?.bankHolidayStatus == HolidayStatus.Loaded } as DailyOverviewState.Ready
+        assertEquals(listOf("2026-12-08"), later.bankHolidayDayKeys)
+        assertEquals(emptyList<String>(), later.day["holidayIds"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty())
     }
 
     /** Everything [flow] says in [millis]: a test that something never arrives. */

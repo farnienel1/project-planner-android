@@ -4,6 +4,7 @@
     <string name="holidays_not_loaded">Bank holidays could not be loaded, so they are not shown. Check your connection and try again.</string>
     <string name="holidays_balance_hidden">Bank holidays could not be loaded, so your balance is not shown. Check your connection and try again.</string>
     <string name="holidays_adjustments_failed">Could not load the leave adjustments, so the balance is not shown. Try again.</string>
+    <string name="leave_balance_pay_unavailable">Your pay record could not be loaded, so your balance is not shown. Check your connection and try again.</string>
     <string name="leave_legend_bank_holiday">Bank holiday</string>
     <string name="leave_balance_days_left">days left</string>
     <string name="leave_balance_day_over">day over</string>

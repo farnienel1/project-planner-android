@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -8,14 +9,21 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Nager.Date in tests: the given raw rows for every country and year asked (the rulebook drops another country's rows),
- * or no answer at all when [failing] (no connection and nothing saved). Records what was asked.
+ * or no answer at all when [failing] or for [failingYears] (no connection and nothing saved). [delayMs] makes it slow,
+ * as a phone on a poor connection. Records what was asked.
  */
-class FakeNagerDate(private val rows: List<JsonObject> = GB_2026, private val failing: Boolean = false) : NagerDateSource {
+class FakeNagerDate(
+    private val rows: List<JsonObject> = GB_2026,
+    private val failing: Boolean = false,
+    private val failingYears: Set<Int> = emptySet(),
+    private val delayMs: Long = 0,
+) : NagerDateSource {
     val asked = mutableListOf<Pair<Int, String>>()
 
     override suspend fun publicHolidays(year: Int, country: String): JsonArray? {
         synchronized(asked) { asked += year to country }
-        if (failing) return null
+        if (delayMs > 0) delay(delayMs)
+        if (failing || year in failingYears) return null
         return JsonArray(rows.filter { (it["date"] as? JsonPrimitive)?.content?.startsWith("$year-") == true })
     }
 

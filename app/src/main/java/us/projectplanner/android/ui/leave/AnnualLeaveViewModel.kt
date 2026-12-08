@@ -13,8 +13,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.AnnualLeaveData
 import us.projectplanner.android.data.AnnualLeaveState
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -88,6 +90,15 @@ sealed interface BalanceUi {
     data class Shown(val hero: BalanceHero) : BalanceUi
     data object HolidaysMissing : BalanceUi
     data object AdjustmentsFailed : BalanceUi
+
+    /** Waiting for the pay record, the adjustments or the bank holidays (the rest of the page is already shown). */
+    data object Loading : BalanceUi
+
+    /** The pay record (or the switch that says whether it is needed) could not be had. */
+    data object PayRecordUnavailable : BalanceUi
+
+    /** The rulebook's answer lacked a figure: "Couldn't load the rules — try again", never a made-up number. */
+    data object RulesUnavailable : BalanceUi
 }
 
 /** A person on the Team list. */
@@ -140,7 +151,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val org = shared.organization(session)
-        data.value = AnnualLeaveData(shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfig, viewModelScope)
+        data.value = AnnualLeaveData(shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigRead, viewModelScope)
     }
 
     fun show(next: LeavePage) {
@@ -204,7 +215,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 awayToday = state.awayToday,
                 offline = state.failedSources > 0,
                 balance = balance(state.balance),
-                holidaysMissing = !state.bankHolidaysLoaded,
+                holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )
         }
     }
@@ -225,31 +236,41 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
 
         private fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
 
-        /** The hero from the rulebook's answer, as iOS `AnnualLeavePolicy.usageSummary` reads it (display only). */
+        /**
+         * The hero from the rulebook's answer, as iOS `AnnualLeavePolicy.usageSummary` reads it (display only). A figure
+         * the answer lacks is never filled in: the balance then says the rules could not be loaded.
+         */
         internal fun balance(balance: LeaveBalance): BalanceUi = when (balance) {
             LeaveBalance.HolidaysMissing -> BalanceUi.HolidaysMissing
             LeaveBalance.AdjustmentsFailed -> BalanceUi.AdjustmentsFailed
-            is LeaveBalance.Shown -> {
-                val b = balance.balance
-                val hasAllowance = (b["hasAllowance"] as? JsonPrimitive)?.content == "true"
-                val remaining = b.number("remaining")
-                val adjustment = b.number("adjustmentDays") ?: 0.0
-                val carried = b.number("carriedForward") ?: 0.0
-                val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() }
-                val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() }
-                BalanceUi.Shown(BalanceHero(
-                    yearLabel = if (start != null && end != null) "$start – $end" else "—",
-                    hasAllowance = hasAllowance,
-                    headline = days(if (hasAllowance) remaining ?: 0.0 else b.number("usedThisYear") ?: 0.0),
-                    over = hasAllowance && (remaining ?: 0.0) < -0.001,
-                    taken = days(b.number("shownTaken") ?: 0.0),
-                    pending = days(b.number("shownPending") ?: 0.0),
-                    allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: 0.0) else null,
-                    carried = if (hasAllowance && carried > 0.001) days(carried) else null,
-                    adjusted = if (hasAllowance) balance.adjustmentLabel else null,
-                    notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
-                ))
-            }
+            LeaveBalance.Loading -> BalanceUi.Loading
+            LeaveBalance.PayRecordUnavailable -> BalanceUi.PayRecordUnavailable
+            is LeaveBalance.Shown -> hero(balance) ?: BalanceUi.RulesUnavailable
+        }
+
+        private fun hero(balance: LeaveBalance.Shown): BalanceUi.Shown? {
+            val b = balance.balance
+            val hasAllowance = (b["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
+            val headline = (if (hasAllowance) b.number("remaining") else b.number("usedThisYear")) ?: return null
+            val taken = b.number("shownTaken") ?: return null
+            val pending = b.number("shownPending") ?: return null
+            val adjustment = b.number("adjustmentDays") ?: return null
+            val carried = b.number("carriedForward") ?: return null
+            val allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: return null) else null
+            val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
+            val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
+            return BalanceUi.Shown(BalanceHero(
+                yearLabel = "$start – $end",
+                hasAllowance = hasAllowance,
+                headline = days(headline),
+                over = hasAllowance && headline < -0.001,
+                taken = days(taken),
+                pending = days(pending),
+                allowance = allowance,
+                carried = if (hasAllowance && carried > 0.001) days(carried) else null,
+                adjusted = if (hasAllowance) balance.adjustmentLabel else null,
+                notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
+            ))
         }
 
         private fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""

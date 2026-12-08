@@ -134,12 +134,13 @@ class ScheduleDataTest {
         ))
         fun onLeave(state: JobScheduleState, dayKey: String) = (state as JobScheduleState.Ready).people.single().cells.first { it.dayKey == dayKey }.leave != null
         val holiday = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-10", "Test Day")))
-        val withHoliday = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, holiday)).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
-        assertTrue((withHoliday as JobScheduleState.Ready).bankHolidaysLoaded)
+        fun settled(s: JobScheduleState) = s !is JobScheduleState.Loading && (s as? JobScheduleState.Ready)?.bankHolidayStatus != HolidayStatus.Loading
+        val withHoliday = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, holiday)).week("job-1", "2026-12-08").first(::settled)
+        assertEquals(HolidayStatus.Loaded, (withHoliday as JobScheduleState.Ready).bankHolidayStatus)
         assertEquals(false, onLeave(withHoliday, "2026-12-10"))
         assertEquals(true, onLeave(withHoliday, "2026-12-11"))
-        val failed = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate(failing = true))).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
-        assertEquals(false, (failed as JobScheduleState.Ready).bankHolidaysLoaded)
+        val failed = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate(failing = true))).week("job-1", "2026-12-08").first(::settled)
+        assertEquals(HolidayStatus.Missing, (failed as JobScheduleState.Ready).bankHolidayStatus)
         assertEquals(true, onLeave(failed, "2026-12-10"))
     }
 

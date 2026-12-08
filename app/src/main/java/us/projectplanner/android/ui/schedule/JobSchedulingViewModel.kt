@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.data.JobScheduleData
@@ -165,7 +166,7 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
             subcontractors = state.subcontractors.map(::row),
             legend = state.legend,
             offline = state.failedSources > 0,
-            holidaysMissing = !state.bankHolidaysLoaded,
+            holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
         )
     }
 

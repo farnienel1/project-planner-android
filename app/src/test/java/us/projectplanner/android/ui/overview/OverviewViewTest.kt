@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.DailyOverviewState
+import us.projectplanner.android.data.HolidayStatus
 
 class OverviewViewTest {
     @Test fun hoursAreWrittenAsDailyOverviewWritesThem() {
@@ -29,7 +30,7 @@ class OverviewViewTest {
               "bookedText":"16h booked","people":[{"id":"b1","name":"Ollie Op","initials":"OO","subtitle":"07:30–16:00",
               "pillText":"8h","kind":"labour"}]}]}""",
         ).jsonObject
-        val state = DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidaysLoaded = false, fromCache = false, failedSources = 1)
+        val state = DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Missing, fromCache = false, failedSources = 1)
         val label = Json.parseToJsonElement("""{"label":"Standard hrs","hint":null}""").jsonObject
         val view = OverviewView.from(state, label, leave = null)
 

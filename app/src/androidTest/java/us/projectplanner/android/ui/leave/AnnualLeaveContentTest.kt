@@ -10,7 +10,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.data.LeaveBalance
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,6 +135,36 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.balance.holidaysMissing").assertIsDisplayed()
         rule.onNodeWithTag("leave.holidaysMissing").assertIsDisplayed()
         rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
+    }
+
+    /** Review fix: the balance waits on its own; the calendar and the leave already show. */
+    @Test fun aWaitingBalanceNeverHoldsThePage() {
+        show(ready().copy(balance = BalanceUi.Loading))
+        rule.onNodeWithTag("leave.balance.loading").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
+    }
+
+    @Test fun withoutThePayRecordTheBalanceIsANotice() {
+        show(ready().copy(balance = BalanceUi.PayRecordUnavailable))
+        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("leave.balance.payUnavailable").assertIsDisplayed()
+    }
+
+    /** Review fix: a figure missing from the rulebook's answer is never shown as 0. */
+    @Test fun aMissingFigureIsCouldntLoadTheRules() {
+        val answer = JsonObject(mapOf(
+            "hasAllowance" to JsonPrimitive(true), "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
+            "shownTaken" to JsonPrimitive(5), "shownPending" to JsonPrimitive(0.5), "adjustmentDays" to JsonPrimitive(0),
+            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+        ))
+        val notes = JsonObject(emptyMap())
+        assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null)))
+        val complete = AnnualLeaveViewModel.balance(LeaveBalance.Shown(JsonObject(answer + ("remaining" to JsonPrimitive(19.5))), notes, null))
+        assertEquals("19.5", (complete as BalanceUi.Shown).hero.headline)
+        show(ready().copy(balance = BalanceUi.RulesUnavailable))
+        rule.onNodeWithTag("leave.balance.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
 
     @Test fun aBankHolidayIsMarkedOnTheCalendar() {

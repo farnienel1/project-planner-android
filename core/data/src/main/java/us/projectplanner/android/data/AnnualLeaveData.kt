@@ -4,6 +4,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
@@ -67,6 +74,15 @@ sealed interface LeaveBalance {
      */
     data class Shown(val balance: JsonObject, val notes: JsonObject, val adjustmentLabel: String?) : LeaveBalance
 
+    /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */
+    data object Loading : LeaveBalance
+
+    /**
+     * The `privatePay` switch or the pay record could not be had (offline with nothing saved, or the read was refused):
+     * the employment type is unknown, so no figure.
+     */
+    data object PayRecordUnavailable : LeaveBalance
+
     /** The bank holidays did not load: the days taken can't be counted, so no balance (and a notice). */
     data object HolidaysMissing : LeaveBalance
 
@@ -110,10 +126,10 @@ sealed interface AnnualLeaveState {
         val users: List<JsonObject>,
         /** The person's own balance for the leave year containing today. */
         val balance: LeaveBalance,
-        /** The region's bank holidays in the years asked for (day key → name), for the calendars. */
+        /** The region's bank holidays that have loaded (day key → name), for the calendars. */
         val bankHolidays: Map<String, String>,
-        /** False when some bank holidays did not load (the calendars show none for those years, with a notice). */
-        val bankHolidaysLoaded: Boolean,
+        /** The bank holidays of the months shown: still loading, loaded, or missing (none shown, with a notice). */
+        val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : AnnualLeaveState
@@ -138,78 +154,116 @@ class AnnualLeaveData(
     private val org: OrganizationData,
     private val listener: PlannedListener,
     private val session: Session,
-    private val bankHolidays: BankHolidays,
-    /** `platformConfig/app` (null when missing), for the `privatePay` switch. */
-    platformConfig: Flow<JsonObject?>,
+    bankHolidays: BankHolidays,
+    /** `platformConfig/app` (a cache miss is `answered = false`), for the `privatePay` switch. */
+    platformConfig: Flow<PlatformConfigRead>,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
+    /** How long the balance waits for the switches, the pay record and the adjustments before it says so. */
+    private val waitMs: Long = 5_000,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-    /** The switches, or null (read as off) once 5 s pass without them: iOS `AnnualLeaveEmploymentModel.waitForSwitches`. */
-    private val switches: Flow<JsonObject?> = channelFlow {
-        val timer = launch { delay(5_000); send(null) }
-        platformConfig.collect { timer.cancel(); send(it) }
-    }.distinctUntilChanged()
+    /**
+     * The switches: a copy (cached or the server's) or the server's "none". A cache miss is unknown, never "off"; if
+     * nothing better comes within [waitMs] they stay unknown ([Switches.Unknown]) and the balance says so (iOS
+     * `AnnualLeaveEmploymentModel.waitForSwitches` waits the same 5 s, then reads them as off: see the report).
+     */
+    private val switches: Flow<Switches> = platformConfig
+        .map { if (it.answered) Switches.Known(it.document) else Switches.Waiting }
+        .orAfter(waitMs, Switches.Unknown) { it is Switches.Known }
+        .distinctUntilChanged()
+
+    private sealed interface Switches {
+        data object Waiting : Switches
+        data object Unknown : Switches
+        data class Known(val config: JsonObject?) : Switches
+    }
 
     /**
      * The person's pay record for the balance's employment type (iOS `AnnualLeaveEmploymentModel`): nothing while
      * `privatePay` is off (the users document holds it); while it is on, `payProfiles/{id}` for their id, then their former
-     * ids, the first that exists.
+     * ids, the first that exists. Only the balance waits for it, at most [waitMs]; then the read counts as failed.
      */
     private val payRecord: Flow<PayRecord> = switches
-        .mapLatest { engine.securitySwitchOn(it, session.organizationId, "privatePay") }
-        .distinctUntilChanged()
-        .flatMapLatest { privatePay ->
-            when (privatePay) {
-                null -> flowOf(PayRecord.RulesUnavailable)
-                false -> flowOf(PayRecord.Off)
-                true -> {
-                    val former = (session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
-                    val paths = (listOf(session.uid) + former).distinct().map { engine.payProfilePath(session.organizationId, it) }
-                    if (paths.any { it == null }) flowOf(PayRecord.RulesUnavailable)
-                    else combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }.mapLatest(::payRecordOf)
+        .mapLatest { switches ->
+            when (switches) {
+                Switches.Waiting -> PayGate.Waiting
+                Switches.Unknown -> PayGate.Unknown
+                is Switches.Known -> when (engine.securitySwitchOn(switches.config, session.organizationId, "privatePay")) {
+                    null -> PayGate.RulesUnavailable
+                    false -> PayGate.Off
+                    true -> PayGate.On
                 }
             }
         }
+        .distinctUntilChanged()
+        .flatMapLatest { gate ->
+            when (gate) {
+                PayGate.Waiting -> flowOf(PayRecord.Loading)
+                PayGate.Unknown -> flowOf(PayRecord.Unavailable)
+                PayGate.RulesUnavailable -> flowOf(PayRecord.RulesUnavailable)
+                PayGate.Off -> flowOf(PayRecord.Off)
+                PayGate.On -> {
+                    val former = (session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
+                    val paths = (listOf(session.uid) + former).distinct().map { engine.payProfilePath(session.organizationId, it) }
+                    if (paths.any { it == null }) flowOf(PayRecord.RulesUnavailable)
+                    else combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }
+                        .mapLatest(::payRecordOf)
+                        .orAfter(waitMs, PayRecord.Unavailable) { it !is PayRecord.Loading }
+                }
+            }
+        }
+        .onStart { emit(PayRecord.Loading) }
         .shareIn(scope, sharing, 1)
 
+    private enum class PayGate { Waiting, Unknown, RulesUnavailable, Off, On }
+
     private suspend fun payRecordOf(reads: List<PlannedRows>): PayRecord {
-        // Still waiting for a path the server has not answered (no document yet, not failed).
-        if (reads.any { it.failedSources == 0 && it.fromCache && it.documents.isEmpty() }) return PayRecord.Loading
+        // A path only the phone's cache has answered (the server not heard from, no failure) is not known yet: a
+        // cache miss is never "no pay record".
+        if (reads.any { it.failedSources == 0 && it.fromCache }) return PayRecord.Loading
+        // Every path failed: the read failed (iOS `payProfileRead` false); the balance says so rather than guess.
+        if (reads.none { it.failedSources == 0 }) return PayRecord.Unavailable
         val stored = reads.firstNotNullOfOrNull { it.documents.firstOrNull() }
         val profile = stored?.let { engine.parsePayProfileDocument(it.id, it.data) ?: return PayRecord.RulesUnavailable }
-        return PayRecord.On(profile, read = reads.any { it.failedSources == 0 })
+        return PayRecord.On(profile)
     }
 
     private sealed interface PayRecord {
         data object Loading : PayRecord
         data object RulesUnavailable : PayRecord
+        /** The switches or the pay record could not be had in time (offline, refused): no balance, with a notice. */
+        data object Unavailable : PayRecord
         data object Off : PayRecord
-        /** [profile]: `parsePayProfileDocument`'s answer, null when none exists; [read] false when every read failed. */
-        data class On(val profile: JsonObject?, val read: Boolean) : PayRecord
+        /** [profile]: `parsePayProfileDocument`'s answer, null when the server says none exists. */
+        data class On(val profile: JsonObject?) : PayRecord
     }
 
     /**
      * The person's adjustments: one `userId ==` query per id they go by (iOS `listenAnnualLeaveAdjustments`, so one refused
      * id never hides the others), read by `parseAnnualLeaveAdjustmentDocument`. The ids are the viewer's (`personIdSet`).
+     * An empty answer from the phone's cache alone is not known yet; after [waitMs] it counts as failed.
      */
-    private val adjustments: Flow<Adjustments?> = org.viewer
+    private val adjustments: Flow<Adjustments> = org.viewer
         .map { (it as? ViewerState.Ready)?.viewer?.viewer?.get("ids") as? JsonArray }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
-            if (ids == null) return@flatMapLatest flowOf(null)
+            if (ids == null) return@flatMapLatest flowOf(Adjustments.Loading)
             val collection = (engine.constant("ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION").valueOrNull() as? JsonPrimitive)?.content
                 ?: return@flatMapLatest flowOf(Adjustments.RulesUnavailable)
             val queries = ids.mapNotNull { (it as? JsonPrimitive)?.content }.map { PlannedQuery.Where(collection, "userId", "==", listOf(it)) }
             listener.listen(session.organizationId, queries).mapLatest { rows ->
+                if (rows.fromCache && rows.failedSources == 0 && rows.documents.isEmpty()) return@mapLatest Adjustments.Loading
                 val parsed = engine.parseAnnualLeaveAdjustments(rows.documents) ?: return@mapLatest Adjustments.RulesUnavailable
                 Adjustments.Rows(parsed, failed = rows.failedSources > 0)
-            }
+            }.orAfter(waitMs, Adjustments.Rows(emptyList(), failed = true)) { it !is Adjustments.Loading }
         }
+        .onStart { emit(Adjustments.Loading) }
         .shareIn(scope, sharing, 1)
 
     private sealed interface Adjustments {
+        data object Loading : Adjustments
         data object RulesUnavailable : Adjustments
         data class Rows(val rows: List<JsonObject>, val failed: Boolean) : Adjustments
     }
@@ -218,6 +272,14 @@ class AnnualLeaveData(
         .distinctUntilChanged()
         .mapLatest { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    /** The calendar years whose bank holidays the screen has asked for (the balance's range and the months shown). */
+    private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** The region's bank holidays, loaded on their own: the screen never waits for Nager.Date. */
+    private val holidays: StateFlow<BankHolidayYears> = bankHolidays
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        .stateIn(scope, sharing, BankHolidayYears())
 
     /** The Team list's leave records per person, with the inputs they were worked out from. */
     @Volatile private var teamRecordsCache: Pair<Any, List<Pair<JsonObject, List<JsonObject>>>>? = null
@@ -228,7 +290,7 @@ class AnnualLeaveData(
     /** The screen, with the month [monthOffset] months from the organisation's today answered by `leaveDayKind`. */
     fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState> {
         val sources: List<Flow<Any?>> = listOf(
-            org.viewer, organizationDocument, org.users, org.operatives, org.leave, payRecord, adjustments, midnight,
+            org.viewer, organizationDocument, org.users, org.operatives, org.leave, payRecord, adjustments, midnight, holidays,
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(monthOffset, teamMonthOffset, values) }
@@ -241,10 +303,11 @@ class AnnualLeaveData(
         val pay = values[5] as PayRecord
         val adjustments = values[6] as Adjustments?
         val now = values[7] as Long
+        val holidays = values[8] as BankHolidayYears
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return AnnualLeaveState.RulesUnavailable
-        if (pay is PayRecord.RulesUnavailable || adjustments is Adjustments.RulesUnavailable) return AnnualLeaveState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || lists.any { it == null } || pay is PayRecord.Loading || adjustments == null) return AnnualLeaveState.Loading
-        adjustments as Adjustments.Rows
+        if (pay is PayRecord.RulesUnavailable || adjustments is Adjustments.RulesUnavailable || holidays.rulesUnavailable) return AnnualLeaveState.RulesUnavailable
+        // Only the screen's own lists are waited for; the balance waits for the rest by itself.
+        if (viewer !is ViewerState.Ready || lists.any { it == null }) return AnnualLeaveState.Loading
         val (orgDoc, users, operatives, leave) = lists.map { it as Live.Rows }
         // A missing or refused organisation document gives the defaults, as iOS's `?? .default` (never a spinner).
         val orgData = orgDoc.items.firstOrNull()
@@ -269,17 +332,18 @@ class AnnualLeaveData(
             "employmentTypeTransitionFrom" to (person["employmentTypeTransitionFrom"] ?: JsonNull),
             "employmentTypeEffectiveAt" to (person["employmentTypeEffectiveAtMs"] ?: JsonNull),
         ).filter { it.second != JsonNull }.toMap())
-        val employment: JsonElement = when (pay) {
+        // Null while the pay record is not known: the balance waits (or says it can't be had); the rest of the page shows.
+        val employment: JsonElement? = when (pay) {
             PayRecord.Off -> storedEmployment
             is PayRecord.On -> (engine.annualLeaveEmploymentInput(JsonObject(mapOf(
                 "person" to storedEmployment,
                 "payProfile" to (pay.profile ?: JsonNull),
                 "privatePay" to JsonPrimitive(true),
-                "payProfileRead" to JsonPrimitive(pay.read),
+                "payProfileRead" to JsonPrimitive(true),
             ))) ?: return unavailable).value ?: JsonNull
-            else -> return unavailable
+            PayRecord.Loading, PayRecord.Unavailable, PayRecord.RulesUnavailable -> null
         }
-        val balanceBase = mapOf(
+        val balanceBase = if (employment == null) null else mapOf(
             "annualLeaveEnabled" to person["annualLeaveEnabled"],
             "daysPerYear" to person["annualLeaveDaysPerYear"],
             "startMonth" to person["annualLeaveYearStartMonth"],
@@ -297,10 +361,15 @@ class AnnualLeaveData(
             "timeZone" to JsonPrimitive(zone),
         ).filterValues { it != null && it != JsonNull }.mapValues { it.value!! }
 
-        // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`) and the months shown.
-        val range = engine.annualLeaveBankHolidayRange(JsonObject(balanceBase)) ?: return unavailable
-        val rangeYears = (range["years"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: return unavailable } ?: return unavailable
-        val holidays = bankHolidays.load(orgData, rangeYears + month.year + teamMonth.year) as? BankHolidayLoad.Ready ?: return unavailable
+        // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`) and the months shown,
+        // asked for here and loaded on their own (the page redraws as they arrive). Until then the days are counted
+        // without them and the balance waits.
+        val rangeYears = balanceBase?.let { base ->
+            val range = engine.annualLeaveBankHolidayRange(JsonObject(base)) ?: return unavailable
+            (range["years"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: return unavailable } ?: return unavailable
+        }
+        val shownYears = setOf(month.year, teamMonth.year)
+        holidayYears.update { it + shownYears + rangeYears.orEmpty() }
         val nonWorking = holidays.dayKeys
 
         // The account as `OrganizationData` builds it for the booking download (iOS `myBookings(account:operatives:)`).
@@ -394,9 +463,15 @@ class AnnualLeaveData(
         val todayOff = byDay.getValue(today)
         val awayToday = todayOff.count { it.kind == "approvedFull" || it.kind == "approvedHalf" }
 
-        // The balance (known issue #15): never shown without the bank holidays or the adjustments (iOS review r306 #9).
+        // The balance (known issue #15): never shown without the pay record, the bank holidays of its own leave years (a
+        // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
+        val rangeStatus = rangeYears?.let { holidays.status(it) }
         val balance = when {
-            !holidays.complete -> LeaveBalance.HolidaysMissing
+            pay is PayRecord.Unavailable -> LeaveBalance.PayRecordUnavailable
+            balanceBase == null || rangeStatus == null -> LeaveBalance.Loading
+            rangeStatus == HolidayStatus.Loading -> LeaveBalance.Loading
+            rangeStatus == HolidayStatus.Missing -> LeaveBalance.HolidaysMissing
+            adjustments !is Adjustments.Rows -> LeaveBalance.Loading
             adjustments.failed -> LeaveBalance.AdjustmentsFailed
             else -> {
                 val bookings = mineRecords.map { record ->
@@ -434,9 +509,34 @@ class AnnualLeaveData(
             users = users.items + cataloguePeople,
             balance = balance,
             bankHolidays = holidays.holidays.associate { it.dayKey to it.name },
-            bankHolidaysLoaded = holidays.complete,
+            bankHolidayStatus = holidays.status(shownYears),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )
+    }
+}
+
+/**
+ * [this], but if no value [known] accepts comes within [ms], [fallback] is sent; values that are not yet known are then
+ * held back, and a known value still replaces the fallback when it comes.
+ */
+internal fun <T> Flow<T>.orAfter(ms: Long, fallback: T, known: (T) -> Boolean): Flow<T> = channelFlow {
+    val lock = Mutex()
+    var settled = false
+    var timedOut = false
+    val timer = launch {
+        delay(ms)
+        lock.withLock { if (!settled) { timedOut = true; send(fallback) } }
+    }
+    collect { value ->
+        lock.withLock {
+            if (known(value)) {
+                settled = true
+                timer.cancel()
+                send(value)
+            } else if (!timedOut && !settled) {
+                send(value)
+            }
+        }
     }
 }
