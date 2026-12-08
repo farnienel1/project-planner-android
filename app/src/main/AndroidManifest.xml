@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No permissions yet. Each feature slice adds only what it needs, with the reason in its PR. -->
+    <!-- No permissions of our own. Firebase adds INTERNET and ACCESS_NETWORK_STATE through its libraries.
+         Each feature slice adds only what it needs, with the reason in its PR. -->
 
     <application
         android:name=".ProjectPlannerApp"

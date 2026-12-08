@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "980527300983",
+    "project_id": "project-planner-f986c",
+    "storage_bucket": "project-planner-f986c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:980527300983:android:ae8fe42e6f863edd1be172",
+        "android_client_info": {
+          "package_name": "us.projectplanner.android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyuG9y_xLEfNJXal4LUaprI8kCOIdGk6w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

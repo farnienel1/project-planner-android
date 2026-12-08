@@ -18,3 +18,4 @@ rootProject.name = "project-planner-android"
 
 include(":app")
 include(":core:rulebook")
+include(":core:data")

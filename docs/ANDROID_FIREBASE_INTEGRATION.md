@@ -19,3 +19,15 @@ The design is in `docs/ANDROID_ARCHITECTURE.md` §5 (data layer) and §6 (offlin
 Play Integrity on phones; the debug provider on the emulator (its token is registered by the owner). Enforcement in the Firebase console is the owner's setting; Android must be registered before it is turned on.
 
 This file lists each collection, listener and route as the slices that use them are built.
+
+## Reads and writes so far (Phase 4b)
+
+| What | Path | How | iOS twin |
+|---|---|---|---|
+| Sign in, password reset | Firebase Auth | `AuthRepository` | `FirebaseBackend.signIn`, `sendPasswordResetEmailFromLogin` |
+| The account | `users/{uid}` | server, 8 s, then cache (`FirestoreDocumentReader.serverThenCache`) | `UserStore` load |
+| The organisation | `organizations/{id}` | server, 8 s, then cache | `FirebaseBackend` organisation read |
+| Organisation access probe | `organizations/{id}`, `users/{uid}/orgMemberships/{id}` | server only, 2.5 s (`serverOnly`) | `probeSessionOrganizationAccess` |
+| Forced update | `PLATFORM_CONFIG_APP_PATH` (`platformConfig/app`) | live listener, signed out too | `ForcedUpdateGate` |
+
+No writes yet. This phone remembers `cached_organizationId` and `cached_organizationOwnerUserId` in DataStore (`SessionStore`), with the iOS key names.

@@ -31,8 +31,15 @@ interface RulebookEngine {
     suspend fun batch(calls: List<RuleCall>): List<RuleAnswer>
 }
 
-/** One function call for [RulebookEngine.batch]. */
-data class RuleCall(val function: String, val args: JsonArray)
+/**
+ * One function call for [RulebookEngine.batch]. With [constant] true, [function] names an exported value instead (for
+ * example `SUBSCRIPTION_LAPSED_MESSAGE`), read like iOS `CanonicalBusinessEngine.constant`, and [args] is ignored.
+ */
+data class RuleCall(val function: String, val args: JsonArray, val constant: Boolean = false)
+
+/** An exported constant of the rulebook, such as `SUBSCRIPTION_LAPSED_MESSAGE`. iOS: `CanonicalBusinessEngine.constant`. */
+suspend fun RulebookEngine.constant(name: String): RuleAnswer =
+    batch(listOf(RuleCall(name, JsonArray(emptyList()), constant = true))).single()
 
 /** The answer to one call. */
 sealed interface RuleAnswer {

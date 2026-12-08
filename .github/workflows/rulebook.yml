@@ -58,8 +58,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the test APKs
-        run: ./gradlew --console=plain :core:rulebook:assembleDebugAndroidTest
-      - name: Parity, contract, time zones and recovery on an emulator
+        run: ./gradlew --console=plain :core:rulebook:assembleDebugAndroidTest :core:data:assembleDebugAndroidTest
+      - name: Parity, contract, time zones, recovery and session gates on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -68,13 +68,15 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: ./gradlew --console=plain :core:rulebook:connectedDebugAndroidTest
+          script: ./gradlew --console=plain :core:rulebook:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: rulebook-parity-reports
-          path: core/rulebook/build/reports/androidTests/
+          path: |
+            core/rulebook/build/reports/androidTests/
+            core/data/build/reports/androidTests/
           retention-days: 14
 
   web-drift:

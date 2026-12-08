@@ -1,0 +1,197 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+/*
+ * Typed calls for signing in, choosing the organisation and the gates in front of Home (rulebook §2, §11, §13, §18,
+ * §19, §20). Each names the iOS wrapper it mirrors. Nothing is decided here: every answer is the packed script's.
+ *
+ * A null answer means the engine had no answer. The caller shows "Couldn't load the rules — try again"; it never
+ * picks a value itself. The one exception is [appUpdateRequired], which is false without an answer because the
+ * rulebook says an unreadable update check never blocks anyone (§18), as on iOS.
+ */
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+// MARK: - Organisation choice (iOS FirebaseBackend+OrganizationMembership.swift)
+
+/** `orgAccessProbeFromReads`: "allowed", "denied" or "unknown". iOS: `CanonicalBusinessEngine.orgAccessProbeFromReads`. */
+suspend fun RulebookEngine.orgAccessProbeFromReads(
+    orgRead: String,
+    membershipRead: String,
+    listed: Boolean,
+    isCreator: Boolean,
+): String? = call(
+    "orgAccessProbeFromReads",
+    args(JsonObject(mapOf(
+        "orgRead" to JsonPrimitive(orgRead),
+        "membershipRead" to JsonPrimitive(membershipRead),
+        "listed" to JsonPrimitive(listed),
+        "isCreator" to JsonPrimitive(isCreator),
+    ))),
+    memo = true,
+).valueOrNull().asText()
+
+/** `accessProbeFromReadError()`: what a read that threw counts as. iOS: `CanonicalBusinessEngine.accessProbeFromReadError`. */
+suspend fun RulebookEngine.accessProbeFromReadError(): String? =
+    call("accessProbeFromReadError", args(), memo = true).valueOrNull().asText()
+
+/** The organisation this session opens, and the id to remember on this phone (null: remember nothing new). */
+data class SessionOrganizationChoice(val organizationId: String, val persistOrganizationId: String?)
+
+/** `chooseSessionOrganization`. iOS: `CanonicalBusinessEngine.chooseSessionOrganization`. */
+suspend fun RulebookEngine.chooseSessionOrganization(
+    explicitOrganizationId: String?,
+    rememberedOrganizationId: String?,
+    documentOrganizationId: String?,
+    probes: Map<String, String>,
+): SessionOrganizationChoice? {
+    val input = JsonObject(mapOf(
+        "explicitOrganizationId" to str(explicitOrganizationId),
+        "rememberedOrganizationId" to str(rememberedOrganizationId),
+        "documentOrganizationId" to str(documentOrganizationId),
+        "probes" to JsonObject(probes.mapValues { JsonPrimitive(it.value) }),
+    ))
+    val row = call("chooseSessionOrganization", args(input)).valueOrNull() as? JsonObject ?: return null
+    val organizationId = row["organizationId"].asText() ?: return null
+    return SessionOrganizationChoice(organizationId, row["persistOrganizationId"].asText()?.trim()?.ifEmpty { null })
+}
+
+/** `organizationIdFromValue`: the id from a stored string, a path or a reference. iOS: `normalizedOrganizationId`. */
+suspend fun RulebookEngine.organizationIdFromValue(value: JsonElement): String? =
+    call("organizationIdFromValue", args(value), memo = true).valueOrNull().asText()
+
+/** `shouldClearRememberedOrganization`. iOS: `prepareRememberedOrganizationOwner`. */
+suspend fun RulebookEngine.shouldClearRememberedOrganization(signedOutUserId: String?, nextUserId: String?): Boolean? =
+    call(
+        "shouldClearRememberedOrganization",
+        args(JsonObject(mapOf("signedOutUserId" to str(signedOutUserId), "nextUserId" to str(nextUserId)))),
+        memo = true,
+    ).valueOrNull().asBool()
+
+/** `rememberedOrganizationSurvivesSignOut()`. iOS: `CanonicalBusinessEngine.rememberedOrganizationSurvivesSignOut`. */
+suspend fun RulebookEngine.rememberedOrganizationSurvivesSignOut(): Boolean? =
+    call("rememberedOrganizationSurvivesSignOut", args(), memo = true).valueOrNull().asBool()
+
+// MARK: - Organisation and person (iOS Rulebook+OrganisationSettings.swift, Rulebook+PeopleDocuments.swift)
+
+/** `parseOrganizationName(data)`. iOS: `CanonicalBusinessEngine.parseOrganizationName`. */
+suspend fun RulebookEngine.parseOrganizationName(organizationDocument: JsonObject): String? =
+    call("parseOrganizationName", args(organizationDocument)).valueOrNull().asText()
+
+/** `parseCompanyDetails(orgDoc).countryCode`. iOS: `CanonicalBusinessEngine.parseCompanyDetails`. */
+suspend fun RulebookEngine.companyCountryCode(organizationDocument: JsonObject): String? =
+    (call("parseCompanyDetails", args(organizationDocument)).valueOrNull() as? JsonObject)?.get("countryCode").asText()
+
+/** `organizationTimeZone(countryCode)`: the IANA zone every date uses. iOS: `organizationTimeZoneIdentifier`. */
+suspend fun RulebookEngine.organizationTimeZone(countryCode: String?): String? =
+    call("organizationTimeZone", args(str(countryCode)), memo = true).valueOrNull().asText()
+
+/**
+ * `parseUserDocument(docId, data, { timeZone })`: the person as every app reads them, or null without an answer.
+ * iOS: `CanonicalBusinessEngine.parseUserDocument`.
+ */
+suspend fun RulebookEngine.parseUserDocument(documentId: String, data: JsonObject, timeZone: String): JsonObject? =
+    call(
+        "parseUserDocument",
+        args(JsonPrimitive(documentId), data, JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))),
+    ).valueOrNull() as? JsonObject
+
+/** `permissionLevelOf(user)`: "admin", "manager" or "operative". iOS: `CanonicalBusinessEngine.permissionLevelOf`. */
+suspend fun RulebookEngine.permissionLevelOf(user: JsonObject): String? =
+    call("permissionLevelOf", args(user)).valueOrNull().asText()
+
+/**
+ * `isVerifiedPlatformOwner({ email, emailVerified })` (§14, §16): the Firebase Auth email is the platform owner's
+ * **and** verified, the same test as the security rules. iOS calls `isPlatformOwnerEmail` with the users-document
+ * email instead (reported as an iOS gap in the 4b PR).
+ */
+suspend fun RulebookEngine.isVerifiedPlatformOwner(email: String?, emailVerified: Boolean): Boolean? =
+    call(
+        "isVerifiedPlatformOwner",
+        args(JsonObject(mapOf("email" to JsonPrimitive(email ?: ""), "emailVerified" to JsonPrimitive(emailVerified)))),
+        memo = true,
+    ).valueOrNull().asBool()
+
+// MARK: - Gates
+
+/**
+ * `appUpdateRequired({ platform: 'android', runningBuild }, config)` (§18). False without an answer: an unreadable
+ * check never blocks (iOS `CanonicalBusinessEngine.appUpdateRequired`). Until web adds `minimumAndroidBuild` (P1)
+ * the rulebook answers false for Android.
+ */
+suspend fun RulebookEngine.appUpdateRequired(runningBuild: Int, config: JsonObject?): Boolean {
+    val running = JsonObject(mapOf("platform" to JsonPrimitive("android"), "runningBuild" to JsonPrimitive(runningBuild)))
+    return call("appUpdateRequired", args(running, config ?: JsonNull)).valueOrNull().asBool() ?: false
+}
+
+/** `subscriptionAccess(...)` (§19): "open", "adminBillingOnly" or "blocked". iOS: `CanonicalBusinessEngine.subscriptionAccess`. */
+suspend fun RulebookEngine.subscriptionAccess(
+    billing: JsonObject?,
+    viewerIsAdmin: Boolean,
+    viewerIsPlatformOwner: Boolean,
+    nowMs: Long,
+): String? = call(
+    "subscriptionAccess",
+    args(JsonObject(mapOf(
+        "billing" to (billing ?: JsonNull),
+        "now" to JsonPrimitive(nowMs),
+        "viewerIsAdmin" to JsonPrimitive(viewerIsAdmin),
+        "viewerIsPlatformOwner" to JsonPrimitive(viewerIsPlatformOwner),
+    ))),
+).valueOrNull().asText()
+
+/** `SUBSCRIPTION_LAPSED_MESSAGE` (§19). iOS: `CanonicalBusinessEngine.subscriptionLapsedMessage`. */
+suspend fun RulebookEngine.subscriptionLapsedMessage(): String? =
+    constant("SUBSCRIPTION_LAPSED_MESSAGE").valueOrNull().asText()
+
+/** `OFFLINE_ONLINE_ONLY_MESSAGE` (§2): sign-in needs the internet. iOS: `OfflinePolicy.onlineOnlyMessage`. */
+suspend fun RulebookEngine.offlineOnlineOnlyMessage(): String? =
+    constant("OFFLINE_ONLINE_ONLY_MESSAGE").valueOrNull().asText()
+
+/** What `organizationDeletionState` says about the organisation (§20). */
+data class OrganizationDeletion(val state: String, val locked: Boolean, val eraseAfterMs: Double?)
+
+/**
+ * `organizationDeletionState({ deletion }, now)`. iOS: `CanonicalBusinessEngine.organizationDeletionState`, which
+ * passes only the `deletion` map.
+ */
+suspend fun RulebookEngine.organizationDeletionState(deletion: JsonObject?, nowMs: Long): OrganizationDeletion? {
+    val org = JsonObject(if (deletion != null) mapOf("deletion" to deletion) else emptyMap())
+    val row = call("organizationDeletionState", args(org, JsonPrimitive(nowMs))).valueOrNull() as? JsonObject ?: return null
+    val state = row["state"].asText() ?: return null
+    return OrganizationDeletion(
+        state = state,
+        locked = row["locked"].asBool() ?: false,
+        eraseAfterMs = (row["eraseAfterMs"] as? JsonPrimitive)?.doubleOrNull,
+    )
+}
+
+/** `organizationDeletedMessage(eraseAfterMs, timeZone)`. iOS: `CanonicalBusinessEngine.organizationDeletedMessage`. */
+suspend fun RulebookEngine.organizationDeletedMessage(eraseAfterMs: Double?, timeZone: String): String? =
+    call(
+        "organizationDeletedMessage",
+        args(eraseAfterMs?.let(::JsonPrimitive) ?: JsonNull, JsonPrimitive(timeZone)),
+    ).valueOrNull().asText()
+
+/** Reads a text field of a parsed row (for `parseUserDocument` answers). */
+fun JsonObject.text(name: String): String? = this[name].asText()
+
+/** Reads a true/false field of a parsed row. */
+fun JsonObject.flag(name: String): Boolean? = this[name].asBool()
+
+/** `PLATFORM_CONFIG_APP_PATH` (§18). iOS: `CanonicalBusinessEngine.platformConfigAppPath`. */
+suspend fun RulebookEngine.platformConfigAppPath(): String? =
+    constant("PLATFORM_CONFIG_APP_PATH").valueOrNull().asText()

@@ -1,0 +1,156 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.SandboxRulebookEngine
+import us.projectplanner.android.rulebook.constant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * The session and its gates, with the real packed rulebook and made-up documents (no Firebase). Each case is one of
+ * the iOS root-view outcomes. Nothing here checks a Kotlin rule: every decision under test is the rulebook's.
+ */
+@RunWith(AndroidJUnit4::class)
+class SessionRepositoryTest {
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val store by lazy { SessionStore(context) }
+    private val docs = mutableMapOf<String, DocumentRead>()
+    private val reader = object : DocumentReader {
+        override suspend fun serverThenCache(path: String) = docs[path] ?: DocumentRead.Missing
+        override suspend fun serverOnly(path: String) = docs[path] ?: DocumentRead.Missing
+    }
+    private val now = 1_796_000_000_000L // 1 Dec 2026
+    private val repo by lazy { SessionRepository(engine, reader, store) { now } }
+    private val alice = SignedInUser("alice-uid", "alice@example.test", emailVerified = true)
+
+    private fun found(vararg pairs: Pair<String, Any?>) = DocumentRead.Found(mapOf(*pairs), fromCache = false)
+
+    private fun org(id: String, name: String, vararg extra: Pair<String, Any?>) {
+        docs["organizations/$id"] = found("name" to name, "countryCode" to "NZ", "members" to mapOf("alice-uid" to "admin"), *extra)
+    }
+
+    @Before fun reset() = runBlocking {
+        docs.clear()
+        store.forgetOrganization()
+        store.setOwner("")
+    }
+
+    @Test fun theDocumentOrganisationOpensInItsOwnZoneAndIsNotRemembered() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "displayName" to "Alice", "role" to "admin")
+        org("orgA", "Acme Build")
+        val gate = repo.open(alice) as SessionGate.Open
+        assertEquals("orgA", gate.session.organizationId)
+        assertEquals("Acme Build", gate.session.organizationName)
+        assertEquals("Pacific/Auckland", gate.session.timeZone)
+        assertEquals("admin", gate.session.permissionLevel)
+        assertNull("the user-document fallback is never remembered", store.rememberedOrganizationId())
+        assertEquals("alice-uid", store.ownerUserId())
+    }
+
+    @Test fun aDeactivatedAccountStopsFirst() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
+        org("orgA", "Acme Build", "billing" to mapOf("status" to "canceled"))
+        assertEquals(SessionGate.Deactivated, repo.open(alice))
+    }
+
+    @Test fun noOrganisationOnTheAccount() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("displayName" to "Alice")
+        assertEquals(SessionGate.NoOrganization, repo.open(alice))
+    }
+
+    @Test fun aDeletedOrganisationShowsTheRulebookMessage() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build", "deletion" to mapOf("status" to "scheduled", "eraseAfter" to Timestamp(1_798_761_600L, 0)))
+        val gate = repo.open(alice) as SessionGate.OrganizationDeleted
+        assertEquals("Acme Build", gate.organizationName)
+        assertEquals("This organisation has been deleted and will be erased on 1 January 2027.", gate.message)
+    }
+
+    @Test fun aLapsedSubscriptionBlocksAdminsToo() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin")
+        org("orgA", "Acme Build", "billing" to mapOf("status" to "canceled"))
+        val gate = repo.open(alice) as SessionGate.SubscriptionLapsed
+        assertTrue(gate.message, gate.message.startsWith("The organisation's Project Planner subscription has lapsed."))
+    }
+
+    @Test fun pastDueWithinGraceStaysOpen() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        val twoDaysAgo = Timestamp((now / 1000) - 2 * 86_400, 0)
+        org("orgA", "Acme Build", "billing" to mapOf("status" to "past_due", "lastPaymentFailedAt" to twoDaysAgo))
+        assertTrue(repo.open(alice) is SessionGate.Open)
+    }
+
+    @Test fun theRememberedOrganisationWinsWhileItsReadIsUnknown() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
+        // The probe failed (unknown), so orgB is kept; its full read then fails too, so the account can't be shown.
+        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        assertEquals("orgB", store.rememberedOrganizationId())
+    }
+
+    @Test fun aRememberedOrganisationThatDeniesFallsBackToTheDocument() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = found("name" to "Other Co", "members" to mapOf("someone-else" to "admin"))
+        val gate = repo.open(alice) as SessionGate.Open
+        assertEquals("orgA", gate.session.organizationId)
+    }
+
+    @Test fun anotherPersonsRememberedOrganisationIsForgotten() = runTest(timeout = 60.seconds) {
+        store.setOwner("bob-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build")
+        org("orgB", "Bob's Co")
+        val gate = repo.open(alice) as SessionGate.Open
+        assertEquals("orgA", gate.session.organizationId)
+        assertEquals("alice-uid", store.ownerUserId())
+    }
+
+    @Test fun aMissingOrganisationDocumentIsNotReplacedByAnother() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgGone")
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build")
+        // orgGone's probe is "unknown" (missing document), so the rulebook keeps it, as iOS does.
+        assertEquals(SessionGate.OrganizationNotFound, repo.open(alice))
+    }
+
+    @Test fun deactivatedWinsEvenWhenTheOrganisationCantBeRead() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
+        docs["organizations/orgA"] = DocumentRead.Failed(IllegalStateException("offline"))
+        assertEquals(SessionGate.Deactivated, repo.open(alice))
+    }
+
+    @Test fun theStoredKeyIsTheRulebooksIosKey() = runTest(timeout = 60.seconds) {
+        val answer = engine.constant("IOS_SESSION_ORGANIZATION_STORAGE_KEY") as RuleAnswer.Value
+        assertEquals(JsonPrimitive(SessionStore.ORGANIZATION_KEY), answer.json)
+    }
+
+    @Test fun anUnreadableAccountIsNotGuessed() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = DocumentRead.Failed(IllegalStateException("offline, nothing cached"))
+        assertEquals(SessionGate.Unreadable, repo.open(alice))
+    }
+
+    private companion object {
+        val engine: SandboxRulebookEngine by lazy {
+            SandboxRulebookEngine(InstrumentationRegistry.getInstrumentation().targetContext).also { runBlocking { it.start() } }
+        }
+    }
+}

@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    // Reads app/google-services.json (Firebase project project-planner-f986c, owner step P6).
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -47,6 +49,13 @@ android {
 
 dependencies {
     implementation(project(":core:rulebook"))
+    implementation(project(":core:data"))
+
+    // App Check (owner decision: monitoring only, not enforced). Debug builds use the debug provider, whose token
+    // the owner registers in the Firebase console; release builds use Play Integrity.
+    implementation(platform(libs.firebase.bom))
+    debugImplementation(libs.firebase.appcheck.debug)
+    releaseImplementation(libs.firebase.appcheck.playintegrity)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

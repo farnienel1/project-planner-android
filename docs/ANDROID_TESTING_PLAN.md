@@ -15,13 +15,16 @@ The full plan is `docs/ANDROID_ARCHITECTURE.md` §12. This file says what exists
 | 421 time-zone and ICU probes equal Node's answers from the same script; 13 equal hand-checked answers | `TimeZoneTest` | Emulator | `rulebook-parity` |
 | An out-of-memory death and a dead sandbox are both recovered and the call still answers; a hanging call has no answer and the engine is rebuilt; a missing or inherited name (`toString`) has no answer and doesn't restart the engine | `EngineRecoveryTest` | Emulator | `rulebook-parity` |
 | The mirror is byte for byte what web published (finds the web commit with the same `bundleSha256`); the time-zone probes and hand-checked answers equal `make-tz-probes.mjs` | `scripts/check-mirror-matches-web.mjs` | Node + network | `mirror-intact` |
+| Every session gate with the real rulebook and made-up documents: document organisation opens in its zone and isn't remembered, deactivated first, no organisation, deleted (rulebook message), lapsed blocks admins, past-due grace stays open, remembered organisation kept while unknown, denied falls back, another person's memory is forgotten, unreadable account isn't guessed | `SessionRepositoryTest` | Emulator | `rulebook-parity` |
+| Sign-in form messages (iOS `AuthFormValidation`) | `AuthFormValidationTest` (JVM) | Mac / Linux | `build-and-test` |
+| An exported constant is read, never called | `JsCallsTest` | Mac / Linux | `build-and-test` |
 | App code never reads the phone's time zone | `scripts/check-no-device-zone.sh` | Mac / Linux | `build-and-test` |
 | PR body has the 4-factor table and the other sections | `scripts/check-pr-body.test.mjs` | Node | `pr-body` |
 
 ## How to run
 
 1. Fast tests: `./gradlew testDebugUnitTest`
-2. Rulebook tests: start an emulator in Android Studio (Device Manager → ▶), then `./gradlew :core:rulebook:connectedDebugAndroidTest`
+2. Rulebook and session tests: start an emulator in Android Studio (Device Manager → ▶), then `./gradlew :core:rulebook:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest`
 
 ## Still to come
 
