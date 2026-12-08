@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.nav.MenuViewModel
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.PageRegistry
 import us.projectplanner.android.ui.works.WorksKind
@@ -124,10 +126,13 @@ private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
     // Tab view models belong to this person in this organisation and are cleared when the session ends.
     SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
         var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
+        val menuModel: MenuViewModel = hiltViewModel(key = "menu")
+        LaunchedEffect(session) { menuModel.open(session) }
+        val menu by menuModel.state.collectAsStateWithLifecycle()
         PageHost(
             selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
             tabs = {
-                MainTabs(selected = tab, onSelect = { tab = it }) { shown ->
+                MainTabs(selected = tab, onSelect = { tab = it }, menu = menu, onMenuRetry = menuModel::retry) { shown ->
                     when (shown) {
                         MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
                         MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))

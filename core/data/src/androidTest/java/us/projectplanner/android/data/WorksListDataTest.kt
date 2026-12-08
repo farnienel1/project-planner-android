@@ -41,15 +41,15 @@ class WorksListDataTest {
             doc("admin-uid", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
         ),
         "operatives" to emptyList(),
-        "managers" to emptyList(),
+        "managers" to listOf(doc("m-cat", "firstName" to "Cat", "lastName" to "Logue", "email" to "cat@example.test", "isActive" to true)),
         "subcontractors" to emptyList(),
         "bookings" to emptyList(),
         "managerSiteBookings" to emptyList(),
         "subcontractorBookings" to emptyList(),
         "holidayBookings" to emptyList(),
         "projects" to listOf(
-            doc("p-now", "jobNumber" to "P1", "siteName" to "Now", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z"), "managerId" to "admin-uid"),
-            doc("p-later", "jobNumber" to "P2", "siteName" to "Later", "startDate" to day("2027-01-05T09:00:00Z"), "endDate" to day("2027-02-01T09:00:00Z")),
+            doc("p-now", "jobNumber" to "P1", "siteName" to "Now", "jobType" to "cat_b", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z"), "managerId" to "admin-uid"),
+            doc("p-later", "jobNumber" to "P2", "siteName" to "Later", "customJobType" to "Maintenance", "managerId" to "m-cat", "startDate" to day("2027-01-05T09:00:00Z"), "endDate" to day("2027-02-01T09:00:00Z")),
             doc("p-done", "jobNumber" to "P3", "siteName" to "Done", "startDate" to day("2026-10-01T09:00:00Z"), "endDate" to day("2026-11-01T09:00:00Z")),
             doc("p-off", "jobNumber" to "P4", "siteName" to "Off", "isLive" to false, "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
         ),
@@ -104,6 +104,26 @@ class WorksListDataTest {
         assertEquals(listOf("p-done", "p-off"), ids(state.tabs["completed"]))
         assertEquals(mapOf("p-now" to "active", "p-later" to "upcoming", "p-done" to "completed", "p-off" to "inactive"), state.statuses)
         assertEquals(false, state.operativeMode)
+    }
+
+    /** Known issue #12: every card's ring, days chip, type chip and manager line, from one batch (RULEBOOK §21). */
+    @Test fun theCardsComeFromTheRulebook() = runTest(timeout = 120.seconds) {
+        val cards = list("projects").cards
+        assertEquals(setOf("p-now", "p-later", "p-done", "p-off"), cards.keys)
+        assertEquals(
+            us.projectplanner.android.rulebook.WorksCard("active", 37, "12 days left", "soon", "CAT B", "blue", "Bo Boss"),
+            cards["p-now"],
+        )
+        assertEquals(
+            us.projectplanner.android.rulebook.WorksCard("upcoming", 0, "55 days left", "ok", "Maintenance", "amber", "Cat Logue"),
+            cards["p-later"],
+        )
+        assertEquals(
+            us.projectplanner.android.rulebook.WorksCard("inactive", 100, "Inactive", "done", "", "slate", ""),
+            cards["p-off"],
+        )
+        assertEquals("completed", cards["p-done"]?.status)
+        assertEquals(100, cards["p-done"]?.progress)
     }
 
     @Test fun smallWorksHoldOnlySmallWorks() = runTest(timeout = 120.seconds) {

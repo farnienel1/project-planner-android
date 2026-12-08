@@ -33,8 +33,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A6 | App lock, privacy cover, sign-in offer | ⬜ | 1 | |
 | A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | 🟡 basic confirm only | 1 | |
 | A8 | Switch organisation | ⬜ | 2 | |
-| A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings) | 1 | P17 |
-| A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | ⬜ | 1 | P17 |
+| A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings). More rows follow `navigationPages` (P17 in rulebook 1.122.2); role tabs are not in the bar yet | 1 | P17 |
+| A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | 🟡 More sheet: the catalogue's sections; rows with a page key shown only when `navigationPages` gives that page, "Couldn't load the rules" with no answer. No quick create; other rows' gates are Swift-only | 1 | P17 |
 | A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
 | A12 | Home profile sheet, admin metrics customise sheet, add quick action | ⬜ | 2 | |
 | A13 | Getting started card, insurance reminder card | ⬜ | 6 | |
@@ -61,7 +61,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A34 | Warnings (hero, filters, clash / unbooked / leave / materials / qualification cards, dismiss, approved clashes) | 🟡 read only: clash cards only (`operativeClashGroups`, `managerClashGroups`, `isWarningActive`, approved clashes, lookahead notice), staff only (`canViewStaffWarnings`). No unbooked / leave / materials / qualification cards (Swift-only, known issue #23), no dismiss or approve | 4 | |
 | A35 | Weekly report (launch, ranges, generate Excel + PDF, share) | 🟡 read only: This Week, Last Week, invoicing period and custom range (`invoicingPeriod`, `weeklyReportDatesText`). "Generate Report" says it comes later | 5 | |
 | A36 | Payrun snapshot | ⬜ | 5 | |
-| A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 lists without search, ring, deadline tag, type colours | 2 | P19 |
+| A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 cards with ring, days tag, type colour and label, manager line, and search, all from the rulebook (P19 in 1.122.2: `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay`, `jobManagerDisplayName`, `worksListSearch`). No ⚙ My list picker (a write), no filter menu in the search row | 2 | P19 |
 | A38 | My works picker (⚙ My list) | ⬜ | 3 | |
 | A39 | Job detail root (navy hero, Manage tiles with badges, Details, Location) | 🟡 read only: hero, Manage tiles (`jobTileBadges`, `canScheduleOperatives`, `canCreateJob`, `canSeeVariations`), Details, Location as text. No progress (P19), no edit, no map | 2 | |
 | A40 | Create project, Create small works, Edit job, Assigned managers editor, map pin picker | ⬜ | 6 | |
@@ -136,6 +136,8 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P23 (new) | Organisation settings: role counts on the hub, UK postcode formatting, working-hours clamping (`sanitizePolicy`), the 30-minute cut-off options, weekend cover auto-fill, "days" text parsing | Settings |
 | P24 (new) | Home task-limit banner (≥500 tasks), home metrics catalogue and default, quick-action registry gates and default orders; Warnings missing-hours text (`formatMissingHours`); Wholesalers search and stats | Home, Warnings, Wholesalers |
 | P25 (new) | Android's own remembered-organisation key (the script has `IOS_SESSION_ORGANIZATION_STORAGE_KEY` and a web key, none for Android). `minimumAndroidBuild` stays P1 | Start-up |
+| P29 (new, part 1) | A list-level `worksCards(jobs, now, timeZone, roster)`: today each card's `jobManagerDisplayName` call carries the whole roster (known issue #27) | Works lists |
+| P29 (new, part 2, web only) | Web's menu (`dashboardNavigation.ts` `getDashboardNav`) asks `navigationPages` with `organizationSuperAdmin` from `isOrganizationSuperAdmin`, as iOS and Android do, so the organisation's creator gets the same pages (known issue #26) | Web menu |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 
