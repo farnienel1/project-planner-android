@@ -20,6 +20,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.PlatformConfigSnapshot
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -61,7 +62,10 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
         if (source.value != null) return
         val engine = shared.engine
         val platformConfig = flow { emit(engine.platformConfigAppPath()) }
-            .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
+            .flatMapLatest { path ->
+                // No path from the rules: no config to read (the switches read as off after the wait).
+                if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path)
+            }
         // Known issue #9 / proposal P18: no bank holidays until the rulebook shares the region filter.
         source.value = LeaveReportData(engine, shared.organization(session), shared.listener, session, platformConfig, flowOf(emptyList()), viewModelScope) to userId
     }

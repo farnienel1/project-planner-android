@@ -90,7 +90,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                     } else {
                         items(page.records, key = { "record." + it.id }) { LeaveCard(it, "personLeave.record.${it.id}") }
                     }
-                    if (page.hasAccount) {
+                    if (page.canOpenReport) {
                         item {
                             PPCard(Modifier.padding(top = 12.dp)) {
                                 MenuRow(

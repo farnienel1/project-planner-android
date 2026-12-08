@@ -29,8 +29,8 @@ sealed interface PersonLeavePage {
         val name: String,
         /** The stored email (iOS shows "Role · email"; the role hint is Swift-only, proposal P20). */
         val email: String?,
-        /** A users account: the leave report can be opened. */
-        val hasAccount: Boolean,
+        /** The leave report can be opened (an account the viewer may see the leave history of: [PersonLeaveState.Ready.canOpenReport]). */
+        val canOpenReport: Boolean,
         val monthTitle: String,
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
@@ -72,7 +72,7 @@ class PersonLeaveViewModel @Inject constructor() : ViewModel() {
                         id = state.person.text("id").orEmpty(),
                         name = AnnualLeaveViewModel.nameOf(state.person).orEmpty(),
                         email = state.person.text("email")?.takeIf(String::isNotBlank),
-                        hasAccount = state.hasAccount,
+                        canOpenReport = state.canOpenReport,
                         monthTitle = month.format(AnnualLeaveViewModel.monthFormat),
                         leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
                         days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey),

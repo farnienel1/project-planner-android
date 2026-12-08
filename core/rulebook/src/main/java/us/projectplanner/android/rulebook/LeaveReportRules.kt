@@ -84,3 +84,14 @@ suspend fun RulebookEngine.personDedupeKeys(people: List<JsonObject>): List<Stri
     return batch(people.map { RuleCall("personDedupeKey", args(it)) })
         .map { answer -> (answer.valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }
 }
+
+/**
+ * `canViewAnnualLeaveAdjustments(viewer, subject, roster)`: whether [viewer] may see [subject]'s leave history (the
+ * subject themself, an admin, or one of the subject's line managers). Gates the Annual leave report, as web
+ * `OperativeAnnualLeaveCalendar` does. iOS: `CanonicalBusinessEngine.canViewAnnualLeaveAdjustments`
+ * (`Rulebook+AnnualLeaveTeam.swift`). [viewer] is `{ id, email, formerUserIds, sameEmailUserIds, role }` (the leave
+ * Team's viewer), [subject] a users row, [roster] the organisation's users rows. Null with no answer.
+ */
+suspend fun RulebookEngine.canViewAnnualLeaveAdjustments(viewer: JsonObject, subject: JsonObject, roster: List<JsonObject>): Boolean? =
+    (call("canViewAnnualLeaveAdjustments", args(viewer, subject, JsonArray(roster))).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()

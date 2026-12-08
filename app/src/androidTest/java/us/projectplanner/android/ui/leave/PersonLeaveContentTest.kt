@@ -25,8 +25,8 @@ class PersonLeaveContentTest {
         LeaveDayCell(key, d, if (d == 11) "approvedFull" else if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6))
     }
 
-    private fun person(hasAccount: Boolean = true, records: List<LeaveRow> = listOf(LeaveRow("h1", null, "11 Dec 2026 – 15 Dec 2026", "FULL DAY", "approved", 3.0))) =
-        PageState.Ready(PersonLeavePage.Shown("ollie", "Ollie Op", "ollie@example.test", hasAccount, "December 2026", 1, days, records))
+    private fun person(canOpenReport: Boolean = true, records: List<LeaveRow> = listOf(LeaveRow("h1", null, "11 Dec 2026 – 15 Dec 2026", "FULL DAY", "approved", 3.0))) =
+        PageState.Ready(PersonLeavePage.Shown("ollie", "Ollie Op", "ollie@example.test", canOpenReport, "December 2026", 1, days, records))
 
     private val months = mutableListOf<Int>()
     private val reports = mutableListOf<String>()
@@ -62,7 +62,7 @@ class PersonLeaveContentTest {
     }
 
     @Test fun aCatalogueOperativeHasNoReport() {
-        show(person(hasAccount = false, records = emptyList()))
+        show(person(canOpenReport = false, records = emptyList()))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.records.empty"))
         rule.onNodeWithTag("personLeave.report").assertDoesNotExist()
     }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveDaysInRange
@@ -31,8 +32,11 @@ sealed interface PersonLeaveState {
     data class Ready(
         /** The person as `annualLeaveTeamPeople` listed them (a users row, or a catalogue operative with no account). */
         val person: JsonObject,
-        /** True for a users account (the leave report is per account, as iOS `HolidayReportView(user:)`). */
-        val hasAccount: Boolean,
+        /**
+         * The leave report can be opened: a users account (the report is per account, as iOS `HolidayReportView(user:)`)
+         * whose leave history `canViewAnnualLeaveAdjustments` lets the viewer see (as web `OperativeAnnualLeaveCalendar`).
+         */
+        val canOpenReport: Boolean,
         val todayKey: String,
         /** The month shown (`YYYY-MM`), counted from the organisation's today. */
         val monthKey: String,
@@ -88,6 +92,9 @@ class PersonLeaveData(
         val person = team.openable.firstOrNull { it.text("id") == personId } ?: return PersonLeaveState.NotOnTeam
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val records = engine.leaveRecordsForAccount(leave.items, team.accountOf(person), team.operativeRows) ?: return unavailable
+        // The report link: `canViewAnnualLeaveAdjustments` for an account (null answer: rules unavailable).
+        val account = users.items.firstOrNull { it.text("id") == personId }
+        val canOpenReport = account != null && (engine.canViewAnnualLeaveAdjustments(team.viewer, account, users.items) ?: return unavailable)
         val rows = records.map { record ->
             val start = record.text("startDayKey") ?: return unavailable
             val end = record.text("endDayKey") ?: return unavailable
@@ -101,7 +108,7 @@ class PersonLeaveData(
         val read = listOf(users, operatives, leave)
         return PersonLeaveState.Ready(
             person = person,
-            hasAccount = users.items.any { it.text("id") == personId },
+            canOpenReport = canOpenReport,
             todayKey = today,
             monthKey = month.toString(),
             dayKinds = dayKinds,
