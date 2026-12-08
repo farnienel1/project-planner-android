@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pay: Timesheets, User Timesheets, a timesheet, Overtime, price work and expenses. iPhone wording (InvoicingView,
+     OvertimeViews, PayeClaimsViews). -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Timesheets landing -->
+    <string name="pay_timesheets_title">Timesheets</string>
+    <string name="pay_current_payment_run">CURRENT PAYMENT RUN</string>
+    <string name="pay_unavailable_title">Timesheets unavailable</string>
+    <string name="pay_unavailable_body">No timesheet section is available for this account.</string>
+    <string name="pay_disabled_title">Timesheets follow employment type</string>
+    <string name="pay_disabled_body">My Timesheets is for self-employed pay. PAYE accounts keep the current pay run until it is paid, then schedule hours no longer fill the next timesheet. Switch the person back to self-employed if they need timesheets again.</string>
+    <string name="pay_my_timesheets">My Timesheets</string>
+    <string name="pay_my_timesheets_subtitle">Your own hours, expenses and price work</string>
+    <string name="pay_my_timesheets_operative_subtitle">Current pay run, pending sign-off, and past timesheets.</string>
+    <string name="pay_overtime_mine_and_team">Your PAYE overtime, and your team\'s</string>
+    <string name="pay_overtime_mine">Your PAYE overtime</string>
+    <string name="pay_overtime_team">Your team\'s overtime, expenses and price work</string>
+    <string name="pay_user_timesheets">User Timesheets</string>
+    <string name="pay_operative_timesheets">Operative Timesheets</string>
+    <string name="pay_user_timesheets_subtitle_admin">Review, sign off and export company timesheets</string>
+    <string name="pay_user_timesheets_subtitle_manager">Review, sign off and export your team\'s sheets</string>
+    <string name="pay_new_count" tools:ignore="PluralsCandidate">%1$d new</string>
+    <string name="pay_awaiting_sign_off">Awaiting sign-off</string>
+    <string name="pay_signed_off">Signed off</string>
+    <string name="pay_exported">Exported</string>
+    <string name="pay_count_unknown">–</string>
+
+    <!-- My Timesheets -->
+    <string name="pay_current_pay_run_period">Current pay run period</string>
+    <string name="pay_pending_manager_signature">Pending manager signature</string>
+    <string name="pay_past_timesheets">Past timesheets</string>
+    <string name="pay_current_period_detail">Review bookings, add extras, and sign your timesheet.</string>
+    <string name="pay_pending_timesheets">Pending timesheets</string>
+    <string name="pay_timesheet_pending_manager_signature">Timesheet pending manager signature</string>
+    <string name="pay_you_signed_waiting">You signed — waiting for your line manager to counter-sign.</string>
+    <string name="pay_past_detail">View breakdown, signatures, and generate the timesheet again.</string>
+    <string name="pay_saved_draft">Saved draft</string>
+    <string name="pay_no_past_timesheets">No past timesheets yet.</string>
+
+    <!-- User / Operative Timesheets -->
+    <string name="pay_help_awaiting">Operative signed — yellow pending clock until you counter-sign.</string>
+    <string name="pay_help_signed">Counter-signed and ready. Email and export sends timesheet PDFs to your email for filing. Once exported a timesheet never changes; a correction is made as a revision.</string>
+    <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.</string>
+    <string name="pay_empty_awaiting_title">No timesheets awaiting sign-off</string>
+    <string name="pay_empty_awaiting_body">When someone signs a timesheet that needs your counter-signature, it appears here.</string>
+    <string name="pay_empty_signed">No timesheets are signed off and waiting to be exported.</string>
+    <string name="pay_empty_exported_title">No Exported Timesheets</string>
+    <string name="pay_empty_exported_body">Exported timesheets stay here for years after you email them.</string>
+    <string name="pay_line_manager">Line manager: %1$s</string>
+    <string name="pay_exported_stamp">%1$s · Exported %2$s</string>
+    <string name="pay_pill_pending">Pending</string>
+    <string name="pay_pill_not_signed">Not signed</string>
+
+    <!-- A timesheet -->
+    <string name="pay_timesheet_title">Timesheet</string>
+    <string name="pay_operative_signed">Operative signed</string>
+    <string name="pay_awaiting_operative_signature">Awaiting operative signature</string>
+    <string name="pay_this_period">THIS PERIOD</string>
+    <string name="pay_labour_not_shown">Hours from bookings are not shown on Android yet. Price work, expenses and signatures are below.</string>
+    <string name="pay_hours_subtotal">Hours subtotal</string>
+    <string name="pay_approved_extras">Approved extras</string>
+    <string name="pay_total">Total</string>
+    <string name="pay_price_work">Price Work</string>
+    <string name="pay_price_work_after_review">Price work (after review)</string>
+    <string name="pay_expenses">Expenses</string>
+    <string name="pay_expenses_after_review">Expenses (after review)</string>
+    <string name="pay_no_entries">None</string>
+    <string name="pay_note_to_manager">Note to manager</string>
+    <string name="pay_signatures">Signatures</string>
+    <string name="pay_signed_by">Signed by %1$s on %2$s</string>
+    <string name="pay_operative_not_signed">Operative has not signed this week yet.</string>
+    <string name="pay_manager_signed">Manager: %1$s · %2$s</string>
+    <string name="pay_operative_fallback">Operative</string>
+    <string name="pay_line_manager_fallback">Line manager</string>
+    <string name="pay_decision_approved">Approved</string>
+    <string name="pay_decision_declined">Declined</string>
+    <string name="pay_decision_edited">Edited</string>
+    <string name="pay_decision_awaiting">Awaiting review</string>
+
+    <!-- Overtime -->
+    <string name="pay_overtime_no_access">This section is for PAYE staff, admins and line managers.</string>
+    <string name="pay_overtime_mine_subtitle">Your overtime, expenses and price work as PAYE.</string>
+    <string name="pay_overtime_users_subtitle_manager">The people you manage.</string>
+    <string name="pay_overtime_users_subtitle_admin">Everyone you can see. Read-only except approvals.</string>
+    <string name="pay_nobody_to_show">Nobody to show.</string>
+    <string name="pay_overtime">Overtime</string>
+    <string name="pay_price_work_tile">Price work</string>
+    <string name="pay_current_paye_payrun">Current PAYE payrun</string>
+    <string name="pay_past_paye_payruns">Past PAYE payruns</string>
+    <string name="pay_paid_on">Paid %1$s</string>
+    <string name="pay_self_employed_overtime">%1$s is self-employed: their overtime is on their timesheet. Open User Timesheets.</string>
+    <string name="pay_self_employed_claims">%1$s is self-employed: these are the entries on their timesheets, read-only.</string>
+    <string name="pay_total_hours">%1$s: %2$s</string>
+
+    <!-- Price work and expenses -->
+    <string name="pay_claims_cannot_see">You cannot see this person\'s %1$s.</string>
+    <string name="pay_claims_total">Total %1$s</string>
+    <string name="pay_claims_adds_themselves">%1$s adds these themselves.</string>
+    <string name="pay_claims_empty_price_work">No price work in this range.</string>
+    <string name="pay_claims_empty_expenses">No expenses in this range.</string>
+</resources>

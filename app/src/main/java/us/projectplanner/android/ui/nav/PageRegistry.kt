@@ -15,6 +15,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
+import us.projectplanner.android.ui.pay.PayPage
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
@@ -32,6 +33,8 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { overview.open(session, shared); overview.goToToday() }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
+        Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
+        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.OVERTIME_LINES, Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
         else -> NotBuiltYet(page)
     }
 }

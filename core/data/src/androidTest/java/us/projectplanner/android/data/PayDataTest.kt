@@ -1,0 +1,175 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetDocumentId
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Pay pages from stored documents, through the readers and the pay rules (RULEBOOK §4.5, §8, §26), as the app runs
+ * them. Today is Tuesday 8 December 2026 in London; pay runs are Monday–Sunday, the PAYE payday is the 25th.
+ * Ollie (self-employed operative) reports to Mia (PAYE manager); Ada is the admin; Pat is a PAYE operative of Mia's.
+ */
+@RunWith(AndroidJUnit4::class)
+class PayDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private fun at(iso: String) = Timestamp(Instant.parse(iso).epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private val organization = doc(
+        "orgA", "name" to "Acme Build", "countryCode" to "GB", "currencyCode" to "GBP",
+        "invoicing" to mapOf("paymentRunMode" to "recurring_timeframe", "recurringRunStartDay" to "monday", "recurringRunEndDay" to "sunday", "recurringPaymentDay" to "friday", "payePayday" to 25),
+    )
+
+    private val users = listOf(
+        doc("ada", "organizationId" to "orgA", "email" to "ada@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true, "employmentType" to "paye"),
+        doc("mia", "organizationId" to "orgA", "email" to "mia@example.test", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true, "employmentType" to "paye"),
+        doc("ollie", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true, "employmentType" to "self_employed", "assignedManagerUserIds" to listOf("mia")),
+        doc("pat", "organizationId" to "orgA", "email" to "pat@example.test", "role" to "operative", "firstName" to "Pat", "surname" to "Paye", "passwordSet" to true, "employmentType" to "paye", "assignedManagerUserIds" to listOf("mia")),
+    )
+
+    /** Ollie signed last week's sheet (30 Nov – 6 Dec) with one expense; Mia has not counter-signed. */
+    private suspend fun stored(): Map<String, List<StoredDocument>> {
+        val sheetId = engine.timesheetDocumentId("ollie", "2026-11-30", zone)!!
+        val sheet = doc(
+            sheetId,
+            "userId" to "ollie", "weekStart" to at("2026-11-30T00:00:00Z"), "weekEnd" to at("2026-12-06T23:59:00Z"),
+            "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06",
+            "operativeSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedByName" to "Ollie Op",
+            "expenseEntries" to listOf(mapOf("id" to "e1", "title" to "Fuel", "amount" to 20.0, "date" to at("2026-12-02T12:00:00Z"))),
+        )
+        return mapOf(
+            "organization" to listOf(organization),
+            "users" to users,
+            "operatives" to emptyList(),
+            "settings" to listOf(sheet),
+            "priceWorkItems" to listOf(doc("pw1", "userId" to "pat", "title" to "Tiling", "amount" to 120.0, "startDate" to at("2026-12-03T12:00:00Z"), "jobNumber" to "J-1")),
+            "expenseItems" to emptyList(),
+            "payeClaimReviews" to emptyList(),
+        )
+    }
+
+    /** Runs a plan's queries over [stored], honouring `field == / in values` as Firestore would. */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { q ->
+                val docs = stored[q.collection].orEmpty()
+                when (q) {
+                    is PlannedQuery.Where -> docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
+                    is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
+                    else -> docs
+                }
+            }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) =
+            flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, false, 0))
+    }
+
+    private suspend fun data(uid: String): PayData {
+        val docs = stored()
+        val raw = docs.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
+        val listener = Listener(docs)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        return PayData(engine, org, listener, session, scope, nowMs = now)
+    }
+
+    private suspend fun <T> ready(flow: Flow<PayLoad<T>>): T {
+        val result = flow.first { it !is PayLoad.Loading }
+        assertTrue("got $result", result is PayLoad.Ready)
+        return (result as PayLoad.Ready).value
+    }
+
+    @Test fun aManagerSeesOperativeTimesheetsWithTheirCounts() = runTest(timeout = 120.seconds) {
+        val landing = ready(data("mia").landing.filter { (it as? PayLoad.Ready)?.value?.awaiting != null || it is PayLoad.RulesUnavailable })
+        assertEquals("Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec", landing.run.label)
+        assertEquals(true, landing.showsUsers)
+        assertEquals(false, landing.seesEvery)
+        // Mia is PAYE: no My Timesheets (`showsMyTimesheets`), but the Overtime button for her team and herself.
+        assertEquals(false, landing.showsMine)
+        assertEquals(true, landing.overtimeButton)
+        assertEquals(1, landing.awaiting)
+        assertEquals(0, landing.signed)
+        assertEquals(0, landing.exported)
+    }
+
+    @Test fun theQueueListsOlliesSignedSheetAsAwaiting() = runTest(timeout = 120.seconds) {
+        val users = ready(data("mia").userTimesheets)
+        assertEquals(listOf("ollie"), users.awaiting.map { it.personId })
+        assertEquals("2026-11-30" to "2026-12-06", users.awaiting.single().let { it.startDayKey to it.endDayKey })
+        assertEquals("", users.awaiting.single().revisionLabel)
+        assertTrue(users.exported.isEmpty())
+    }
+
+    @Test fun anOperativeHasMyTimesheetsOnly() = runTest(timeout = 120.seconds) {
+        val pay = data("ollie")
+        val landing = ready(pay.landing)
+        assertEquals(true, landing.showsMine)
+        assertEquals(false, landing.showsUsers)
+        val mine = ready(pay.myTimesheets)
+        assertEquals(engine.timesheetDocumentId("ollie", "2026-12-07", zone), mine.currentDocumentId)
+        assertEquals(listOf("awaiting"), mine.pending.map { it.bucket })
+        assertTrue(mine.past.isEmpty())
+    }
+
+    @Test fun theSheetShowsItsEntriesAndSignaturesButNoTotalWithoutASnapshot() = runTest(timeout = 120.seconds) {
+        val sheetId = engine.timesheetDocumentId("ollie", "2026-11-30", zone)!!
+        val sheet = ready(data("mia").sheet(sheetId, "ollie", null, null))
+        assertEquals("Ollie Op", sheet.personName)
+        assertEquals(true, sheet.operativeSigned)
+        assertEquals(false, sheet.managerSigned)
+        assertEquals("2026-12-07", sheet.operativeSignedDayKey)
+        assertEquals(true, sheet.payVisible)
+        assertEquals(listOf("Fuel"), sheet.expenses.map { it.title })
+        assertEquals("£20.00", sheet.expenses.single().amount)
+        assertNull(sheet.total)
+    }
+
+    @Test fun payeClaimsAreTheRulebooksRowsAndTotal() = runTest(timeout = 120.seconds) {
+        val claims = ready(data("mia").claims("pat", "priceWork", "2026-11-26", "2026-12-25"))
+        assertEquals(true, claims.visible)
+        assertEquals(listOf("Tiling"), claims.rows.map { it.title })
+        assertEquals("£120.00", claims.rows.single().figure)
+        assertEquals("Needs review", claims.rows.single().reviewLabel)
+        assertEquals("£120.00", claims.total)
+    }
+
+    @Test fun payeRangesComeFromThePayday() = runTest(timeout = 120.seconds) {
+        val ranges = ready(data("mia").ranges("pat"))
+        assertEquals(true, ranges.paye)
+        assertEquals("PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", ranges.current?.label)
+        assertEquals("2026-10-26", ranges.past.first().start)
+    }
+
+    @Test fun theOvertimeUsersAreTheLineManagersReports() = runTest(timeout = 120.seconds) {
+        assertEquals(listOf("ollie", "pat"), ready(data("mia").overtimePeople).map { it.id })
+    }
+}
