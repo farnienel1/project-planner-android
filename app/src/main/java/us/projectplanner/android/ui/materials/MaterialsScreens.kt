@@ -208,12 +208,22 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                     StatusPill(line.status, "materials.line.${line.id}.status")
                     Spacer(Modifier.width(6.dp))
                     val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
-                    else listOfNotNull(line.who.ifEmpty { null }, line.sentRelative).joinToString(" · ")
+                    else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
                     Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, maxLines = 1, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
                 }
             }
         }
     }
+}
+
+/** The words for [SentAgo]; the day and the day count are the rulebook's. */
+@Composable
+internal fun sentText(sent: SentAgo): String = when (sent) {
+    is SentAgo.Minutes -> if (sent.count == 0) stringResource(R.string.materials_sent_now) else stringResource(R.string.materials_sent_minutes, sent.count)
+    is SentAgo.Hours -> stringResource(R.string.materials_sent_hours, sent.count)
+    SentAgo.Yesterday -> stringResource(R.string.materials_sent_yesterday)
+    is SentAgo.Days -> stringResource(R.string.materials_sent_days, sent.count)
+    is SentAgo.On -> sent.date
 }
 
 /** iOS `MaterialItem.subtitleLine`: brand · code · Size: x · category, else a link note, else "Custom item". */
@@ -257,7 +267,7 @@ fun JobMaterialHistoryScreen(session: Session, shared: SessionDataViewModel, vie
 }
 
 @Composable
-internal fun JobMaterialHistoryContent(ui: PageState<List<MaterialSendUi>>, onBack: () -> Unit) {
+internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
     PPPage(
         title = stringResource(R.string.materials_history_title),
@@ -265,8 +275,11 @@ internal fun JobMaterialHistoryContent(ui: PageState<List<MaterialSendUi>>, onBa
         onBack = onBack,
         subtitle = stringResource(R.string.materials_history_subtitle),
     ) {
-        stateItems(ui, "materialsHistory") { sends ->
-            if (sends.isEmpty()) {
+        stateItems(ui, "materialsHistory") { history ->
+            val sends = history.sends
+            if (!history.allowed) {
+                item { EmptyCard(stringResource(R.string.materials_history_not_available), "materialsHistory.notAvailable") }
+            } else if (sends.isEmpty()) {
                 item {
                     PPCard(tag = "materialsHistory.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {

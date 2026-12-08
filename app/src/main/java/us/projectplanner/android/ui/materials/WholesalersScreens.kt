@@ -1,8 +1,11 @@
 package us.projectplanner.android.ui.materials
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -276,11 +279,13 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                             }
                             if (c.email.isNotEmpty()) {
                                 val label = stringResource(R.string.wholesaler_email, c.name)
-                                // Opens the phone's mail app (iOS `mailto:`); nothing is written or sent by this app.
+                                // Opens the phone's mail app (iOS `mailto:`); nothing is written or sent by this app. The address is
+                                // one URI part, never joined into a string. The rulebook has no address check to gate this on
+                                // (no `looksLikeEmail` export; known issue P27), so it shows for any stored address, as before.
                                 Icon(
                                     Icons.Rounded.Email, contentDescription = null, tint = PPColor.BrandLight,
                                     modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.BrandLight.copy(alpha = 0.12f))
-                                        .clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${c.email}"))) } }
+                                        .clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
                                         .semantics { contentDescription = label }.padding(7.dp).testTag("wholesaler.contact.${c.id}.email"),
                                 )
                             }
@@ -316,7 +321,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                                 Icon(
                                     Icons.Rounded.ContentCopy, contentDescription = null, tint = PPInk.Ink3,
                                     modifier = Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button) {
-                                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copy, account))) }
+                                        scope.launch { clipboard.setClipEntry(ClipEntry(sensitiveClip(copy, account))) }
                                     }.semantics { contentDescription = copy }.padding(6.dp).testTag("wholesaler.account.copy"),
                                 )
                             }
@@ -325,5 +330,16 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                 }
             }
         }
+    }
+}
+
+/**
+ * A plain-text clip marked sensitive, so the system's copy preview hides it (an account number). API 33+ reads
+ * [ClipDescription.EXTRA_IS_SENSITIVE]; older releases read the same key by its literal name.
+ */
+internal fun sensitiveClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
+    description.extras = PersistableBundle().apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        else putBoolean("android.content.extra.IS_SENSITIVE", true)
     }
 }

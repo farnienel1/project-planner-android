@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -20,6 +21,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.canViewMaterialOrderHistory
 import us.projectplanner.android.rulebook.catalogueSearchRecords
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -61,10 +63,38 @@ internal fun PlannedListener.readRows(
 
 private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources)
 
+/**
+ * `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`). While the engine has no
+ * answer the plan is null ("Couldn't load the rules — try again") and it asks again after 1 s, 2 s … up to 30 s, as
+ * `DailyOverviewViewModel.open` does, so a restarting engine never leaves the page stuck.
+ */
+internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = flow {
+    var wait = 1_000L
+    while (true) {
+        val values = engine.jobIdQueryValues(listOf(jobId))
+        if (values != null) {
+            emit(listOf<PlannedQuery>(PlannedQuery.Where(collection, "projectId", "in", values)))
+            return@flow
+        }
+        emit(null)
+        delay(wait)
+        wait = (wait * 2).coerceAtMost(30_000)
+    }
+}
+
 // MARK: - A job's materials (iOS `MaterialsView`, `OperativeMaterialsPanel`, `AdminManagerMaterialsView`)
 
-/** One material line (`parseMaterialLineDocument`) with its rulebook texts (`materialSizeText`, `materialBrandText`). */
-data class MaterialLine(val row: JsonObject, val texts: MaterialTexts)
+/**
+ * One material line (`parseMaterialLineDocument`) with its rulebook texts (`materialSizeText`, `materialBrandText`) and,
+ * once sent, the organisation day it was last sent (`dayKeyInOrganizationZone` of `lastSentAtMs`) and how many calendar
+ * days before the organisation's today that was (`calendarDaysBetween`). Never the phone's zone.
+ */
+data class MaterialLine(
+    val row: JsonObject,
+    val texts: MaterialTexts,
+    val sentDayKey: String? = null,
+    val sentDaysAgo: Int? = null,
+)
 
 data class JobMaterials(
     /** The organisation's today (`dayKeyInOrganizationZone`). */
@@ -103,7 +133,7 @@ class JobMaterialsData(
 
     private val lines: Flow<Live> = listener.readRows(
         session.organizationId,
-        flow { emit(engine.jobIdQueryValues(listOf(jobId))?.let { listOf<PlannedQuery>(PlannedQuery.Where("materials", "projectId", "in", it)) }) },
+        jobQueries(engine, "materials", jobId),
     ) { engine.parseMaterialLines(it, session.timeZone) }.shareIn(scope, sharing, 1)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
@@ -138,6 +168,13 @@ class JobMaterialsData(
         val inWeek = all.filter { it.row.text("dayKey") in week }
         val day = inWeek.filter { it.row.text("dayKey") == selected }
             .sortedByDescending { (it.row["addedAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0 }
+            .map { line ->
+                val sentMs = (line.row["lastSentAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+                    ?: return@map line
+                val sentDay = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(sentMs.toLong()), zone) ?: return unavailable
+                val daysAgo = engine.calendarDaysBetween(sentDay, today) ?: return unavailable
+                line.copy(sentDayKey = sentDay, sentDaysAgo = daysAgo)
+            }
         return lines.ready(
             JobMaterials(
                 todayKey = today,
@@ -158,20 +195,30 @@ class JobMaterialsData(
 /** One send (`parseMaterialSendRecordDocument`) and its lines' `materialSendLineText`, in the record's line order. */
 data class MaterialSend(val record: JsonObject, val lineTexts: List<String>)
 
+sealed interface MaterialHistory {
+    /** `canViewMaterialOrderHistory(role)` is false: nothing is read; the page says the history is not available. */
+    data object NotAllowed : MaterialHistory
+
+    /** The job's sends, newest first. */
+    data class Sends(val sends: List<MaterialSend>) : MaterialHistory
+}
+
 /**
  * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobIdQueryValues`
- * (iOS `listenMaterialSendRecords`), each through `parseMaterialSendRecordDocument`.
+ * (iOS `listenMaterialSendRecords`), each through `parseMaterialSendRecordDocument`. Only listened to when the viewer's
+ * role may see it (`canViewMaterialOrderHistory`, as iOS hides the history button); no answer is RulesUnavailable.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobMaterialHistoryData(
     private val engine: RulebookEngine,
+    viewer: Flow<ViewerState>,
     listener: PlannedListener,
     session: Session,
     jobId: String,
 ) {
-    val state: Flow<ReadState<List<MaterialSend>>> = listener.readRows(
+    private val sends: Flow<ReadState<MaterialHistory>> = listener.readRows(
         session.organizationId,
-        flow { emit(engine.jobIdQueryValues(listOf(jobId))?.let { listOf<PlannedQuery>(PlannedQuery.Where("materialSendRecords", "projectId", "in", it)) }) },
+        jobQueries(engine, "materialSendRecords", jobId),
     ) { engine.parseMaterialSendRecords(it, session.timeZone) }
         .mapLatest { live ->
             when (live) {
@@ -182,11 +229,30 @@ class JobMaterialHistoryData(
                         val lines = (record["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
                         MaterialSend(record, engine.materialSendLineTexts(lines) ?: return@mapLatest ReadState.RulesUnavailable)
                     }
-                    live.ready(sends)
+                    live.ready(MaterialHistory.Sends(sends))
                 }
             }
         }
-        .distinctUntilChanged()
+
+    /** Whether the viewer's role may see the history (`canViewMaterialOrderHistory`); no answer is RulesUnavailable. */
+    private val allowed: Flow<ReadState<Boolean>> = viewer.mapLatest { state ->
+        when (state) {
+            ViewerState.Loading -> ReadState.Loading
+            ViewerState.RulesUnavailable -> ReadState.RulesUnavailable
+            is ViewerState.Ready -> {
+                val role = state.viewer.viewer["role"] as? JsonObject
+                role?.let { engine.canViewMaterialOrderHistory(it) }?.let { ReadState.Ready(it) } ?: ReadState.RulesUnavailable
+            }
+        }
+    }.distinctUntilChanged()
+
+    val state: Flow<ReadState<MaterialHistory>> = allowed.flatMapLatest { allowed ->
+        when (allowed) {
+            ReadState.Loading -> flowOf(ReadState.Loading)
+            ReadState.RulesUnavailable -> flowOf(ReadState.RulesUnavailable)
+            is ReadState.Ready -> if (allowed.value) sends else flowOf(ReadState.Ready(MaterialHistory.NotAllowed))
+        }
+    }.distinctUntilChanged()
 }
 
 // MARK: - Material catalogue (iOS `MaterialCatalogueRootView`, `MaterialCatalogStore`)

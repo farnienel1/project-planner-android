@@ -79,4 +79,11 @@
     <string name="wholesaler_copy">Copy account number</string>
     <string name="wholesaler_email">Email %1$s</string>
     <string name="wholesaler_gone">This wholesaler is no longer stored.</string>
+    <!-- When a line was last sent (iOS `.relative(presentation: .named)`): the day itself comes from the rulebook. -->
+    <string name="materials_sent_now">now</string>
+    <string name="materials_sent_minutes">%1$d min ago</string>
+    <string name="materials_sent_hours">%1$d hr ago</string>
+    <string name="materials_sent_yesterday">Yesterday</string>
+    <string name="materials_sent_days">%1$d days ago</string>
+    <string name="materials_history_not_available">Quote &amp; order history isn\'t available for your role.</string>
 </resources>

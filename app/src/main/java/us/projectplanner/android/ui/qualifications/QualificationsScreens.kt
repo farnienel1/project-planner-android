@@ -48,6 +48,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
 import us.projectplanner.android.data.QualificationChip
+import us.projectplanner.android.data.QualificationRecord
 import us.projectplanner.android.data.QualificationLibraryData
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
@@ -84,6 +85,13 @@ data class LibraryUi(
     val rows: List<LibraryRowUi>,
 )
 
+/** A library row keyed by its document id (list keys and test tags), never its position. */
+internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
+    val r = row.record
+    val subtitle = listOfNotNull(r.text("awardingBody"), r.text("code")).map(String::trim).filter(String::isNotEmpty)
+    return LibraryRowUi(row.id, r.text("name").orEmpty(), subtitle.joinToString(" · ").ifEmpty { null })
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class QualificationLibraryViewModel @Inject constructor() : ViewModel() {
@@ -119,10 +127,7 @@ class QualificationLibraryViewModel @Inject constructor() : ViewModel() {
                     chips = lib.chips,
                     section = lib.section,
                     filtered = q.isNotBlank() || lib.section != lib.chips.firstOrNull()?.key,
-                    rows = lib.rows.mapIndexed { i, r ->
-                        val subtitle = listOfNotNull(r.text("awardingBody"), r.text("code")).map(String::trim).filter(String::isNotEmpty)
-                        LibraryRowUi(r.text("id") ?: "$i", r.text("name").orEmpty(), subtitle.joinToString(" · ").ifEmpty { null })
-                    },
+                    rows = lib.rows.map(::libraryRow),
                 ),
                 offline = state.failedSources > 0,
             )

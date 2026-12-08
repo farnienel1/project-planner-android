@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.materials
 
-import android.text.format.DateUtils
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.CatalogueItem
 import us.projectplanner.android.data.JobMaterialHistoryData
+import us.projectplanner.android.data.MaterialHistory
 import us.projectplanner.android.data.JobMaterials
 import us.projectplanner.android.data.JobMaterialsData
 import us.projectplanner.android.data.MaterialCatalogueData
@@ -58,6 +58,31 @@ internal object MaterialsFormat {
         runCatching { Instant.ofEpochMilli(ms.toLong()).atZone(ZoneId.of(timeZone)).format(sentAt) }.getOrDefault("")
 
     fun number(row: JsonObject, name: String): Double? = (row[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+
+    /**
+     * When a line was last sent, for its meta line. [daysAgo] (`calendarDaysBetween`) and [dayKey] (the organisation's
+     * day of the send) come from the rulebook; only the wording is chosen here: on the organisation's today the time
+     * since (minutes, then hours), 1 "Yesterday", 2–6 "N days ago", older the day itself ("3 Dec 2026").
+     */
+    fun sentAgo(sentMs: Long, nowMs: Long, dayKey: String, daysAgo: Int): SentAgo = when {
+        daysAgo <= 0 -> {
+            val minutes = ((nowMs - sentMs) / 60_000L).coerceAtLeast(0)
+            if (minutes < 60) SentAgo.Minutes(minutes.toInt()) else SentAgo.Hours((minutes / 60).toInt())
+        }
+        daysAgo == 1 -> SentAgo.Yesterday
+        daysAgo < 7 -> SentAgo.Days(daysAgo)
+        else -> SentAgo.On(medium(dayKey))
+    }
+}
+
+/** How long ago a line was last sent; the screen words it (`strings_materials.xml`). */
+sealed interface SentAgo {
+    data class Minutes(val count: Int) : SentAgo
+    data class Hours(val count: Int) : SentAgo
+    data object Yesterday : SentAgo
+    data class Days(val count: Int) : SentAgo
+    /** The medium date of the organisation's day it was sent ("3 Dec 2026"). */
+    data class On(val date: String) : SentAgo
 }
 
 // MARK: - A job's materials
@@ -81,9 +106,9 @@ data class MaterialLineUi(
     val quantity: String,
     /** The reader's `status`: `draft`, `sentForQuote` or `ordered`. */
     val status: String,
-    /** Who last edited or added it, and when it was last sent (relative), for the meta line of a sent line. */
+    /** Who last edited or added it, and when it was last sent, for the meta line of a sent line. */
     val who: String,
-    val sentRelative: String?,
+    val sent: SentAgo?,
 )
 
 data class JobMaterialsUi(
@@ -153,7 +178,9 @@ class JobMaterialsViewModel @Inject constructor() : ViewModel() {
     private fun line(line: MaterialLine, now: Long): MaterialLineUi {
         val row = line.row
         fun t(name: String) = row.text(name)?.trim().orEmpty()
-        val sent = MaterialsFormat.number(row, "lastSentAtMs")
+        val sentMs = MaterialsFormat.number(row, "lastSentAtMs")?.toLong()
+        val sentDay = line.sentDayKey
+        val daysAgo = line.sentDaysAgo
         return MaterialLineUi(
             id = t("id"),
             name = t("material"),
@@ -166,7 +193,7 @@ class JobMaterialsViewModel @Inject constructor() : ViewModel() {
             quantity = t("quantityText"),
             status = t("status"),
             who = t("editedBy").ifEmpty { t("addedBy") },
-            sentRelative = sent?.let { DateUtils.getRelativeTimeSpanString(it.toLong(), now, DateUtils.MINUTE_IN_MILLIS).toString() },
+            sent = if (sentMs != null && sentDay != null && daysAgo != null) MaterialsFormat.sentAgo(sentMs, now, sentDay, daysAgo) else null,
         )
     }
 }
@@ -187,24 +214,33 @@ data class MaterialSendUi(
     val lines: List<SendLineUi>,
 )
 
+/** The history page: [allowed] false is `canViewMaterialOrderHistory` saying no (a plain "not available" message). */
+data class MaterialHistoryUi(val allowed: Boolean, val sends: List<MaterialSendUi>)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class JobMaterialHistoryViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<Pair<JobMaterialHistoryData, String>?>(null)
 
-    val ui: StateFlow<PageState<List<MaterialSendUi>>> = data
+    val ui: StateFlow<PageState<MaterialHistoryUi>> = data
         .flatMapLatest { pair -> pair?.first?.state?.map { present(it, pair.second) } ?: flowOf(PageState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
         if (data.value != null) return
-        data.value = JobMaterialHistoryData(shared.engine, shared.listener, session, jobId) to session.timeZone
+        data.value = JobMaterialHistoryData(shared.engine, shared.organization(session).viewer, shared.listener, session, jobId) to session.timeZone
     }
 
-    private fun present(state: ReadState<List<MaterialSend>>, zone: String): PageState<List<MaterialSendUi>> = when (state) {
+    private fun present(state: ReadState<MaterialHistory>, zone: String): PageState<MaterialHistoryUi> = when (state) {
         ReadState.Loading -> PageState.Loading
         ReadState.RulesUnavailable -> PageState.RulesUnavailable
-        is ReadState.Ready -> PageState.Ready(state.value.map { send -> send(send, zone) }, offline = state.failedSources > 0)
+        is ReadState.Ready -> when (val history = state.value) {
+            MaterialHistory.NotAllowed -> PageState.Ready(MaterialHistoryUi(allowed = false, sends = emptyList()))
+            is MaterialHistory.Sends -> PageState.Ready(
+                MaterialHistoryUi(allowed = true, sends = history.sends.map { send -> send(send, zone) }),
+                offline = state.failedSources > 0,
+            )
+        }
     }
 
     private fun send(send: MaterialSend, zone: String): MaterialSendUi {

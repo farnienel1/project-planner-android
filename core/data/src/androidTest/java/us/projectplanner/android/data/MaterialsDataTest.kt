@@ -143,6 +143,30 @@ class MaterialsDataTest {
         assertEquals(listOf("m-today-new", "m-today-old"), m.dayLines.map { it.row.text("id") })
         assertEquals("2no 50m drums", m.dayLines.first().row.text("quantityText"))
         assertEquals("ordered", m.dayLines.first().row.text("status"))
+        // Sent on Thursday 3 December, five organisation days before today; a draft has no send day.
+        assertEquals("2026-12-03", m.dayLines.first().sentDayKey)
+        assertEquals(5, m.dayLines.first().sentDaysAgo)
+        assertNull(m.dayLines.last().sentDayKey)
+        assertNull(m.dayLines.last().sentDaysAgo)
+    }
+
+    @Test fun aSendLateInTheEveningIsTheOrganisationsDayNotThePhones() = runTest(timeout = 120.seconds) {
+        // Now is 23:00 on 8 December in Auckland. Sent at 00:30 on 8 December there (11:30 UTC on the 7th, the 7th in
+        // London or UTC): the organisation's today, 0 days ago. The line is for midday on the 8th, Auckland time.
+        val session = session("ada").copy(timeZone = "Pacific/Auckland")
+        val auckland = Listener(stored + ("materials" to listOf(
+            line(
+                "m-sent", "job1", "2026-12-08", "Cable", "2026-12-01T09:00:00Z",
+                "date" to at("2026-12-07T23:00:00Z"), "status" to "ordered", "lastSentAt" to at("2026-12-07T11:30:00Z"),
+            ),
+        )))
+        val nowAuckland = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, auckland, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = nowAuckland)
+        val m = ready(JobMaterialsData(engine, org, auckland, session, "job1", scope, nowAuckland).state(0, null))
+        assertEquals("2026-12-08", m.todayKey)
+        val sent = m.dayLines.single { it.row.text("id") == "m-sent" }
+        assertEquals("2026-12-08", sent.sentDayKey)
+        assertEquals(0, sent.sentDaysAgo)
     }
 
     @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {
@@ -160,8 +184,17 @@ class MaterialsDataTest {
         assertEquals(listOf("m-thursday"), materials("ada", dayIndex = 3).dayLines.map { it.row.text("id") })
     }
 
+    private suspend fun history(uid: String): MaterialHistory {
+        val session = session(uid)
+        return ready(JobMaterialHistoryData(engine, org(session).viewer, listener, session, "job1").state)
+    }
+
+    @Test fun anOperativeIsNotShownTheHistory() = runTest(timeout = 120.seconds) {
+        assertEquals(MaterialHistory.NotAllowed, history("ollie"))
+    }
+
     @Test fun theHistoryIsTheJobsSendsNewestFirst() = runTest(timeout = 120.seconds) {
-        val sends = ready(JobMaterialHistoryData(engine, listener, session("ada"), "job1").state)
+        val sends = (history("ada") as MaterialHistory.Sends).sends
         assertEquals(listOf("s-new", "s-old"), sends.map { it.record.text("id") })
         assertEquals(listOf("order", "quote"), sends.map { it.record.text("requestType") })
         // Stored text as sent; without one, the rulebook's own words.
@@ -206,9 +239,11 @@ class MaterialsDataTest {
         assertEquals(3, all.total)
         assertEquals("All", all.section)
         assertEquals(listOf("All" to 3, "Electrical" to 1, "Health & Safety" to 1, "Other" to 1), all.chips.map { it.label to it.count })
-        assertEquals(listOf("CSCS", "ECS Gold Card", "First aid"), all.rows.map { it.text("name") })
-        assertEquals(listOf("ECS Gold Card"), ready(data.state("", "Electrical")).rows.map { it.text("name") })
-        assertEquals(listOf("CSCS"), ready(data.state("cscs", null)).rows.map { it.text("name") })
+        assertEquals(listOf("CSCS", "ECS Gold Card", "First aid"), all.rows.map { it.record.text("name") })
+        // Each row keeps its document id (list keys and tags), whatever its place in the list.
+        assertEquals(listOf("Q2", "Q1", "Q3"), all.rows.map { it.id })
+        assertEquals(listOf("Q1"), ready(data.state("", "Electrical")).rows.map { it.id })
+        assertEquals(listOf("Q2"), ready(data.state("cscs", null)).rows.map { it.id })
     }
 
     @Test fun myQualificationsComeFromMyOperativeRow() = runTest(timeout = 120.seconds) {

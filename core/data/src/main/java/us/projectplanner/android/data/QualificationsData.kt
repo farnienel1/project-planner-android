@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
@@ -30,14 +29,17 @@ import us.projectplanner.android.rulebook.text
 /** One library chip (`qualificationLibraryFilterChips`): `key`, `label`, `count`. */
 data class QualificationChip(val key: String, val label: String, val count: Int)
 
+/** One library document's id and its `qualificationSearchRecordFromItem` record (the record has no id of its own). */
+data class QualificationRecord(val id: String, val record: JsonObject)
+
 data class QualificationLibrary(
     /** Every template in the library. */
     val total: Int,
     val chips: List<QualificationChip>,
     /** The chip in use (its key). */
     val section: String,
-    /** `rankQualificationRecords(query, records, section)`: the search records shown, best first. */
-    val rows: List<JsonObject>,
+    /** `rankQualificationRecords(query, records, section)`: the records shown, best first, each with its document id. */
+    val rows: List<QualificationRecord>,
 )
 
 /**
@@ -52,31 +54,28 @@ class QualificationLibraryData(
     session: Session,
     scope: CoroutineScope,
 ) {
-    private class Loaded(val records: List<JsonObject>, val chips: List<QualificationChip>, val all: String)
-
-    private val loaded: Flow<ReadState<Loaded>> = listener.readRows(
-        session.organizationId,
-        flowOf(listOf(PlannedQuery.All("qualifications"))),
-    ) { docs ->
-        // As iOS lists the library: by name (display order; the search's own order is the rulebook's).
-        engine.qualificationSearchRecords(docs.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) })
-            ?.sortedBy { it.text("name").orEmpty() }
+    private class Loaded(val rows: List<QualificationRecord>, val chips: List<QualificationChip>, val all: String) {
+        val records = rows.map { it.record }
     }
+
+    private val loaded: Flow<ReadState<Loaded>> = listener.listen(session.organizationId, listOf(PlannedQuery.All("qualifications")))
+        .distinctUntilChanged()
         .mapLatest { live ->
-            when (live) {
-                Live.RulesUnavailable -> ReadState.RulesUnavailable
-                is Live.Rows -> {
-                    val chips = engine.qualificationLibraryFilterChips(live.items)?.map { chip ->
-                        QualificationChip(
-                            chip.text("key") ?: return@mapLatest ReadState.RulesUnavailable,
-                            chip.text("label") ?: return@mapLatest ReadState.RulesUnavailable,
-                            (chip["count"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return@mapLatest ReadState.RulesUnavailable,
-                        )
-                    } ?: return@mapLatest ReadState.RulesUnavailable
-                    val all = engine.qualificationFilterAll() ?: return@mapLatest ReadState.RulesUnavailable
-                    ReadState.Ready(Loaded(live.items, chips, all), live.fromCache, live.failedSources)
-                }
-            }
+            val docs = live.documents
+            val records = engine.qualificationSearchRecords(docs.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) })
+                ?: return@mapLatest ReadState.RulesUnavailable
+            // Each record keeps its document's id. As iOS lists the library: by name (display order; the search's own
+            // order is the rulebook's).
+            val rows = docs.zip(records) { doc, record -> QualificationRecord(doc.id, record) }.sortedBy { it.record.text("name").orEmpty() }
+            val chips = engine.qualificationLibraryFilterChips(rows.map { it.record })?.map { chip ->
+                QualificationChip(
+                    chip.text("key") ?: return@mapLatest ReadState.RulesUnavailable,
+                    chip.text("label") ?: return@mapLatest ReadState.RulesUnavailable,
+                    (chip["count"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return@mapLatest ReadState.RulesUnavailable,
+                )
+            } ?: return@mapLatest ReadState.RulesUnavailable
+            val all = engine.qualificationFilterAll() ?: return@mapLatest ReadState.RulesUnavailable
+            ReadState.Ready(Loaded(rows, chips, all), live.fromCache, live.failedSources)
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
@@ -90,7 +89,7 @@ class QualificationLibraryData(
                 val chosen = section?.takeIf { s -> loaded.chips.any { it.key == s } } ?: loaded.all
                 val hits = engine.rankQualificationRecords(query, loaded.records, chosen) ?: return@mapLatest ReadState.RulesUnavailable
                 ReadState.Ready(
-                    QualificationLibrary(loaded.records.size, loaded.chips, chosen, hits.mapNotNull { loaded.records.getOrNull(it) }),
+                    QualificationLibrary(loaded.rows.size, loaded.chips, chosen, hits.mapNotNull { loaded.rows.getOrNull(it) }),
                     state.fromCache,
                     state.failedSources,
                 )

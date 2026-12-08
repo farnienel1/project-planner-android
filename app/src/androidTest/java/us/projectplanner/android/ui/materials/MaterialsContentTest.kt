@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.components.PageState
+import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class MaterialsContentTest {
@@ -26,9 +30,9 @@ class MaterialsContentTest {
     }
     private val draft = MaterialLineUi(
         id = "m1", name = "Twin & Earth 2.5mm", brand = "Prysmian", code = "TE25", size = "", category = "", hasLink = false, fromCatalogue = true,
-        quantity = "2no 50m drums", status = "draft", who = "Ada Admin", sentRelative = null,
+        quantity = "2no 50m drums", status = "draft", who = "Ada Admin", sent = null,
     )
-    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", sentRelative = "5 days ago")
+    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", sent = SentAgo.Days(5))
 
     private fun ready(lines: List<MaterialLineUi> = listOf(draft, ordered), operative: Boolean = false, history: Boolean = true) = PageState.Ready(
         JobMaterialsUi(
@@ -105,7 +109,7 @@ class MaterialsContentTest {
             recipients = listOf(RecipientUi("Sam", "sam@cef.test", "CEF"), RecipientUi("Tia", "tia@x.test", null), RecipientUi("Uma", "uma@x.test", null)),
             lines = listOf(SendLineUi("Twin & Earth", "2no 50m drums")),
         )
-        rule.setContent { JobMaterialHistoryContent(PageState.Ready(listOf(send)), onBack = {}) }
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, listOf(send))), onBack = {}) }
         rule.onNodeWithTag("materialsHistory.title").assertTextEquals("Quote & order history")
         rule.onNodeWithTag("materialsHistory.send.s1.kind", useUnmergedTree = true).assertTextEquals("ORDER")
         rule.onNodeWithText("1 item · sent by Ada Admin", useUnmergedTree = true).assertExists()
@@ -115,8 +119,30 @@ class MaterialsContentTest {
         rule.onNodeWithText("2no 50m drums", useUnmergedTree = true).assertExists()
     }
 
+    @Test fun aHistoryTheRoleMayNotSee() {
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(false, emptyList())), onBack = {}) }
+        rule.onNodeWithTag("materialsHistory.notAvailable").assertTextEquals("Quote & order history isn't available for your role.")
+    }
+
+    @Test fun whenALineWasSentIsWordedFromTheRulebooksDayCount() {
+        val sent = Instant.parse("2026-12-08T09:00:00Z").toEpochMilli()
+        assertEquals(SentAgo.Minutes(30), MaterialsFormat.sentAgo(sent, sent + 30 * 60_000L, "2026-12-08", 0))
+        assertEquals(SentAgo.Hours(3), MaterialsFormat.sentAgo(sent, sent + 200 * 60_000L, "2026-12-08", 0))
+        assertEquals(SentAgo.Yesterday, MaterialsFormat.sentAgo(sent, sent + 2 * 3_600_000L, "2026-12-08", 1))
+        assertEquals(SentAgo.Days(6), MaterialsFormat.sentAgo(sent, sent, "2026-12-02", 6))
+        assertEquals(SentAgo.On("1 Dec 2026"), MaterialsFormat.sentAgo(sent, sent, "2026-12-01", 7))
+        rule.setContent {
+            Text(
+                listOf(SentAgo.Minutes(0), SentAgo.Minutes(5), SentAgo.Hours(2), SentAgo.Yesterday, SentAgo.Days(3), SentAgo.On("1 Dec 2026"))
+                    .map { sentText(it) }.joinToString("|"),
+                modifier = Modifier.testTag("sent"),
+            )
+        }
+        rule.onNodeWithTag("sent").assertTextEquals("now|5 min ago|2 hr ago|Yesterday|3 days ago|1 Dec 2026")
+    }
+
     @Test fun anEmptyHistory() {
-        rule.setContent { JobMaterialHistoryContent(PageState.Ready(emptyList()), onBack = {}) }
+        rule.setContent { JobMaterialHistoryContent(PageState.Ready(MaterialHistoryUi(true, emptyList())), onBack = {}) }
         rule.onNodeWithText("No quotes or orders for this job yet").assertIsDisplayed()
     }
 
