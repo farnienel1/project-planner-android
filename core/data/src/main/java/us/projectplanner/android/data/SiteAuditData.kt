@@ -1,0 +1,198 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.parsePersonalSiteAudits
+import us.projectplanner.android.rulebook.parseSiteAudits
+import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
+import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
+import us.projectplanner.android.rulebook.personalSiteAuditTitles
+import us.projectplanner.android.rulebook.personalSiteAuditsCollection
+import us.projectplanner.android.rulebook.personalSiteAuditsFor
+import us.projectplanner.android.rulebook.safeExternalUrls
+import us.projectplanner.android.rulebook.text
+
+/** One item of a site audit. [photoUrl] is `safeExternalUrl` of the stored image link (null: none, or refused). */
+data class SiteAuditItemView(val id: String, val title: String, val location: String, val assignee: String, val comments: String, val photoUrl: String?)
+
+/** A submitted site audit (`parseSiteAuditDocument`). */
+data class SiteAuditView(
+    val id: String,
+    /** The stored type text ("Pre-Start", "General", "Variations", "Snags"). */
+    val type: String,
+    val customTitle: String,
+    val jobNumber: String,
+    val jobName: String,
+    val authorName: String,
+    /** The audit's organisation day (`dayKey`). */
+    val dayKey: String?,
+    /** `taskDateText(dayKey)`: "11 Dec 2026". */
+    val dayText: String,
+    val createdAtMs: Long?,
+    val items: List<SiteAuditItemView>,
+)
+
+/** A job's Site audits page. */
+data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>)
+
+/** An item of a personal site audit (its photo is a private storage file, not shown on Android yet). */
+data class PersonalAuditItemView(val id: String, val title: String, val location: String, val comments: String, val assignee: String, val takenAtMs: Long?)
+
+/** A personal site audit (`parsePersonalSiteAuditDocument`), titled by `personalSiteAuditTitle`. */
+data class PersonalAuditView(
+    val id: String,
+    val title: String,
+    val type: String,
+    val jobNumber: String,
+    val jobName: String,
+    val customTitle: String,
+    val dayKey: String,
+    /** `taskDateText(date)`: "11 Dec 2026". */
+    val dayText: String,
+    val authorName: String,
+    val items: List<PersonalAuditItemView>,
+)
+
+/** The person's own site audits, with the rulebook's section label and privacy note. */
+data class PersonalAuditsPage(val label: String, val note: String, val audits: List<PersonalAuditView>)
+
+/**
+ * A job's submitted site audits, read as iOS `SiteAuditProjectHubView` reads them (`siteAudits` where `projectId` is the
+ * job, `parseSiteAuditDocument`), newest first as `loadSiteAudits` sorts them. Read only.
+ *
+ * Which audits an operative sees (visible to operatives, or their own: iOS `siteAuditsForCurrentUser`) is Swift only, with
+ * no rulebook function. Android does not guess it: in operative mode the page shows "Couldn't load the rules — try again"
+ * until the rule is in the rulebook (web proposal). iOS also queries the job's legacy UUID spelling (`JobKeys.queryValues`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SiteAuditData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    listener: PlannedListener,
+    private val session: Session,
+    private val jobId: String,
+    private val kind: String,
+    scope: CoroutineScope,
+) {
+    private val audits = listener.listen(session.organizationId, listOf(PlannedQuery.Where("siteAudits", "projectId", "==", listOf(jobId))))
+
+    val page: Flow<SiteState<SiteAuditsPage>> = combine(org.viewer, org.jobs, audits) { viewer, jobs, rows -> Triple(viewer, jobs, rows) }
+        .mapLatest { (viewer, jobs, rows) -> build(viewer, jobs, rows) }
+        .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    private suspend fun build(viewer: ViewerState, jobs: Live?, rows: PlannedRows): SiteState<SiteAuditsPage> {
+        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable) return SiteState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
+        val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
+        if (role.flag("isOperativeMode") != false) return SiteState.RulesUnavailable
+        val parsed = engine.parseSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
+        val views = siteAuditViews(engine, parsed) ?: return SiteState.RulesUnavailable
+        return SiteState.Ready(
+            SiteAuditsPage(SiteJob.find(jobs.items, jobId, kind), views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }),
+            offline = rows.failedSources > 0 || jobs.failedSources > 0,
+        )
+    }
+}
+
+/** The audits with each item's photo link checked by `safeExternalUrl`. Null when the engine had no answer. */
+internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObject>): List<SiteAuditView>? {
+    val items = parsed.map { it.siteRows("items") }
+    val urls = engine.safeExternalUrls(items.flatten().map { it.text("imageURL") }) ?: return null
+    val days = engine.dayKeyTextEach(parsed.map { it.text("dayKey").orEmpty() }) ?: return null
+    var at = 0
+    return parsed.mapIndexed { index, audit ->
+        SiteAuditView(
+            id = audit.text("id").orEmpty(),
+            type = audit.text("type").orEmpty(),
+            customTitle = audit.text("customTitle").orEmpty(),
+            jobNumber = audit.text("projectJobNumber").orEmpty(),
+            jobName = audit.text("projectName").orEmpty(),
+            authorName = audit.text("authorName").orEmpty(),
+            dayKey = audit.text("dayKey"),
+            dayText = days[index],
+            createdAtMs = audit.siteLong("createdAtMs"),
+            items = items[index].map { item ->
+                SiteAuditItemView(
+                    id = item.text("id").orEmpty(),
+                    title = item.text("title").orEmpty(),
+                    location = item.text("location").orEmpty(),
+                    assignee = item.text("assignee").orEmpty(),
+                    comments = item.text("comments").orEmpty(),
+                    photoUrl = urls[at++],
+                )
+            },
+        )
+    }
+}
+
+/**
+ * The signed-in person's personal site audits (owner only): `personalSiteAudits` where `ownerUserId` is them, read by
+ * `parsePersonalSiteAuditDocument` and kept and ordered by `personalSiteAuditsFor`. iOS: `listenPersonalSiteAudits`,
+ * `PersonalSiteAuditListView`. Read only; photos are private storage files and are not shown yet.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PersonalSiteAuditData(
+    private val engine: RulebookEngine,
+    listener: PlannedListener,
+    private val session: Session,
+    scope: CoroutineScope,
+) {
+    val page: Flow<SiteState<PersonalAuditsPage>> = flow {
+        val collection = engine.personalSiteAuditsCollection()
+        val label = engine.personalSiteAuditSectionLabel()
+        val note = engine.personalSiteAuditPrivateNote()
+        if (collection.isNullOrBlank() || label == null || note == null) {
+            emit(SiteState.RulesUnavailable)
+            return@flow
+        }
+        listener.listen(session.organizationId, listOf(PlannedQuery.Where(collection, "ownerUserId", "==", listOf(session.uid)))).collect { rows ->
+            emit(build(rows, label, note))
+        }
+    }
+        .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    private suspend fun build(rows: PlannedRows, label: String, note: String): SiteState<PersonalAuditsPage> {
+        val parsed = engine.parsePersonalSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
+        val mine = engine.personalSiteAuditsFor(parsed, session.uid) ?: return SiteState.RulesUnavailable
+        val titles = engine.personalSiteAuditTitles(mine) ?: return SiteState.RulesUnavailable
+        val days = engine.dayKeyTextEach(mine.map { it.text("date").orEmpty() }) ?: return SiteState.RulesUnavailable
+        val views = mine.mapIndexed { index, audit ->
+            PersonalAuditView(
+                id = audit.text("id").orEmpty(),
+                title = titles[index],
+                type = audit.text("type").orEmpty(),
+                jobNumber = audit.text("jobNumber").orEmpty(),
+                jobName = audit.text("jobName").orEmpty(),
+                customTitle = audit.text("customTitle").orEmpty(),
+                dayKey = audit.text("date").orEmpty(),
+                dayText = days[index],
+                authorName = audit.text("authorName").orEmpty(),
+                items = audit.siteRows("items").map { item ->
+                    PersonalAuditItemView(
+                        id = item.text("id").orEmpty(),
+                        title = item.text("title").orEmpty(),
+                        location = item.text("location").orEmpty(),
+                        comments = item.text("comments").orEmpty(),
+                        assignee = item.text("assignee").orEmpty(),
+                        takenAtMs = item.siteLong("takenAtMs"),
+                    )
+                },
+            )
+        }
+        return SiteState.Ready(PersonalAuditsPage(label, note, views), offline = rows.failedSources > 0)
+    }
+}

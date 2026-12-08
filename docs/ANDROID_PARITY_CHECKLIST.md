@@ -68,7 +68,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A41 | Hide job from operatives (View), Active users | ⬜ | 6 | |
 | A42 | Tasks (job page, hub, new / edit / complete / detail, filters) | 🟡 read only: hub, a job's Tasks with pills, task page (TaskRulebook functions). No new / edit / complete, no search or filter sheets (Swift-only) | 4 | |
 | A43 | Deadlines (list, timeline, detail, reschedule, edit, attach audit) | 🟡 read only: list with tabs and groups, detail (`deadlineDisplay`). Staff only (known issue #17). No timeline, no writes | 4 | |
-| A44 | Site map (OSM, info card, unplaced jobs) | ⬜ | 7 | |
+| A44 | Site map (OSM, info card, unplaced jobs) | 🟡 read only: the day's job list as info cards (`siteMapPins`, `jobWorkStatus`, `deadlineDayText`). List only, no map, no placement or "Show completed jobs" (known issue #25) | 7 | P28 |
 | A45 | Clients (list, detail, new, edit), Job types | ⬜ | 6 | |
 | A46 | Subcontractors (list, firm, editors, documents) | ⬜ | 6 | |
 | A47 | Insurance & accreditations (zip, share links) | ⬜ | 6 | |
@@ -76,9 +76,9 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A49 | Send list (quote / order email, one-off emails, resend review, confirmation), WhatsApp | ⬜ | 4 | |
 | A50 | Material catalogue (browse, editor, detail, CSV import / export) | 🟡 read only: browse by category, search, detail (`parseMaterialCatalogueDocument`, `catalogueRecordFromItem`, `rankMaterialRecords`, `MATERIAL_ORDER_UNIT_DETAILS`). No editor, no CSV, no counts (known issue #24) | 4 | |
 | A51 | Wholesalers (list, detail, history, editor) | 🟡 read only: list and detail with contacts, mail and copy (`parseWholesalerDocument`). No editor, search, city, UK address, order stats or send history (known issue #24) | 4 | P17 |
-| A52 | Variations (list, detail, editor, tracker, Excel export) | ⬜ | 7 | |
-| A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | ⬜ | 7 | P10 |
-| A54 | Health & Safety (hub, library, tracking, RAMS, other, toolbox signing, issue, scheduled, sign-off tracking, uploads) | ⬜ | 7 | |
+| A52 | Variations (list, detail, editor, tracker, Excel export) | 🟡 read only: list with totals and status segments, detail (`parseVariationDocument`, `mergeVariationSources`, `variationTrackerOrder`, `variationListTotals`, `variationTotals`, `openVariationCount`, `variationLineTotal`, `formatMoney`, `canSeeVariations`). No editor, no tracker toggle, no Excel export, no legacy UUID query (known issue #25) | 7 | P28 |
+| A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | 🟡 read only: hub, job browser, a job's audits and an audit (`parseSiteAuditDocument`, `safeExternalUrl`, `taskDateText`), personal audits (`personalSiteAuditsFor`, `personalSiteAuditTitle`). Staff only; no create, drafts, PDF, chips or stats (known issue #25) | 7 | P10, P28 |
+| A54 | Health & Safety (hub, library, tracking, RAMS, other, toolbox signing, issue, scheduled, sign-off tracking, uploads) | 🟡 read only: Tracking, RAMS, Other (`healthSafetyDocumentIds`, `mergeHealthSafetyRowCopies`, `parseHealthSafetyDocument`, `healthSafetyIssueStatus`, `safeExternalUrl`). No hub stats, library, signing, issuing, scheduled split, my talks or uploads (known issue #25) | 7 | P28 |
 | A55 | Manage Users (lists, notices, row actions), Manage Operatives mode | ⬜ | 6 | |
 | A56 | Edit user (details, role setup, leave, permissions, account actions), Change user type | ⬜ | 6 | |
 | A57 | Add user wizard (4 steps, ghosts) | ⬜ | 6 | |

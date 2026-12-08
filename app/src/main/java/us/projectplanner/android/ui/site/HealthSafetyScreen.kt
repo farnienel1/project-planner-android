@@ -1,0 +1,293 @@
+package us.projectplanner.android.ui.site
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import us.projectplanner.android.R
+import us.projectplanner.android.data.HealthSafetyData
+import us.projectplanner.android.data.HealthSafetyPage
+import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import java.util.Locale
+import javax.inject.Inject
+
+/** A job's health & safety records, live ([HealthSafetyData]). One per page. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class HealthSafetyViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<HealthSafetyData?>(null)
+
+    val state: StateFlow<SiteState<HealthSafetyPage>> = data
+        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
+        if (data.value != null) return
+        data.value = HealthSafetyData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+    }
+}
+
+/** iOS `HS` tokens used here. */
+private object HS {
+    val Teal = Color(0xFF0FAE9E)
+    val Green = Color(0xFF12A46A)
+    val GreenBg = Color(0xFFE3F6ED)
+    val Amber = Color(0xFFE08A1E)
+    val AmberBg = Color(0xFFFDF3E3)
+    val Violet = Color(0xFF6D5AE6)
+    val VioletBg = Color(0xFFEFE8FC)
+    val Blue = Color(0xFF2F6BFF)
+    val BlueBg = Color(0xFFE9F0FF)
+    val Navy = Color(0xFF12233C)
+}
+
+@Composable
+fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit) {
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { openSafeLink(context, it) })
+}
+
+/**
+ * The page for one state (tests drive this). Managers get Tracking / RAMS / Other, operatives RAMS / Other (the iPhone's
+ * Hub, Library and operative Toolbox tabs are not on Android yet). [tab] null is the first tab.
+ */
+@Composable
+internal fun HealthSafetyContent(
+    state: PageState<HealthSafetyPage>,
+    kind: String,
+    tab: String?,
+    onTab: (String) -> Unit,
+    onBack: () -> Unit,
+    onOpenFile: (String) -> Unit,
+) {
+    val page = (state as? PageState.Ready)?.value
+    val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("rams", "other")
+    val shown = tab?.takeIf { it in tabs } ?: tabs.first()
+    val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
+    PPPage(
+        title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
+        tag = "healthSafety",
+        onBack = onBack,
+        subtitle = stringResource(R.string.hs_title),
+        header = {
+            Eyebrow(page?.job?.jobNumber?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_eyebrow, it, kindLabel) } ?: kindLabel)
+            if (page != null) {
+                Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tabs.forEach { key ->
+                        val label = stringResource(
+                            when (key) {
+                                "tracking" -> R.string.hs_tab_tracking
+                                "rams" -> R.string.hs_tab_rams
+                                else -> R.string.hs_tab_other
+                            },
+                        )
+                        val count = when (key) {
+                            "rams" -> page.rams.size
+                            "other" -> page.others.size
+                            else -> null
+                        }
+                        val selected = key == shown
+                        Text(
+                            if (count != null) "$label ($count)" else label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) PPInk.Ink else Color.White,
+                            modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
+                                .clickable(role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        stateItems(state, "healthSafety") { ready ->
+            when (shown) {
+                "tracking" -> {
+                    item { SectionTitle(stringResource(R.string.hs_issued_talks)) }
+                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
+                    else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue) }
+                }
+                "rams" -> {
+                    item { SectionTitle(stringResource(R.string.hs_rams)) }
+                    if (ready.rams.isEmpty()) item { Empty(stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty") }
+                    else itemsIndexed(ready.rams, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
+                        DocumentRow(
+                            tag = "healthSafety.rams.${doc.id}",
+                            icon = Icons.Rounded.Description,
+                            tint = HS.Blue,
+                            tile = HS.BlueBg,
+                            title = doc.title,
+                            meta = stringResource(R.string.hs_rams_meta, doc.trade, doc.version),
+                            uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
+                            badge = doc.status.replaceFirstChar { it.titlecase(Locale.UK) },
+                            url = doc.url,
+                            onOpenFile = onOpenFile,
+                        )
+                    }
+                }
+                else -> {
+                    item { SectionTitle(stringResource(R.string.hs_other_title)) }
+                    if (ready.others.isEmpty()) item { Empty(stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty") }
+                    else itemsIndexed(ready.others, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
+                        DocumentRow(
+                            tag = "healthSafety.other.${doc.id}",
+                            icon = Icons.Rounded.Folder,
+                            tint = HS.Navy,
+                            tile = PPInk.SlateTint,
+                            title = doc.title,
+                            meta = (doc.trade ?: stringResource(R.string.hs_general)) + " · " + categoryText(doc.category),
+                            uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
+                            badge = null,
+                            url = doc.url,
+                            onOpenFile = onOpenFile,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** iOS: the category with "_" as spaces, each word capitalised ("site_wide" → "Site Wide"). Display only. */
+private fun categoryText(category: String): String =
+    category.replace('_', ' ').split(' ').joinToString(" ") { word -> word.lowercase(Locale.UK).replaceFirstChar { it.titlecase(Locale.UK) } }
+
+@Composable
+private fun Empty(title: String, message: String, tag: String) {
+    PPCard(tag = tag) {
+        Column(Modifier.padding(18.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun IssueCard(issue: HsIssueView) {
+    val (label, colour, tint) = when (issue.status) {
+        "complete" -> Triple(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg)
+        "scheduled" -> Triple(stringResource(R.string.hs_status_scheduled), HS.Violet, HS.VioletBg)
+        else -> Triple(stringResource(R.string.hs_status_awaiting), HS.Amber, HS.AmberBg)
+    }
+    PPCard(tag = "healthSafety.issue.${issue.id}") {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+            IconTile(if (issue.rams) Icons.Rounded.Description else Icons.AutoMirrored.Rounded.Send, HS.Teal, PPInk.GreenTint, size = 42.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                val meta = listOfNotNull(issue.reference?.takeIf { it.isNotEmpty() }, issue.trade?.takeIf { it.isNotEmpty() }).joinToString(" · ")
+                if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                val week = issue.weekText?.let { stringResource(R.string.hs_week, it) }
+                    ?: issue.sentText?.let { stringResource(R.string.hs_sent, it) }
+                week?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+            }
+            Spacer(Modifier.width(6.dp))
+            StatusPill(label, colour, tint, Modifier.testTag("healthSafety.issue.${issue.id}.status"))
+        }
+    }
+}
+
+@Composable
+private fun DocumentRow(
+    tag: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    tile: Color,
+    title: String,
+    meta: String,
+    uploaded: String?,
+    badge: String?,
+    url: String?,
+    onOpenFile: (String) -> Unit,
+) {
+    PPCard(tag = tag) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, tint, tile, size = 42.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1)
+                uploaded?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1) }
+            }
+            Spacer(Modifier.width(6.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                badge?.let { SitePill(it, HS.Green, HS.GreenBg) }
+                val shape = RoundedCornerShape(12.dp)
+                if (url != null) {
+                    Text(
+                        stringResource(R.string.hs_view),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = HS.Blue,
+                        modifier = Modifier.clip(shape).background(HS.BlueBg).clickable(role = Role.Button) { onOpenFile(url) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.view"),
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.hs_no_file),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PPInk.Ink3,
+                        modifier = Modifier.clip(shape).background(PPInk.SlateTint).padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.noFile"),
+                    )
+                }
+            }
+        }
+    }
+}
