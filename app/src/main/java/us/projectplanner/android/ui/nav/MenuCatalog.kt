@@ -107,6 +107,10 @@ object Routes {
     const val SIGN_IN_PASSWORD = "signInPassword"
     const val DELETE_MY_ACCOUNT = "deleteMyAccount"
     const val DATA_HEALTH = "dataHealth"
+    /** The Home avatar's profile page (iOS `HomeProfileCardSheet`): My Profile with a gear to Settings. */
+    const val HOME_PROFILE = "homeProfile"
+    /** Insurance & accreditations (not built on Android yet): arg `title`. */
+    const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
     /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
     const val HELP_TOPIC = "helpTopic"
     /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */

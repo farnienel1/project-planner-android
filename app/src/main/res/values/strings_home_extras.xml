@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home's Getting started and insurance reminder cards, the Home profile page and Settings › Data health (A12, A13, A25). -->
+<resources>
+    <!-- Home profile (iOS HomeProfileCardSheet) -->
+    <string name="home_profile_open">Open your profile</string>
+    <string name="home_profile_settings">Settings</string>
+
+    <!-- Getting started (iOS GettingStartedHomeCard; the words are the rulebook's) -->
+    <string name="home_getting_started_item_done">%1$s, done</string>
+    <string name="home_getting_started_item_open">%1$s, not done yet</string>
+    <string name="home_getting_started_item_optional">%1$s · %2$s</string>
+
+    <!-- Insurance reminder (iOS OrgComplianceHomeReminderCard) -->
+    <string name="home_insurance_reminder_hint">Opens insurance and accreditations</string>
+    <string name="home_insurance_title">Insurance &amp; accreditations</string>
+
+    <!-- Data health (iOS DataHealthView / DataParityPanel) -->
+    <string name="data_health_title">Data health</string>
+    <string name="data_health_check">Data check</string>
+</resources>

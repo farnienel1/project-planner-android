@@ -36,12 +36,12 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings). More rows follow `navigationPages` (P17 in rulebook 1.122.2); role tabs are not in the bar yet | 1 | P17 |
 | A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | 🟡 More sheet: the catalogue's sections; rows with a page key shown only when `navigationPages` gives that page, "Couldn't load the rules" with no answer. No quick create; other rows' gates are Swift-only | 1 | P17 |
 | A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
-| A12 | Home profile sheet, admin metrics customise sheet, add quick action | ⬜ | 2 | |
-| A13 | Getting started card, insurance reminder card | ⬜ | 6 | |
+| A12 | Home profile sheet, admin metrics customise sheet, add quick action | 🟡 read only: the Home avatar (photo or initials, `safeExternalUrl`) opens My Profile with a gear to Settings, as iOS `HomeProfileCardSheet`. No metrics customise sheet or add quick action (they save settings) | 2 | |
+| A13 | Getting started card, insurance reminder card | 🟡 read only: admins (`canManageOrganizationCompliance`) get the insurance reminder (`orgComplianceReminder` over `orgComplianceCounts` of `parseOrgComplianceDocuments`, today from `orgComplianceTodayKey`) and the Getting started card when `onboardingCardVisible` says so (`onboardingChecklist`). The team count is Swift-only, so the checklist is never ready and the card stays hidden until P35 (known issue #35). No Hide (a write); Manage users and Insurance & accreditations open "coming later" | 6 | P35 |
 | A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot | 1 | |
 | A15 | Push registration and tap routing (deep links) | ⬜ | 1 | |
 | A16 | Offline banner, sync queue sheet, Not synced page | ⬜ | 1 | |
-| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Sign out. Switch organisation, password, delete account, Data health open "coming later" | 2 | |
+| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Data health (A25), Sign out. Switch organisation, password, delete account open "coming later" | 2 | |
 | A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 read only: photo, contact, organisation, pay and employment when private pay allows (`employmentTypeOnDay`), qualifications, masked VAT/UTR (`canViewSensitiveProfile`). No edits, no figures card | 3 | |
 | A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 read only: the rulebook's toggles for the role, shown switched off so they can't be changed. No saving, no check card, no sounds | 3 | |
 | A20 | Appearance (light / dark / system) | 🟡 Light only: Dark and System shown greyed, "coming later" (known issue #21) | 2 | |
@@ -49,7 +49,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A22 | Delete my account | ⬜ | 3 | (Play requires it) |
 | A23 | Help (topics, FAQ), Privacy & terms | 🟡 Help topics, steps, tips, FAQ with search; Privacy & terms | 2 | |
 | A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
-| A25 | Data health panel | ⬜ | 6 | |
+| A25 | Data health panel | 🟡 read only: the page shows the "Data check" panel while `dataCheckPanelVisible` is on, with `dataParitySummary` (organisation zone). Android has no data check yet, so the text is "has not run on this device yet" and there is no "Check now" (known issue #36) | 6 | |
 | A26 | Daily Overview (+ Historic, edit sheets, Book labour entry) | 🟡 read only | 3 | P14, P16, P18 |
 | A27 | My Schedule (manager view, custom hours, Book yourself in, operative week, clash markers, calendar export) | 🟡 read only: manager day view with week strip, operative week view, booking rows (`payrollHoursResult`, `bookingHoursLabel`, `slotInterval`), leave (`leaveDayKind`), clash markers (`myScheduleClashMarkers`). No booking, custom hours, day picker or calendar export | 3 | |
 | A28 | Book labour flow | ⬜ | 3 | P14 (who may book) |
@@ -139,6 +139,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P29 (new, part 1) | A list-level `worksCards(jobs, now, timeZone, roster)`: today each card's `jobManagerDisplayName` call carries the whole roster (known issue #27) | Works lists |
 | P29 (new, part 2, web only) | Web's menu (`dashboardNavigation.ts` `getDashboardNav`) asks `navigationPages` with `organizationSuperAdmin` from `isOrganizationSuperAdmin`, as iOS and Android do, so the organisation's creator gets the same pages (known issue #26) | Web menu |
 | P29 (new, part 3) | Annual leave report's first day: `leaveReportFirstDayKey` in web `lib/canonical` (web uses the earliest of `employmentStartDate` and the person's earliest leave; iOS `joinDate` uses the catalogue row's start date, the `linkedUserId` row for an account with no email, else the account's creation). Android shows the current leave year only until then (known issue #28). Also for iOS: gate the report with `canViewAnnualLeaveAdjustments` instead of the Swift-only Edit User check | Leave |
+| P35 (new) | Home "Getting started": the "Invite your team" count. iOS (`GettingStartedHomeCard`) and web (`HomeScreen.tsx`) count the roster without the organisation's creator in app code and pass `pendingInvites: 0`; proposal: `onboardingChecklist` (or a new `onboardingTeamCount(roster, org)`) takes the roster rows and the organisation document and decides who counts. Until then Android passes no count, so the card never shows (known issue #35) | Home |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 

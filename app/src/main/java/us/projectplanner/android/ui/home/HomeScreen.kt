@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.displayName
@@ -48,12 +49,21 @@ import us.projectplanner.android.ui.theme.PPColor
 
 /**
  * Home (iOS `HomeView`): the navy header with the greeting and, for people who may open it, today at a glance from
- * Daily Overview; tapping it opens the full Daily Overview. The rest of iOS Home (metrics, quick actions, up next, site
+ * Daily Overview; tapping it opens the full Daily Overview. The avatar opens the profile page; admins get the Getting
+ * started and insurance reminder cards ([HomeCardsContent]). The rest of iOS Home (metrics, quick actions, up next, site
  * map) arrives in later slices.
  */
 @Composable
-fun HomeScreen(session: Session, shared: SessionDataViewModel, overview: DailyOverviewViewModel) {
+fun HomeScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    overview: DailyOverviewViewModel,
+    extras: HomeCardsViewModel = hiltViewModel(),
+) {
     LaunchedEffect(session) { overview.open(session, shared) }
+    LaunchedEffect(session) { extras.open(session, shared) }
+    val cards by extras.cards.collectAsStateWithLifecycle()
+    val avatar by extras.avatar.collectAsStateWithLifecycle()
     // One Daily Overview page for the whole app (also opened from More): Home's card resets it to today, then opens it.
     val nav = LocalNavigator.current
     val canOpen by overview.canOpen.collectAsStateWithLifecycle()
@@ -72,18 +82,25 @@ fun HomeScreen(session: Session, shared: SessionDataViewModel, overview: DailyOv
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 44.dp),
         ) {
-            // The day as the rulebook writes it for the organisation (never the phone's zone).
-            (today as? OverviewUi.Ready)?.view?.dayLabel?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    // The day as the rulebook writes it for the organisation (never the phone's zone).
+                    (today as? OverviewUi.Ready)?.view?.dayLabel?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary)
+                    }
+                    Text(
+                        stringResource(R.string.home_greeting, greetingName(session)),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("home.greeting"),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
+                HomeAvatarButton(avatar, onClick = { nav.open(Routes.HOME_PROFILE) })
             }
-            Text(
-                stringResource(R.string.home_greeting, greetingName(session)),
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                modifier = Modifier.testTag("home.greeting"),
-            )
             Text(
                 session.organizationName,
                 style = MaterialTheme.typography.bodyMedium,
@@ -92,6 +109,13 @@ fun HomeScreen(session: Session, shared: SessionDataViewModel, overview: DailyOv
             )
             if (canOpen == true) {
                 TodayCard(today, onOpen = { overview.goToToday(); nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
+            }
+        }
+        // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
+        HomeCardsContent(cards) { target ->
+            when (target) {
+                is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
+                is HomeCardTarget.Tab -> nav.showTab(target.name)
             }
         }
         Column(Modifier.padding(16.dp)) {
