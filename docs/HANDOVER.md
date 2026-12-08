@@ -6,7 +6,7 @@ Read this first in every new chat. Update it before a chat gets long.
 
 ## Where things stand
 
-- **Phase 4a (project skeleton)** merged (PR #1). Rulebook mirror: **1.118.1** (PR #9).
+- **Phase 4a (project skeleton)** merged (PR #1). Rulebook mirror: **1.122.2** (synced 8 Dec; was 1.118.1). Web is ahead of the old proposals: P17 `navigationPages`, P18 day label and bank holidays, P19 job cards and `canScheduleOperatives` are now in the rulebook.
 - **Phase 4b (Firebase, sign-in, organisation, gates)** merged (PR #2). **4c-1 (customer terms gate)** merged (PR #3). **4c-2a (organisation data, no screen)** merged (PR #4). Tab bar and per-session view models merged (PR #8).
 - **4c-2b Daily Overview:** contract test (PR #10), live data (PR #11), and the screen with Home's today card (branch `do-screen`). Home now has the navy greeting header; people with the `dailyOverview` permission (not in operative mode) see today at a glance and tap it for the full Daily Overview with a day picker. Read only: no Book labour yet.
 - **Waiting on web:** P17 (which tabs a person gets) is with the iOS chat. P18 (dayLabel without `Intl`, bank holiday region filter, `dateMs`, roster folding, `dailyOverviewMayPublish`, `formatOverviewHours`) is with the owner. Known issues #8, #9, #10 wait for P18.
