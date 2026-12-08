@@ -1,0 +1,152 @@
+package us.projectplanner.android.ui.leave
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.AnnualLeaveData
+import us.projectplanner.android.data.AnnualLeaveState
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.data.Session
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+
+/** The two pages (iOS `AnnualLeavePage`). */
+enum class LeavePage { Mine, Team }
+
+/** One calendar cell: a day of the month and its `leaveDayKind` answer (`approvedFull`, `pendingHalf`, `none`…). */
+data class LeaveDayCell(val dayKey: String, val day: Int, val kind: String, val isToday: Boolean, val isWeekend: Boolean)
+
+/** One leave record as the iPhone's `HolidayRowView` writes it. Display only. */
+data class LeaveRow(
+    val id: String,
+    val name: String?,
+    val dates: String,
+    val timeSlot: String,
+    /** The rulebook's status (`pending`, `approved`, `rejected`), or `cancellation` when one was asked for. */
+    val status: String,
+    val days: Double?,
+)
+
+/** A person on the Team list. */
+data class TeamPersonRow(val id: String, val name: String, val role: String?)
+
+sealed interface LeaveUi {
+    data object Loading : LeaveUi
+    data object RulesUnavailable : LeaveUi
+    data class Ready(
+        val page: LeavePage,
+        val teamVisible: Boolean,
+        val waitingCount: Int,
+        val monthTitle: String,
+        /** Blank cells before the 1st (weeks start on Monday, as the iPhone's UK calendar). */
+        val leadingBlanks: Int,
+        val days: List<LeaveDayCell>,
+        val yearTitle: String,
+        val mine: List<LeaveRow>,
+        val waiting: List<LeaveRow>,
+        val people: List<TeamPersonRow>,
+        val teamEmptyMessage: String,
+        val offline: Boolean,
+    ) : LeaveUi
+}
+
+/**
+ * Annual leave, read only. Every answer is the rulebook's ([AnnualLeaveData]); this only formats day keys and picks
+ * the page and month the person is looking at.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<AnnualLeaveData?>(null)
+    private val monthOffset = MutableStateFlow(0)
+    private val page = MutableStateFlow(LeavePage.Mine)
+
+    val ui: StateFlow<LeaveUi> = combine(data, monthOffset) { d, offset -> d to offset }
+        .flatMapLatest { (d, offset) -> d?.state(offset) ?: flowOf(AnnualLeaveState.Loading) }
+        .let { state -> combine(state, page) { s, p -> present(s, p) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveUi.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (data.value != null) return
+        val org = shared.organization(session)
+        // Known issue #9 / proposal P18: no bank holidays until the rulebook shares the region filter.
+        data.value = AnnualLeaveData(shared.engine, org, shared.listener, session, flowOf(emptyList()), viewModelScope)
+    }
+
+    fun show(next: LeavePage) {
+        page.value = next
+    }
+
+    fun moveMonth(by: Int) {
+        monthOffset.value += by
+    }
+
+    private fun present(state: AnnualLeaveState, chosen: LeavePage): LeaveUi = when (state) {
+        AnnualLeaveState.Loading -> LeaveUi.Loading
+        AnnualLeaveState.RulesUnavailable -> LeaveUi.RulesUnavailable
+        is AnnualLeaveState.Ready -> {
+            val month = YearMonth.parse(state.monthKey)
+            val names = state.users.associate { (it.text("id") ?: "") to it.text("displayName") }
+            LeaveUi.Ready(
+                page = if (state.teamVisible) chosen else LeavePage.Mine,
+                teamVisible = state.teamVisible,
+                waitingCount = state.waiting.size,
+                monthTitle = month.format(monthFormat),
+                leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
+                days = state.dayKinds.map { (key, answer) ->
+                    val date = LocalDate.parse(key)
+                    LeaveDayCell(
+                        dayKey = key,
+                        day = date.dayOfMonth,
+                        kind = answer.text("kind") ?: "none",
+                        isToday = key == state.todayKey,
+                        isWeekend = date.dayOfWeek.value >= 6,
+                    )
+                },
+                yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
+                mine = state.mine.map { row(it.record, null, it.days) },
+                waiting = state.waiting.map { row(it, names[it.text("userId")], null) },
+                people = state.teamPeople.map { person ->
+                    TeamPersonRow(person.text("id").orEmpty(), person.text("displayName")?.takeIf { it.isNotBlank() } ?: person.text("email").orEmpty(), person.text("role"))
+                },
+                teamEmptyMessage = state.teamEmptyMessage,
+                offline = state.failedSources > 0,
+            )
+        }
+    }
+
+    companion object {
+        private val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+        private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
+
+        private fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
+
+        internal fun row(record: JsonObject, name: String?, days: Double?): LeaveRow {
+            val start = day(record.text("startDayKey"))
+            val end = day(record.text("endDayKey"))
+            val cancellation = (record["cancellationRequested"] as? JsonPrimitive)?.content == "true"
+            return LeaveRow(
+                id = record.text("id").orEmpty(),
+                name = name,
+                dates = if (start == end) start else "$start – $end",
+                timeSlot = record.text("timeSlot").orEmpty(),
+                status = if (cancellation) "cancellation" else record.text("status").orEmpty(),
+                days = days,
+            )
+        }
+    }
+}

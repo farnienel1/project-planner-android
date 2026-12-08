@@ -35,7 +35,7 @@ import us.projectplanner.android.ui.startup.EngineFailedScreen
 import us.projectplanner.android.ui.startup.StartingScreen
 import us.projectplanner.android.ui.startup.StartupViewModel
 import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
-import us.projectplanner.android.ui.tabs.ComingLaterScreen
+import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
 import us.projectplanner.android.ui.works.WorksKind
@@ -127,7 +127,7 @@ private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
                 MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
                 MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
                 MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
-                MainTab.AnnualLeave -> ComingLaterScreen(tab)
+                MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
             }
         }
     }

@@ -85,8 +85,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
 | A59 | Qualifications (editor, organisation library, picker, My qualifications) | ⬜ | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
-| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | ⬜ (rule wrappers drafted on branch `leave-read`, not committed) | 2 read, 3 write | P18, P20 |
-| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | ⬜ | 2 read, 4 decide | P20 |
+| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
+| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. No hero, team calendar or decisions | 2 read, 4 decide | P20 |
 | A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
 | A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |

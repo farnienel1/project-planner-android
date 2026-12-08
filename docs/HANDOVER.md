@@ -13,7 +13,8 @@ Read this first in every new chat. Update it before a chat gets long.
 - **4c-2b Daily Overview** merged (PRs #10, #11, #12).
 - **Phase 5a (read-only Projects and Small works lists)**: branch `works-lists`. The tabs show the iPhone's navy header, Active / Upcoming / Completed tiles, the My / All / status chips and job cards, all from the rulebook's list rules. One shared `SessionDataViewModel` now holds the session's `OrganizationData` (Home and both lists share its listeners). Not yet: opening a job, the ⚙ My list picker (a write), search, progress and days-left (known issues #11, #12; proposal P19).
 - **Parity checklist (8 Dec):** `docs/ANDROID_PARITY_CHECKLIST.md` lists every iPhone screen and behaviour (about 1,840 items, from a line-by-line read of iOS), Android's status for each, the build order in eight waves, and the Swift-only logic that becomes web proposals P20–P25. It is the to-do list from now on; the launch checklist page shows its screen index.
-- **Next:** wave 1 (design system, shell, write layer, offline, notifications), with read-only Annual Leave (branch `leave-read`) finished first because it is half started.
+- **Read-only Annual leave** (branch `leave-read`): the More menu's Annual leave now shows My leave (month calendar, your records with days and status, the leave year) and, for managers and admins, Team (requests waiting for you, your team). All answers from the rulebook's leave rules. No balance (known issue #15, P18), no booking or decisions (wave 3/4), no Swift-only filters (known issue #14, P20).
+- **Next:** wave 1 (design system, shell, write layer, offline, notifications).
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## Things to know
