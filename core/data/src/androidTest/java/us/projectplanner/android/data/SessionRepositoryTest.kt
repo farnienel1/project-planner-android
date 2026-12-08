@@ -160,9 +160,5 @@ class SessionRepositoryTest {
         assertEquals(SessionGate.Unreadable, repo.open(alice))
     }
 
-    private companion object {
-        val engine: SandboxRulebookEngine by lazy {
-            SandboxRulebookEngine(InstrumentationRegistry.getInstrumentation().targetContext).also { runBlocking { it.start() } }
-        }
-    }
+    private val engine get() = TestEngine.engine
 }

@@ -1,0 +1,194 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.SandboxRulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Which reads the organisation's data runs, and how each document is read, with the real packed rulebook and made-up
+ * documents (no Firebase). Every plan and every reader under test is the rulebook's; the fake only answers queries.
+ */
+@RunWith(AndroidJUnit4::class)
+class OrganizationDataTest {
+    private val zone = "Pacific/Auckland"
+
+    /** Answers each planned query from [stored] by collection, and records what was asked. */
+    private class FakeListener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        val asked = mutableListOf<Pair<List<PlannedQuery>, Long?>>()
+
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            synchronized(asked) { asked += queries to dateFromMs }
+            val docs = queries.flatMap { q ->
+                val all = stored[q.collection].orEmpty()
+                when (q) {
+                    is PlannedQuery.All -> all
+                    is PlannedQuery.Documents -> all.filter { it.id in q.ids }
+                    is PlannedQuery.Where -> all.filter { it.data.text(q.field) in q.values }
+                    is PlannedQuery.AnyOf -> all.filter { d -> q.parts.any { (f, v) -> d.data.text(f) in v } }
+                }
+            }.distinctBy { it.id }
+            return flowOf(PlannedRows(docs, fromCache = false, failedSources = 0))
+        }
+
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> =
+            flowOf(PlannedRows(stored["users"].orEmpty(), fromCache = false, failedSources = 0))
+
+        fun askedFor(collection: String) = synchronized(asked) { asked.filter { (q, _) -> q.any { it.collection == collection } } }
+    }
+
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private val day = Timestamp(Instant.parse("2026-12-07T19:00:00Z").epochSecond, 0) // Tue 8 Dec in Auckland
+    private val stored = mapOf(
+        "users" to listOf(
+            doc("admin-uid", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "displayName" to "Boss"),
+            doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative", "displayName" to "Op"),
+        ),
+        "operatives" to listOf(doc("row-1", "name" to "Op", "email" to "op@example.test")),
+        "managers" to emptyList(),
+        "subcontractors" to emptyList(),
+        "bookings" to listOf(
+            doc("b1", "operativeId" to "op-uid", "projectId" to "job-1", "date" to day, "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            doc("b2", "operativeId" to "someone-else", "projectId" to "job-2", "date" to day, "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            doc("bad", "operativeId" to "op-uid", "date" to day, "status" to "Confirmed"),
+        ),
+        "managerSiteBookings" to emptyList(),
+        "subcontractorBookings" to emptyList(),
+        "projects" to listOf(doc("job-1", "jobNumber" to "C1", "siteName" to "One"), doc("job-2", "jobNumber" to "C2", "siteName" to "Two")),
+        "smallWorks" to emptyList(),
+        "holidayBookings" to emptyList(),
+    )
+
+    private suspend fun sessionFor(uid: String, raw: JsonObject): Session {
+        val person = requireNotNull(engine.call("parseUserDocument", kotlinx.serialization.json.JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))).let { (it as us.projectplanner.android.rulebook.RuleAnswer.Value).json as JsonObject })
+        return Session(uid, raw.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "", person, raw)
+    }
+
+    private fun data(session: Session, listener: FakeListener, config: JsonObject? = null) = OrganizationData(
+        engine = engine,
+        listener = listener,
+        session = session,
+        platformConfig = MutableStateFlow(config),
+        neededDayKeys = flowOf(listOf("2026-12-07")),
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default),
+    )
+
+    private fun raw(id: String) = stored.getValue("users").single { it.id == id }.data
+
+    @Test fun anAdminReadsEveryCollectionWholeFromTheOrganisationsMonday() = runTest(timeout = 120.seconds) {
+        val listener = FakeListener(stored)
+        val org = data(sessionFor("admin-uid", raw("admin-uid")), listener)
+
+        val bookings = org.bookings.filterNotNull().first() as Live.Rows
+        assertEquals("the unreadable booking is left out", listOf("b1", "b2"), bookings.items.map { it.text("id") })
+
+        val (queries, fromMs) = listener.askedFor("bookings").single()
+        assertEquals(listOf(PlannedQuery.All("bookings")), queries)
+        // bookingLoadStart from the needed day, as the organisation's midnight (Auckland is UTC+13 in December).
+        assertEquals(Instant.parse("2026-12-06T11:00:00Z").toEpochMilli(), fromMs)
+
+        val jobs = org.jobs.filterNotNull().first() as Live.Rows
+        assertEquals(setOf("job-1", "job-2"), jobs.items.map { it.text("id") }.toSet())
+        assertTrue(listener.askedFor("projects").single().first.single() is PlannedQuery.All)
+
+        org.managerBookings.filterNotNull().first()
+        assertEquals(listOf(PlannedQuery.All("managerSiteBookings")), listener.askedFor("managerSiteBookings").single().first)
+
+        val leave = org.leave.filterNotNull().first()
+        assertTrue(leave is Live.Rows)
+        assertEquals(listOf(PlannedQuery.All("holidayBookings")), listener.askedFor("holidayBookings").single().first)
+    }
+
+    @Test fun anOperativeReadsOnlyTheirOwnBookingsAndThoseJobs() = runTest(timeout = 120.seconds) {
+        val listener = FakeListener(stored)
+        val org = data(sessionFor("op-uid", raw("op-uid")), listener)
+
+        val bookings = org.bookings.filterNotNull().first() as Live.Rows
+        assertEquals(listOf("b1"), bookings.items.map { it.text("id") })
+        val query = listener.askedFor("bookings").single().first.single() as PlannedQuery.Where
+        assertEquals("operativeId", query.field)
+        assertTrue("their own uid", "op-uid" in query.values)
+        assertTrue("their operatives row on the same email (bookingIdsForAccount)", "row-1" in query.values)
+
+        val managerBookings = org.managerBookings.filterNotNull().first() as Live.Rows
+        assertTrue("operatives never list manager bookings", managerBookings.items.isEmpty())
+
+        // The first answer is already right: jobs wait for the bookings, so there is no false "no jobs" first.
+        val jobs = org.jobs.filterNotNull().first() as Live.Rows
+        assertEquals(listOf("job-1"), jobs.items.map { it.text("id") })
+        val jobQuery = listener.askedFor("projects").last().first.single() as PlannedQuery.Documents
+        assertTrue("job-1" in jobQuery.ids)
+    }
+
+    @Test fun anOperativeReadsOnlyTheirOwnLeaveOnceTheSwitchIsOn() = runTest(timeout = 120.seconds) {
+        val off = FakeListener(stored)
+        data(sessionFor("op-uid", raw("op-uid")), off).leave.filterNotNull().first()
+        assertEquals("switch unread: whole collection", listOf(PlannedQuery.All("holidayBookings")), off.askedFor("holidayBookings").single().first)
+
+        val on = FakeListener(stored)
+        // Switched on for this organisation only (`operativeOwnLeaveOrganizationIds`).
+        val config = FirestoreJson.document(mapOf("operativeOwnLeaveOrganizationIds" to listOf("orgA")))
+        data(sessionFor("op-uid", raw("op-uid")), on, config).leave.filterNotNull().first()
+        val own = on.askedFor("holidayBookings").single().first.single() as PlannedQuery.AnyOf
+        val userIds = own.parts.single { it.first == "userId" }.second
+        val operativeIds = own.parts.single { it.first == "operativeId" }.second
+        assertTrue("their uid", "op-uid" in userIds && "op-uid" in operativeIds)
+        assertTrue("older iOS stored the email as userId", "op@example.test" in userIds)
+        assertTrue("an email is never an operativeId", operativeIds.none { "@" in it })
+    }
+
+    @Test fun nothingIsPlannedBeforeThePeopleListsLoad() = runBlocking {
+        val never = object : PlannedListener {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
+            override fun listenUsers(organizationId: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
+        }
+        val org = OrganizationData(engine, never, sessionFor("admin-uid", raw("admin-uid")), flowOf(null), flowOf(listOf("2026-12-07")),
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
+        assertEquals(ViewerState.Loading, org.viewer.first())
+        // Real time (runBlocking, not runTest): two seconds pass with the viewer still loading and no booking read.
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(2_000) { org.viewer.first { it !is ViewerState.Loading } })
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(500) { org.bookings.filterNotNull().first() })
+    }
+
+    @Test fun anEmptyDayListNeverStartsAnUnboundedDownload() = runBlocking {
+        val listener = FakeListener(stored)
+        val org = OrganizationData(engine, listener, sessionFor("admin-uid", raw("admin-uid")), flowOf(null), flowOf(emptyList()),
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
+        assertTrue(org.viewer.first { it !is ViewerState.Loading } is ViewerState.Ready)
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(2_000) { org.bookings.filterNotNull().first() })
+        assertTrue("no booking query ran", listener.askedFor("bookings").isEmpty())
+    }
+
+    @Test fun anOperativesOwnIdsIncludeTheirSecondUsersDocumentOnTheSameEmail() = runTest(timeout = 120.seconds) {
+        val withTwin = stored + ("users" to stored.getValue("users") +
+            doc("op-old-uid", "organizationId" to "orgA", "email" to "OP@example.test", "role" to "operative"))
+        val listener = FakeListener(withTwin)
+        data(sessionFor("op-uid", raw("op-uid")), listener).bookings.filterNotNull().first()
+        val query = listener.askedFor("bookings").single().first.single() as PlannedQuery.Where
+        assertTrue("same email, other case: personIdSet counts it as them", "op-old-uid" in query.values)
+    }
+
+    private val engine get() = TestEngine.engine
+}

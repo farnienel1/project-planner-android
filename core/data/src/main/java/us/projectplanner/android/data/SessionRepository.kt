@@ -36,6 +36,8 @@ data class Session(
     val permissionLevel: String,
     /** The person as `parseUserDocument` reads them. */
     val user: JsonObject,
+    /** The raw `users/{uid}` document, for rules that read the stored flags (`taskViewerRole`, `effectivePermissions`). */
+    val userDocument: JsonObject,
 )
 
 /** Where a signed-in person lands, in the order iOS `ProjectPlannerRootView.authenticatedShell` checks. */
@@ -184,6 +186,7 @@ class SessionRepository(
             timeZone = timeZone,
             permissionLevel = level,
             user = person,
+            userDocument = userData,
         )
         val needsTerms = engine.legalPackNeedsAcceptance(
             policyAccepted = person.flag("policyAccepted"),

@@ -12,6 +12,8 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FirestoreDocumentReader
+import us.projectplanner.android.data.FirestorePlannedListener
+import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
@@ -48,4 +50,8 @@ object DataModule {
 
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
+
+    /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
+    @Provides @Singleton
+    fun providePlannedListener(): PlannedListener = FirestorePlannedListener(Firebase.firestore)
 }
