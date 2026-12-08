@@ -51,15 +51,15 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
 | A25 | Data health panel | ⬜ | 6 | |
 | A26 | Daily Overview (+ Historic, edit sheets, Book labour entry) | 🟡 read only | 3 | P14, P16, P18 |
-| A27 | My Schedule (manager view, custom hours, Book yourself in, operative week, clash markers, calendar export) | ⬜ | 3 | |
+| A27 | My Schedule (manager view, custom hours, Book yourself in, operative week, clash markers, calendar export) | 🟡 read only: manager day view with week strip, operative week view, booking rows (`payrollHoursResult`, `bookingHoursLabel`, `slotInterval`), leave (`leaveDayKind`), clash markers (`myScheduleClashMarkers`). No booking, custom hours, day picker or calendar export | 3 | |
 | A28 | Book labour flow | ⬜ | 3 | P14 (who may book) |
-| A29 | Job scheduling page (week grid, cells, quick add, edit booking) | ⬜ | 3 | |
+| A29 | Job scheduling page (week grid, cells, quick add, edit booking) | 🟡 read only: week grid for people and subcontractors (`scheduleDayCell`, `subcontractorScheduleCell`, `jobScheduleLeaveMarks`), opened from the job page's Scheduling tile (`canScheduleOperatives`). No quick add or edit | 3 | |
 | A30 | Schedule booking (dates, hours, operatives, confirm), Select people | ⬜ | 3 | |
 | A31 | Check these days (clash / leave gate), multi-person blocks, booking confirmation | ⬜ | 3 | |
 | A32 | Booking hours editor (overtime rate, unpaid break, delete) | ⬜ | 3 | |
 | A33 | Schedule subcontractor, subcontractor booking edit | ⬜ | 3 | |
-| A34 | Warnings (hero, filters, clash / unbooked / leave / materials / qualification cards, dismiss, approved clashes) | ⬜ | 4 | |
-| A35 | Weekly report (launch, ranges, generate Excel + PDF, share) | ⬜ | 5 | |
+| A34 | Warnings (hero, filters, clash / unbooked / leave / materials / qualification cards, dismiss, approved clashes) | 🟡 read only: clash cards only (`operativeClashGroups`, `managerClashGroups`, `isWarningActive`, approved clashes, lookahead notice), staff only (`canViewStaffWarnings`). No unbooked / leave / materials / qualification cards (Swift-only, known issue #23), no dismiss or approve | 4 | |
+| A35 | Weekly report (launch, ranges, generate Excel + PDF, share) | 🟡 read only: This Week, Last Week, invoicing period and custom range (`invoicingPeriod`, `weeklyReportDatesText`). "Generate Report" says it comes later | 5 | |
 | A36 | Payrun snapshot | ⬜ | 5 | |
 | A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 lists without search, ring, deadline tag, type colours | 2 | P19 |
 | A38 | My works picker (⚙ My list) | ⬜ | 3 | |
