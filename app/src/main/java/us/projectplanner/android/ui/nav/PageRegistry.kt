@@ -46,7 +46,11 @@ import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
 import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
+import us.projectplanner.android.ui.report.WeeklyReportScreen
+import us.projectplanner.android.ui.schedule.JobSchedulingScreen
+import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.warnings.WarningsScreen
 
 /**
  * Draws a pushed [Page]. Each feature adds one branch here and keeps its screen in its own package, with its own
@@ -81,6 +85,14 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
+        Routes.JOB_SCHEDULING -> {
+            // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
+            val jobId = page.arg("id").orEmpty()
+            JobSchedulingScreen(session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back)
+        }
+        Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
         Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
@@ -102,6 +114,7 @@ fun PageRegistry(page: Page, session: Session) {
                 onBack = nav::back,
                 onOpenTile = { tile ->
                     when (tile) {
+                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind)
                         JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
                         JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
                         JobTile.Materials -> nav.open(Routes.JOB_MATERIALS, "id" to id, "kind" to kind)
