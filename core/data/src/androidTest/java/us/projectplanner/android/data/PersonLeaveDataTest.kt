@@ -180,7 +180,7 @@ class PersonLeaveDataTest {
                 doc("h-cat", "operativeId" to "op-cat", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09"), "status" to "Approved", "timeSlot" to "FULL DAY"),
         )
         val s = ready(person("ada", "op-cat", docs))
-        // No account: no report (web shows one to admins; known issue #26).
+        // No account: no report (web shows one to admins; known issue #28).
         assertEquals(false, s.canOpenReport)
         assertEquals(listOf("h-cat"), s.records.map { it.record.text("id") })
         assertEquals("approvedFull", s.dayKinds.getValue("2026-12-09").text("kind"))

@@ -66,7 +66,7 @@ sealed interface LeaveReportState {
  *   organisation's `parseAnnualLeaveDefaults`, and the employment input `annualLeaveEmploymentInput` from the pay
  *   profile (`payProfilePath`) while `securitySwitchOn(…, "privatePay")`, as iOS `AnnualLeaveEmploymentModel`.
  * - The years: `leaveReportYears` with no first day, so the current leave year only, until the rulebook has
- *   proposal P29 `leaveReportFirstDayKey` (known issue #26). Kotlin never picks the join day itself.
+ *   proposal P29 `leaveReportFirstDayKey` (known issue #28). Kotlin never picks the join day itself.
  * - The rows: `leaveReportRows` under every id the person goes by (`personIdSet` and `bookingIdsForAccount`).
  *
  * Only an account whose leave history `canViewAnnualLeaveAdjustments` lets the viewer see is reported (the subject
@@ -194,7 +194,7 @@ class LeaveReportData(
 
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return unavailable
         // The report is per account (iOS `HolidayReportView(user:)`). Web also shows it for a catalogue person with no
-        // account to admins; Android doesn't yet (known issue #26).
+        // account to admins; Android doesn't yet (known issue #28).
         val user = users.items.firstOrNull { it.text("id") == userId } ?: return LeaveReportState.NotOnTeam
         // Who may see it: `canViewAnnualLeaveAdjustments`, as web `OperativeAnnualLeaveCalendar` gates its report button.
         val allowed = engine.canViewAnnualLeaveAdjustments(team.viewer, user, users.items) ?: return unavailable
@@ -231,7 +231,7 @@ class LeaveReportData(
         val months = engine.annualLeaveReportYearMonths(JsonObject(monthsInput)) ?: return unavailable
         val startMonth = months["startMonth"] ?: return unavailable
 
-        // The rulebook has no function for the report's first day yet (known issue #26, proposal P29
+        // The rulebook has no function for the report's first day yet (known issue #28, proposal P29
         // `leaveReportFirstDayKey`; iOS `joinDate` and web use different rules). Android passes none, so
         // `leaveReportYears` gives the current leave year only. Earlier years come once P29 is synced.
         val firstDay: String? = null

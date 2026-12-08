@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -16,24 +17,73 @@ import org.junit.runner.RunWith
 class WorksListContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val row = WorkRow("p1", "P100", "FIT OUT", "High Street", "Acme", "1 High St, Leeds", "Pat Lee", "1 Dec 2026 – 20 Dec 2026", "active")
+    private val row = WorkRow(
+        id = "p1", jobNumber = "P100", type = "CAT B", swatch = "blue", siteName = "High Street", client = "Acme",
+        address = "1 High St, Leeds", manager = "Pat Lee", dates = "1 Dec 2026 – 20 Dec 2026", status = "active",
+        progress = 37, deadline = "12 days left", deadlineTone = "soon",
+    )
 
-    private fun ready(tab: String = "all", rows: List<WorkRow>? = listOf(row), showClient: Boolean = true, mineCount: Int? = 1) = WorksUi.Ready(
+    private fun ready(
+        tab: String = "all",
+        rows: List<WorkRow>? = listOf(row),
+        showClient: Boolean = true,
+        mineCount: Int? = 1,
+        query: String = "",
+        tabHasJobs: Boolean = !rows.isNullOrEmpty(),
+    ) = WorksUi.Ready(
         tab = tab, hasMine = true, myTabLabel = "My Projects", myEmptyTitle = "No projects in your list yet", mineCount = mineCount,
-        counts = mapOf("all" to 3, "active" to 1, "upcoming" to 1, "completed" to 1), rows = rows, showClient = showClient, offline = false,
+        counts = mapOf("all" to 3, "active" to 1, "upcoming" to 1, "completed" to 1), rows = rows, query = query, tabHasJobs = tabHasJobs,
+        showClient = showClient, offline = false,
     )
 
     private val chosen = mutableListOf<String>()
+    private val searched = mutableListOf<String>()
 
-    private fun show(ui: WorksUi) = rule.setContent { WorksListContent(WorksKind.Projects, ui, onChoose = { chosen += it }) }
+    private fun show(ui: WorksUi) = rule.setContent { WorksListContent(WorksKind.Projects, ui, onChoose = { chosen += it }, onSearch = { searched += it }) }
 
     @Test fun theCardShowsTheJob() {
         show(ready())
         rule.onNodeWithText("Projects").assertIsDisplayed()
         rule.onNodeWithTag("projects.row.p1").assertIsDisplayed()
-        listOf("P100", "FIT OUT", "High Street", "Acme", "1 High St, Leeds", "Pat Lee", "1 Dec 2026 – 20 Dec 2026").forEach {
+        listOf("P100", "CAT B", "High Street", "Acme", "1 High St, Leeds", "Pat Lee", "1 Dec 2026 – 20 Dec 2026").forEach {
             rule.onNodeWithText(it).assertIsDisplayed()
         }
+    }
+
+    /** Known issue #12: the ring, the days chip and the type colour are the rulebook's. */
+    @Test fun theCardShowsTheRulebooksRingDaysAndTypeColour() {
+        show(ready())
+        rule.onNodeWithTag("projects.row.p1.progress", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("37%", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("projects.row.p1.deadline.soon", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("12 days left", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("projects.row.p1.rail.blue", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Open ›", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun noDaysChipWhenTheRulebookGivesNoLabel() {
+        show(ready(rows = listOf(row.copy(deadline = null))))
+        rule.onNodeWithTag("projects.row.p1.deadline.soon", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("37%", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun typingSearches() {
+        show(ready())
+        rule.onNodeWithText("Search projects, addresses").assertIsDisplayed()
+        rule.onNodeWithTag("projects.search").performTextInput("high")
+        assertEquals(listOf("high"), searched)
+    }
+
+    @Test fun aSearchThatKeepsNothingSaysSo() {
+        show(ready(rows = emptyList(), query = "zzz", tabHasJobs = true))
+        rule.onNodeWithText("No projects match your search.").assertIsDisplayed()
+        rule.onNodeWithTag("projects.empty").assertDoesNotExist()
+    }
+
+    @Test fun anEmptyTabIsNotASearchMiss() {
+        show(ready(rows = emptyList(), tabHasJobs = false))
+        rule.onNodeWithTag("projects.empty").assertIsDisplayed()
+        rule.onNodeWithTag("projects.noMatch").assertDoesNotExist()
     }
 
     @Test fun operativesDontSeeClientOrManager() {
