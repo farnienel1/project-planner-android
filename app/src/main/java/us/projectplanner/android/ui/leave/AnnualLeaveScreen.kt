@@ -45,7 +45,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -77,12 +82,16 @@ private object LeavePalette {
 fun AnnualLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: AnnualLeaveViewModel) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    AnnualLeaveContent(ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth)
+    val nav = LocalNavigator.current
+    AnnualLeaveContent(
+        ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
+        onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
+    )
 }
 
 /** The screen for one state, with no live data (tests). */
 @Composable
-internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMonth: (Int) -> Unit, onTeamMonth: (Int) -> Unit = {}) {
+internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMonth: (Int) -> Unit, onTeamMonth: (Int) -> Unit = {}, onPerson: (String) -> Unit = {}) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
         item { Header(ui, onPage) }
@@ -101,7 +110,7 @@ internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMont
                 if (ui.offline) item {
                     Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                 }
-                if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
+                if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
                 item { Spacer(Modifier.padding(bottom = 28.dp)) }
             }
         }
@@ -162,7 +171,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     item { MonthNavigation(ui.monthTitle, onMonth) }
     item { Legend() }
     if (ui.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_loaded), "leave.holidaysMissing") }
-    item { Calendar(ui) }
+    item { LeaveCalendar(ui.leadingBlanks, ui.days) }
     item {
         Text(stringResource(R.string.leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("leave.readOnly"))
     }
@@ -177,7 +186,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onDay: (String) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onPerson: (String) -> Unit, onDay: (String) -> Unit) {
     item { TeamHero(ui) }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
@@ -208,14 +217,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
         items(ui.people, key = { "person." + it.id }) { person ->
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
-                    .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(14.dp).testTag("leave.person.${person.id}"),
+                    .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).clickable(role = Role.Button) { onPerson(person.id) }
+                    .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
                     Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
+                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
             }
         }
     }
@@ -393,20 +404,20 @@ private fun EmptyCard(text: String, tag: String) {
 }
 
 @Composable
-private fun MonthNavigation(title: String, onMonth: (Int) -> Unit) {
+internal fun MonthNavigation(title: String, onMonth: (Int) -> Unit, tag: String = "leave.month") {
     val previousLabel = stringResource(R.string.leave_previous_month)
     val nextLabel = stringResource(R.string.leave_next_month)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("‹", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
-            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = previousLabel }.testTag("leave.month.previous"))
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("leave.month.title"))
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = previousLabel }.testTag("$tag.previous"))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("$tag.title"))
         Text("›", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
-            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = nextLabel }.testTag("leave.month.next"))
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = nextLabel }.testTag("$tag.next"))
     }
 }
 
 @Composable
-private fun Legend() {
+internal fun Legend() {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LegendItem(LeavePalette.Approved, stringResource(R.string.leave_legend_approved))
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
@@ -424,24 +435,25 @@ private fun LegendItem(fill: Color, label: String, border: Color? = null) {
     }
 }
 
+/** A month of `leaveDayKind` faces (My leave, and a Team person's calendar). */
 @Composable
-private fun Calendar(ui: LeaveUi.Ready) {
+internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: String = "leave") {
     val weekdays = listOf("M", "T", "W", "T", "F", "S", "S")
-    val cells: List<LeaveDayCell?> = List(ui.leadingBlanks) { null } + ui.days
-    Column(Modifier.padding(horizontal = 12.dp).testTag("leave.calendar")) {
+    val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
+    Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
             weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink3) }
         }
         cells.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
-                (0 until 7).forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) { week.getOrNull(i)?.let { DayCell(it) } } }
+                (0 until 7).forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) { week.getOrNull(i)?.let { DayCell(it, tag) } } }
             }
         }
     }
 }
 
 @Composable
-private fun DayCell(cell: LeaveDayCell) {
+private fun DayCell(cell: LeaveDayCell, tag: String) {
     val shape = RoundedCornerShape(10.dp)
     // The face for `leaveDayKind`'s answer (iOS `faceVisual`): drawing only, the kind is the rulebook's.
     val (fill: Brush, text, border) = when (cell.kind) {
@@ -458,12 +470,12 @@ private fun DayCell(cell: LeaveDayCell) {
         Modifier.fillMaxSize().clip(shape).background(fill)
             .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, PPColor.Navy, shape) else Modifier)
             .semantics { contentDescription = listOfNotNull(cell.dayKey, cell.kind, holidayLabel).joinToString(" ") }
-            .testTag("leave.day.${cell.dayKey}"),
+            .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
         Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = text)
         if (cell.bankHoliday != null && cell.kind == "none") {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("leave.day.${cell.dayKey}.bankHoliday"))
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("$tag.day.${cell.dayKey}.bankHoliday"))
         }
     }
 }
@@ -471,7 +483,7 @@ private fun DayCell(cell: LeaveDayCell) {
 private val dayCount = DecimalFormat("0.#")
 
 @Composable
-private fun LeaveCard(row: LeaveRow, tag: String) {
+internal fun LeaveCard(row: LeaveRow, tag: String) {
     // iOS `HolidayRowView`: dates, the slot, the status in its colour.
     val (label, colour) = when (row.status) {
         "cancellation" -> R.string.leave_status_cancellation to LeavePalette.Amber

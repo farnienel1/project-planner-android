@@ -43,8 +43,9 @@ class AnnualLeaveContentTest {
 
     private val pages = mutableListOf<LeavePage>()
     private val months = mutableListOf<Int>()
+    private val opened = mutableListOf<String>()
 
-    private fun show(ui: LeaveUi) = rule.setContent { AnnualLeaveContent(ui, onPage = { pages += it }, onMonth = { months += it }) }
+    private fun show(ui: LeaveUi) = rule.setContent { AnnualLeaveContent(ui, onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it }) }
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
 
@@ -85,6 +86,14 @@ class AnnualLeaveContentTest {
         rule.onNodeWithText("Pending approval").assertIsDisplayed()
         scrollTo("leave.person.ollie")
         rule.onNodeWithTag("leave.person.ollie").assertIsDisplayed()
+    }
+
+    /** A63: tapping a person on "Your team" opens their leave calendar. */
+    @Test fun tappingATeamPersonOpensTheirCalendar() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.person.ollie")
+        rule.onNodeWithTag("leave.person.ollie").performClick()
+        assertEquals(listOf("ollie"), opened)
     }
 
     @Test fun theTeamHeroAndCalendarShowWhoIsOff() {

@@ -82,7 +82,7 @@ fun interface NagerDateSource {
  *
  * One fetch and write at a time per country and year (a lock each); the file is written to a temporary file and moved
  * into place, so a reader never sees half a file. A failed fetch is not tried again for [retryAfterMs]; a country
- * Nager.Date has no data for (404 or 204) is remembered apart and asked again after [noDataRetryMs] (known issue #26).
+ * Nager.Date has no data for (404 or 204) is remembered apart and asked again after [noDataRetryMs] (known issue #29).
  */
 class HttpNagerDateSource(
     private val cacheDir: File?,

@@ -1,0 +1,305 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * A Team person's leave calendar and the Annual leave report, from stored documents through the readers and the leave
+ * rules (RULEBOOK §9). Today is Tuesday 8 December 2026 in London. Ollie (operative, joined 10 March 2025) reports to
+ * Mia (manager); Ada is the admin; Ned is another manager with nobody reporting to him.
+ *
+ * The report's private-pay tests collect on [Dispatchers.Default] so the 5 s waits (shortened here) run in real time.
+ */
+@RunWith(AndroidJUnit4::class)
+class PersonLeaveDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private fun day(key: String) = Timestamp(Instant.parse("${key}T12:00:00Z").epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+    private fun leave(id: String, user: String, start: String, end: String, status: String, slot: String = "FULL DAY") =
+        doc(id, "userId" to user, "startDate" to day(start), "endDate" to day(end), "status" to status, "timeSlot" to slot)
+
+    private fun ollie(vararg extra: Pair<String, Any?>) = doc(
+        "ollie", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op",
+        "passwordSet" to true, "assignedManagerUserIds" to listOf("mia"), "createdAt" to day("2025-03-10"), *extra,
+    )
+
+    private fun stored(ollie: StoredDocument = ollie()) = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+        "users" to listOf(
+            doc("ada", "organizationId" to "orgA", "email" to "ada@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true),
+            doc("mia", "organizationId" to "orgA", "email" to "mia@example.test", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true),
+            doc("ned", "organizationId" to "orgA", "email" to "ned@example.test", "role" to "manager", "firstName" to "Ned", "surname" to "Manager", "passwordSet" to true),
+            ollie,
+        ),
+        "operatives" to emptyList(),
+        "holidayBookings" to listOf(
+            // Friday 11 to Tuesday 15 December: three working days (the weekend is not leave).
+            leave("h-approved", "ollie", "2026-12-11", "2026-12-15", "Approved"),
+            leave("h-pending", "ollie", "2026-12-18", "2026-12-18", "Pending", slot = "AM"),
+            leave("h-rejected", "ollie", "2026-12-21", "2026-12-21", "Rejected"),
+            leave("h-last-year", "ollie", "2025-06-02", "2025-06-02", "Approved", slot = "PM"),
+            leave("h-mia", "mia", "2026-12-22", "2026-12-22", "Approved"),
+        ),
+    )
+
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>,
+        /** Documents answered by a given flow (to play a cache-only or late server answer). */
+        private val documents: Map<String, Flow<PlannedRows>> = emptyMap(),
+    ) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = documents[path] ?: flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+    }
+
+    private val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+
+    private suspend fun setUp(
+        uid: String,
+        docs: Map<String, List<StoredDocument>>,
+        config: JsonObject = JsonObject(emptyMap()),
+        documents: Map<String, Flow<PlannedRows>> = emptyMap(),
+    ): Triple<Session, OrganizationData, Listener> {
+        val raw = docs.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
+        val listener = Listener(docs, documents)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow<JsonObject?>(config), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
+        return Triple(session, org, listener)
+    }
+
+    private suspend fun person(uid: String, personId: String, docs: Map<String, List<StoredDocument>> = stored(), monthOffset: Int = 0): PersonLeaveState {
+        val (session, org, _) = setUp(uid, docs)
+        val data = PersonLeaveData(engine, org, session, flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
+        return data.state(personId, monthOffset).first { it !is PersonLeaveState.Loading }
+    }
+
+    private suspend fun report(
+        uid: String,
+        userId: String,
+        docs: Map<String, List<StoredDocument>> = stored(),
+        year: String? = null,
+        config: JsonObject = JsonObject(emptyMap()),
+    ): LeaveReportState {
+        val (session, org, listener) = setUp(uid, docs, config)
+        val snapshot = PlatformConfigSnapshot(config, fromCache = false, failed = false)
+        val data = LeaveReportData(engine, org, listener, session, flowOf(snapshot), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
+        return data.state(userId, year).first { it !is LeaveReportState.Loading }
+    }
+
+    /** Ollie's report as Mia sees it, with `platformConfig/app` and the pay profile answered by the given flows. */
+    private suspend fun timedReport(
+        docs: Map<String, List<StoredDocument>>,
+        config: Flow<PlatformConfigSnapshot>,
+        payProfile: Flow<PlannedRows>? = null,
+        waitMs: Long,
+    ): Pair<LeaveReportState, Long> = withContext(Dispatchers.Default) {
+        val (session, org, listener) = setUp("mia", docs, documents = payProfile?.let { mapOf(PAY_PATH to it) } ?: emptyMap())
+        val data = LeaveReportData(
+            engine, org, listener, session, config, flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now, switchWaitMs = waitMs,
+        )
+        val started = System.nanoTime()
+        val state = data.state("ollie", null).first { it !is LeaveReportState.Loading }
+        state to (System.nanoTime() - started) / 1_000_000
+    }
+
+    private fun ready(state: PersonLeaveState): PersonLeaveState.Ready {
+        assertTrue("got $state", state is PersonLeaveState.Ready)
+        return state as PersonLeaveState.Ready
+    }
+
+    private fun ready(state: LeaveReportState): LeaveReportState.Ready {
+        assertTrue("got $state", state is LeaveReportState.Ready)
+        return state as LeaveReportState.Ready
+    }
+
+    // MARK: Person leave calendar
+
+    @Test fun aManagerSeesTheirPersonsLeave() = runTest(timeout = 120.seconds) {
+        val s = ready(person("mia", "ollie"))
+        assertEquals("ollie", s.person.text("id"))
+        assertEquals(true, s.canOpenReport)
+        assertEquals(listOf("h-approved", "h-pending", "h-rejected", "h-last-year"), s.records.map { it.record.text("id") })
+        assertEquals(listOf(3.0, 0.5, 1.0, 0.5), s.records.map { it.days })
+        assertEquals("2026-12", s.monthKey)
+        assertEquals("approvedFull", s.dayKinds.getValue("2026-12-11").text("kind"))
+        assertEquals("none", s.dayKinds.getValue("2026-12-12").text("kind"))
+        assertEquals("pendingHalf", s.dayKinds.getValue("2026-12-18").text("kind"))
+        assertEquals("none", s.dayKinds.getValue("2026-12-21").text("kind"))
+        // Mia's own leave is not on Ollie's calendar.
+        assertEquals("none", s.dayKinds.getValue("2026-12-22").text("kind"))
+    }
+
+    @Test fun theMonthMovesFromTheOrganisationsToday() = runTest(timeout = 120.seconds) {
+        val s = ready(person("mia", "ollie", monthOffset = -18))
+        assertEquals("2025-06", s.monthKey)
+        assertEquals("approvedHalf", s.dayKinds.getValue("2025-06-02").text("kind"))
+    }
+
+    /** Only people `annualLeaveTeamPeople` lists for the viewer may be opened. */
+    @Test fun someoneOffTheTeamIsNotShown() = runTest(timeout = 120.seconds) {
+        assertEquals(PersonLeaveState.NotOnTeam, person("ned", "ollie"))
+        assertEquals(PersonLeaveState.NotOnTeam, person("ollie", "mia"))
+        assertEquals(PersonLeaveState.NotOnTeam, person("mia", "ada"))
+        assertTrue(person("ada", "mia") is PersonLeaveState.Ready)
+    }
+
+    @Test fun aCatalogueOperativeHasNoAccount() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + mapOf(
+            "operatives" to listOf(doc("op-cat", "firstName" to "Cal", "lastName" to "Catalogue", "isActive" to true)),
+            "holidayBookings" to base.getValue("holidayBookings") +
+                doc("h-cat", "operativeId" to "op-cat", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        )
+        val s = ready(person("ada", "op-cat", docs))
+        // No account: no report (web shows one to admins; known issue #28).
+        assertEquals(false, s.canOpenReport)
+        assertEquals(listOf("h-cat"), s.records.map { it.record.text("id") })
+        assertEquals("approvedFull", s.dayKinds.getValue("2026-12-09").text("kind"))
+    }
+
+    // MARK: Annual leave report
+
+    @Test fun theReportCountsApprovedLeaveInTheLeaveYear() = runTest(timeout = 120.seconds) {
+        val s = ready(report("mia", "ollie"))
+        // Self-employed by default: the organisation's calendar year, from the year Ollie joined.
+        assertEquals(listOf("2026-01-01"), s.years.map { it.text("startDayKey") })
+        assertEquals("2026-01-01", s.selected?.text("startDayKey"))
+        val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
+        assertEquals(listOf("h-approved"), rows.map { it.text("id") })
+        assertEquals("3", s.report?.get("totalDays")?.let { (it as JsonPrimitive).content.removeSuffix(".0") })
+    }
+
+    /**
+     * No rulebook first day yet (proposal P29), so only the current leave year is offered: asking for an earlier
+     * one falls back to it.
+     */
+    @Test fun onlyTheCurrentYearUntilTheRulebookGivesAFirstDay() = runTest(timeout = 120.seconds) {
+        val s = ready(report("mia", "ollie", year = "2025-01-01"))
+        assertEquals("2026-01-01", s.selected?.text("startDayKey"))
+        val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
+        assertTrue(rows.none { it.text("id") == "h-last-year" })
+    }
+
+    /** `annualLeaveReportYearMonths`: a PAYE person with an allowance counts their own leave year. */
+    @Test fun aPayePersonsOwnLeaveYear() = runTest(timeout = 120.seconds) {
+        val docs = stored(ollie("employmentType" to "paye", "annualLeaveYearStartMonth" to 4, "annualLeaveYearEndMonth" to 3))
+        val s = ready(report("mia", "ollie", docs))
+        assertEquals(listOf("2026-04-01"), s.years.map { it.text("startDayKey") })
+    }
+
+    /** With private pay on, the employment type comes from the pay profile (iOS `AnnualLeaveEmploymentModel`). */
+    @Test fun privatePayReadsThePayProfile() = runTest(timeout = 120.seconds) {
+        val docs = stored(ollie("annualLeaveYearStartMonth" to 4, "annualLeaveYearEndMonth" to 3)) +
+            ("organizations/orgA/payProfiles/ollie" to listOf(doc("ollie", "employmentType" to "paye")))
+        val on = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+        assertEquals("2026-04-01", ready(report("mia", "ollie", docs, config = on)).years.first().text("startDayKey"))
+        // Off: the users document says self-employed, so the organisation's year.
+        assertEquals("2026-01-01", ready(report("mia", "ollie", docs)).years.first().text("startDayKey"))
+    }
+
+    /** `canViewAnnualLeaveAdjustments` gates the report, as web: the subject themself, an admin, or a line manager. */
+    @Test fun theReportIsForWhoMaySeeTheLeaveHistory() = runTest(timeout = 120.seconds) {
+        assertTrue(report("ada", "ollie") is LeaveReportState.Ready)
+        assertTrue(report("mia", "ollie") is LeaveReportState.Ready)
+        assertEquals(LeaveReportState.NotOnTeam, report("ned", "ollie"))
+        // The rule lets a person see their own leave history.
+        assertTrue(report("ollie", "ollie") is LeaveReportState.Ready)
+        assertEquals(LeaveReportState.NotOnTeam, report("ollie", "mia"))
+    }
+
+    /** The calendar's report link follows the same rule; the calendar itself stays on the Team list. */
+    @Test fun theReportLinkFollowsTheRule() = runTest(timeout = 120.seconds) {
+        assertEquals(true, ready(person("ada", "ollie")).canOpenReport)
+        assertEquals(true, ready(person("mia", "ollie")).canOpenReport)
+        assertEquals(true, ready(person("ada", "mia")).canOpenReport)
+    }
+
+    // MARK: Private pay is read from the server
+
+    private val leaveYearFromApril get() = stored(ollie("annualLeaveYearStartMonth" to 4, "annualLeaveYearEndMonth" to 3))
+    private val privatePayOn = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+    private fun payRows(fromCache: Boolean, employmentType: String) =
+        PlannedRows(listOf(doc("ollie", "employmentType" to employmentType)), fromCache = fromCache, failedSources = 0)
+
+    /** A cache-only "no document" for `platformConfig/app` is not read as private pay off: the server's answer decides. */
+    @Test fun aCacheOnlyMissingConfigIsNotReadAsOff() = runTest(timeout = 120.seconds) {
+        val config = flow {
+            emit(PlatformConfigSnapshot(null, fromCache = true, failed = false))
+            delay(300)
+            emit(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false))
+        }
+        val docs = leaveYearFromApril + (PAY_PATH to listOf(doc("ollie", "employmentType" to "paye")))
+        val (state, _) = timedReport(docs, config, waitMs = 10_000)
+        // On, the pay profile says PAYE: Ollie's own April year. Read as off at once, the users document (no employment
+        // type) would have given the organisation's January year.
+        assertEquals("2026-04-01", ready(state).years.first().text("startDayKey"))
+    }
+
+    /** A failed config read waits for the fallback, then reads private pay as off. */
+    @Test fun aFailedConfigReadWaitsThenReadsOff() = runTest(timeout = 120.seconds) {
+        val docs = leaveYearFromApril + (PAY_PATH to listOf(doc("ollie", "employmentType" to "paye")))
+        val (state, elapsed) = timedReport(docs, flowOf(PlatformConfigSnapshot(null, fromCache = true, failed = true)), waitMs = 400)
+        assertTrue("answered after $elapsed ms", elapsed >= 400)
+        // Off: the users document (no employment type), so the organisation's January year.
+        assertEquals("2026-01-01", ready(state).years.first().text("startDayKey"))
+    }
+
+    /**
+     * A pay profile only the phone's cache has answered is not read: wait for the server, then read it as not read
+     * (`payProfileRead: false`, so the employment is unknown and the person's own leave year counts, as iOS).
+     */
+    @Test fun aCacheOnlyPayProfileIsNotRead() = runTest(timeout = 120.seconds) {
+        val config = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false))
+        val (state, elapsed) = timedReport(leaveYearFromApril, config, flowOf(payRows(fromCache = true, employmentType = "self_employed")), waitMs = 400)
+        assertTrue("answered after $elapsed ms", elapsed >= 400)
+        // Read, self-employed would give January; not read gives Ollie's own April year.
+        assertEquals("2026-04-01", ready(state).years.first().text("startDayKey"))
+    }
+
+    /** The server's answer after the cache's is read at once; the cache's own answer is never used as read. */
+    @Test fun thePayProfileIsReadWhenTheServerAnswers() = runTest(timeout = 120.seconds) {
+        val config = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false))
+        val pay = flow {
+            emit(payRows(fromCache = true, employmentType = "paye"))
+            delay(300)
+            emit(payRows(fromCache = false, employmentType = "self_employed"))
+        }
+        val (state, elapsed) = timedReport(leaveYearFromApril, config, pay, waitMs = 10_000)
+        assertTrue("answered after $elapsed ms", elapsed < 10_000)
+        // The server's self-employed answer: January (the cached PAYE answer, taken as read, would have given April).
+        assertEquals("2026-01-01", ready(state).years.first().text("startDayKey"))
+    }
+
+    private companion object {
+        const val PAY_PATH = "organizations/orgA/payProfiles/ollie"
+    }
+}

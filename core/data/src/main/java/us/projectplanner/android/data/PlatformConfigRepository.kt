@@ -8,10 +8,11 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.serialization.json.JsonObject
 
 /**
- * One answer for `platformConfig/app`: [document] null when it is missing or could not be read. [answered] false while
- * only the phone's cache has spoken and it had no copy: the switches are then unknown, not off.
+ * One answer of `platformConfig/app` with where it came from: [config] is null when the document is missing or the read
+ * failed; [fromCache] is true while only the phone's cache has answered; [failed] is true when the read was refused or
+ * broke (then [config] is null).
  */
-data class PlatformConfigRead(val document: JsonObject?, val answered: Boolean)
+data class PlatformConfigSnapshot(val config: JsonObject?, val fromCache: Boolean, val failed: Boolean)
 
 /**
  * The `platformConfig/app` document (rulebook §18), live. Anyone may read it, signed out too, so the forced-update gate
@@ -27,16 +28,22 @@ class PlatformConfigRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * As [config], but saying whether the answer is known: a cache miss (no copy on the phone, the server not heard
-     * from yet) is `answered = false`; a cached copy, the server's answer or a refused read is `answered = true`.
+     * Like [config], but says whether the answer came from the server, the phone's cache or an error, and includes the
+     * server's confirmation of an unchanged cached answer (`MetadataChanges.INCLUDE`). For callers that must not take a
+     * cache-only "no document" as read (the Annual leave report's private-pay switch, as iOS reads it from the server).
      */
-    fun read(path: String): Flow<PlatformConfigRead> = callbackFlow {
+    fun configSnapshots(path: String): Flow<PlatformConfigSnapshot> = callbackFlow {
         val registration = db.document(path).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-            trySend(when {
-                error != null || snapshot == null -> PlatformConfigRead(null, answered = true)
-                snapshot.exists() -> PlatformConfigRead(FirestoreJson.document(snapshot.data), answered = true)
-                else -> PlatformConfigRead(null, answered = !snapshot.metadata.isFromCache)
-            })
+            trySend(
+                when {
+                    error != null || snapshot == null -> PlatformConfigSnapshot(null, fromCache = true, failed = true)
+                    else -> PlatformConfigSnapshot(
+                        if (snapshot.exists()) FirestoreJson.document(snapshot.data) else null,
+                        fromCache = snapshot.metadata.isFromCache,
+                        failed = false,
+                    )
+                },
+            )
         }
         awaitClose { registration.remove() }
     }

@@ -17,7 +17,7 @@ import us.projectplanner.android.data.BankHolidays
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
-import us.projectplanner.android.data.PlatformConfigRead
+import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -45,11 +45,12 @@ class SessionDataViewModel @Inject constructor(
         .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
 
     /**
-     * The same document, saying whether a missing copy is the server's answer or only a cache miss (Annual leave's
+     * The same document with where each answer came from ([PlatformConfigRepository.configSnapshots]): a cache-only
+     * "no document" is not the server's answer (Annual leave's
      * `privatePay`: unknown, never "off", until the server answers).
      */
-    val platformConfigRead: Flow<PlatformConfigRead> = flow { emit(engine.platformConfigAppPath()) }
-        .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(PlatformConfigRead(null, answered = true)) else config.read(path) }
+    val platformConfigSnapshots: Flow<PlatformConfigSnapshot> = flow { emit(engine.platformConfigAppPath()) }
+        .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path) }
 
     private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     private var opened: Pair<String, OrganizationData>? = null

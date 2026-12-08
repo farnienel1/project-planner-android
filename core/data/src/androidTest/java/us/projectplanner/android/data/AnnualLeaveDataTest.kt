@@ -112,7 +112,7 @@ class AnnualLeaveDataTest {
         listener: PlannedListener = Listener(docs),
         nager: NagerDateSource = FakeNagerDate(),
         /** `platformConfig/app` as the balance reads it; by default the server's copy with the leave switch on. */
-        config: Flow<PlatformConfigRead> = flowOf(PlatformConfigRead(FirestoreJson.document(leaveSwitch), answered = true)),
+        config: Flow<PlatformConfigSnapshot> = flowOf(PlatformConfigSnapshot(FirestoreJson.document(leaveSwitch), fromCache = false, failed = false)),
         waitMs: Long = 5_000,
     ): AnnualLeaveData {
         val raw = docs.getValue("users").first { it.id == uid }.data
@@ -321,7 +321,7 @@ class AnnualLeaveDataTest {
     @Test fun anOfflinePayRecordNeverHoldsThePage() = runTest(timeout = 120.seconds) {
         val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
         val data = data("ollie", docs, Listener(docs, cacheFirst = setOf(payPath), offline = true),
-            config = flowOf(PlatformConfigRead(privatePayOn, answered = true)), waitMs = 1_000)
+            config = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)), waitMs = 1_000)
         val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
         val first = states.firstNotNullOf(::ready)
         assertEquals(LeaveBalance.Loading, first.balance)
@@ -333,7 +333,7 @@ class AnnualLeaveDataTest {
     @Test fun aCachedPayRecordWaitsForTheServer() = runTest(timeout = 120.seconds) {
         val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
         val data = data("ollie", docs, Listener(docs, cacheFirst = setOf(payPath), serverDelayMs = 300),
-            config = flowOf(PlatformConfigRead(privatePayOn, answered = true)))
+            config = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)))
         val states = statesUntil(data) { ready(it)?.balance is LeaveBalance.Shown }
         assertTrue(states.none { ready(it)?.balance == LeaveBalance.PayRecordUnavailable })
         assertEquals(19.5, ((ready(states.last())!!.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
@@ -342,17 +342,17 @@ class AnnualLeaveDataTest {
     /** A cache miss on `platformConfig/app` is not "privatePay off": the balance waits until the server answers. */
     @Test fun aCacheMissOnTheSwitchesIsNotOff() = runTest(timeout = 120.seconds) {
         val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
-        val config = MutableStateFlow(PlatformConfigRead(null, answered = false))
+        val config = MutableStateFlow(PlatformConfigSnapshot(null, fromCache = true, failed = false))
         val data = data("ollie", docs, config = config)
         val first = data.state(0).first { it is AnnualLeaveState.Ready } as AnnualLeaveState.Ready
         assertEquals(LeaveBalance.Loading, first.balance)
-        config.value = PlatformConfigRead(privatePayOn, answered = true)
+        config.value = PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)
         assertTrue(data.state(0).first { ready(it)?.balance is LeaveBalance.Shown } is AnnualLeaveState.Ready)
     }
 
     /** No answer on the switches within the wait: still not "off" (which would show a figure), but said so. */
     @Test fun switchesThatNeverAnswerHideTheBalance() = runTest(timeout = 120.seconds) {
-        val data = data("ollie", christmas(), config = flowOf(PlatformConfigRead(null, answered = false)), waitMs = 1_000)
+        val data = data("ollie", christmas(), config = flowOf(PlatformConfigSnapshot(null, fromCache = true, failed = false)), waitMs = 1_000)
         val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
         assertTrue(states.none { ready(it)?.balance is LeaveBalance.Shown })
     }
