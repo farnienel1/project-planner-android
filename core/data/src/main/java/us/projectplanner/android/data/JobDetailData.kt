@@ -1,0 +1,161 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canCreateJob
+import us.projectplanner.android.rulebook.canScheduleOperatives
+import us.projectplanner.android.rulebook.canSeeVariations
+import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.jobManagerIds
+import us.projectplanner.android.rulebook.jobTileBadges
+import us.projectplanner.android.rulebook.jobTypeDisplayName
+import us.projectplanner.android.rulebook.jobWorkStatus
+import us.projectplanner.android.rulebook.text
+
+/** A Manage tile on a job's page, in the iPhone's order (`ProjectDetailView.DetailTile`). */
+enum class JobTile { Scheduling, Visibility, Tasks, Materials, HealthSafety, Deadlines, SiteAudit, Variations }
+
+/** A job's page. */
+sealed interface JobDetailState {
+    data object Loading : JobDetailState
+    data object RulesUnavailable : JobDetailState
+
+    /** The job is not among the jobs this person's reads returned (iOS "Project unavailable"). */
+    data object NotFound : JobDetailState
+
+    data class Ready(
+        /** The job as `parseJobDocument` read it. */
+        val job: JsonObject,
+        /** `projects` or `smallWorks`. */
+        val collection: String,
+        /** `jobWorkStatus`. */
+        val status: String,
+        /** `jobTypeDisplayName`; null on small works (the iPhone shows no type pill there). */
+        val typeLabel: String?,
+        /** The tiles this person gets, in order. */
+        val tiles: List<JobTile>,
+        /** `jobTileBadges`: `tentativeBookings`, `openTasks`, `activeUsers`. */
+        val badges: Map<String, Int>,
+        /** The names of every manager `jobManagerIds` gives, from the managers list. */
+        val managerNames: List<String>,
+        val operativeMode: Boolean,
+        val fromCache: Boolean,
+        val failedSources: Int,
+    ) : JobDetailState
+}
+
+/**
+ * A project or small work's page (iOS `ProjectDetailView`), read only. Status, type, the tiles each person gets and
+ * their badges are the rulebook's (`jobWorkStatus`, `jobTypeDisplayName`, `canScheduleOperatives`, `canCreateJob`,
+ * `canSeeVariations`, `effectivePermissions`, `jobTileBadges`).
+ *
+ * Left out (Swift-only on iOS, proposals): the progress bar, "% Complete" and days left (P19), and the Active users
+ * tile, which iOS gates in Swift (admin flags, or a manager on the job by email).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class JobDetailData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    private val tasks: TasksData,
+    private val session: Session,
+    private val jobId: String,
+    private val collection: String,
+    scope: CoroutineScope,
+    nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    val state: Flow<JobDetailState> = combine(
+        listOf(org.viewer, org.jobs, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, org.subcontractorBookings, tasks.board, midnight),
+    ) { it.toList() }
+        .mapLatest { build(it) }
+        .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    private suspend fun build(values: List<Any?>): JobDetailState {
+        val viewer = values[0] as ViewerState
+        val lists = values.subList(1, 8).map { it as Live? }
+        val board = values[8] as TaskBoardState
+        val now = DailyOverviewInput.iso(values[9] as Long)
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || board is TaskBoardState.RulesUnavailable) {
+            return JobDetailState.RulesUnavailable
+        }
+        if (viewer !is ViewerState.Ready || lists.any { it == null } || board !is TaskBoardState.Ready) return JobDetailState.Loading
+        val rows = lists.map { it as Live.Rows }
+        val (jobs, users, operatives, managers, bookings) = rows
+        val managerBookings = rows[5]
+        val subcontractorBookings = rows[6]
+        val no = JobDetailState.RulesUnavailable
+        val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == collection } ?: return JobDetailState.NotFound
+        val who = viewer.viewer.viewer
+        val role = who["role"] as? JsonObject ?: return no
+        val operative = operativeMode(who)
+
+        val status = engine.jobWorkStatus(job, now, session.timeZone) ?: return no
+        val type = if (collection == "smallWorks") null else engine.jobTypeDisplayName(job, collection) ?: return no
+
+        val tiles = if (operative) {
+            val permissions = engine.effectivePermissions(session.userDocument) ?: return no
+            listOfNotNull(
+                JobTile.Tasks,
+                JobTile.Materials.takeIf { permissions.flag("materials") == true },
+                JobTile.HealthSafety,
+                JobTile.Deadlines,
+                JobTile.SiteAudit.takeIf { permissions.flag("siteAudit") == true },
+            )
+        } else {
+            listOfNotNull(
+                JobTile.Scheduling.takeIf { engine.canScheduleOperatives(session.userDocument) ?: return no },
+                JobTile.Visibility.takeIf { engine.canCreateJob(who, collection) ?: return no },
+                JobTile.Tasks,
+                JobTile.Materials,
+                JobTile.HealthSafety,
+                JobTile.Deadlines,
+                JobTile.SiteAudit,
+                JobTile.Variations.takeIf { engine.canSeeVariations(role) ?: return no },
+            )
+        }
+
+        fun idEmail(row: JsonObject) = JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
+        val badges = engine.jobTileBadges(JsonObject(mapOf(
+            "jobId" to JsonPrimitive(jobId),
+            "bookings" to JsonArray(bookings.items),
+            "managerSiteBookings" to JsonArray(managerBookings.items),
+            "subcontractorBookings" to JsonArray(subcontractorBookings.items),
+            // RULEBOOK §34: the Tasks badge counts the tasks this viewer may see (`visibleTasksForViewer`).
+            "tasks" to JsonArray(board.visible),
+            "people" to JsonArray(users.items + operatives.items.map(::idEmail) + managers.items.map(::idEmail)),
+        ))) ?: return no
+
+        val managersById = managers.items.associateBy { it.text("id")?.lowercase() }
+        val managerNames = (engine.jobManagerIds(job) ?: return no)
+            .mapNotNull { id -> managersById[id.lowercase()]?.text("name")?.takeIf { it.isNotBlank() } }
+            .ifEmpty { listOfNotNull(job.text("managerName")?.takeIf { it.isNotBlank() }) }
+
+        return JobDetailState.Ready(
+            job = job,
+            collection = collection,
+            status = status,
+            typeLabel = type,
+            tiles = tiles,
+            badges = badges,
+            managerNames = managerNames,
+            operativeMode = operative,
+            fromCache = rows.any { it.fromCache } || board.fromCache,
+            failedSources = rows.sumOf { it.failedSources } + board.failedSources,
+        )
+    }
+}
