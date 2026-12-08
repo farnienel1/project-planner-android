@@ -6,8 +6,8 @@
 | 2 | Rule-engine spike: JavaScriptSandbox runs the real pack | Passed 8 Dec 2026: 482/482 parity, 67/67 contract, 421/421 time-zone probes (`docs/reports/PHASE2_ENGINE_SPIKE_REPORT.md`) |
 | 3 | Architecture proposal | Approved 8 Dec 2026 (`docs/ANDROID_ARCHITECTURE.md`) |
 | 4a | Project skeleton: Gradle, `app` + `core/rulebook`, `RulebookEngine`, parity tests, sync script at rulebook 1.117.1, CI, docs | Merged 8 Dec 2026 (PR #1) |
-| 4b | Firebase connection, sign-in, password reset, organisation choice, gates (forced update, deactivated, deleted, lapsed, no organisation), Home shows the organisation, Settings Sign Out | This PR |
-| 4c | Daily Overview matching web and iPhone | Next |
+| 4b | Firebase connection, sign-in, password reset, organisation choice, gates (forced update, deactivated, deleted, lapsed, no organisation), Home shows the organisation, Settings Sign Out | Merged 8 Dec 2026 (PR #2) |
+| 4c | Customer terms gate (PR #3), organisation data (PR #4), the tab bar (4c-3); Daily Overview waits for P16 | 4c-1, 4c-2a merged 8 Dec 2026; 4c-3 this PR |
 | 5+ | Feature slices, one PR each, owner OK before the next | Not started |
 
 ## Built and tested in 4a
@@ -32,4 +32,6 @@
 | P12 | Sign-in form checks (`loginMessages`: "Please enter your email address." …) as a rulebook export, so web, iOS and Android share one | New in 4b; Android copies iOS `AuthFormValidation` word for word until then |
 | P14 | Daily Overview text and counts that are Swift- or web-only today: row subtitle ("Full standard day…" / "Custom HH:MM–HH:MM"), hours format, head counts and person keys, placeholder-name test, sort orders, "Unknown person". Also who may book labour from Daily Overview (iOS `canScheduleOperatives` vs web `hasAdminAccess \|\| permissions.manager` disagree) | New in 4c; brief in the 4c-2 plan. Android's Daily Overview shows only what the rulebook answers until then |
 | P15 | The read-plan viewer (`JobAccessViewer`: role, toggles, ids, email). Web (`lib/access/bookingAccess.ts jobAccessViewer`, ids = own + former) and iOS (`UserStore.staffAccountRole`, ids = `personIdSet`) each build it in their own code and differ. Android uses the rulebook's `taskViewerRole`, `effectivePermissions` and `personIdSet`. Proposal: one `jobAccessViewer(userDoc, roster)` export | New in 4c-2a |
+| P16 | Move web's Daily Overview builder (`lib/daily-overview/buildDailyOverview.ts`) into the rulebook as one export, plain JSON in and out. Supersedes the Daily Overview half of P14. Owner chose this on 8 Dec 2026 ("rulebook first") | Brief in `docs/reports/WEB_BRIEFS_P16_P17.md`; for a web session |
+| P17 | Which tabs and pages a person gets: web `lib/permissions.ts` and iOS `UserStore.swift` decide it in app code and disagree (Operatives, Wholesalers, Sub Contractors). Android shows only the tabs everyone gets until the rulebook answers | Brief in `docs/reports/WEB_BRIEFS_P16_P17.md`; for a web session |
 | iOS finding | `ManagerScheduleStore` deletes "duplicate" manager bookings when a day reloads (`semanticKey`), a write no other app makes. Owner to decide; Android does not copy it | New in 4c; for an iOS session |

@@ -8,3 +8,4 @@
 | 4 | The data-parity fixture is mirrored and its sha checked, but not run | Android's merge code isn't proven yet | It needs Android's own data layer (Phase 5), as on iOS. |
 | 5 | Engine speed and memory measured only on an emulator on an Apple M4 | A budget phone will be slower | Measure on a real phone before the first tester build. |
 | 6 | Placeholder launcher icon | Looks unfinished | The owner supplies the real icon. |
+| 7 | A tab's view model (`hiltViewModel()` inside `MainTabs`) belongs to the Activity, so it outlives sign-out | None today: Settings holds only the rules label | Before the first tab that holds organisation data, scope tab view models to the signed-in session (a store cleared on sign-out), and test it signed in. Found in the 4c-3 review. |

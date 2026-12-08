@@ -7,10 +7,10 @@ Read this first in every new chat. Update it before a chat gets long.
 ## Where things stand
 
 - **Phase 4a (project skeleton)** merged (PR #1). Rulebook mirror: **1.117.1**.
-- **Phase 4b (Firebase, sign-in, organisation, gates)**: PR #2, branch `firebase-signin`. Sign-in in the iOS design, password reset, the organisation choice, and the gates (forced update, deactivated, deleted, lapsed, no organisation). Settings has Sign Out.
-- **Phase 4c-1 (customer terms gate)**: PR #3, branch `legal-and-home` (on top of #2). `legalPackNeedsAcceptance`, the iOS PolicyAcceptanceView, the pack taken from web by `scripts/sync-legal-pack-from-web.mjs`.
-- **Phase 4c-2a (organisation data, no screen)**: branch `org-data` (on top of #3). `OrganizationData` reads people, bookings, jobs and leave live, every query from `jobQueryPlan` / `bookingQueryPlan` / `leaveQueryPlan`, every document through a rulebook reader. `OrganizationDataTest` checks an admin's and an operative's reads.
-- **Next:** 4c-2b Daily Overview (read only), side by side with the iPhone; then 4c-3 the Home tabs. Then stop for the owner.
+- **Phase 4b (Firebase, sign-in, organisation, gates)** merged (PR #2). **4c-1 (customer terms gate)** merged (PR #3). **4c-2a (organisation data, no screen)** merged (PR #4): `OrganizationData` reads people, bookings, jobs and leave live, every query from the rulebook's read plans, every document through a rulebook reader.
+- **Phase 4c-3 (tab bar)**: branch `home-tabs`. The iPhone tab bar with only the tabs every person gets (Home, Projects, Small Works; Annual Leave and Settings under More). Projects, Small Works and Annual Leave say "arrives in a later update".
+- **Waiting on web:** P16 (Daily Overview builder into the rulebook; the owner chose "rulebook first") and P17 (which tabs a person gets). Briefs: `docs/reports/WEB_BRIEFS_P16_P17.md`. After each merges on web: a "Sync rulebook" PR here, then 4c-2b Daily Overview and the role tabs.
+- **Then stop** for the owner at the end of phase 4c.
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## Things to know
