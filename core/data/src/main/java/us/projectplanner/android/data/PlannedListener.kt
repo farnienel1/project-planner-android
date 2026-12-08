@@ -45,6 +45,9 @@ interface PlannedListener {
 
     /** Live top-level `users` of the organisation. */
     fun listenUsers(organizationId: String): Flow<PlannedRows>
+
+    /** The live `organizations/{organizationId}` document itself (none listed when it is missing or refused). */
+    fun listenOrganization(organizationId: String): Flow<PlannedRows>
 }
 
 /** [PlannedListener] on Firestore. */
@@ -62,6 +65,9 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
      */
     override fun listenUsers(organizationId: String): Flow<PlannedRows> =
         run(listOf(Source.Q(db.collection("users").whereEqualTo("organizationId", organizationId), null)))
+
+    override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
+        run(listOf(Source.Doc(db.collection("organizations").document(organizationId), retry = true)))
 
     private fun run(sources: List<Source>): Flow<PlannedRows> = callbackFlow {
         if (sources.isEmpty()) {
@@ -110,22 +116,37 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
             }
         }
 
-        worker.execute { if (!closed) sources.forEachIndexed { index, source ->
-            when (source) {
-                is Source.Q -> attach(index, source.query, source.withoutDateBound, attempt = 0)
-                is Source.Doc -> registrations[index] = source.ref.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
-                    if (error != null) {
-                        // Answered (refused or gone): simply not listed.
+        fun attachDocument(index: Int, source: Source.Doc, attempt: Int) {
+            registrations[index]?.remove()
+            registrations[index] = source.ref.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    latest[index] = latest[index] ?: emptyList()
+                    if (source.retry) {
+                        // The organisation document: offline or refused for now; keep what we had and try again.
+                        cached[index] = true
+                        failed[index] = true
+                        emit()
+                        worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    } else {
+                        // A job document: answered (refused or gone), simply not listed.
                         latest[index] = emptyList()
                         cached[index] = false
                         emit()
-                        return@addSnapshotListener
                     }
-                    if (snapshot == null) return@addSnapshotListener
-                    latest[index] = if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList()
-                    cached[index] = snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()
-                    emit()
+                    return@addSnapshotListener
                 }
+                if (snapshot == null) return@addSnapshotListener
+                failed[index] = false
+                latest[index] = if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList()
+                cached[index] = snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()
+                emit()
+            }
+        }
+
+        worker.execute { if (!closed) sources.forEachIndexed { index, source ->
+            when (source) {
+                is Source.Q -> attach(index, source.query, source.withoutDateBound, attempt = 0)
+                is Source.Doc -> attachDocument(index, source, attempt = 0)
             }
         } }
         awaitClose {
@@ -139,7 +160,7 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
 
     private sealed interface Source {
         data class Q(val query: Query, val withoutDateBound: Query?) : Source
-        data class Doc(val ref: com.google.firebase.firestore.DocumentReference) : Source
+        data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false) : Source
     }
 
     private fun sourcesFor(collection: (String) -> CollectionReference, queries: List<PlannedQuery>, dateFromMs: Long?): List<Source> {

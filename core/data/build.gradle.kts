@@ -18,6 +18,9 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    // The mirrored contract (Daily Overview golden days) is read in place, never copied: one mirror, one sync.
+    sourceSets.getByName("androidTest").assets.directories.add("../rulebook/src/androidTest/assets")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
