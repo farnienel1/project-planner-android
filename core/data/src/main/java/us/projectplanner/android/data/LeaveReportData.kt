@@ -31,7 +31,6 @@ import us.projectplanner.android.rulebook.leaveReportRows
 import us.projectplanner.android.rulebook.leaveReportYears
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
-import us.projectplanner.android.rulebook.personDedupeKeys
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -66,9 +65,8 @@ sealed interface LeaveReportState {
  * - The leave year's months: `annualLeaveReportYearMonths` (the balance's year) over the person's users row, the
  *   organisation's `parseAnnualLeaveDefaults`, and the employment input `annualLeaveEmploymentInput` from the pay
  *   profile (`payProfilePath`) while `securitySwitchOn(…, "privatePay")`, as iOS `AnnualLeaveEmploymentModel`.
- * - The years: `leaveReportYears` from the person's join day to today, in the organisation's zone. The join day is
- *   worked out here as iOS `joinDate` does (no rulebook function yet; web uses another rule: see [build], known issue #26,
- *   proposal P29 `leaveReportFirstDayKey`).
+ * - The years: `leaveReportYears` with no first day, so the current leave year only, until the rulebook has
+ *   proposal P29 `leaveReportFirstDayKey` (known issue #26). Kotlin never picks the join day itself.
  * - The rows: `leaveReportRows` under every id the person goes by (`personIdSet` and `bookingIdsForAccount`).
  *
  * Only an account whose leave history `canViewAnnualLeaveAdjustments` lets the viewer see is reported (the subject
@@ -233,19 +231,10 @@ class LeaveReportData(
         val months = engine.annualLeaveReportYearMonths(JsonObject(monthsInput)) ?: return unavailable
         val startMonth = months["startMonth"] ?: return unavailable
 
-        // NOT A RULEBOOK ANSWER YET (known issue #26, proposal P29 `leaveReportFirstDayKey`). The manifest has no function
-        // for the report's first day, so this follows iOS `joinDate`: the person's catalogue row's start date (the row
-        // `personDedupeKey` matches), else the account's creation, as the organisation's day. For an account with no email iOS
-        // also falls back to the catalogue row whose `linkedUserId` is the account (`OperativeStore.operativeRow(for:)`);
-        // Android doesn't. Web uses a different rule: the earliest of
-        // `employmentStartDate` and the person's earliest leave. Replace this with the web rule once it is synced.
-        val people = listOf(user) + operatives.items
-        val keys = engine.personDedupeKeys(people.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }) ?: return unavailable
-        val own = keys.first().takeIf(String::isNotEmpty)?.let { key -> operatives.items.withIndex().firstOrNull { keys[it.index + 1] == key }?.value }
-        val joinMs = (own?.get("startDateMs") as? JsonPrimitive)?.content?.toDoubleOrNull()
-            ?: (user["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()
-        val firstDay = joinMs?.let { engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(it.toLong()), zone) ?: return unavailable }
-
+        // The rulebook has no function for the report's first day yet (known issue #26, proposal P29
+        // `leaveReportFirstDayKey`; iOS `joinDate` and web use different rules). Android passes none, so
+        // `leaveReportYears` gives the current leave year only. Earlier years come once P29 is synced.
+        val firstDay: String? = null
         val years = engine.leaveReportYears(firstDay, today, startMonth) ?: return unavailable
         val selected = years.firstOrNull { it.text("startDayKey") == selectedYearStart } ?: years.firstOrNull()
 

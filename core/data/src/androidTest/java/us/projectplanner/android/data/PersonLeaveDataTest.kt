@@ -191,25 +191,29 @@ class PersonLeaveDataTest {
     @Test fun theReportCountsApprovedLeaveInTheLeaveYear() = runTest(timeout = 120.seconds) {
         val s = ready(report("mia", "ollie"))
         // Self-employed by default: the organisation's calendar year, from the year Ollie joined.
-        assertEquals(listOf("2026-01-01", "2025-01-01"), s.years.map { it.text("startDayKey") })
+        assertEquals(listOf("2026-01-01"), s.years.map { it.text("startDayKey") })
         assertEquals("2026-01-01", s.selected?.text("startDayKey"))
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertEquals(listOf("h-approved"), rows.map { it.text("id") })
         assertEquals("3", s.report?.get("totalDays")?.let { (it as JsonPrimitive).content.removeSuffix(".0") })
     }
 
-    @Test fun anEarlierYearCanBeChosen() = runTest(timeout = 120.seconds) {
+    /**
+     * No rulebook first day yet (proposal P29), so only the current leave year is offered: asking for an earlier
+     * one falls back to it.
+     */
+    @Test fun onlyTheCurrentYearUntilTheRulebookGivesAFirstDay() = runTest(timeout = 120.seconds) {
         val s = ready(report("mia", "ollie", year = "2025-01-01"))
-        assertEquals("2025-01-01", s.selected?.text("startDayKey"))
+        assertEquals("2026-01-01", s.selected?.text("startDayKey"))
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
-        assertEquals(listOf("h-last-year"), rows.map { it.text("id") })
+        assertTrue(rows.none { it.text("id") == "h-last-year" })
     }
 
     /** `annualLeaveReportYearMonths`: a PAYE person with an allowance counts their own leave year. */
     @Test fun aPayePersonsOwnLeaveYear() = runTest(timeout = 120.seconds) {
         val docs = stored(ollie("employmentType" to "paye", "annualLeaveYearStartMonth" to 4, "annualLeaveYearEndMonth" to 3))
         val s = ready(report("mia", "ollie", docs))
-        assertEquals(listOf("2026-04-01", "2025-04-01", "2024-04-01"), s.years.map { it.text("startDayKey") })
+        assertEquals(listOf("2026-04-01"), s.years.map { it.text("startDayKey") })
     }
 
     /** With private pay on, the employment type comes from the pay profile (iOS `AnnualLeaveEmploymentModel`). */
