@@ -72,10 +72,10 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A45 | Clients (list, detail, new, edit), Job types | ⬜ | 6 | |
 | A46 | Subcontractors (list, firm, editors, documents) | ⬜ | 6 | |
 | A47 | Insurance & accreditations (zip, share links) | ⬜ | 6 | |
-| A48 | Materials (week strip, cards, add / edit with catalogue search, history) | ⬜ | 4 | |
+| A48 | Materials (week strip, cards, add / edit with catalogue search, history) | 🟡 read only: week strip, line cards, history (`parseMaterialLineDocument`, `organizationWeekDayKeys`, `materialSizeText`, `calendarDaysBetween`, `canViewMaterialOrderHistory`, `parseMaterialSendRecordDocument`, `materialSendLineText`). No add / edit / send, no nearest-day or "Required" line (known issue #24) | 4 | |
 | A49 | Send list (quote / order email, one-off emails, resend review, confirmation), WhatsApp | ⬜ | 4 | |
-| A50 | Material catalogue (browse, editor, detail, CSV import / export) | ⬜ | 4 | |
-| A51 | Wholesalers (list, detail, history, editor) | ⬜ | 4 | P17 |
+| A50 | Material catalogue (browse, editor, detail, CSV import / export) | 🟡 read only: browse by category, search, detail (`parseMaterialCatalogueDocument`, `catalogueRecordFromItem`, `rankMaterialRecords`, `MATERIAL_ORDER_UNIT_DETAILS`). No editor, no CSV, no counts (known issue #24) | 4 | |
+| A51 | Wholesalers (list, detail, history, editor) | 🟡 read only: list and detail with contacts, mail and copy (`parseWholesalerDocument`). No editor, search, city, UK address, order stats or send history (known issue #24) | 4 | P17 |
 | A52 | Variations (list, detail, editor, tracker, Excel export) | ⬜ | 7 | |
 | A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | ⬜ | 7 | P10 |
 | A54 | Health & Safety (hub, library, tracking, RAMS, other, toolbox signing, issue, scheduled, sign-off tracking, uploads) | ⬜ | 7 | |
@@ -83,7 +83,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A56 | Edit user (details, role setup, leave, permissions, account actions), Change user type | ⬜ | 6 | |
 | A57 | Add user wizard (4 steps, ghosts) | ⬜ | 6 | |
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
-| A59 | Qualifications (editor, organisation library, picker, My qualifications) | ⬜ | 6 | |
+| A59 | Qualifications (editor, organisation library, picker, My qualifications) | 🟡 read only: organisation library with chips and search, My qualifications (`qualificationSearchRecordFromItem`, `qualificationLibraryFilterChips`, `rankQualificationRecords`, `operativeRowsForPerson`, `personQualifications`). No editor or picker; no document reader (known issue #24) | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
 | A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
 | A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |

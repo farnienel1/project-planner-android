@@ -74,6 +74,14 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */
+    const val JOB_MATERIALS = "jobMaterials"
+    /** A job's Quote & order history: args `id` and `kind`, as [JOB_MATERIALS]. */
+    const val JOB_MATERIAL_HISTORY = "jobMaterialHistory"
+    /** One material catalogue item: arg `id` (catalogue document id). */
+    const val MATERIAL_CATALOGUE_ITEM = "materialCatalogueItem"
+    /** One wholesaler: arg `id` (wholesalers document id). */
+    const val WHOLESALER = "wholesaler"
     /** Settings pages (iOS `SettingsView` rows). */
     const val MY_PROFILE = "myProfile"
     const val APPEARANCE = "appearance"
