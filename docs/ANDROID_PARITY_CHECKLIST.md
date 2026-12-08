@@ -38,16 +38,16 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
 | A12 | Home profile sheet, admin metrics customise sheet, add quick action | ⬜ | 2 | |
 | A13 | Getting started card, insurance reminder card | ⬜ | 6 | |
-| A14 | Notifications inbox, bell dot, badge | ⬜ | 1 | |
+| A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot | 1 | |
 | A15 | Push registration and tap routing (deep links) | ⬜ | 1 | |
 | A16 | Offline banner, sync queue sheet, Not synced page | ⬜ | 1 | |
-| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 Sign out and footers only | 2 | |
-| A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | ⬜ | 3 | |
-| A19 | My notifications toggles, notifications check, sounds & haptics | ⬜ | 3 | |
-| A20 | Appearance (light / dark / system) | ⬜ | 2 | |
+| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Sign out. Switch organisation, password, delete account, Data health open "coming later" | 2 | |
+| A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 read only: photo, contact, organisation, pay and employment when private pay allows (`employmentTypeOnDay`), qualifications, masked VAT/UTR (`canViewSensitiveProfile`). No edits, no figures card | 3 | |
+| A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 read only: the rulebook's toggles for the role, shown switched off so they can't be changed. No saving, no check card, no sounds | 3 | |
+| A20 | Appearance (light / dark / system) | 🟡 Light only: Dark and System shown greyed, "coming later" (known issue #21) | 2 | |
 | A21 | Sign-in & password (change password) | ⬜ | 3 | |
 | A22 | Delete my account | ⬜ | 3 | (Play requires it) |
-| A23 | Help (topics, FAQ), Privacy & terms | ⬜ | 2 | |
+| A23 | Help (topics, FAQ), Privacy & terms | 🟡 Help topics, steps, tips, FAQ with search; Privacy & terms | 2 | |
 | A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
 | A25 | Data health panel | ⬜ | 6 | |
 | A26 | Daily Overview (+ Historic, edit sheets, Book labour entry) | 🟡 read only | 3 | P14, P16, P18 |
@@ -72,10 +72,10 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A45 | Clients (list, detail, new, edit), Job types | ⬜ | 6 | |
 | A46 | Subcontractors (list, firm, editors, documents) | ⬜ | 6 | |
 | A47 | Insurance & accreditations (zip, share links) | ⬜ | 6 | |
-| A48 | Materials (week strip, cards, add / edit with catalogue search, history) | 🟡 read only: week strip, line cards, history (`parseMaterialLineDocument`, `organizationWeekDayKeys`, `materialSizeText`, `calendarDaysBetween`, `canViewMaterialOrderHistory`, `parseMaterialSendRecordDocument`, `materialSendLineText`). No add / edit / send, no nearest-day or "Required" line (known issue #20) | 4 | |
+| A48 | Materials (week strip, cards, add / edit with catalogue search, history) | 🟡 read only: week strip, line cards, history (`parseMaterialLineDocument`, `organizationWeekDayKeys`, `materialSizeText`, `calendarDaysBetween`, `canViewMaterialOrderHistory`, `parseMaterialSendRecordDocument`, `materialSendLineText`). No add / edit / send, no nearest-day or "Required" line (known issue #24) | 4 | |
 | A49 | Send list (quote / order email, one-off emails, resend review, confirmation), WhatsApp | ⬜ | 4 | |
-| A50 | Material catalogue (browse, editor, detail, CSV import / export) | 🟡 read only: browse by category, search, detail (`parseMaterialCatalogueDocument`, `catalogueRecordFromItem`, `rankMaterialRecords`, `MATERIAL_ORDER_UNIT_DETAILS`). No editor, no CSV, no counts (known issue #20) | 4 | |
-| A51 | Wholesalers (list, detail, history, editor) | 🟡 read only: list and detail with contacts, mail and copy (`parseWholesalerDocument`). No editor, search, city, UK address, order stats or send history (known issue #20) | 4 | P17 |
+| A50 | Material catalogue (browse, editor, detail, CSV import / export) | 🟡 read only: browse by category, search, detail (`parseMaterialCatalogueDocument`, `catalogueRecordFromItem`, `rankMaterialRecords`, `MATERIAL_ORDER_UNIT_DETAILS`). No editor, no CSV, no counts (known issue #24) | 4 | |
+| A51 | Wholesalers (list, detail, history, editor) | 🟡 read only: list and detail with contacts, mail and copy (`parseWholesalerDocument`). No editor, search, city, UK address, order stats or send history (known issue #24) | 4 | P17 |
 | A52 | Variations (list, detail, editor, tracker, Excel export) | ⬜ | 7 | |
 | A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | ⬜ | 7 | P10 |
 | A54 | Health & Safety (hub, library, tracking, RAMS, other, toolbox signing, issue, scheduled, sign-off tracking, uploads) | ⬜ | 7 | |
@@ -83,7 +83,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A56 | Edit user (details, role setup, leave, permissions, account actions), Change user type | ⬜ | 6 | |
 | A57 | Add user wizard (4 steps, ghosts) | ⬜ | 6 | |
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
-| A59 | Qualifications (editor, organisation library, picker, My qualifications) | 🟡 read only: organisation library with chips and search, My qualifications (`qualificationSearchRecordFromItem`, `qualificationLibraryFilterChips`, `rankQualificationRecords`, `operativeRowsForPerson`, `personQualifications`). No editor or picker; no document reader (known issue #20) | 6 | |
+| A59 | Qualifications (editor, organisation library, picker, My qualifications) | 🟡 read only: organisation library with chips and search, My qualifications (`qualificationSearchRecordFromItem`, `qualificationLibraryFilterChips`, `rankQualificationRecords`, `operativeRowsForPerson`, `personQualifications`). No editor or picker; no document reader (known issue #24) | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
 | A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
 | A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
@@ -94,13 +94,13 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A67 | Review timesheet, manager sign-off, revisions | ⬜ | 5 | |
 | A68 | Overtime hub, users, person, ranges, lines with approve / decline buttons, cog sheet, overtime report PDF | ⬜ | 5 | |
 | A69 | PAYE claims (price work, expenses, evidence, claim form, claim report PDF) | ⬜ | 5 | |
-| A70 | Organisation settings hub | ⬜ | 6 | P23 |
-| A71 | Company details, Currency | ⬜ | 6 | |
-| A72 | Working hours & overtime | ⬜ | 6 | P23 |
-| A73 | Annual leave defaults, Schedule options (My Schedule general options) | ⬜ | 6 | |
-| A74 | Warnings settings (detection period, excluded users, weekend cover) | ⬜ | 6 | P23 |
-| A75 | Material cut-off settings | ⬜ | 6 | P23 |
-| A76 | Payment runs & timesheets settings (pay periods, pay day, reminders, PAYE payday) | ⬜ | 6 | |
+| A70 | Organisation settings hub | 🟡 read only: hub. No role counts (P23) | 6 | P23 |
+| A71 | Company details, Currency | 🟡 read only: company details (`parseCompanyDetails`), currency (`resolveOrganizationCurrency`) | 6 | |
+| A72 | Working hours & overtime | 🟡 read only: working hours (`payrollTimePolicyTimeline`, `weekdayPaidHours`, weekend previews) | 6 | P23 |
+| A73 | Annual leave defaults, Schedule options (My Schedule general options) | 🟡 read only: leave defaults, schedule options (`enabledScheduleLocations`) | 6 | |
+| A74 | Warnings settings (detection period, excluded users, weekend cover) | 🟡 read only: lookahead mode and days (`parseWarningDetection`). Only the top-level settings are read (known issue #20) | 6 | P23 |
+| A75 | Material cut-off settings | 🟡 read only: cut-off clock (`resolveMaterialCutOffClock`) | 6 | P23 |
+| A76 | Payment runs & timesheets settings (pay periods, pay day, reminders, PAYE payday) | 🟡 read only: payment runs (`parseInvoicing`, `activePaymentRunSummary`), PAYE period | 6 | |
 | A77 | Local reminders: material cut-off, qualification expiry, deadlines, timesheet submission | ⬜ | 4 | |
 | A78 | Client error reporting, sounds and haptics, welcome chord | ⬜ | 1 | P8 |
 | A79 | Data loading parity: every live listener, read plans, retry, stale-cache watchdog, foreground reload, last-seen heartbeat | 🟡 org data, bookings, jobs, leave, roster | 1 | |
