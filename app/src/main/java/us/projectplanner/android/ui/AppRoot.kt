@@ -27,6 +27,8 @@ import us.projectplanner.android.ui.home.HomeScreen
 import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
+import us.projectplanner.android.ui.session.ClearSessionViewModels
+import us.projectplanner.android.ui.session.SessionViewModelScope
 import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.SettingsScreen
 import us.projectplanner.android.ui.startup.EngineFailedScreen
@@ -73,6 +75,8 @@ private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel
 @Composable
 private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel()) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
+    val open = (ui as? SessionUi.SignedIn)?.gate is SessionGate.Open
+    if (!open && ui != SessionUi.Checking) ClearSessionViewModels()
     when (val s = ui) {
         SessionUi.Checking -> OpeningScreen()
         SessionUi.SignedOut -> SignedOutFlow()
@@ -113,11 +117,14 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
 
 @Composable
 private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
-    MainTabs { tab ->
-        when (tab) {
-            MainTab.Home -> HomeScreen(session)
-            MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
-            MainTab.Projects, MainTab.SmallWorks, MainTab.AnnualLeave -> ComingLaterScreen(tab)
+    // Tab view models belong to this person in this organisation and are cleared when the session ends.
+    SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
+        MainTabs { tab ->
+            when (tab) {
+                MainTab.Home -> HomeScreen(session)
+                MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
+                MainTab.Projects, MainTab.SmallWorks, MainTab.AnnualLeave -> ComingLaterScreen(tab)
+            }
         }
     }
 }
