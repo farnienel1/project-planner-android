@@ -29,6 +29,12 @@ import us.projectplanner.android.rulebook.leaveYearBounds
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.rosterPeopleRows
 
+/**
+ * One Team person off on a day (iOS `TeamLeaveEntry`): `leaveDayKind` over that person's records gave [kind]
+ * (`approvedFull`, `pendingHalf`…); [timeSlot] is the deciding record's own (`recordId`).
+ */
+data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: String?)
+
 /** One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days). */
 data class LeaveRecordRow(val record: JsonObject, val days: Double)
 
@@ -59,6 +65,11 @@ sealed interface AnnualLeaveState {
         val waiting: List<JsonObject>,
         /** `annualLeaveTeamEmptyMessage`. */
         val teamEmptyMessage: String,
+        /** The Team calendar's month (`YYYY-MM`) and, for each of its days, who on the Team list is off. */
+        val teamMonthKey: String,
+        val teamDays: Map<String, List<TeamDayEntry>>,
+        /** Team people with approved leave today, half days included (iOS `teamAwayTodayCount`). */
+        val awayToday: Int,
         /** The roster the screen names people from. */
         val users: List<JsonObject>,
         val fromCache: Boolean,
@@ -94,16 +105,16 @@ class AnnualLeaveData(
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     /** The screen, with the month [monthOffset] months from the organisation's today answered by `leaveDayKind`. */
-    fun state(monthOffset: Int): Flow<AnnualLeaveState> {
+    fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.leave, bankHolidayDayKeys, midnight,
         )
         return combine(sources) { it.toList() }
-            .mapLatest { values -> build(monthOffset, values) }
+            .mapLatest { values -> build(monthOffset, teamMonthOffset, values) }
             .distinctUntilChanged()
     }
 
-    private suspend fun build(monthOffset: Int, values: List<Any?>): AnnualLeaveState {
+    private suspend fun build(monthOffset: Int, teamMonthOffset: Int, values: List<Any?>): AnnualLeaveState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 5).map { it as Live? }
         @Suppress("UNCHECKED_CAST")
@@ -180,6 +191,32 @@ class AnnualLeaveData(
         ) ?: return unavailable
         val empty = engine.annualLeaveTeamEmptyMessage(teamViewer) ?: return unavailable
 
+        // The Team calendar, as iOS `teamLeave(on:)` / `teamAway(on:)`: each listed person's records under every id they
+        // go by (`leaveRecordsForAccount`), then `leaveDayKind` for each day. Only people with records are asked.
+        val teamMonth = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(teamMonthOffset.toLong()) }.getOrNull() ?: return unavailable
+        val teamDayKeys = (1..teamMonth.lengthOfMonth()).map { teamMonth.atDay(it).toString() }
+        val teamRecords = mutableListOf<Pair<JsonObject, List<JsonObject>>>()
+        if (teamVisible) for (person in teamPeople) {
+            val personAccount = JsonObject(mapOf(
+                "id" to (person["id"] ?: JsonNull),
+                "email" to (person["email"] ?: JsonNull),
+                "formerIds" to (person["formerUserIds"] ?: JsonArray(emptyList())),
+                "aliasIds" to JsonArray(emptyList()),
+            ))
+            val records = engine.leaveRecordsForAccount(leave.items, personAccount, operativeRows) ?: return unavailable
+            if (records.isNotEmpty()) teamRecords += person to records
+        }
+        suspend fun offOn(dayKey: String): List<TeamDayEntry>? = teamRecords.mapNotNull { (person, records) ->
+            val answer = engine.leaveDayKind(records, dayKey, zone, nonWorking) ?: return null
+            val kind = answer.text("kind") ?: return null
+            if (kind == "none") return@mapNotNull null
+            val slot = records.firstOrNull { it.text("id") == answer.text("recordId") }?.text("timeSlot")
+            TeamDayEntry(person, kind, slot)
+        }
+        val teamDays = teamDayKeys.associateWith { key -> offOn(key) ?: return unavailable }
+        val todayOff = teamDays[today] ?: (offOn(today) ?: return unavailable)
+        val awayToday = todayOff.count { it.kind == "approvedFull" || it.kind == "approvedHalf" }
+
         val rows = listOf(orgDoc, users, operatives, leave)
         return AnnualLeaveState.Ready(
             todayKey = today,
@@ -192,6 +229,9 @@ class AnnualLeaveData(
             teamPeople = teamPeople,
             waiting = waiting,
             teamEmptyMessage = empty,
+            teamMonthKey = teamMonth.toString(),
+            teamDays = teamDays,
+            awayToday = awayToday,
             users = users.items + cataloguePeople,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },

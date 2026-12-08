@@ -157,4 +157,12 @@
     <string name="leave_waiting_title">Waiting for you</string>
     <string name="leave_waiting_empty">Nothing is waiting for you. New leave requests and cancellation requests from your team will appear here.</string>
     <string name="leave_people_title">Your team</string>
+    <string name="leave_team_year">Team · %1$s</string>
+    <string name="leave_away_today">Away today</string>
+    <string name="leave_requests_waiting">Requests waiting</string>
+    <string name="leave_people_count">People</string>
+    <string name="leave_team_calendar_title">Who is off, and when</string>
+    <string name="leave_team_calendar_note">Initials show on each day, so a clash is obvious before you approve it. Tap a day to see who is off.</string>
+    <string name="leave_team_day_none">No annual leave</string>
+    <string name="leave_legend_many">Two or more on leave</string>
 </resources>

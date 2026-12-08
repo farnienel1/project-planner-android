@@ -28,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,18 +63,21 @@ private object LeavePalette {
     val AmberTint = Color(0xFFFCF3DA)
     val Red = Color(0xFFD93A3F)
     val Weekend = Color(0xFFEDF1F6)
+    /** iOS `AnnualLeavePalette.manyAway`: two or more on leave. */
+    val ManyAway = Color(0xFF2563C9)
 }
 
 @Composable
 fun AnnualLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: AnnualLeaveViewModel) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    AnnualLeaveContent(ui, onPage = viewModel::show, onMonth = viewModel::moveMonth)
+    AnnualLeaveContent(ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth)
 }
 
 /** The screen for one state, with no live data (tests). */
 @Composable
-internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMonth: (Int) -> Unit) {
+internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMonth: (Int) -> Unit, onTeamMonth: (Int) -> Unit = {}) {
+    var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
         item { Header(ui, onPage) }
         when (ui) {
@@ -89,7 +95,7 @@ internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMont
                 if (ui.offline) item {
                     Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                 }
-                if (ui.page == LeavePage.Team) team(ui) else mine(ui, onMonth)
+                if (ui.page == LeavePage.Team) team(ui, onTeamMonth, teamDay) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
                 item { Spacer(Modifier.padding(bottom = 28.dp)) }
             }
         }
@@ -151,12 +157,29 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready) {
+private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onDay: (String) -> Unit) {
+    item { TeamHero(ui) }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
     } else {
         items(ui.waiting, key = { "waiting." + it.id }) { LeaveCard(it, "leave.waiting.${it.id}") }
+    }
+    item { SectionTitle(stringResource(R.string.leave_team_calendar_title)) }
+    item {
+        Text(stringResource(R.string.leave_team_calendar_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+    }
+    item {
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(10.dp).testTag("leave.teamCalendar")) {
+            TeamMonthNavigation(ui.teamMonthTitle, onTeamMonth)
+            TeamCalendar(ui, selectedDay, onDay)
+            ui.teamDays.firstOrNull { it.dayKey == selectedDay }?.let { TeamDaySummary(it) }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LegendItem(LeavePalette.Approved, stringResource(R.string.leave_legend_approved))
+                LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
+                LegendItem(LeavePalette.ManyAway, stringResource(R.string.leave_legend_many))
+            }
+        }
     }
     item { SectionTitle(stringResource(R.string.leave_people_title)) }
     if (ui.people.isEmpty()) {
@@ -173,6 +196,113 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
+            }
+        }
+    }
+}
+
+/** iOS `teamHero`: TEAM · leave year, away today, requests waiting and people. */
+@Composable
+private fun TeamHero(ui: LeaveUi.Ready) {
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(PPColor.Navy).padding(18.dp).testTag("leave.teamHero"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(R.string.leave_team_year, ui.yearTitle).uppercase(),
+            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+            modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+        Column {
+            Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
+            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeroStat("${ui.waitingCount}", stringResource(R.string.leave_requests_waiting), Modifier.weight(1f))
+            HeroStat("${ui.people.size}", stringResource(R.string.leave_people_count), Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun HeroStat(value: String, label: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp)) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
+    }
+}
+
+@Composable
+private fun TeamMonthNavigation(title: String, onMonth: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("‹", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Previous month" }.testTag("leave.teamMonth.previous"))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("leave.teamMonth.title"))
+        Text("›", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Next month" }.testTag("leave.teamMonth.next"))
+    }
+}
+
+@Composable
+private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String) -> Unit) {
+    val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
+    Row(Modifier.fillMaxWidth()) {
+        weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink3) }
+    }
+    cells.chunked(7).forEach { week ->
+        Row(Modifier.fillMaxWidth()) {
+            (0 until 7).forEach { i -> Box(Modifier.weight(1f).height(48.dp).padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } } }
+        }
+    }
+}
+
+@Composable
+private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Unit) {
+    val shape = RoundedCornerShape(9.dp)
+    // As iOS `teamDayCell` (owner request 25 Nov): two or more off solid blue; one approved green, pending amber.
+    val (fill, ink) = when {
+        cell.off.size >= 2 -> LeavePalette.ManyAway to Color.White
+        cell.off.size == 1 && cell.off.first().pending -> LeavePalette.AmberTint to LeavePalette.Amber
+        cell.off.size == 1 -> LeavePalette.Approved to Color.White
+        cell.isWeekend -> LeavePalette.Weekend to LeavePalette.Ink3
+        else -> Color.White to LeavePalette.Ink
+    }
+    Column(
+        Modifier.fillMaxSize().clip(shape).background(fill)
+            .then(if (selected) Modifier.border(2.dp, PPColor.Navy, shape) else if (cell.isToday) Modifier.border(1.5.dp, PPColor.Navy, shape) else Modifier)
+            .clickable(role = Role.Button) { onDay(cell.dayKey) }
+            .testTag("leave.teamDay.${cell.dayKey}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ink)
+        if (cell.off.isNotEmpty()) {
+            Text(cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
+        }
+    }
+}
+
+/** iOS `teamDaySummary`: who is off on the tapped day. */
+@Composable
+private fun TeamDaySummary(cell: TeamDayCell) {
+    Column(
+        Modifier.padding(top = 8.dp).fillMaxWidth().border(1.dp, LeavePalette.Line, RoundedCornerShape(12.dp)).padding(12.dp).testTag("leave.teamDaySummary"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(cell.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        if (cell.off.isEmpty()) {
+            Text(stringResource(R.string.leave_team_day_none), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
+        }
+        cell.off.forEach { off ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(off.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                Text(off.slot, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2, modifier = Modifier.padding(end = 8.dp))
+                Text(
+                    stringResource(if (off.pending) R.string.leave_legend_pending else R.string.leave_legend_approved),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
+                    modifier = Modifier.clip(CircleShape).background(if (off.pending) LeavePalette.AmberTint else LeavePalette.ApprovedTint).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
             }
         }
     }
