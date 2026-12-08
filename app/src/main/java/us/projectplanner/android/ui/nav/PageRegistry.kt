@@ -27,6 +27,16 @@ import us.projectplanner.android.ui.orgsettings.OrgSettingsPageScreen
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.profile.MyProfileScreen
 import us.projectplanner.android.ui.settings.AppearanceScreen
+import us.projectplanner.android.data.JobTile
+import us.projectplanner.android.ui.deadlines.DeadlineDetailScreen
+import us.projectplanner.android.ui.deadlines.DeadlinesNoJob
+import us.projectplanner.android.ui.deadlines.DeadlinesScreen
+import us.projectplanner.android.ui.job.JobDetailScreen
+import us.projectplanner.android.ui.job.JobLocationScreen
+import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.tasks.JobTasksScreen
+import us.projectplanner.android.ui.tasks.TaskDetailScreen
+import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
@@ -46,19 +56,57 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { overview.open(session, shared) }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
-        Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(), onBack = nav::back)
+        Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
-        Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(), onBack = nav::back)
-        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(), onBack = nav::back)
+        Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
         Routes.HELP_TOPIC -> HelpTopic.of(page.arg("id"))?.let { HelpTopicScreen(it, onBack = nav::back) } ?: NotBuiltYet(page)
         Routes.PRIVACY_TERMS -> PrivacyTermsScreen(hiltViewModel<PrivacyTermsViewModel>().pack, onBack = nav::back)
-        Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(), onBack = nav::back) { route, args ->
+        Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { route, args ->
             nav.open(route, *args.toList().toTypedArray())
         }
         Routes.ORGANISATION_SETTINGS_PAGE -> OrgSection.of(page.arg("section"))?.let { section ->
-            OrgSettingsPageScreen(section, session, shared, hiltViewModel(), onBack = nav::back)
+            OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         } ?: NotBuiltYet(page)
+        Routes.JOB -> {
+            val id = page.arg("id").orEmpty()
+            val kind = page.arg("kind").orEmpty()
+            JobDetailScreen(
+                session, shared, hiltViewModel(key = page.encode()), id, kind,
+                onBack = nav::back,
+                onOpenTile = { tile ->
+                    when (tile) {
+                        JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
+                        JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
+                        else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
+                    }
+                },
+                onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
+            )
+        }
+        Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
+        Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
+        Routes.JOB_TASKS -> JobTasksScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
+            onBack = nav::back,
+            onOpenTask = { nav.open(Routes.TASK, "id" to it) },
+        )
+        Routes.TASKS -> TasksHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back, onOpenTask = { nav.open(Routes.TASK, "id" to it) })
+        Routes.TASK -> TaskDetailScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.DEADLINES -> {
+            val id = page.arg("id")
+            val kind = page.arg("kind")
+            if (id == null || kind == null) DeadlinesNoJob(onBack = nav::back) else DeadlinesScreen(
+                session, shared, hiltViewModel(key = page.encode()), id, kind,
+                onBack = nav::back,
+                onOpen = { nav.open(Routes.DEADLINE, "id" to id, "kind" to kind, "deadline" to it) },
+            )
+        }
+        Routes.DEADLINE -> DeadlineDetailScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
+            onBack = nav::back,
+        )
         else -> NotBuiltYet(page)
     }
 }
