@@ -28,6 +28,7 @@ import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.GateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.home.HomeScreen
+import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.session.SessionViewModel
@@ -45,9 +46,10 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
  * in or out), then sign-in, then deactivated → organisation deleted → subscription lapsed → no organisation → Home.
  *
- * Not here yet (docs/HANDOVER.md): the legal-pack gate (`legalPackNeedsAcceptance`, iOS `PolicyAcceptanceView`),
- * which must come before any slice that shows organisation data; and iOS's second-trial block
- * (`rejectTrialBlockedOrganizationIfNeeded`), which is Swift-only and needs a rulebook export first (proposal P13).
+ * Then the customer terms (`legalPackNeedsAcceptance`, iOS `PolicyAcceptanceView`) before Home.
+ *
+ * Not here yet (docs/HANDOVER.md): iOS's second-trial block (`rejectTrialBlockedOrganizationIfNeeded`), which is
+ * Swift-only and needs a rulebook export first (proposal P13).
  */
 @Composable
 fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
@@ -92,6 +94,12 @@ private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel()) {
                 GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
             SessionGate.NoOrganization ->
                 GateScreen(stringResource(R.string.no_org_title), stringResource(R.string.no_org_body), "noOrganisation", viewModel::signOut)
+            is SessionGate.LegalTerms -> LegalTermsScreen(
+                session = gate.session,
+                isSuperAdmin = gate.isSuperAdmin,
+                onAccepted = viewModel::retry,
+                onSignOut = viewModel::signOut,
+            )
             is SessionGate.Open -> MainNavigation(gate.session, onSignOut = viewModel::signOut)
         }
     }
