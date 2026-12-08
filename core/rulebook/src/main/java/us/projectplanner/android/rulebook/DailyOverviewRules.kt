@@ -32,6 +32,14 @@ suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String
         ?.takeIf { it.isString }?.content
 
 /**
+ * `calendarDaysBetween(fromKey, toKey)`: whole calendar days from one day key to another (negative when [toKey] is
+ * earlier). Null when the engine had no answer or a key was not a day key (the rulebook's NaN arrives as no number).
+ */
+suspend fun RulebookEngine.calendarDaysBetween(fromKey: String, toKey: String): Int? =
+    (call("calendarDaysBetween", args(JsonPrimitive(fromKey), JsonPrimitive(toKey))).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }?.toInt()
+
+/**
  * `dailyOverviewStandardHoursLabel({ policyOrState, dayKey, timeZone, loaded })`: the "Standard hrs" label and its hint
  * under the working hours in effect on the day. iOS: `CanonicalBusinessEngine.dailyOverviewStandardHoursLabel`.
  */

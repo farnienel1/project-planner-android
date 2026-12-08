@@ -90,6 +90,14 @@ object Routes {
     const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
     /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
     const val JOB_HEALTH_SAFETY = "jobHealthSafety"
+    /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */
+    const val JOB_MATERIALS = "jobMaterials"
+    /** A job's Quote & order history: args `id` and `kind`, as [JOB_MATERIALS]. */
+    const val JOB_MATERIAL_HISTORY = "jobMaterialHistory"
+    /** One material catalogue item: arg `id` (catalogue document id). */
+    const val MATERIAL_CATALOGUE_ITEM = "materialCatalogueItem"
+    /** One wholesaler: arg `id` (wholesalers document id). */
+    const val WHOLESALER = "wholesaler"
     /** Settings pages (iOS `SettingsView` rows). */
     const val MY_PROFILE = "myProfile"
     const val APPEARANCE = "appearance"
