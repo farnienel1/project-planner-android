@@ -129,6 +129,33 @@ class AnnualLeaveDataTest {
         assertEquals("Nobody reports to you yet. People you line-manage appear here.", s.teamEmptyMessage)
     }
 
+    /** Review fix: with no organisation document (missing, refused, offline) the defaults apply; never a spinner. */
+    @Test fun noOrganisationDocumentGivesTheDefaults() = runTest(timeout = 120.seconds) {
+        val s = state("ollie", stored() + ("organization" to emptyList()))
+        assertEquals("2026-01-01" to "2026-12-31", s.yearStartKey to s.yearEndKey)
+    }
+
+    /** Review fix: an operative with no account is on an admin's Team (iOS `candidateRows`), not a manager's. */
+    @Test fun catalogueOperativesAreOnAnAdminsTeam() = runTest(timeout = 120.seconds) {
+        val docs = stored() + ("operatives" to listOf(doc("op-cat", "firstName" to "Cal", "lastName" to "Catalogue", "isActive" to true)))
+        assertTrue(state("ada", docs).teamPeople.any { it.text("id") == "op-cat" })
+        assertTrue(state("mia", docs).teamPeople.none { it.text("id") == "op-cat" })
+    }
+
+    /** Review fix: your own request, even one stored under your catalogue operative row, never waits for you. */
+    @Test fun myOwnRequestNeverWaitsForMe() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + mapOf(
+            "operatives" to listOf(doc("op-ada", "email" to "ada@example.test", "firstName" to "Ada", "lastName" to "Admin")),
+            "holidayBookings" to base.getValue("holidayBookings") +
+                doc("h-ada", "operativeId" to "op-ada", "startDate" to day("2026-12-29"), "endDate" to day("2026-12-29"), "status" to "Pending", "timeSlot" to "FULL DAY"),
+        )
+        val s = state("ada", docs)
+        assertTrue("mine has it", s.mine.any { it.record.text("id") == "h-ada" })
+        assertTrue("not waiting", s.waiting.none { it.text("id") == "h-ada" })
+        assertTrue("Ollie's request still waits", s.waiting.any { it.text("id") == "h-pending" })
+    }
+
     @Test fun anAdminSeesEveryoneElse() = runTest(timeout = 120.seconds) {
         val s = state("ada")
         assertEquals(true, s.teamVisible)

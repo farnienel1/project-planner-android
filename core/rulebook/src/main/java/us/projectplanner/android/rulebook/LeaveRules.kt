@@ -59,6 +59,14 @@ suspend fun RulebookEngine.annualLeaveTeamEmptyMessage(viewer: JsonObject): Stri
 suspend fun RulebookEngine.leaveDecisionQueue(viewer: JsonObject, requests: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? =
     call("leaveDecisionQueue", args(viewer, JsonArray(requests), JsonArray(roster))).valueOrNull().objects()
 
+/**
+ * `catalogueOperativePaySubjects(operatives, roster)`: the catalogue `operatives` rows with no account, as
+ * `{ id, email, catalogueOperative: true }`. iOS adds the same rows to the Team candidates
+ * (`AnnualLeavePersonBuilder.candidateRows`); `annualLeaveTeamPeople` lists them for admins.
+ */
+suspend fun RulebookEngine.catalogueOperativeSubjects(operatives: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? =
+    call("catalogueOperativePaySubjects", args(JsonArray(operatives), JsonArray(roster))).valueOrNull().objects()
+
 /** `rosterPeople(users).people`: the roster's people with their same-email ids (`sameEmailUserIds`). */
 suspend fun RulebookEngine.rosterPeopleRows(users: List<JsonObject>): List<JsonObject>? =
     ((call("rosterPeople", args(JsonArray(users))).valueOrNull() as? JsonObject)?.get("people")).objects()

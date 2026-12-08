@@ -100,7 +100,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
         AnnualLeaveState.RulesUnavailable -> LeaveUi.RulesUnavailable
         is AnnualLeaveState.Ready -> {
             val month = YearMonth.parse(state.monthKey)
-            val names = state.users.associate { (it.text("id") ?: "") to it.text("displayName") }
+            val names = state.users.associate { (it.text("id") ?: "") to nameOf(it) }
             LeaveUi.Ready(
                 page = if (state.teamVisible) chosen else LeavePage.Mine,
                 teamVisible = state.teamVisible,
@@ -119,10 +119,8 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 },
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
                 mine = state.mine.map { row(it.record, null, it.days) },
-                waiting = state.waiting.map { row(it, names[it.text("userId")], null) },
-                people = state.teamPeople.map { person ->
-                    TeamPersonRow(person.text("id").orEmpty(), person.text("displayName")?.takeIf { it.isNotBlank() } ?: person.text("email").orEmpty(), person.text("role"))
-                },
+                waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], null) },
+                people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
                 offline = state.failedSources > 0,
             )
@@ -132,6 +130,10 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
     companion object {
         private val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
         private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
+
+        /** A user's `displayName`, a catalogue operative's `name`, else the email (as iOS's Team rows). */
+        private fun nameOf(person: JsonObject): String? =
+            listOf("displayName", "name", "email").firstNotNullOfOrNull { person.text(it)?.takeIf(String::isNotBlank) }
 
         private fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
 

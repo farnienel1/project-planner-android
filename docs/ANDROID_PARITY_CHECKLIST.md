@@ -130,7 +130,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P17 (existing) | Which tabs and pages each person gets | Shell, menus |
 | P18 (existing) | Bank holiday region filter, day label, roster folding | Daily Overview, leave |
 | P19 (existing) | Works card progress ring, days left / over, job-type colour and label, manager name, list search | Works lists |
-| P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team candidates incl. catalogue operatives, team calendar colours | Annual leave |
+| P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team calendar colours, `cancellationRequestedAt` in the leave reader (Android uses `catalogueOperativePaySubjects` for catalogue operatives on Team) | Annual leave |
 | P21 (new) | People lists: operative search ranking, roster badge choice and colours, delete-alert booking counts, email format check, `staffMaterialsAlwaysOn`, Managers / Operatives filters, duplicate qualification name check | Manage Users, Add / Edit user |
 | P22 (new) | Pay: Timesheets landing admin check, job-number and agreed-manager suggestions, 24-period look-back, rate change notes and the timesheet PDF's contents, export email size limits and retry | Timesheets |
 | P23 (new) | Organisation settings: role counts on the hub, UK postcode formatting, working-hours clamping (`sanitizePolicy`), the 30-minute cut-off options, weekend cover auto-fill, "days" text parsing | Settings |

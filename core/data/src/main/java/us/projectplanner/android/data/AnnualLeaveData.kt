@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveTeamEmptyMessage
 import us.projectplanner.android.rulebook.annualLeaveTeamPeople
 import us.projectplanner.android.rulebook.annualLeaveTeamTabVisible
+import us.projectplanner.android.rulebook.catalogueOperativeSubjects
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveDayKind
 import us.projectplanner.android.rulebook.leaveDaysInRange
@@ -111,13 +112,14 @@ class AnnualLeaveData(
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return AnnualLeaveState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return AnnualLeaveState.Loading
         val (orgDoc, users, operatives, leave) = lists.map { it as Live.Rows }
-        val orgData = orgDoc.items.firstOrNull() ?: return AnnualLeaveState.Loading
+        // A missing or refused organisation document gives the defaults, as iOS's `?? .default` (never a spinner).
+        val orgData = orgDoc.items.firstOrNull()
         val zone = session.timeZone
         val unavailable = AnnualLeaveState.RulesUnavailable
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         // iOS: `currentOrganization?.settings.annualLeaveDefaults` (the whole document gives the defaults, not the org's).
-        val defaultsData = (orgData["settings"] as? JsonObject)?.get("annualLeaveDefaults") as? JsonObject
+        val defaultsData = (orgData?.get("settings") as? JsonObject)?.get("annualLeaveDefaults") as? JsonObject
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
         val year = engine.leaveYearBounds(defaults["startMonth"] ?: JsonNull, defaults["endMonth"] ?: JsonNull, today) ?: return unavailable
         val yearStart = year.text("startDayKey") ?: return unavailable
@@ -157,15 +159,24 @@ class AnnualLeaveData(
             "sameEmailUserIds" to sameEmail,
             "role" to role,
         ))
+        // Catalogue operatives with no account are Team people too (admins see them, iOS `candidateRows`): the rulebook
+        // picks the rows; the operative row gives their name and active flag.
+        val catalogue = engine.catalogueOperativeSubjects(operatives.items, users.items) ?: return unavailable
+        val operativesById = operatives.items.associateBy { it.text("id") }
+        val cataloguePeople = catalogue.map { subject -> JsonObject((operativesById[subject.text("id")] ?: JsonObject(emptyMap())) + subject) }
         val teamInput = JsonObject(mapOf(
             "viewer" to teamViewer,
-            "people" to JsonArray(users.items),
+            "people" to JsonArray(users.items + cataloguePeople),
             "roster" to JsonArray(users.items),
         ))
         val teamVisible = engine.annualLeaveTeamTabVisible(teamInput) ?: return unavailable
         val teamPeople = engine.annualLeaveTeamPeople(teamInput) ?: return unavailable
         val waiting = engine.leaveDecisionQueue(
-            JsonObject(mapOf("id" to JsonPrimitive(session.uid), "role" to role)), leave.items, users.items,
+            JsonObject(mapOf("id" to JsonPrimitive(session.uid), "role" to role)),
+            // Your own requests never wait for you (iOS `decidableRequests` drops `isOwnRequest`): the records
+            // `leaveRecordsForAccount` gave as yours are left out first.
+            leave.items.filter { record -> mineRecords.none { it.text("id") == record.text("id") } },
+            users.items,
         ) ?: return unavailable
         val empty = engine.annualLeaveTeamEmptyMessage(teamViewer) ?: return unavailable
 
@@ -181,7 +192,7 @@ class AnnualLeaveData(
             teamPeople = teamPeople,
             waiting = waiting,
             teamEmptyMessage = empty,
-            users = users.items,
+            users = users.items + cataloguePeople,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )
