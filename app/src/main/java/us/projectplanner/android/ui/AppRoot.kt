@@ -108,8 +108,9 @@ private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel()) {
 @Composable
 private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
     var resetting by rememberSaveable { mutableStateOf(false) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
     if (resetting) {
-        PasswordResetScreen(viewModel, initialEmail = viewModel.ui.value.email, onClose = { resetting = false })
+        PasswordResetScreen(viewModel, initialEmail = ui.email, onClose = { resetting = false })
     } else {
         SignInScreen(viewModel, onForgotPassword = { viewModel.startReset(); resetting = true })
     }
