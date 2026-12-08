@@ -36,6 +36,23 @@ class DailyOverviewLabelsTest {
         assertEquals("Standard hrs", label?.text("label"))
     }
 
+    /** The policy as `dailyOverviewSettings` gives it, on a Saturday with a set window: the label and hint change. */
+    @Test fun standardHoursLabelOnASetWindowSaturday() = runTest {
+        val settings = engine.dailyOverviewSettings(
+            obj(
+                "organizationId" to "o", "liveOrganizationId" to "o", "data" to obj(), "dayKey" to "2026-12-12",
+                "timeZone" to "Europe/London", "now" to "2026-12-12T10:00:00Z",
+            ),
+        )!!
+        val policy = settings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: settings.getValue("payrollPolicy")
+        val label = engine.dailyOverviewStandardHoursLabel(
+            obj("policyOrState" to policy, "dayKey" to "2026-12-12", "timeZone" to "Europe/London", "loaded" to true),
+        )
+        assertEquals("Weekend window hrs", label?.text("label"))
+        assertEquals("07:30–13:00 counts as a full day", label?.text("hint"))
+        assertEquals("PM 11:45–16:00", engine.leaveHalfDayLabel("PM", settings.getValue("payrollPolicy")))
+    }
+
     @Test fun leaveSlotsUnderTheDefaultHours() = runTest {
         assertEquals("AM 07:30–11:45", engine.leaveHalfDayLabel("am", JsonNull))
         assertEquals("Full day", engine.leaveHalfDayLabel("", JsonNull))

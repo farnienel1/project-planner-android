@@ -94,7 +94,7 @@ fun HomeScreen(session: Session, overview: DailyOverviewViewModel) {
                 modifier = Modifier.testTag("home.organisation"),
             )
             if (canOpen == true) {
-                TodayCard(today, onOpen = { showOverview = true }, modifier = Modifier.padding(top = 18.dp))
+                TodayCard(today, onOpen = { overview.goToToday(); showOverview = true }, modifier = Modifier.padding(top = 18.dp))
             }
         }
         Column(Modifier.padding(16.dp)) {

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -87,10 +89,19 @@ class DailyOverviewViewModel @Inject constructor(
         if (opened) return
         opened = true
         viewModelScope.launch {
-            val role = engine.taskViewerRole(session.userDocument)
-            val permissions = engine.effectivePermissions(session.userDocument)
-            val allowed = role != null && permissions != null &&
-                !role.flag("isOperativeMode") && permissions.flag("dailyOverview")
+            // The engine may be restarting: ask again (1 s, 2 s … 30 s) rather than hide the card for the session.
+            var wait = 1_000L
+            var allowed: Boolean? = null
+            while (allowed == null) {
+                val role = engine.taskViewerRole(session.userDocument)
+                val permissions = engine.effectivePermissions(session.userDocument)
+                if (role != null && permissions != null) {
+                    allowed = !role.flag("isOperativeMode") && permissions.flag("dailyOverview")
+                } else {
+                    delay(wait)
+                    wait = (wait * 2).coerceAtMost(30_000)
+                }
+            }
             _canOpen.value = allowed
             if (!allowed) return@launch
             val platformConfig: Flow<JsonObject?> = flow {
@@ -99,7 +110,7 @@ class DailyOverviewViewModel @Inject constructor(
             val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
             // Bank holidays: none until the rulebook shares the region filter (known issue #9, proposal P18).
             data.value = session to DailyOverviewData(engine, org, listener, session, flowOf(emptyList()), viewModelScope)
-            goToTodayNow()
+            days.withLock { goToTodayNow() }
             followMidnight(session)
         }
     }
@@ -116,18 +127,23 @@ class DailyOverviewViewModel @Inject constructor(
             val now = System.currentTimeMillis()
             delay(((startMs ?: (now + 60_000)) - now).coerceIn(1_000, 25 * 60 * 60 * 1000L))
             val key = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: continue
-            if (key != todayKey.value) {
-                if (selectedKey.value == todayKey.value) selectedKey.value = key
-                todayKey.value = key
-                need()
+            days.withLock {
+                if (key != todayKey.value) {
+                    if (selectedKey.value == todayKey.value) selectedKey.value = key
+                    todayKey.value = key
+                    need()
+                }
             }
         }
     }
 
     /** Back to today, in the organisation's zone. */
     fun goToToday() {
-        viewModelScope.launch { goToTodayNow() }
+        viewModelScope.launch { days.withLock { goToTodayNow() } }
     }
+
+    /** Day changes run one after another, so quick taps each move a day. */
+    private val days = Mutex()
 
     private suspend fun goToTodayNow() {
         val session = data.value?.first ?: return
@@ -139,10 +155,12 @@ class DailyOverviewViewModel @Inject constructor(
 
     /** The day before (−1) or after (+1) the one shown. */
     fun shift(days: Int) {
-        val current = selectedKey.value ?: return
         viewModelScope.launch {
-            selectedKey.value = engine.addCalendarDayKeys(current, days) ?: return@launch
-            need()
+            this@DailyOverviewViewModel.days.withLock {
+                val current = selectedKey.value ?: return@withLock
+                selectedKey.value = engine.addCalendarDayKeys(current, days) ?: return@withLock
+                need()
+            }
         }
     }
 
@@ -188,9 +206,8 @@ class DailyOverviewViewModel @Inject constructor(
         val ids = state.day.strings("holidayIds")
         if (ids.isEmpty()) return emptyList()
         val records = state.holidays.filter { it.text("id") in ids }
-        val roster = state.users.map { user ->
-            JsonObject(mapOf("id" to (user["id"] ?: JsonNull), "email" to (user["email"] ?: JsonNull), "name" to (user["displayName"] ?: JsonNull)))
-        }
+        // The reader's row whole (former and same-email ids included, for `personIdSet`), with its name as `name`.
+        val roster = state.users.map { user -> JsonObject(user + ("name" to (user["displayName"] ?: JsonNull))) }
         val people = engine.siteMapLeavePeople(JsonObject(mapOf(
             "records" to JsonArray(records),
             "dayKey" to JsonPrimitive(state.dayKey),
