@@ -13,6 +13,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -23,7 +27,18 @@ import org.junit.runner.RunWith
 class MainTabsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun show() = rule.setContent { MainTabs { tab -> Text("showing ${tab.name}") } }
+    /** The app's shell as `MainNavigation` builds it, with placeholder tab and page content. */
+    @androidx.compose.runtime.Composable
+    private fun Shell() {
+        var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(MainTab.Home) }
+        us.projectplanner.android.ui.nav.PageHost(
+            selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
+            tabs = { MainTabs(selected = tab, onSelect = { tab = it }) { shown -> Text("showing ${shown.name}") } },
+            page = { page -> Text("page ${page.route}") },
+        )
+    }
+
+    private fun show() = rule.setContent { Shell() }
 
     @Test fun opensOnHomeWithTheIphoneBar() {
         show()
@@ -44,18 +59,28 @@ class MainTabsTest {
     @Test fun moreListsAnnualLeaveAndSettings() {
         show()
         rule.onNodeWithTag("tab.more").performClick()
-        rule.onNodeWithTag("more.tab.leave").assertIsDisplayed()
-        rule.onNodeWithTag("more.tab.settings").performClick()
+        rule.onNodeWithTag("menu.annualLeave").assertIsDisplayed()
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
+        rule.onNodeWithTag("menu.settings").performClick()
         rule.onNodeWithText("showing Settings").assertIsDisplayed()
         rule.onNodeWithTag("tab.more").assertIsSelected()
     }
 
     @Test fun chosenTabSurvivesRotation() {
         val restore = StateRestorationTester(rule)
-        restore.setContent { MainTabs { tab -> Text("showing ${tab.name}") } }
+        restore.setContent { Shell() }
         rule.onNodeWithTag("tab.projects").performClick()
         restore.emulateSavedInstanceStateRestore()
         rule.onNodeWithText("showing Projects").assertIsDisplayed()
+    }
+
+    @Test fun aMenuRowOpensItsPageAndBackClosesIt() {
+        show()
+        rule.onNodeWithTag("tab.more").performClick()
+        rule.onNodeWithTag("menu.clients").performClick()
+        rule.onNodeWithText("page clients").assertIsDisplayed()
+        Espresso.pressBack()
+        rule.onNodeWithText("showing Home").assertIsDisplayed()
     }
 
     @Test fun backReturnsHome() {

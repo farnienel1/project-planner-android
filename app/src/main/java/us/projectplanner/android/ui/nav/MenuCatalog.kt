@@ -1,0 +1,123 @@
+package us.projectplanner.android.ui.nav
+
+import androidx.annotation.StringRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Help
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SupervisorAccount
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.Engineering
+import androidx.compose.material.icons.rounded.Summarize
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.ui.graphics.vector.ImageVector
+import us.projectplanner.android.R
+
+/** The page names. Each feature's page is drawn by [PageRegistry]. */
+object Routes {
+    const val CLIENTS = "clients"
+    const val OPERATIVES = "operatives"
+    const val MANAGERS = "managers"
+    const val SITE_MAP = "siteMap"
+    const val SITE_AUDIT = "siteAudit"
+    const val TIMESHEETS = "timesheets"
+    const val QUALIFICATIONS = "qualifications"
+    const val MY_QUALIFICATIONS = "myQualifications"
+    const val JOB_TYPES = "jobTypes"
+    const val WHOLESALERS = "wholesalers"
+    const val MATERIAL_CATALOGUE = "materialCatalogue"
+    const val SUBCONTRACTORS = "subcontractors"
+    const val ADD_USER = "addUser"
+    const val MANAGE_USERS = "manageUsers"
+    const val HELP = "help"
+    const val DAILY_OVERVIEW = "dailyOverview"
+    const val MY_SCHEDULE = "mySchedule"
+    const val WARNINGS = "warnings"
+    const val NOTIFICATIONS = "notifications"
+    const val TASKS = "tasks"
+    const val DEADLINES = "deadlines"
+    const val WEEKLY_REPORT = "weeklyReport"
+    const val ORGANISATION_SETTINGS = "organisationSettings"
+    /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
+    const val JOB = "job"
+    /** A person's page: arg `id` (users document id) or `operativeId`. */
+    const val PERSON = "person"
+}
+
+/** Where a menu row goes: a page, or a main tab (by `MainTab` name). */
+sealed interface MenuTarget {
+    data class Open(val route: String) : MenuTarget
+    data class Tab(val name: String) : MenuTarget
+}
+
+data class MenuEntry(@StringRes val title: Int, val icon: ImageVector, val target: MenuTarget, val tag: String, @StringRes val subtitle: Int? = null)
+
+data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
+
+/**
+ * iOS `MainMenuCatalog`: the same rows, in the same sections and order.
+ *
+ * Known issue #16: who sees which row is decided on iOS and web in app code, and they disagree (proposal P17), so
+ * Android lists every row; each page applies the rulebook's own read and permission rules to what it shows.
+ */
+object MenuCatalog {
+    val sections = listOf(
+        MenuSection(R.string.menu_section_navigate, listOf(
+            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients"),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab("Projects"), "menu.projects"),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab("SmallWorks"), "menu.smallWorks"),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives"),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers"),
+            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab("AnnualLeave"), "menu.annualLeave"),
+            MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview"),
+            MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule"),
+            MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings"),
+            MenuEntry(R.string.menu_tasks, Icons.Rounded.Checklist, MenuTarget.Open(Routes.TASKS), "menu.tasks"),
+            MenuEntry(R.string.menu_deadlines, Icons.Rounded.Flag, MenuTarget.Open(Routes.DEADLINES), "menu.deadlines"),
+            MenuEntry(R.string.menu_site_map, Icons.Rounded.Map, MenuTarget.Open(Routes.SITE_MAP), "menu.siteMap"),
+            MenuEntry(R.string.menu_site_audit, Icons.Rounded.DocumentScanner, MenuTarget.Open(Routes.SITE_AUDIT), "menu.siteAudit"),
+            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", R.string.menu_timesheets_subtitle),
+            MenuEntry(R.string.menu_weekly_report, Icons.Rounded.Summarize, MenuTarget.Open(Routes.WEEKLY_REPORT), "menu.weeklyReport"),
+        )),
+        MenuSection(R.string.menu_section_tools, listOf(
+            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications"),
+            MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications"),
+            MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes"),
+            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers"),
+            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle),
+            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Open(Routes.SUBCONTRACTORS), "menu.subcontractors"),
+        )),
+        MenuSection(R.string.menu_section_team, listOf(
+            MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser"),
+            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers"),
+        )),
+        MenuSection(R.string.menu_section_app, listOf(
+            MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications"),
+            MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings"),
+            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab("Settings"), "menu.settings"),
+            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help"),
+        )),
+    )
+
+    /** The title of a page, for its header while the page itself is not built yet. */
+    fun titleOf(route: String): Int? = sections.flatMap { it.entries }.firstOrNull { (it.target as? MenuTarget.Open)?.route == route }?.title
+}

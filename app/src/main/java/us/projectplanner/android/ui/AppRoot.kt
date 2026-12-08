@@ -38,6 +38,8 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.PageRegistry
 import us.projectplanner.android.ui.works.WorksKind
 import us.projectplanner.android.ui.works.WorksListScreen
 
@@ -121,14 +123,21 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
 private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
     // Tab view models belong to this person in this organisation and are cleared when the session ends.
     SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
-        MainTabs { tab ->
-            when (tab) {
-                MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
-                MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
-                MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
-                MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
-                MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
-            }
-        }
+        var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
+        PageHost(
+            selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
+            tabs = {
+                MainTabs(selected = tab, onSelect = { tab = it }) { shown ->
+                    when (shown) {
+                        MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
+                        MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
+                        MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
+                        MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
+                        MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+                    }
+                }
+            },
+            page = { page -> PageRegistry(page, session) },
+        )
     }
 }

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The More menu and shared page parts (iOS MainMenuCatalog, MainMenuMoreSheet). One strings file per feature, so
+     parallel work never edits the same file. -->
+<resources>
+    <string name="loading">Loading…</string>
+    <string name="menu_section_navigate">Navigate</string>
+    <string name="menu_section_tools">Tools</string>
+    <string name="menu_section_team">Team</string>
+    <string name="menu_section_app">App &amp; account</string>
+    <string name="menu_clients">Clients</string>
+    <string name="menu_projects">Projects</string>
+    <string name="menu_small_works">Small works</string>
+    <string name="menu_operatives">Operatives</string>
+    <string name="menu_managers">Managers</string>
+    <string name="menu_annual_leave">Annual Leave</string>
+    <string name="menu_site_map">Site map</string>
+    <string name="menu_site_audit">Site audit</string>
+    <string name="menu_timesheets">Timesheets</string>
+    <string name="menu_timesheets_subtitle">My timesheets and operative sign-off</string>
+    <string name="menu_qualifications">Qualifications</string>
+    <string name="menu_my_qualifications">My qualifications</string>
+    <string name="menu_job_types">Job types</string>
+    <string name="menu_wholesalers">Wholesalers</string>
+    <string name="menu_material_catalogue">Material catalogue</string>
+    <string name="menu_material_catalogue_subtitle">Organisation materials library</string>
+    <string name="menu_subcontractors">Sub contractors</string>
+    <string name="menu_add_user">Add user</string>
+    <string name="menu_manage_users">Manage users</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_help">Help &amp; support</string>
+    <string name="menu_daily_overview">Daily overview</string>
+    <string name="menu_my_schedule">My Schedule</string>
+    <string name="menu_warnings">Warnings</string>
+    <string name="menu_notifications">Notifications</string>
+    <string name="menu_tasks">Tasks</string>
+    <string name="menu_deadlines">Deadlines</string>
+    <string name="menu_weekly_report">Weekly report</string>
+    <string name="menu_organisation_settings">Organisation settings</string>
+    <string name="menu_title">More</string>
+</resources>
