@@ -2,7 +2,7 @@
 
 **Built:** 8 Dec 2026, from a line-by-line read of the iOS app (`project-planner-ios` at dd4d5b74: 162 screen files, about 108,000 lines, plus `Core/`).
 **Purpose:** the full list of what Android must have to look and work like the iPhone, and in step with web and the rulebook. It replaces the 14 broad rows in section 1 of the launch checklist page, which were too coarse to show the real gap.
-**Size:** about 1,840 iPhone items. Android today: about 6,000 lines of Kotlin. Done: sign-in, gates, the terms screen, the tab bar (tabs everyone gets) and read-only Daily Overview, Projects and Small works lists.
+**Size:** about 1,840 iPhone items. Android today: about 6,000 lines of Kotlin. Done or started: sign-in, gates, the terms screen, a basic tab bar (Home, Projects, Small works, More with Leave and Settings) and read-only Daily Overview, Projects and Small works lists.
 
 ## How to read it
 
@@ -17,7 +17,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 
 1. **Colours, sizes, spacing, corner radii, wording and order** are copied exactly from iOS (`PPDesign/`, `Theme.swift`, the `*Theme` files). They are presentation, not business rules, so copying them is allowed.
 2. **Icons:** Apple's SF Symbols may not be shipped on Android (Apple licence). Android uses the closest Material Symbols, drawn at the iOS sizes inside the same `PPIconTile` shapes and colours. [Certain]
-3. **Font:** SF Pro and SF Pro Rounded may not be shipped on Android either. Proposed: Inter (rounded weights for SF Rounded headings), sizes matched point for point. **Owner decision D1.**
+3. **Font:** SF Pro and SF Pro Rounded may not be shipped on Android either. Proposed: Inter for body text, plus a separate rounded face (Nunito suggested; Inter has no rounded version) for the headings iOS draws in SF Rounded, sizes matched point for point. **Owner decision D1.**
 4. **Platform behaviour stays Android:** system back, the share sheet, the photo picker, notification permission and biometrics use Android's own versions, with the same wording.
 5. **Business rules** (who sees what, counts, hours, dates, statuses, labels the rulebook exports) only come from `RulebookEngine`. Anything Part D marks "Swift-only" goes to Part C.
 
@@ -31,9 +31,9 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A4 | Gates: forced update, account deactivated, subscription lapsed, no organisation, organisation deleted, gate account actions | 🟡 plain screens; iPhone icons, wording and Switch / Delete actions missing | 2 | P1 |
 | A5 | Customer terms (`PolicyAcceptanceView`) | ✅ check visuals | 2 | |
 | A6 | App lock, privacy cover, sign-in offer | ⬜ | 1 | |
-| A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | ⬜ | 1 | |
+| A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | 🟡 basic confirm only | 1 | |
 | A8 | Switch organisation | ⬜ | 2 | |
-| A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar, 5 tabs | 1 | P17 |
+| A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings) | 1 | P17 |
 | A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | ⬜ | 1 | P17 |
 | A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
 | A12 | Home profile sheet, admin metrics customise sheet, add quick action | ⬜ | 2 | |
@@ -85,15 +85,15 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
 | A59 | Qualifications (editor, organisation library, picker, My qualifications) | ⬜ | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
-| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | ⬜ (read-only started) | 2 read, 3 write | P18, P20 |
+| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | ⬜ (rule wrappers drafted on branch `leave-read`, not committed) | 2 read, 3 write | P18, P20 |
 | A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | ⬜ | 2 read, 4 decide | P20 |
 | A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
 | A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
 | A66 | User / Operative timesheets (awaiting, signed off, exported, export by email, PDF) | ⬜ | 5 | P22 |
 | A67 | Review timesheet, manager sign-off, revisions | ⬜ | 5 | |
-| A68 | Overtime hub, users, person, ranges, lines, cog sheet | ⬜ | 5 | |
-| A69 | PAYE claims (price work, expenses, evidence) | ⬜ | 5 | |
+| A68 | Overtime hub, users, person, ranges, lines with approve / decline buttons, cog sheet, overtime report PDF | ⬜ | 5 | |
+| A69 | PAYE claims (price work, expenses, evidence, claim form, claim report PDF) | ⬜ | 5 | |
 | A70 | Organisation settings hub | ⬜ | 6 | P23 |
 | A71 | Company details, Currency | ⬜ | 6 | |
 | A72 | Working hours & overtime | ⬜ | 6 | P23 |
@@ -134,14 +134,14 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P21 (new) | People lists: operative search ranking, roster badge choice and colours, delete-alert booking counts, email format check, `staffMaterialsAlwaysOn`, Managers / Operatives filters, duplicate qualification name check | Manage Users, Add / Edit user |
 | P22 (new) | Pay: Timesheets landing admin check, job-number and agreed-manager suggestions, 24-period look-back, rate change notes and the timesheet PDF's contents, export email size limits and retry | Timesheets |
 | P23 (new) | Organisation settings: role counts on the hub, UK postcode formatting, working-hours clamping (`sanitizePolicy`), the 30-minute cut-off options, weekend cover auto-fill, "days" text parsing | Settings |
-| P24 (new) | Home task-limit banner (≥500 tasks), home metrics catalogue and default, quick-action registry gates and default orders | Home |
-| P25 (new) | Android's own keys the script lacks: remembered organisation key (iOS has `IOS_SESSION_ORGANIZATION_STORAGE_KEY`), `minimumAndroidBuild` (P1) | Start-up |
+| P24 (new) | Home task-limit banner (≥500 tasks), home metrics catalogue and default, quick-action registry gates and default orders; Warnings missing-hours text (`formatMissingHours`); Wholesalers search and stats | Home, Warnings, Wholesalers |
+| P25 (new) | Android's own remembered-organisation key (the script has `IOS_SESSION_ORGANIZATION_STORAGE_KEY` and a web key, none for Android). `minimumAndroidBuild` stays P1 | Start-up |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 
 ## Owner decisions this list needs
 
-- **D1:** the Android font (Inter suggested; SF fonts can't ship on Android).
+- **D1:** the Android font (Inter plus Nunito for rounded headings suggested, or Android's Roboto; SF fonts can't ship on Android).
 - **D2:** iPad-style tablet layouts: the iPhone app runs on iPad in all orientations. Android tablets get the phone layout stretched, unless you want more.
 - **D3:** the legacy iOS screens the readers found unused (Create manager, Edit operative, old materials editor, Edit wholesaler, `AppearanceModeView`, General settings route). Suggested: not ported.
 
@@ -150,6 +150,8 @@ Each proposal is checked against web before it is sent: where web already export
 # Part D: detailed checklists
 
 The seven parts below are the readers' line-by-line lists of the iPhone, edited only for layout. "Swift-only" lines go to Part C, never into Kotlin.
+
+**Not yet tagged:** D1–D4 do not mark Swift-only logic (the tags start in D5). Until each slice's tagging pass, treat every `userStore.can…()` gate, search, sort, count or text format named in D1–D4 as Swift-only unless the line names a rulebook function, and check it against `canonical-manifest.json` before building. Access gates belong to P17.
 
 
 ## D1. App shell, sign-in, gates, Home, menus, Settings, design system
@@ -1369,7 +1371,7 @@ Opened from / who sees it: the Home Warnings tile and the Weekly report sheet. S
 
 **Annual leave card (:861)**
 - [ ] Header uses the alert gradient for `leave_clash` / high severity, otherwise the trade gradient.
-- [ ] Message, then "Not booked: ranges (X hours)". Hours are rounded to a quarter; ".0" is dropped.
+- [ ] Message, then "Not booked: ranges (X hours)". Hours text: Swift-only (`WarningsDetailView` `formatMissingHours`, `%.1f`, so 7.25 shows "7.2"); goes to Part C P24.
 - [ ] Blue "Book the {workingLabel|PM}", shown only when it isn't a clash.
 - [ ] Footer "Open daily overview" | "Annual leave" | "Dismiss".
   - "Annual leave" dismisses the screen, then posts `openHoliday` 0.35 s later with `showRequests` = not the viewer. It also sets `AnnualLeaveDeepLinkContext.pendingPersonUserId` (:979).
@@ -3216,7 +3218,7 @@ Opened from: the Operatives entry for users with `canViewOperatives` / `canManag
 - [ ] Legacy views in the same file:
   - [ ] EditOperativeView: Form sections Personal Info / Qualifications / Additional Info; `payRateChangeWrites`; `recordOperativeDayRateChange`.
   - [ ] FinishOperativeSetupView, FilterOptionsView, PendingUserRowView, OperativeDetailRowView.
-  - [ ] All Swift-only; port only if still reachable.
+  - [ ] All Swift-only legacy views: never ported (owner decision D3; any rule in them goes to Part C).
 
 #### Qualifications editor (`OperativeQualificationsEditorView.swift`)
 Opened from: Edit User "Qualifications" (`.manageQualifications`) and the My Qualifications tab (`.myQualifications`).
@@ -3566,7 +3568,7 @@ Opened full screen from Home. Visibility is decided by four `UserStore` checks: 
   - Owner checks: `timesheetOwnerEntriesError`, `timesheetOwnerCanAddLateExtras`.
   - Revisions: `canCreateTimesheetRevision`, `timesheetRevisionDue`, `timesheetRevisionLabel`.
   - Parsing: `parseTimesheetEntries`.
-- [ ] Document path is `organizations/{org}/settings/timesheet_{uid}_{dayKey}`. Revisions add the suffix `_rev{N}`.
+- [ ] Document id comes from the rulebook's `timesheetDocumentId(userId, startDayKey, zone)` (path `organizations/{org}/settings/<id>`; revisions add `_rev{N}`). Never build the id by hand.
 - [ ] `saveToCloud` writes only the changed fields (`updateData` with `timesheetChangedFields`).
 - [ ] Whether a manager must counter-sign comes from `RulebookRosterSnapshot.timesheetSelfSigned` (negated).
 
