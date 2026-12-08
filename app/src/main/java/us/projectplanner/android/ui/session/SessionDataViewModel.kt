@@ -1,0 +1,56 @@
+package us.projectplanner.android.ui.session
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.OrganizationData
+import us.projectplanner.android.data.PlannedListener
+import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.platformConfigAppPath
+import javax.inject.Inject
+
+/**
+ * The open organisation's live data for the whole session: one [OrganizationData] (one set of listeners) that Home,
+ * Daily Overview, Projects and Small works share. It lives in the session's view-model store (`SessionViewModelScope`),
+ * so it ends with the session. iOS: the shared stores (`ProjectStore`, `BookingStore`, …).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SessionDataViewModel @Inject constructor(
+    val engine: RulebookEngine,
+    val listener: PlannedListener,
+    private val config: PlatformConfigRepository,
+) : ViewModel() {
+    private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private var opened: Pair<String, OrganizationData>? = null
+
+    /** The session's data, made on first use. */
+    fun organization(session: Session): OrganizationData {
+        val key = "${session.uid}/${session.organizationId}"
+        opened?.takeIf { it.first == key }?.let { return it.second }
+        val platformConfig: Flow<JsonObject?> = flow { emit(engine.platformConfigAppPath()) }
+            .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
+        // Every screen's needed days together: the bookings download covers them all (`bookingLoadStart`).
+        val neededDays = requests.map { all -> all.values.flatten().distinct().sorted() }.distinctUntilChanged()
+        val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
+        opened = key to org
+        return org
+    }
+
+    /** The organisation days [owner] shows; replaces that screen's earlier ones. */
+    fun need(owner: String, dayKeys: List<String>) {
+        requests.update { it + (owner to dayKeys) }
+    }
+}

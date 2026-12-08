@@ -2,20 +2,15 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.addCalendarDayKeys
-import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.dailyOverviewDay
 import us.projectplanner.android.rulebook.dailyOverviewSettings
 import us.projectplanner.android.rulebook.rosterUserIdAliases
@@ -74,20 +69,8 @@ class DailyOverviewData(
         .mapLatest { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    /**
-     * Ticks now and at each organisation midnight (the rulebook's `organizationDayStartMs` of tomorrow, never the
-     * phone's zone), so `isToday` and the working hours in effect move on at midnight with no data change.
-     */
-    private val midnight: Flow<Long> = flow {
-        while (true) {
-            val now = nowMs()
-            emit(now)
-            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), session.timeZone)
-            val next = today?.let { engine.addCalendarDayKeys(it, 1) }?.let { engine.organizationDayStartMs(it, session.timeZone) }
-            // No answer: look again in a minute rather than never.
-            delay(((next ?: (now + 60_000)) - now).coerceIn(1_000, 25 * 60 * 60 * 1000L))
-        }
-    }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+    private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     /** The day [dayKey] (`YYYY-MM-DD`, an organisation day), live. */
     fun day(dayKey: String): Flow<DailyOverviewState> {

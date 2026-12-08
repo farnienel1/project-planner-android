@@ -56,6 +56,9 @@ class OrganizationDataTest {
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
             flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache = false, failedSources = 0))
 
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            flowOf(PlannedRows(stored[path].orEmpty(), fromCache = false, failedSources = 0))
+
         fun askedFor(collection: String) = synchronized(asked) { asked.filter { (q, _) -> q.any { it.collection == collection } } }
     }
 
@@ -167,6 +170,7 @@ class OrganizationDataTest {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
             override fun listenUsers(organizationId: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
             override fun listenOrganization(organizationId: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
+            override fun listenDocument(path: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
         }
         val org = OrganizationData(engine, never, sessionFor("admin-uid", raw("admin-uid")), flowOf(null), flowOf(listOf("2026-12-07")),
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))

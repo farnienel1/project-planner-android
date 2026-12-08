@@ -38,6 +38,8 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.tabs.ComingLaterScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.works.WorksKind
+import us.projectplanner.android.ui.works.WorksListScreen
 
 /**
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
@@ -121,9 +123,11 @@ private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
     SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
         MainTabs { tab ->
             when (tab) {
-                MainTab.Home -> HomeScreen(session, hiltViewModel())
+                MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
+                MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
+                MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
                 MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
-                MainTab.Projects, MainTab.SmallWorks, MainTab.AnnualLeave -> ComingLaterScreen(tab)
+                MainTab.AnnualLeave -> ComingLaterScreen(tab)
             }
         }
     }

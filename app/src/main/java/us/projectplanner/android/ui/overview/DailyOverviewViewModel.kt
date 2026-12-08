@@ -25,16 +25,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
-import us.projectplanner.android.data.OrganizationData
-import us.projectplanner.android.data.PlannedListener
-import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
-import us.projectplanner.android.rulebook.platformConfigAppPath
+import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.rulebook.siteMapLeavePeople
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -60,13 +57,11 @@ sealed interface OverviewUi {
 @HiltViewModel
 class DailyOverviewViewModel @Inject constructor(
     private val engine: RulebookEngine,
-    private val listener: PlannedListener,
-    private val config: PlatformConfigRepository,
 ) : ViewModel() {
     private val data = MutableStateFlow<Pair<Session, DailyOverviewData>?>(null)
     private val todayKey = MutableStateFlow<String?>(null)
     private val selectedKey = MutableStateFlow<String?>(null)
-    private val neededDays = MutableStateFlow<List<String>>(emptyList())
+    private var needDays: (List<String>) -> Unit = {}
 
     /** Today, always (Home's card). */
     val today: StateFlow<OverviewUi> = dayFlow(todayKey)
@@ -84,8 +79,10 @@ class DailyOverviewViewModel @Inject constructor(
 
     private var opened = false
 
-    /** Opens the session's data once. A new session gets a new view model (`SessionViewModelScope`). */
-    fun open(session: Session) {
+    /**
+     * Opens the day from the session's shared data once. A new session gets a new view model (`SessionViewModelScope`).
+     */
+    fun open(session: Session, shared: SessionDataViewModel) {
         if (opened) return
         opened = true
         viewModelScope.launch {
@@ -104,12 +101,10 @@ class DailyOverviewViewModel @Inject constructor(
             }
             _canOpen.value = allowed
             if (!allowed) return@launch
-            val platformConfig: Flow<JsonObject?> = flow {
-                emit(engine.platformConfigAppPath())
-            }.flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
-            val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
+            val org = shared.organization(session)
+            needDays = { days -> shared.need("dailyOverview", days) }
             // Bank holidays: none until the rulebook shares the region filter (known issue #9, proposal P18).
-            data.value = session to DailyOverviewData(engine, org, listener, session, flowOf(emptyList()), viewModelScope)
+            data.value = session to DailyOverviewData(engine, org, shared.listener, session, flowOf(emptyList()), viewModelScope)
             days.withLock { goToTodayNow() }
             followMidnight(session)
         }
@@ -169,7 +164,7 @@ class DailyOverviewViewModel @Inject constructor(
         val keys = listOfNotNull(todayKey.value, selectedKey.value).flatMap { key ->
             listOfNotNull(engine.addCalendarDayKeys(key, -1), key, engine.addCalendarDayKeys(key, 1))
         }.distinct().sorted()
-        if (keys.isNotEmpty()) neededDays.value = keys
+        if (keys.isNotEmpty()) needDays(keys)
     }
 
     private fun dayFlow(key: StateFlow<String?>): StateFlow<OverviewUi> =

@@ -48,6 +48,12 @@ interface PlannedListener {
 
     /** The live `organizations/{organizationId}` document itself (none listed when it is missing or refused). */
     fun listenOrganization(organizationId: String): Flow<PlannedRows>
+
+    /**
+     * One document by its full path (a path the rulebook gives, such as `myWorksPicksPath`), live. No document is an
+     * empty list once the server answered (`fromCache` false); errors retry and count as failed, as the organisation's.
+     */
+    fun listenDocument(path: String): Flow<PlannedRows>
 }
 
 /** [PlannedListener] on Firestore. */
@@ -68,6 +74,9 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
 
     override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
         run(listOf(Source.Doc(db.collection("organizations").document(organizationId), retry = true)))
+
+    override fun listenDocument(path: String): Flow<PlannedRows> =
+        run(listOf(Source.Doc(db.document(path), retry = true)))
 
     private fun run(sources: List<Source>): Flow<PlannedRows> = callbackFlow {
         if (sources.isEmpty()) {

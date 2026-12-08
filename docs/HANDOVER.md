@@ -10,7 +10,9 @@ Read this first in every new chat. Update it before a chat gets long.
 - **Phase 4b (Firebase, sign-in, organisation, gates)** merged (PR #2). **4c-1 (customer terms gate)** merged (PR #3). **4c-2a (organisation data, no screen)** merged (PR #4). Tab bar and per-session view models merged (PR #8).
 - **4c-2b Daily Overview:** contract test (PR #10), live data (PR #11), and the screen with Home's today card (branch `do-screen`). Home now has the navy greeting header; people with the `dailyOverview` permission (not in operative mode) see today at a glance and tap it for the full Daily Overview with a day picker. Read only: no Book labour yet.
 - **Waiting on web:** P17 (which tabs a person gets) is with the iOS chat. P18 (dayLabel without `Intl`, bank holiday region filter, `dateMs`, roster folding, `dailyOverviewMayPublish`, `formatOverviewHours`) is with the owner. Known issues #8, #9, #10 wait for P18.
-- **Next:** phase 5 read-only lists (Projects and Small Works, then Annual Leave), unless the owner says stop.
+- **4c-2b Daily Overview** merged (PRs #10, #11, #12).
+- **Phase 5a (read-only Projects and Small works lists)**: branch `works-lists`. The tabs show the iPhone's navy header, Active / Upcoming / Completed tiles, the My / All / status chips and job cards, all from the rulebook's list rules. One shared `SessionDataViewModel` now holds the session's `OrganizationData` (Home and both lists share its listeners). Not yet: opening a job, the ⚙ My list picker (a write), search, progress and days-left (known issues #11, #12; proposal P19).
+- **Next:** read-only Annual Leave, unless the owner says stop.
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## Things to know
