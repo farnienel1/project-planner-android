@@ -1,0 +1,96 @@
+name: Rulebook
+
+# Android half of the one-rulebook check. docs/RULEBOOK.md, core/rulebook/src/main/assets/canonical/* and the
+# test fixtures are mirrors of project-planner-web (scripts/sync-rulebook-from-web.sh). This fails when the mirror
+# was edited by hand, when the parity tests fail on an emulator, and (daily) when web has published a different pack.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 6 * * *'
+  workflow_dispatch:
+    inputs:
+      web_branch:
+        description: Web branch whose published manifest Android must match
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('rulebook-pr-{0}', github.event.pull_request.number) || format('rulebook-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mirror-intact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Mirrored pack matches its manifest
+        run: bash scripts/check-rulebook-mirror.sh
+
+  rulebook-parity:
+    # The real engine needs a real WebView, so these run on an emulator (KVM on the Linux runner).
+    # The Google APIs image of the newest API level is used: its built-in WebView is new enough for the engine.
+    # Older API levels' images ship a WebView that is too old (a real phone updates it from the Play Store).
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the test APKs
+        run: ./gradlew --console=plain :core:rulebook:assembleDebugAndroidTest
+      - name: Parity, contract, time zones and recovery on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: ./gradlew --console=plain :core:rulebook:connectedDebugAndroidTest
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rulebook-parity-reports
+          path: core/rulebook/build/reports/androidTests/
+          retention-days: 14
+
+  web-drift:
+    # Same drift alarm web and iOS run: red while Android lags the rulebook web published.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Android runs the pack web published
+        env:
+          WEB_BRANCH: ${{ inputs.web_branch || 'main' }}
+        run: |
+          url="https://raw.githubusercontent.com/farnienel1/project-planner-web/$WEB_BRANCH/lib/canonical/dist/canonical-manifest.json"
+          if ! curl -fsSL "$url" -o web-manifest.json; then
+            echo "::warning::Web $WEB_BRANCH has no published canonical-manifest.json yet ($url)."
+            exit 0
+          fi
+          android_manifest=core/rulebook/src/main/assets/canonical/canonical-manifest.json
+          web=$(node -p "require('./web-manifest.json').bundleSha256")
+          webVersion=$(node -p "require('./web-manifest.json').rulebookVersion")
+          android=$(node -p "require('./$android_manifest').bundleSha256")
+          androidVersion=$(node -p "require('./$android_manifest').rulebookVersion")
+          if [ "$android" != "$web" ]; then
+            echo "::error::Android runs rulebook $androidVersion ($android); web $WEB_BRANCH publishes $webVersion ($web). Run scripts/sync-rulebook-from-web.sh in its own PR."
+            exit 1
+          fi
+          echo "Android runs the published rulebook $androidVersion."

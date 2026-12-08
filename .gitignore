@@ -28,8 +28,11 @@ render.experimental.xml
 *.jks
 *.keystore
 
-# Google Services (e.g. APIs or Firebase)
-google-services.json
+# google-services.json IS committed (owner decision 8 Dec 2026, like the iOS plist). It holds no secret;
+# its API key is restricted to the app id and signing fingerprints in Google Cloud.
 
 # Android Profiling
 *.hprof
+
+# Node (scripts only)
+node_modules/

@@ -1,0 +1,76 @@
+package us.projectplanner.android.ui.startup
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import us.projectplanner.android.R
+
+@Composable
+fun StartingScreen() {
+    CenteredMessage {
+        CircularProgressIndicator()
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.engine_starting), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Never a guessed number: if the rules can't load, nothing that depends on them is shown. */
+@Composable
+fun EngineFailedScreen(onRetry: () -> Unit) {
+    CenteredMessage {
+        Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
+    }
+}
+
+/** The phone's Android System WebView is too old to run the rule engine. */
+@Composable
+fun UnsupportedPhoneScreen() {
+    val context = LocalContext.current
+    CenteredMessage {
+        Text(stringResource(R.string.unsupported_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.unsupported_body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = {
+            val market = Intent(Intent.ACTION_VIEW, "market://details?id=$WEBVIEW_PACKAGE".toUri())
+            try {
+                context.startActivity(market)
+            } catch (e: ActivityNotFoundException) {
+                context.startActivity(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=$WEBVIEW_PACKAGE".toUri()))
+            }
+        }) { Text(stringResource(R.string.unsupported_button)) }
+    }
+}
+
+private const val WEBVIEW_PACKAGE = "com.google.android.webview"
+
+@Composable
+private fun CenteredMessage(content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { content() }
+    }
+}

@@ -1,0 +1,13 @@
+# Secrets scan settings (CI job `gitleaks`). Gitleaks' default rules, plus one narrow exception.
+[extend]
+useDefault = true
+
+[[allowlists]]
+# Test data, not secrets: warning resolution keys (e.g. "materials-P1-2026-10-23") in the parity fixture mirrored
+# byte for byte from web lib/canonical/parity-fixture.json. iOS ignores the same line in its .gitleaksignore.
+# Only lines with "resolutionKey" in that one file are skipped; every other rule and file is still scanned.
+description = "parity fixture resolution keys"
+condition = "AND"
+paths = ['''core/rulebook/src/androidTest/assets/CanonicalParityFixture\.json''']
+regexTarget = "line"
+regexes = ['''"resolutionKey":\s*"[^"]*"''']
