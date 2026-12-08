@@ -1,0 +1,256 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Variations, site audits, Health & Safety and the site map from stored documents, through the rulebook's readers and
+ * rules, as the app runs them (read only). Today is Tuesday 8 December 2026 in London.
+ */
+@RunWith(AndroidJUnit4::class)
+class SiteDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private fun at(iso: String) = Timestamp(Instant.parse(iso).epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private val base = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+        "users" to listOf(
+            doc("admin-uid", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
+            doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative", "firstName" to "Ola", "surname" to "Op"),
+        ),
+        "operatives" to listOf(doc("op1", "name" to "Ola Op", "email" to "op@example.test")),
+        "managers" to emptyList(),
+        "subcontractors" to emptyList(),
+        "bookings" to listOf(
+            doc("b1", "operativeId" to "op1", "projectId" to "p-now", "date" to at("2026-12-08T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+        ),
+        "managerSiteBookings" to emptyList(),
+        "subcontractorBookings" to emptyList(),
+        "holidayBookings" to emptyList(),
+        "projects" to listOf(
+            doc("p-now", "jobNumber" to "P1", "siteName" to "High Street", "siteAddress" to "1 High St, Leeds", "client" to mapOf("name" to "Acme"),
+                "managerName" to "Pat Lee", "startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z")),
+            doc("p-off", "jobNumber" to "P4", "siteName" to "Off", "isLive" to false, "startDate" to at("2026-12-01T09:00:00Z"), "endDate" to at("2026-12-20T09:00:00Z")),
+        ),
+        "smallWorks" to emptyList(),
+    )
+
+    /** Answers each query with the stored documents of its collection, `==` / `in` filters applied as Firestore would. */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        private fun matches(query: PlannedQuery, doc: StoredDocument) = when (query) {
+            is PlannedQuery.Where -> doc.data.text(query.field) in query.values
+            is PlannedQuery.Documents -> doc.id in query.ids
+            else -> true
+        }
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { q -> stored[q.collection].orEmpty().filter { matches(q, it) } }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+    }
+
+    private suspend fun session(uid: String, docs: Map<String, List<StoredDocument>>): Session {
+        val raw = docs.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        return Session(uid, raw.text("email"), "orgA", "Acme Build", zone, raw.text("role").orEmpty(), person, raw)
+    }
+
+    private val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+
+    private class World(val listener: Listener, val session: Session, val org: OrganizationData, val scope: CoroutineScope)
+
+    private suspend fun world(extra: Map<String, List<StoredDocument>> = emptyMap(), uid: String = "admin-uid"): World {
+        val docs = base + extra
+        val listener = Listener(docs)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val session = session(uid, docs)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-08")), scope, nowMs = now)
+        return World(listener, session, org, scope)
+    }
+
+    private suspend fun <T> ready(flow: Flow<SiteState<T>>): T {
+        val state = flow.first { it !is SiteState.Loading }
+        assertTrue("got $state", state is SiteState.Ready)
+        return (state as SiteState.Ready).value
+    }
+
+    // MARK: Variations
+
+    private val variations = mapOf(
+        "variations" to listOf(
+            doc("v1", "parentId" to "p-now", "voNumber" to "VO-001", "sequence" to 1, "status" to "open", "heading" to "Extra socket",
+                "description" to "Client asked for one more", "createdByName" to "Bo Boss", "createdAt" to at("2026-12-01T09:00:00Z"),
+                "labour" to listOf(mapOf("trade" to "Electrician", "operatives" to 2, "hoursEach" to 4, "hours" to 8)),
+                "materials" to listOf(mapOf("name" to "Cable", "quantity" to "20", "unit" to "m")),
+                "customLines" to listOf(mapOf("name" to "Skip", "description" to "8 yard", "quantity" to 2, "cost" to 150)),
+                "evidence" to listOf(mapOf("id" to "e1", "fileName" to "photo.jpg", "contentType" to "image/jpeg", "storagePath" to "a/b", "downloadURL" to "https://files.test/photo.jpg")),
+                "numberHistory" to listOf(mapOf("from" to "VO-003", "to" to "VO-001"))),
+            doc("v2", "parentId" to "p-now", "voNumber" to "VO-002", "sequence" to 2, "status" to "submitted", "heading" to "Moved wall", "createdAt" to at("2026-12-02T09:00:00Z")),
+            doc("v3", "parentId" to "p-now", "voNumber" to "VO-006", "sequence" to 6, "status" to "open", "heading" to "Removed", "isDeleted" to true),
+            doc("vx", "parentId" to "p-off", "voNumber" to "VO-001", "sequence" to 1, "heading" to "Other job"),
+        ),
+        "organizations/orgA/settings/variations_p-now" to listOf(
+            doc("variations_p-now", "items" to listOf(mapOf("id" to "v4", "parentId" to "p-now", "voNumber" to "VO-004", "sequence" to 4, "status" to "closed", "heading" to "From the log"))),
+        ),
+        "settings" to listOf(
+            doc("variationItem_v5", "recordType" to "variationItem", "parentId" to "p-now", "voNumber" to "VO-005", "sequence" to 5, "status" to "open", "heading" to "Item copy"),
+            doc("variationItem_v9", "recordType" to "variationItem", "parentId" to "p-off", "voNumber" to "VO-009", "sequence" to 9, "heading" to "Not this job"),
+        ),
+    )
+
+    @Test fun aJobsVariationsFromEverySourceInTrackerOrder() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertTrue(page.allowed)
+        assertTrue(page.trackerEnabled)
+        assertEquals("P1", page.job.jobNumber)
+        assertEquals(listOf("v1", "v2", "v4", "v5"), page.variations.map { it.id })
+        assertEquals(listOf("open", "submitted", "closed", "open"), page.variations.map { it.status })
+        assertEquals(8.0, page.hours, 0.0)
+        assertEquals("£300.00", page.cost)
+    }
+
+    @Test fun aVariationsCardAndDetailComeFromTheRulebook() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        val v1 = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page).variations.first()
+        assertEquals(listOf("VO-003"), v1.previousNumbers)
+        assertEquals("1 Dec 2026", v1.raisedOn)
+        assertEquals("£300.00", v1.cost)
+        assertEquals(listOf(VariationLabour("Electrician", "2 × 4h = 8h")), v1.labour)
+        assertEquals(listOf(VariationMaterial("Cable", "20")), v1.materials)
+        assertEquals(listOf(VariationCost("Skip", "8 yard", false, "£300.00", "2 × £150.00")), v1.costLines)
+        assertEquals(listOf(VariationFile("e1", "photo.jpg", false, "https://files.test/photo.jpg")), v1.evidence)
+        assertEquals(1, v1.evidenceCount)
+        assertEquals(listOf("VO-003" to "VO-001"), v1.numberHistory)
+    }
+
+    @Test fun operativesDontSeeVariations() = runTest(timeout = 120.seconds) {
+        val w = world(variations, uid = "op-uid")
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(false, page.allowed)
+        assertTrue(page.variations.isEmpty())
+    }
+
+    @Test fun aTrackerTurnedOffListsNewestFirst() = runTest(timeout = 120.seconds) {
+        val w = world(variations + ("organizations/orgA/variationTrackers/p-now" to listOf(doc("p-now", "enabled" to false))))
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(false, page.trackerEnabled)
+        assertEquals(listOf("v2", "v1"), page.variations.take(2).map { it.id })
+    }
+
+    // MARK: Site audits
+
+    private val audits = mapOf(
+        "siteAudits" to listOf(
+            doc("a-old", "projectId" to "p-now", "type" to "General", "authorName" to "Bo Boss", "date" to at("2026-11-01T09:00:00Z"), "createdAt" to at("2026-11-01T09:00:00Z"), "items" to emptyList<Any>()),
+            doc("a-new", "projectId" to "p-now", "projectJobNumber" to "P1", "projectName" to "High Street", "type" to "Snags", "customTitle" to "Handover",
+                "authorName" to "Bo Boss", "date" to at("2026-12-07T09:00:00Z"), "createdAt" to at("2026-12-07T09:00:00Z"),
+                "items" to listOf(
+                    mapOf("id" to "i1", "title" to "Crack", "location" to "Hall", "comments" to "Fill it", "imageURL" to "https://files.test/crack.jpg"),
+                    mapOf("id" to "i2", "title" to "Paint", "imageURL" to "http://elsewhere.test/x.jpg"),
+                )),
+            doc("a-elsewhere", "projectId" to "p-off", "type" to "General", "createdAt" to at("2026-12-08T09:00:00Z")),
+        ),
+    )
+
+    @Test fun aJobsAuditsNewestFirstWithSafePhotoLinks() = runTest(timeout = 120.seconds) {
+        val w = world(audits)
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-new", "a-old"), page.audits.map { it.id })
+        val audit = page.audits.first()
+        assertEquals("Snags", audit.type)
+        assertEquals("2026-12-07", audit.dayKey)
+        assertEquals(listOf("https://files.test/crack.jpg", null), audit.items.map { it.photoUrl })
+    }
+
+    @Test fun operativesAuditsWaitForTheRulebook() = runTest(timeout = 120.seconds) {
+        val w = world(audits, uid = "op-uid")
+        val state = SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading }
+        assertEquals(SiteState.RulesUnavailable, state)
+    }
+
+    @Test fun personalAuditsAreTheOwnersOnly() = runTest(timeout = 120.seconds) {
+        val w = world(mapOf("personalSiteAudits" to listOf(
+            doc("pa1", "ownerUserId" to "admin-uid", "jobNumber" to "J-1", "jobName" to "Shop", "type" to "General", "date" to "2026-12-08", "authorName" to "Bo", "items" to listOf(mapOf("title" to "Door"))),
+            doc("pa2", "ownerUserId" to "someone-else", "jobNumber" to "J-2", "type" to "General", "date" to "2026-12-08"),
+        )))
+        val page = ready(PersonalSiteAuditData(engine, w.listener, w.session, w.scope).page)
+        assertEquals("Personal", page.label)
+        assertEquals("Only you can see your personal site audits.", page.note)
+        assertEquals(listOf("pa1"), page.audits.map { it.id })
+        assertEquals("Site audit (General) · J-1 Shop · Tue 8 Dec", page.audits.first().title)
+    }
+
+    // MARK: Health & Safety
+
+    @Test fun healthAndSafetyFromBothCopies() = runTest(timeout = 120.seconds) {
+        val w = world(mapOf(
+            "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
+                "issues" to listOf(mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("a", "b"))),
+                "signatures" to listOf(mapOf("id" to "S1", "issueId" to "I1", "userId" to "a", "status" to "signed")),
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "trade" to "Roofing", "version" to 2, "uploadedAt" to "2026-12-01T09:00:00Z")),
+            )),
+            "organizations/orgA/settings/healthSafety_projects_p-now" to listOf(doc("healthSafety_projects_p-now",
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS", "fileURL" to "https://files.test/rams.pdf")),
+                "signatures" to listOf(mapOf("id" to "S2", "issueId" to "I1", "userId" to "b", "status" to "signed")),
+                "otherDocuments" to listOf(mapOf("id" to "O1", "title" to "COSHH", "category" to "site_wide")),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(false, page.operativeMode)
+        assertEquals(listOf("Ladders"), page.issues.map { it.title })
+        assertEquals("complete", page.issues.single().status)
+        assertEquals("2026-12-07", page.issues.single().weekDayKey)
+        assertEquals(listOf("R1"), page.rams.map { it.id })
+        assertEquals("https://files.test/rams.pdf", page.rams.single().url)
+        assertEquals(listOf("COSHH"), page.others.map { it.title })
+        assertNull(page.others.single().url)
+    }
+
+    @Test fun aJobWithNoHealthAndSafetyIsEmptyNotLoading() = runTest(timeout = 120.seconds) {
+        val w = world()
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertTrue(page.issues.isEmpty() && page.rams.isEmpty() && page.others.isEmpty())
+    }
+
+    // MARK: Site map
+
+    @Test fun theSiteMapHoldsLiveJobsWithPeopleOnSite() = runTest(timeout = 120.seconds) {
+        val w = world()
+        val page = ready(SiteMapData(engine, w.org, w.session, flowOf("2026-12-08"), w.scope).page)
+        assertEquals("2026-12-08", page.dayKey)
+        val job = page.jobs.single()
+        assertEquals("p-now", job.id)
+        assertEquals("projects", job.kind)
+        assertEquals(1, job.peopleOnSite)
+        assertEquals("active", job.status)
+        assertEquals("Acme", job.client)
+        assertEquals("1 High St, Leeds", job.address)
+    }
+}

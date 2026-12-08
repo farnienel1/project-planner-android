@@ -1,0 +1,278 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.canSeeVariationCosts
+import us.projectplanner.android.rulebook.canSeeVariations
+import us.projectplanner.android.rulebook.canViewRemovedEvidence
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.mergeVariationSources
+import us.projectplanner.android.rulebook.organizationCurrencyCode
+import us.projectplanner.android.rulebook.parseVariationDocuments
+import us.projectplanner.android.rulebook.parseVariationLogDocument
+import us.projectplanner.android.rulebook.parseVariationTrackerDocument
+import us.projectplanner.android.rulebook.removedEvidenceHeading
+import us.projectplanner.android.rulebook.safeExternalUrls
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.variationDateTextEach
+import us.projectplanner.android.rulebook.variationLabourTextEach
+import us.projectplanner.android.rulebook.variationLineTotalEach
+import us.projectplanner.android.rulebook.variationListTotals
+import us.projectplanner.android.rulebook.variationPreviousNumbersEach
+import us.projectplanner.android.rulebook.variationTotalsEach
+import us.projectplanner.android.rulebook.variationTrackerOrder
+
+/** A labour line: trade and the rulebook's "2 × 4h = 8h" (`variationLabourText`). */
+data class VariationLabour(val trade: String, val text: String)
+
+/** A material line: name and the quantity as stored ("3", "1-"), as the iPhone shows it. */
+data class VariationMaterial(val name: String, val quantity: String)
+
+/** A custom or subcontractor line: its `variationLineTotal` and "q × cost", in the organisation's money (`formatMoney`). */
+data class VariationCost(val title: String, val detail: String, val subcontractor: Boolean, val total: String, val each: String)
+
+/** An evidence file. [url] is `safeExternalUrl`'s answer: null when the link may not be opened. */
+data class VariationFile(val id: String, val name: String, val pdf: Boolean, val url: String?)
+
+/** A removed evidence file (`parseVariationDocument(...).removedEvidence`); [removedBy] is the roster name or the stored id. */
+data class VariationRemovedFile(val name: String, val path: String, val removedBy: String, val removedAtMs: Long?)
+
+/** One status change (`statusHistory`) after the variation was raised. */
+data class VariationStatusStep(val status: String, val byName: String, val atMs: Long?)
+
+/** One variation, read by `parseVariationDocument` and shown with the rulebook's totals and texts. */
+data class VariationView(
+    val id: String,
+    val voNumber: String,
+    val fromTracker: Boolean,
+    /** `open`, `submitted` or `closed` (`normalizeVariationStatus` inside the reader). */
+    val status: String,
+    val heading: String,
+    val description: String,
+    /** `variationPreviousNumbers`. */
+    val previousNumbers: List<String>,
+    /** `variationTotals`. */
+    val hours: Double,
+    val materialsCount: Int,
+    val evidenceCount: Int,
+    /** `variationTotals.costTotal` in money; null unless costs may be seen and the variation has cost lines. */
+    val cost: String?,
+    val raisedBy: String,
+    /** `variationDateText(createdAt)`: "1 Dec 2026" in the organisation zone. */
+    val raisedOn: String,
+    val createdAtMs: Long?,
+    val labour: List<VariationLabour>,
+    val materials: List<VariationMaterial>,
+    val costLines: List<VariationCost>,
+    val evidence: List<VariationFile>,
+    /** `removedEvidenceHeading`, only for people who may see removed files (`canViewRemovedEvidence`) when there are any. */
+    val removedHeading: String?,
+    val removed: List<VariationRemovedFile>,
+    val statusHistory: List<VariationStatusStep>,
+    /** `numberHistory` as from → to. */
+    val numberHistory: List<Pair<String, String>>,
+)
+
+/** A job's Variations page. */
+data class VariationsPage(
+    val job: SiteJob,
+    /** `canSeeVariations(role)`: staff outside operative mode. The iPhone hides the tile otherwise. */
+    val allowed: Boolean,
+    /** The tracker is on (`parseVariationTrackerDocument.enabled`). */
+    val trackerEnabled: Boolean,
+    /** The variations not removed, in the tracker's order (`variationTrackerOrder`), or newest first with the tracker off. */
+    val variations: List<VariationView>,
+    /** `variationListTotals.labourHours`. */
+    val hours: Double,
+    /** `variationListTotals.costTotal` in money; null unless costs may be seen and any cost line exists. */
+    val cost: String?,
+)
+
+/**
+ * One job's variations (RULEBOOK §22), read as iOS `VariationStore` reads them: the `variations` collection for the job,
+ * the job's `settings/variations_{id}` copy and the `settings` item copies, merged by `mergeVariationSources`, plus the
+ * job's tracker document. Read only. iOS: `observeVariations`, `observeVariationTracker`, `VariationsListView`,
+ * `VariationDetailView`.
+ *
+ * Known gap: iOS also queries the job's legacy UUID spelling of its id (`variationParentIdForms`, Swift only).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class VariationsData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    listener: PlannedListener,
+    private val session: Session,
+    private val jobId: String,
+    private val kind: String,
+    scope: CoroutineScope,
+) {
+    private val organization = listener.listenOrganization(session.organizationId)
+    private val collection = listener.listen(session.organizationId, listOf(PlannedQuery.Where("variations", "parentId", "==", listOf(jobId))))
+    private val fallback = listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId"))
+    private val itemDocs = listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem"))))
+    private val tracker = listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId))
+
+    val page: Flow<SiteState<VariationsPage>> = combine(
+        listOf(org.viewer, org.jobs, org.users, organization, collection, fallback, itemDocs, tracker),
+    ) { it.toList() }
+        .mapLatest { build(it) }
+        .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    private suspend fun build(values: List<Any?>): SiteState<VariationsPage> {
+        val viewer = values[0] as ViewerState
+        val jobs = values[1] as Live?
+        val users = values[2] as Live
+        val sources = values.subList(3, 8).map { it as PlannedRows }
+        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || users is Live.RulesUnavailable) return SiteState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
+        users as Live.Rows
+        val (organizationRows, collectionRows, fallbackRows, itemRows, trackerRows) = sources
+        val offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
+        val job = SiteJob.find(jobs.items, jobId, kind)
+        val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
+
+        val allowed = engine.canSeeVariations(role) ?: return SiteState.RulesUnavailable
+        if (!allowed) return SiteState.Ready(VariationsPage(job, allowed = false, trackerEnabled = false, variations = emptyList(), hours = 0.0, cost = null), offline)
+
+        val fromCollection = engine.parseVariationDocuments(collectionRows.documents) ?: return SiteState.RulesUnavailable
+        val fromFallback = engine.parseVariationLogDocument(jobId, fallbackRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
+        // iOS reads every `settings` document with `recordType == variationItem` and keeps this job's; the id is the
+        // stored `id`, else the document id without its `variationItem_` prefix (`observeVariations`).
+        val items = itemRows.documents.filter { it.data.text("parentId") == jobId }.map { doc ->
+            StoredDocument(doc.data.text("id")?.takeIf { it.isNotEmpty() } ?: doc.id.removePrefix("variationItem_"), doc.data)
+        }
+        val fromItems = engine.parseVariationDocuments(items) ?: return SiteState.RulesUnavailable
+        val merged = engine.mergeVariationSources(fromCollection, fromFallback, fromItems) ?: return SiteState.RulesUnavailable
+        val trackerRow = engine.parseVariationTrackerDocument(jobId, trackerRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
+        val trackerOn = trackerRow.flag("enabled") ?: return SiteState.RulesUnavailable
+
+        // `variationTrackerOrder` leaves removed variations out and gives the tracker's order. With the tracker off the
+        // iPhone lists the same variations newest first (a display order; iOS `VariationStore.visibleVariations`).
+        val order = engine.variationTrackerOrder(merged) ?: return SiteState.RulesUnavailable
+        val byId = merged.associateBy { it.text("id").orEmpty() }
+        val inOrder = order.mapNotNull { byId[it] }
+        val live = if (trackerOn) inOrder else inOrder.sortedByDescending { it.siteLong("createdAtMs") ?: Long.MIN_VALUE }
+
+        val canSeeCosts = engine.canSeeVariationCosts(role) ?: return SiteState.RulesUnavailable
+        val canViewRemoved = engine.canViewRemovedEvidence(role) ?: return SiteState.RulesUnavailable
+        val currency = engine.organizationCurrencyCode(organizationRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
+        val listTotals = engine.variationListTotals(live) ?: return SiteState.RulesUnavailable
+        val totals = engine.variationTotalsEach(live) ?: return SiteState.RulesUnavailable
+        val previous = engine.variationPreviousNumbersEach(live) ?: return SiteState.RulesUnavailable
+        val raisedOn = engine.variationDateTextEach(live.map { it.siteNumber("createdAtMs") }, session.timeZone) ?: return SiteState.RulesUnavailable
+
+        val labourLines = live.map { it.siteRows("labour") }
+        val labourTexts = engine.variationLabourTextEach(labourLines.flatten()) ?: return SiteState.RulesUnavailable
+        val costRows = live.map { it.siteRows("customLines") + it.siteRows("subcontractorLines") }
+        val lineTotals = engine.variationLineTotalEach(costRows.flatten()) ?: return SiteState.RulesUnavailable
+        val evidenceRows = live.map { it.siteRows("evidence") }
+        val urls = engine.safeExternalUrls(evidenceRows.flatten().map { it.text("downloadURL") }) ?: return SiteState.RulesUnavailable
+
+        // Every amount the page shows, written once by `formatMoney` in the organisation's currency.
+        val amounts = buildList {
+            add(listTotals.siteNumber("costTotal") ?: 0.0)
+            totals.forEach { add(it.siteNumber("costTotal") ?: 0.0) }
+            addAll(lineTotals)
+            costRows.flatten().forEach { add(it.siteNumber("cost") ?: 0.0) }
+        }.distinct()
+        val money = amounts.zip(engine.formatMoneyEach(amounts, currency) ?: return SiteState.RulesUnavailable).toMap()
+        fun hasCostLines(t: JsonObject) = (t.siteNumber("customCount") ?: 0.0) + (t.siteNumber("subcontractorCount") ?: 0.0) > 0
+
+        val names = users.items.associate { (it.text("id") ?: "").lowercase() to (it.text("displayName")?.takeIf { n -> n.isNotBlank() } ?: it.text("email").orEmpty()) }
+        var labourAt = 0
+        var costAt = 0
+        var fileAt = 0
+        val views = live.mapIndexed { index, row ->
+            val t = totals[index]
+            val labour = labourLines[index].map { line -> VariationLabour(line.text("trade").orEmpty(), labourTexts[labourAt++]) }
+            val custom = row.siteRows("customLines")
+            val costs = costRows[index].mapIndexed { i, line ->
+                val total = lineTotals[costAt++]
+                val subcontractor = i >= custom.size
+                val quote = line.text("quoteNumber").orEmpty()
+                VariationCost(
+                    title = line.text("name").orEmpty(),
+                    detail = if (!subcontractor) line.text("description").orEmpty() else if (quote.isEmpty()) "Subcontractor" else "Subcontractor · Quote $quote",
+                    subcontractor = subcontractor,
+                    total = money.getValue(total),
+                    each = "${sitePlainNumber(line.siteNumber("quantity") ?: 0.0)} × ${money.getValue(line.siteNumber("cost") ?: 0.0)}",
+                )
+            }
+            val evidence = evidenceRows[index].map { file ->
+                VariationFile(file.text("id").orEmpty(), file.text("fileName").orEmpty(), file.text("contentType").orEmpty().contains("pdf"), urls[fileAt++])
+            }
+            val removed = row.siteRows("removedEvidence").map { entry ->
+                val by = entry.text("removedBy").orEmpty()
+                VariationRemovedFile(
+                    name = entry.text("name").orEmpty(),
+                    path = entry.text("path").orEmpty(),
+                    removedBy = names[by.lowercase()]?.takeIf { it.isNotBlank() } ?: by.ifEmpty { "Unknown person" },
+                    removedAtMs = entry.siteLong("removedAtMs"),
+                )
+            }
+            VariationView(
+                id = row.text("id").orEmpty(),
+                voNumber = row.text("voNumber").orEmpty(),
+                fromTracker = row.text("origin") == "tracker",
+                status = row.text("status").orEmpty(),
+                heading = row.text("heading").orEmpty(),
+                description = row.text("description").orEmpty(),
+                previousNumbers = previous[index],
+                hours = t.siteNumber("labourHours") ?: 0.0,
+                materialsCount = (t.siteNumber("materialsCount") ?: 0.0).toInt(),
+                evidenceCount = (t.siteNumber("evidenceCount") ?: 0.0).toInt(),
+                cost = if (canSeeCosts && hasCostLines(t)) money.getValue(t.siteNumber("costTotal") ?: 0.0) else null,
+                raisedBy = row.text("createdByName").orEmpty(),
+                raisedOn = raisedOn[index],
+                createdAtMs = row.siteLong("createdAtMs"),
+                labour = labour,
+                materials = row.siteRows("materials").map { VariationMaterial(it.text("name").orEmpty(), it.text("quantity").orEmpty()) },
+                costLines = if (canSeeCosts) costs else emptyList(),
+                evidence = evidence,
+                removedHeading = if (canViewRemoved && removed.isNotEmpty()) engine.removedEvidenceHeading(removed.size) ?: return SiteState.RulesUnavailable else null,
+                removed = if (canViewRemoved) removed else emptyList(),
+                statusHistory = row.siteRows("statusHistory").map { VariationStatusStep(it.text("status").orEmpty(), it.text("byName").orEmpty(), it.siteLong("atMs")) },
+                numberHistory = row.siteRows("numberHistory").map { it.text("from").orEmpty() to it.text("to").orEmpty() },
+            )
+        }
+        return SiteState.Ready(
+            VariationsPage(
+                job = job,
+                allowed = true,
+                trackerEnabled = trackerOn,
+                variations = views,
+                hours = listTotals.siteNumber("labourHours") ?: 0.0,
+                cost = if (canSeeCosts && hasCostLines(listTotals)) money.getValue(listTotals.siteNumber("costTotal") ?: 0.0) else null,
+            ),
+            offline,
+        )
+    }
+}
+
+/** The rows of a list field of a reader's answer. */
+internal fun JsonObject.siteRows(name: String): List<JsonObject> = (this[name] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+
+/** A number field of a reader's answer. */
+internal fun JsonObject.siteNumber(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+/** A milliseconds field of a reader's answer. */
+internal fun JsonObject.siteLong(name: String): Long? = siteNumber(name)?.toLong()
+
+/** A quantity as the iPhone writes it (`%g`): "2", "1.5". Display only. */
+internal fun sitePlainNumber(value: Double): String =
+    if (value == Math.rint(value) && kotlin.math.abs(value) < 1e15) value.toLong().toString() else value.toString()

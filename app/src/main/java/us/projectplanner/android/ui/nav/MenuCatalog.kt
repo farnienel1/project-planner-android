@@ -62,6 +62,22 @@ object Routes {
     const val JOB = "job"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** A job's Variations (`JobTile.Variations`): args `id` (job document id) and `kind` (`projects` / `smallWorks`). */
+    const val JOB_VARIATIONS = "jobVariations"
+    /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */
+    const val VARIATION = "variation"
+    /** A job's Site audits (`JobTile.SiteAudit`): args `id` and `kind`. */
+    const val JOB_SITE_AUDITS = "jobSiteAudits"
+    /** One submitted site audit: args `id` (audit id), `job` and `kind`. */
+    const val SITE_AUDIT_DETAIL = "siteAuditDetail"
+    /** The Site audit hub's job browser: arg `kind`. */
+    const val SITE_AUDIT_JOBS = "siteAuditJobs"
+    /** The person's own site audits. */
+    const val PERSONAL_SITE_AUDITS = "personalSiteAudits"
+    /** One personal site audit: arg `id`. */
+    const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
+    /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
+    const val JOB_HEALTH_SAFETY = "jobHealthSafety"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */
