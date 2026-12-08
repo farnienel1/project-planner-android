@@ -1,0 +1,396 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings, My Profile, Appearance, My notifications, the notifications inbox, Help, Privacy & terms and Organisation
+     settings. Wording copied from iOS (SettingsView, SettingsHubSupportViews, AppearanceSettingsView, HelpView,
+     PrivacyPolicyView, NotificationsView, OrganisationSettingsHubView and the pages it opens). -->
+<resources>
+    <!-- Settings hub (iOS SettingsView) -->
+    <string name="account_settings_title">Settings</string>
+    <string name="account_role_admin">Admin</string>
+    <string name="account_role_manager">Manager</string>
+    <string name="account_role_operative">Operative</string>
+    <string name="account_fallback_name">Account</string>
+    <string name="account_section_personal">Personal</string>
+    <string name="account_section_company_wide">Company-wide</string>
+    <string name="account_section_data_health">Data health</string>
+    <string name="account_section_support">Support &amp; legal</string>
+    <string name="account_switch_organisation">Switch organisation</string>
+    <string name="account_my_profile">My Profile</string>
+    <string name="account_my_profile_subtitle">Name, photo, contact details</string>
+    <string name="account_appearance">Appearance</string>
+    <string name="account_sign_in_password">Sign-in &amp; password</string>
+    <string name="account_sign_in_password_subtitle">Email, password, security</string>
+    <string name="account_my_notifications">My notifications</string>
+    <string name="account_my_notifications_subtitle">Choose which reminders you receive</string>
+    <string name="account_delete_account">Delete my account</string>
+    <string name="account_delete_account_subtitle">Permanently delete your login</string>
+    <string name="account_org_hub_card">Organisation Settings Hub</string>
+    <string name="account_org_hub_caption">Tap to manage how %1$s runs — affects everyone in your team.</string>
+    <string name="account_data_health">Data health</string>
+    <string name="account_data_health_subtitle">Compare this device\'s lists with the server</string>
+    <string name="account_help_support">Help &amp; support</string>
+    <string name="account_help_support_subtitle">Get in touch, browse FAQs</string>
+    <string name="account_privacy_terms">Privacy &amp; terms</string>
+    <string name="account_privacy_terms_subtitle">Legal information</string>
+    <string name="account_job_document_counts">Projects %1$d · Small works %2$d</string>
+
+    <!-- Appearance (iOS AppearanceSettingsView, ThemePreference) -->
+    <string name="appearance_colour_mode">Colour mode</string>
+    <string name="appearance_light">Light mode</string>
+    <string name="appearance_dark">Dark mode</string>
+    <string name="appearance_system">System</string>
+    <!-- Android only for now: the shared page colours are light, so Dark and System are shown disabled. -->
+    <string name="appearance_dark_later">Dark mode is coming later. For now the app always uses Light mode.</string>
+
+    <!-- My Profile (iOS SettingsProfileDetailView) -->
+    <string name="profile_section_image">Profile image</string>
+    <string name="profile_photo">Profile photo</string>
+    <string name="profile_photo_caption">Used across Home and Settings</string>
+    <string name="profile_name">Name</string>
+    <string name="profile_email">Email</string>
+    <string name="profile_mobile">Mobile number</string>
+    <string name="profile_organisation">Organisation</string>
+    <string name="profile_not_linked">Not linked</string>
+    <string name="profile_day_rate">Day rate</string>
+    <string name="profile_hourly_rate">Hourly rate</string>
+    <string name="profile_employment_type">Employment type</string>
+    <string name="profile_qualifications">Qualifications</string>
+    <string name="profile_qualifications_none">None added</string>
+    <string name="profile_section_billing">Billing details</string>
+    <string name="profile_vat">VAT number</string>
+    <string name="profile_utr">UTR number</string>
+    <string name="profile_billing_footer">Only you and your company\'s admins can see these. Invoices include them only when you tick \"%1$s\".</string>
+
+    <!-- My notifications (iOS SettingsNotificationsHubView) -->
+    <string name="my_notifications_section">Notifications</string>
+    <string name="my_notifications_empty">Notification options for this account are managed by your organisation.</string>
+    <string name="my_notifications_footer">Turn off any reminder you do not want. Organisation cut-off time is set in organisation settings. My Schedule extra locations are managed in Organisation Settings Hub → Schedule options.</string>
+
+    <!-- Notifications inbox (iOS NotificationsView) -->
+    <string name="inbox_title">Notifications</string>
+    <string name="inbox_empty_title">No Notifications</string>
+    <string name="inbox_empty_body">You\'re all caught up!</string>
+    <string name="inbox_show_more">Show more</string>
+    <string name="inbox_show_less">Show less</string>
+
+    <!-- Help (iOS HelpView) -->
+    <string name="help_section">Help &amp; support</string>
+    <string name="help_intro_title">Find answers and how-to guides</string>
+    <string name="help_intro_body">Browse a topic or expand a frequent question. Get in touch via your organisation admin if you still need help.</string>
+    <string name="help_section_search">Search</string>
+    <string name="help_search_placeholder">Search topics</string>
+    <string name="help_section_topics">Browse topics</string>
+    <string name="help_section_faq">Frequently asked questions</string>
+    <string name="help_how_to_use">How to use</string>
+    <string name="help_tips">Tips</string>
+
+    <!-- Privacy & terms (iOS PrivacyPolicyView) -->
+    <string name="privacy_title">Privacy &amp; terms</string>
+    <string name="privacy_web_privacy">Privacy on web</string>
+    <string name="privacy_web_terms">Terms on web</string>
+    <string name="privacy_web_processors">Processors on web</string>
+    <string name="privacy_url_privacy" translatable="false">https://www.projectplanner.us/privacy</string>
+    <string name="privacy_url_terms" translatable="false">https://www.projectplanner.us/terms</string>
+    <string name="privacy_url_processors" translatable="false">https://www.projectplanner.us/processors</string>
+
+    <!-- Organisation settings hub (iOS OrganisationSettingsHubView) -->
+    <string name="org_title">Organisation</string>
+    <string name="org_country_company">%1$s · Company</string>
+    <string name="org_section_identity">Identity</string>
+    <string name="org_company_details">Company details</string>
+    <string name="org_company_details_subtitle">Name, logo, address</string>
+    <string name="org_currency">Currency</string>
+    <string name="org_section_defaults">Defaults for new operatives</string>
+    <string name="org_working_hours">Working hours &amp; overtime</string>
+    <string name="org_hours_subtitle">%1$s–%2$s · %3$sh · weekday OT %4$s×</string>
+    <string name="org_annual_leave">Annual leave</string>
+    <string name="org_leave_subtitle">%1$s days · %2$s→%3$s</string>
+    <string name="org_leave_subtitle_region">%1$s days · %2$s→%3$s · %4$s</string>
+    <string name="org_section_booking">Booking &amp; scheduling</string>
+    <string name="org_schedule_options">Schedule options</string>
+    <string name="org_warnings">Warnings</string>
+    <string name="org_warnings_subtitle">Change and alter warning defaults</string>
+    <string name="org_material_cut_off">Material cut-off</string>
+    <string name="org_cut_off_daily">Daily at %1$s</string>
+    <string name="org_cut_off_off">Notifications off</string>
+    <string name="org_section_payment">Payment runs &amp; timesheets</string>
+    <string name="org_payment_runs">Payment runs &amp; timesheets</string>
+    <string name="org_recurring_subtitle">Recurring: %1$s-%2$s</string>
+    <string name="org_section_team">Team</string>
+    <string name="org_roles">Roles &amp; permissions</string>
+    <string name="org_section_danger">Danger zone</string>
+    <string name="org_delete">Delete Organisation</string>
+    <string name="org_delete_subtitle">Permanent · cannot be undone</string>
+    <string name="org_delete_message">To delete the organisation entirely, email info@projectplanner.us.</string>
+    <string name="org_ok">OK</string>
+
+    <!-- Company details (iOS CompanyDetailsEditView, read only) -->
+    <string name="org_company_name">Organisation name</string>
+    <string name="org_company_abbreviation">Abbreviation</string>
+    <string name="org_company_country">Country</string>
+    <string name="org_company_region">Bank holiday region</string>
+    <string name="org_company_address">Office address</string>
+
+    <!-- Currency (iOS OrganisationCurrencyView, read only) -->
+    <string name="org_currency_section">Currency</string>
+    <string name="org_currency_preview">Preview</string>
+    <string name="org_currency_symbol">Symbol</string>
+    <string name="org_currency_code">Code</string>
+    <string name="org_currency_example">Example</string>
+
+    <!-- Working hours (iOS OrganisationWorkingHoursView, read only) -->
+    <string name="org_hours_weekday">Monday–Friday</string>
+    <string name="org_hours_day_starts">Day starts</string>
+    <string name="org_hours_day_ends">Day ends</string>
+    <string name="org_hours_paid_day">Paid hours for a full day</string>
+    <string name="org_hours_lunch">Lunch break</string>
+    <string name="org_hours_lunch_unpaid">Unpaid · %1$d min</string>
+    <string name="org_hours_lunch_paid">Paid · %1$d min</string>
+    <string name="org_hours_overtime">Overtime multiplier</string>
+    <string name="org_hours_saturday">Saturday</string>
+    <string name="org_hours_sunday">Sunday</string>
+    <string name="org_hours_scheduled">A change is scheduled from %1$s.</string>
+
+    <!-- Annual leave defaults (iOS OrganisationAnnualLeaveDefaultsView, read only) -->
+    <string name="org_leave_applies">Applies to new users only</string>
+    <string name="org_leave_allowance">Allowance</string>
+    <string name="org_leave_days_per_year">Days per year</string>
+    <string name="org_leave_days_value">%1$s days</string>
+    <string name="org_leave_year">Company leave year</string>
+    <string name="org_leave_year_value">Leave year: 1 %1$s – end of %2$s</string>
+    <string name="org_leave_carry">Carry unused days into next leave year</string>
+    <string name="org_leave_carry_max">Most days carried over</string>
+    <string name="org_leave_no_limit">No limit</string>
+    <string name="org_leave_region">Bank holiday region</string>
+    <string name="org_leave_region_none">Choose…</string>
+
+    <!-- Schedule options (iOS MyScheduleGeneralOptionsView, read only) -->
+    <string name="org_schedule_section">My Schedule</string>
+
+    <!-- Warnings (iOS OrganisationWarningsSettingsView, read only) -->
+    <string name="org_warnings_header">Control how and when your team is alerted to scheduling issues</string>
+    <string name="org_warnings_detection">Detection period</string>
+    <string name="org_warnings_mode_days">Set number of days</string>
+    <string name="org_warnings_mode_invoicing">Invoicing period</string>
+    <string name="org_warnings_mode_week">Full week</string>
+    <string name="org_warnings_days_ahead">Days ahead</string>
+    <string name="org_warnings_active_run">Active payment run</string>
+    <string name="org_warnings_excluded">Manage excluded users</string>
+    <string name="org_warnings_types">Warning types</string>
+    <string name="org_warnings_clashes">Booking clashes</string>
+    <string name="org_warnings_weekends">Include weekends in unbooked labour</string>
+    <string name="org_warnings_hours_to_cover">Hours to cover</string>
+
+    <!-- Material cut-off (iOS OrganisationMaterialCutOffSettingsView, read only) -->
+    <string name="org_cut_off_intro">Remind all managers when materials still need ordering before the daily cut-off.</string>
+    <string name="org_cut_off_toggle">Material cut-off notification</string>
+    <string name="org_cut_off_toggle_subtitle">Email all managers</string>
+    <string name="org_cut_off_section">Daily cut-off</string>
+    <string name="org_cut_off_time">Cut-off time</string>
+    <string name="org_cut_off_footer_on">Managers are reminded daily at %1$s</string>
+    <string name="org_cut_off_footer_off">Turn on the notification to choose a time</string>
+    <string name="org_cut_off_saturday">Include Saturday</string>
+    <string name="org_cut_off_sunday">Include Sunday</string>
+
+    <!-- Payment runs & timesheets (iOS OrganisationInvoicingSettingsView, read only) -->
+    <string name="org_pay_at_a_glance">At a glance</string>
+    <string name="org_pay_current">Current run: %1$s</string>
+    <string name="org_pay_not_configured">No payment runs are set up for this company.</string>
+    <string name="org_pay_how">How you run pay</string>
+    <string name="org_pay_mode_ranges">Set payment run date ranges</string>
+    <string name="org_pay_mode_recurring">Choose recurring timeframe</string>
+    <string name="org_pay_periods">Pay periods</string>
+    <string name="org_pay_run_n">Run %1$d</string>
+    <string name="org_pay_start_day">Start day</string>
+    <string name="org_pay_end_day">End day</string>
+    <string name="org_pay_day">Pay day</string>
+    <string name="org_pay_date_n">Payment date %1$d</string>
+    <string name="org_pay_every">Every %1$s</string>
+    <string name="org_pay_line_manager">Line-manager reminder</string>
+    <string name="org_pay_note">Note to operatives</string>
+    <string name="org_pay_paye">PAYE payday</string>
+    <string name="org_pay_paye_none">No PAYE payday set.</string>
+
+    <!-- Help topics and FAQ, word for word from iOS HelpView -->
+    <string name="help_topic_projects_title">Projects</string>
+    <string name="help_topic_projects_description">Learn how to create, manage, and track projects</string>
+    <string-array name="help_topic_projects_step_titles">
+        <item>View All Projects</item>
+        <item>Filter Projects</item>
+        <item>Create New Project</item>
+        <item>View Project Details</item>
+        <item>Edit Project</item>
+        <item>Schedule Operatives</item>
+        <item>Change Week View</item>
+    </string-array>
+    <string-array name="help_topic_projects_step_descriptions">
+        <item>Navigate to the Projects tab from the bottom menu bar to see all your projects organized by status.</item>
+        <item>Use the filter chips at the top (All, Upcoming, Active, Completed, Inactive) to filter projects by status.</item>
+        <item>Tap the + button in the top right corner to create a new project. Fill in job number, site name, address, dates, client, and job type.</item>
+        <item>Tap on any project card to see full details including week overview, bookings, and site location map.</item>
+        <item>On the project details page, tap the edit button (gear icon) to modify project information.</item>
+        <item>From the project details page, tap \'Schedule Operative\' to book operatives for specific dates and times (AM, PM, or Full Day).</item>
+        <item>Use the arrow buttons next to \'Change week\' to navigate between weeks and see bookings for different time periods.</item>
+    </string-array>
+    <string-array name="help_topic_projects_tips">
+        <item>Use descriptive job numbers to easily identify projects</item>
+        <item>Set accurate start and end dates for better project tracking</item>
+        <item>Assign managers to projects for clear responsibility</item>
+        <item>The week overview shows all bookings at a glance</item>
+        <item>Pull down on the projects list to refresh data</item>
+    </string-array>
+    <string name="help_topic_small_works_title">Small Works</string>
+    <string name="help_topic_small_works_description">Create and manage small works jobs separately</string>
+    <string-array name="help_topic_small_works_step_titles">
+        <item>Access Small Works</item>
+        <item>Create Small Works</item>
+        <item>Select Job Type</item>
+        <item>Manage Small Works</item>
+    </string-array>
+    <string-array name="help_topic_small_works_step_descriptions">
+        <item>Tap \'Small Works\' in the bottom menu bar to view all small works jobs.</item>
+        <item>Tap the + button to create a new small works job. These are separate from regular projects and have their own collection.</item>
+        <item>Choose a job type for display (e.g., \'CAT A\', \'CAT B\'). If no job type is selected, \'N/A\' will be shown on the card.</item>
+        <item>View, edit, and delete small works jobs just like regular projects. They appear in their own separate list.</item>
+    </string-array>
+    <string-array name="help_topic_small_works_tips">
+        <item>Small works are kept separate from regular projects</item>
+        <item>Job types are optional - use them for categorization</item>
+        <item>Each small works job has its own card for easy identification</item>
+    </string-array>
+    <string name="help_topic_operatives_title">Operatives</string>
+    <string name="help_topic_operatives_description">Add and manage operatives and qualifications</string>
+    <string-array name="help_topic_operatives_step_titles">
+        <item>View Operatives</item>
+        <item>Filter by Status</item>
+        <item>Add New Operative</item>
+        <item>Edit Operative</item>
+        <item>Qualifications</item>
+        <item>Add Qualifications</item>
+        <item>Delete Operative</item>
+    </string-array>
+    <string-array name="help_topic_operatives_step_descriptions">
+        <item>Go to the \'More\' menu (tap the three dots at bottom right), then tap \'Operatives\' to see all your operatives.</item>
+        <item>Use the \'Active\' and \'Inactive\' toggle at the top to filter operatives by their status.</item>
+        <item>Tap the + button in the top right, then fill in first name, last name, email, phone, start date, and trade type.</item>
+        <item>Tap on an operative card, then tap the settings cog icon to edit their information, qualifications, and day rate.</item>
+        <item>Use Qualifications in the main menu (or Manage Users → Qualifications) to assign templates, expiry dates, and certificates.</item>
+        <item>Tap \'Manage Qualifications\' to add qualifications with issue dates and expiry dates. The app tracks which qualifications are expired.</item>
+        <item>From the edit view, tap the delete button to remove an operative. This action cannot be undone.</item>
+    </string-array>
+    <string-array name="help_topic_operatives_tips">
+        <item>Keep qualification templates up to date so staff can assign them on My Qualifications</item>
+        <item>Track qualification expiry dates to ensure compliance</item>
+        <item>Set hourly rates for accurate cost tracking</item>
+        <item>Deactivate operatives instead of deleting them to preserve history</item>
+        <item>The app prevents duplicate operatives by checking first and last name</item>
+    </string-array>
+    <string name="help_topic_managers_title">Managers</string>
+    <string name="help_topic_managers_description">Manage project managers and their assignments</string>
+    <string-array name="help_topic_managers_step_titles">
+        <item>View Managers</item>
+        <item>Filter Managers</item>
+        <item>Add Manager</item>
+        <item>Assign to Project</item>
+        <item>Edit Manager</item>
+    </string-array>
+    <string-array name="help_topic_managers_step_descriptions">
+        <item>Tap \'Managers\' in the bottom menu bar to see all managers in card format.</item>
+        <item>Use the \'Active\' and \'Inactive\' toggle to filter managers by status.</item>
+        <item>Tap the + button and fill in manager details including name, email, and phone number.</item>
+        <item>When creating or editing a project, select a manager from the dropdown. The manager\'s name will appear on the project card.</item>
+        <item>Tap on a manager card, then tap the settings cog icon to edit their information or change their status.</item>
+    </string-array>
+    <string-array name="help_topic_managers_tips">
+        <item>Assign managers early in project creation for better organization</item>
+        <item>Managers can be assigned to multiple projects</item>
+        <item>Deactivate managers who are no longer active instead of deleting</item>
+    </string-array>
+    <string name="help_topic_bookings_title">Bookings</string>
+    <string name="help_topic_bookings_description">Schedule operatives to projects and manage bookings</string>
+    <string-array name="help_topic_bookings_step_titles">
+        <item>Schedule from Project</item>
+        <item>Select Time Slot</item>
+        <item>View Week Overview</item>
+        <item>Navigate Weeks</item>
+        <item>Current Day Highlight</item>
+    </string-array>
+    <string-array name="help_topic_bookings_step_descriptions">
+        <item>Open a project, tap \'Schedule Operative\' button below the week navigation, then select operatives and dates.</item>
+        <item>Choose AM, PM, or Full Day for each operative booking. This helps organize daily schedules.</item>
+        <item>On the project details page, see all bookings for the week displayed as vertical bubbles with day names and operative assignments.</item>
+        <item>Use the arrow buttons next to \'Change week\' to move forward or backward through weeks.</item>
+        <item>The current day is highlighted in blue with white text in the week overview for easy identification.</item>
+    </string-array>
+    <string-array name="help_topic_bookings_tips">
+        <item>Book operatives well in advance to avoid scheduling conflicts</item>
+        <item>Use AM/PM slots for half-day bookings</item>
+        <item>Full Day bookings are best for all-day assignments</item>
+        <item>Check the week overview regularly to balance workload</item>
+    </string-array>
+    <string name="help_topic_clients_title">Clients</string>
+    <string name="help_topic_clients_description">Add and manage client information</string>
+    <string-array name="help_topic_clients_step_titles">
+        <item>Create Client</item>
+        <item>Select Existing Client</item>
+        <item>Client Information</item>
+    </string-array>
+    <string-array name="help_topic_clients_step_descriptions">
+        <item>When creating a project or small works, tap \'Create Client\' if the client doesn\'t exist yet. Fill in client name, email, and phone.</item>
+        <item>Choose from the dropdown list of existing clients when creating projects.</item>
+        <item>Client details (name, email, phone) are stored and reused across all projects for that client.</item>
+    </string-array>
+    <string-array name="help_topic_clients_tips">
+        <item>Create clients once and reuse them across projects</item>
+        <item>Keep client contact information up to date</item>
+        <item>Client names are searchable when creating new projects</item>
+    </string-array>
+    <string name="help_topic_settings_title">Settings</string>
+    <string name="help_topic_settings_description">Configure app settings and manage your account</string>
+    <string-array name="help_topic_settings_step_titles">
+        <item>Access Settings</item>
+        <item>View Account Info</item>
+        <item>Diagnose Missing Data</item>
+        <item>Force Reload Data</item>
+        <item>Manually Link Organization</item>
+        <item>Sign Out</item>
+    </string-array>
+    <string-array name="help_topic_settings_step_descriptions">
+        <item>Go to the \'More\' menu (three dots), then tap \'Settings\'.</item>
+        <item>See your email and organization information at the top of the Settings page.</item>
+        <item>If data is missing, tap \'Diagnose Missing Data\' to get a detailed report of what\'s wrong and how to fix it.</item>
+        <item>Tap \'Force Reload Data\' to manually reload all data from Firebase if something seems out of sync.</item>
+        <item>If automatic organization linking fails, use \'Manually Link Organization\' and enter your Organization ID to link your account.</item>
+        <item>Tap \'Sign Out\' at the bottom of the Account section to log out of your account.</item>
+    </string-array>
+    <string-array name="help_topic_settings_tips">
+        <item>Run diagnostics if you notice missing data</item>
+        <item>Force reload data after major changes</item>
+        <item>Keep your organization ID handy for troubleshooting</item>
+        <item>Contact support if manual linking doesn\'t work</item>
+    </string-array>
+    <string-array name="help_faq_questions">
+        <item>How do I create a new project?</item>
+        <item>What\'s the difference between Projects and Small Works?</item>
+        <item>How do I schedule an operative to a project?</item>
+        <item>Why can\'t I see my projects or operatives?</item>
+        <item>How do I add qualifications to an operative?</item>
+        <item>Can I delete a project or operative?</item>
+        <item>How do I change my job type selection?</item>
+        <item>What if I see \'Custom Manager\' on a project card?</item>
+        <item>How do I navigate back from Operatives or Settings?</item>
+        <item>My data isn\'t saving. What should I do?</item>
+    </string-array>
+    <string-array name="help_faq_answers">
+        <item>Navigate to Projects tab, tap the + button in the top right, fill in all required fields (job number, site name, address, dates, client), select a job type if desired, assign a manager if needed, then tap Create.</item>
+        <item>Projects and Small Works are separate collections. Small Works are typically smaller jobs that you want to track separately. Both function similarly but are stored in different Firebase collections for better organization.</item>
+        <item>Open the project details page, tap \'Schedule Operative\' (located below the week navigation), select one or more operatives, choose dates, and select time slots (AM, PM, or Full Day).</item>
+        <item>First, check that you\'re logged in and your organization is linked. If data is missing, go to Settings &gt; Diagnose Missing Data. You can also try Settings &gt; Force Reload Data. If issues persist, use Settings &gt; Manually Link Organization with your Organization ID.</item>
+        <item>From Manage Users open the person and tap Qualifications, or use Qualifications → My Qualifications for your own. Assign organisation templates, then set expiry dates and upload certificates. Organisation templates are managed under Qualifications → Organisation Qualifications (admins, or managers with Manage Qualifications on).</item>
+        <item>Yes, but be careful as deletion is permanent. For projects, use the delete option in edit mode. For operatives, use the delete button in the edit view. Consider deactivating instead of deleting to preserve history.</item>
+        <item>Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show \'N/A\'. Changing job type does not move the item between Projects and Small Works - those are determined by which collection it was created in.</item>
+        <item>This usually means the manager ID wasn\'t properly linked. Edit the project and select a manager from the dropdown. The manager\'s name should then appear correctly on the card.</item>
+        <item>Use the blue chevron back arrow in the top left corner. This will take you back to the Home tab. The grey default back button should be hidden.</item>
+        <item>Check your internet connection first. If online, go to Settings &gt; Diagnose Missing Data to check for organization linking issues. Try Settings &gt; Force Reload Data. If problems persist, ensure your account is properly linked to an organization using the Manual Link option.</item>
+    </string-array>
+
+</resources>
