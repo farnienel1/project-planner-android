@@ -1,6 +1,6 @@
 # Android release guide
 
-**No release and no Google Play upload happens until the owner says so** (AGENTS.md, hard rule 5). This guide is filled in during Phase 10.
+**No release and no Google Play upload happens until the owner says so** (AGENTS.md, hard rule 5). This guide is filled in during Phase 10. What must be true before launch, and who does each step, is `docs/ANDROID_LAUNCH_CHECKLIST.md`.
 
 ## What is settled
 
