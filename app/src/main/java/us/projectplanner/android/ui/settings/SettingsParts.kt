@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -153,7 +155,7 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
             onCheckedChange = null,
             enabled = false,
             colors = SwitchDefaults.colors(disabledCheckedTrackColor = PPColor.BrandLight.copy(alpha = 0.55f), disabledCheckedThumbColor = Color.White),
-            modifier = Modifier.testTag(tag),
+            modifier = Modifier.testTag(tag).semantics { disabled() },
         )
     }
 }

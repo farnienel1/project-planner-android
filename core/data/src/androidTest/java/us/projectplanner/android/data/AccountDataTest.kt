@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -87,6 +88,14 @@ class AccountDataTest {
         return AccountData(engine, org, listener, session, config, scope, nowMs = now) to session
     }
 
+    /**
+     * Collected on a real-time dispatcher: the page also waits for the organisation's next midnight, and with the test's
+     * fixed clock under virtual time that wait would end at once and restart the page for ever.
+     */
+    private suspend fun settingsOf(data: AccountData, session: Session) = withContext(Dispatchers.Default) {
+        OrganisationSettingsData(engine, data.organizationDocument, session, now).state.first { it !is AccountLoad.Loading }
+    }
+
     private fun <T> ready(load: AccountLoad<T>): T {
         assertTrue("got $load", load is AccountLoad.Ready)
         return (load as AccountLoad.Ready).value
@@ -118,7 +127,7 @@ class AccountDataTest {
 
     @Test fun organisationSettingsComeFromTheParsers() = runTest(timeout = 120.seconds) {
         val (data, session) = account("ada")
-        val settings = ready(OrganisationSettingsData(engine, data.organizationDocument, session, now).state.first { it !is AccountLoad.Loading })
+        val settings = ready(settingsOf(data, session))
         assertEquals("Acme Build", settings.name)
         assertEquals("United Kingdom", settings.company.countryTitle)
         assertEquals("GBP", settings.currency.code)
@@ -132,7 +141,7 @@ class AccountDataTest {
     @Test fun warningsModeIsTheRulebooksLookaheadMode() = runTest(timeout = 120.seconds) {
         suspend fun modeFor(stored: String): String {
             val (data, session) = account("ada", withOrganisation("warningDetection" to mapOf("clashLookaheadMode" to stored)))
-            return ready(OrganisationSettingsData(engine, data.organizationDocument, session, now).state.first { it !is AccountLoad.Loading }).warnings.mode
+            return ready(settingsOf(data, session)).warnings.mode
         }
         assertEquals("endOfInvoicingPeriod", modeFor("invoicing"))
         assertEquals("endOfWorkingWeek", modeFor("week"))
@@ -153,7 +162,7 @@ class AccountDataTest {
             val config = MutableStateFlow<JsonObject?>(null)
             val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope, nowMs = now)
             val data = AccountData(engine, org, listener, session, config, scope, nowMs = now)
-            val load = OrganisationSettingsData(engine, data.organizationDocument, session, now).state.first { it !is AccountLoad.Loading }
+            val load = settingsOf(data, session)
             assertEquals("fromCache=$fromCache failed=$failed", AccountLoad.RulesUnavailable, load)
         }
     }
