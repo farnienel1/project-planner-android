@@ -122,16 +122,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 waitingCount = state.waiting.size,
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                days = state.dayKinds.map { (key, answer) ->
-                    val date = LocalDate.parse(key)
-                    LeaveDayCell(
-                        dayKey = key,
-                        day = date.dayOfMonth,
-                        kind = answer.text("kind") ?: "none",
-                        isToday = key == state.todayKey,
-                        isWeekend = date.dayOfWeek.value >= 6,
-                    )
-                },
+                days = dayCells(state.dayKinds, state.todayKey),
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
                 mine = state.mine.map { row(it.record, null, it.days) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], null) },
@@ -161,14 +152,26 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
     }
 
     companion object {
-        private val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+        internal val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
         private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
         /** A user's `displayName`, a catalogue operative's `name`, else the email (as iOS's Team rows). */
-        private fun nameOf(person: JsonObject): String? =
+        internal fun nameOf(person: JsonObject): String? =
             listOf("displayName", "name", "email").firstNotNullOfOrNull { person.text(it)?.takeIf(String::isNotBlank) }
 
-        private fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
+        internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
+
+        /** The month's cells for `leaveDayKind`'s answers (display only: weekday from the day key). */
+        internal fun dayCells(dayKinds: Map<String, JsonObject>, todayKey: String): List<LeaveDayCell> = dayKinds.map { (key, answer) ->
+            val date = LocalDate.parse(key)
+            LeaveDayCell(
+                dayKey = key,
+                day = date.dayOfMonth,
+                kind = answer.text("kind") ?: "none",
+                isToday = key == todayKey,
+                isWeekend = date.dayOfWeek.value >= 6,
+            )
+        }
 
         internal fun row(record: JsonObject, name: String?, days: Double?): LeaveRow {
             val start = day(record.text("startDayKey"))

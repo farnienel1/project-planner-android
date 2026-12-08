@@ -34,6 +34,8 @@ import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
 import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.leave.LeaveReportScreen
+import us.projectplanner.android.ui.leave.PersonLeaveScreen
 import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
@@ -120,6 +122,12 @@ fun PageRegistry(page: Page, session: Session) {
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
             onBack = nav::back,
         )
+        Routes.PERSON_LEAVE -> PersonLeaveScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
+            onBack = nav::back,
+            onReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) },
+        )
+        Routes.LEAVE_REPORT -> LeaveReportScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         else -> NotBuiltYet(page)
     }
 }

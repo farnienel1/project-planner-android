@@ -1,0 +1,86 @@
+package us.projectplanner.android.ui.leave
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import us.projectplanner.android.data.PersonLeaveData
+import us.projectplanner.android.data.PersonLeaveState
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.time.YearMonth
+import javax.inject.Inject
+
+/** A Team person's leave page: shown, or not on the viewer's Team list. */
+sealed interface PersonLeavePage {
+    data object NotOnTeam : PersonLeavePage
+    data class Shown(
+        val id: String,
+        val name: String,
+        /** The stored email (iOS shows "Role · email"; the role hint is Swift-only, proposal P20). */
+        val email: String?,
+        /** A users account: the leave report can be opened. */
+        val hasAccount: Boolean,
+        val monthTitle: String,
+        val leadingBlanks: Int,
+        val days: List<LeaveDayCell>,
+        val records: List<LeaveRow>,
+    ) : PersonLeavePage
+}
+
+/** A Team person's leave calendar (iOS `OperativeAnnualLeaveCalendarView`), read only. Every answer is [PersonLeaveData]'s. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class PersonLeaveViewModel @Inject constructor() : ViewModel() {
+    private val source = MutableStateFlow<Pair<PersonLeaveData, String>?>(null)
+    private val monthOffset = MutableStateFlow(0)
+
+    val ui: StateFlow<PageState<PersonLeavePage>> = combine(source, monthOffset) { s, m -> s to m }
+        .flatMapLatest { (s, m) -> s?.first?.state(s.second, m) ?: flowOf(PersonLeaveState.Loading) }
+        .map(::present)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, personId: String) {
+        if (source.value != null) return
+        // Known issue #9 / proposal P18: no bank holidays until the rulebook shares the region filter.
+        source.value = PersonLeaveData(shared.engine, shared.organization(session), session, flowOf(emptyList()), viewModelScope) to personId
+    }
+
+    fun moveMonth(by: Int) {
+        monthOffset.value += by
+    }
+
+    companion object {
+        internal fun present(state: PersonLeaveState): PageState<PersonLeavePage> = when (state) {
+            PersonLeaveState.Loading -> PageState.Loading
+            PersonLeaveState.RulesUnavailable -> PageState.RulesUnavailable
+            PersonLeaveState.NotOnTeam -> PageState.Ready(PersonLeavePage.NotOnTeam)
+            is PersonLeaveState.Ready -> {
+                val month = YearMonth.parse(state.monthKey)
+                PageState.Ready(
+                    PersonLeavePage.Shown(
+                        id = state.person.text("id").orEmpty(),
+                        name = AnnualLeaveViewModel.nameOf(state.person).orEmpty(),
+                        email = state.person.text("email")?.takeIf(String::isNotBlank),
+                        hasAccount = state.hasAccount,
+                        monthTitle = month.format(AnnualLeaveViewModel.monthFormat),
+                        leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
+                        days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey),
+                        records = state.records.map { AnnualLeaveViewModel.row(it.record, null, it.days) },
+                    ),
+                    offline = state.failedSources > 0,
+                )
+            }
+        }
+    }
+}

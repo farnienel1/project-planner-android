@@ -87,8 +87,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
 | A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
 | A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
-| A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
-| A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
+| A63 | Person leave calendar, adjustments, half-day editor | 🟡 read only: opened from "Your team" (only people `annualLeaveTeamPeople` lists), month calendar (`leaveDayKind`), the person's records with days and status (`leaveRecordsForAccount`, `leaveDaysInRange`), link to the report for accounts. No balance hero (#15), no adjustments, day panel or half-day editor (writes), no Booked / Pending split, "Upcoming" list, role hint or trade pill (known issue #24) | 4 | P20 |
+| A64 | Annual leave report, entitlement editor | 🟡 read only: report opened from a Team person's calendar: year pills (`leaveReportYears` over `annualLeaveReportYearMonths`, employment from the pay profile by `annualLeaveEmploymentInput`), summary and approved rows (`leaveReportRows`). No bank holidays yet (#9), no entitlement editor (write), not reachable from Edit User (known issue #24) | 6 | P18, P20 |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
 | A66 | User / Operative timesheets (awaiting, signed off, exported, export by email, PDF) | ⬜ | 5 | P22 |
 | A67 | Review timesheet, manager sign-off, revisions | ⬜ | 5 | |

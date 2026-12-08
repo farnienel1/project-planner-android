@@ -1,0 +1,48 @@
+package us.projectplanner.android.ui.leave
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import us.projectplanner.android.data.LeaveReportState
+import us.projectplanner.android.ui.components.PageState
+
+/** The report's display of the rulebook's answers: year pill titles, day ranges, and no guess on a missing figure. */
+class LeaveReportPresentTest {
+    private fun year(start: String, end: String) = JsonObject(mapOf("startDayKey" to JsonPrimitive(start), "endDayKey" to JsonPrimitive(end)))
+    private val user = JsonObject(mapOf("id" to JsonPrimitive("ollie"), "displayName" to JsonPrimitive("Ollie Op"), "email" to JsonPrimitive("ollie@example.test")))
+
+    private fun row(days: JsonPrimitive?) = JsonObject(mapOf(
+        "id" to JsonPrimitive("h1"), "startDayKey" to JsonPrimitive("2026-12-11"), "endDayKey" to JsonPrimitive("2026-12-15"),
+        "days" to (days ?: JsonNull),
+    ))
+
+    private fun state(days: JsonPrimitive?, total: JsonPrimitive = JsonPrimitive(3)) = LeaveReportState.Ready(
+        user = user,
+        years = listOf(year("2026-01-01", "2026-12-31"), year("2025-04-01", "2026-03-31")),
+        selected = year("2026-01-01", "2026-12-31"),
+        report = JsonObject(mapOf("rows" to JsonArray(listOf(row(days))), "totalDays" to total)),
+        fromCache = false,
+        failedSources = 0,
+    )
+
+    @Test fun yearTitles() {
+        assertEquals("2026", LeaveReportViewModel.yearTitle(year("2026-01-01", "2026-12-31"))?.title)
+        assertEquals("2025/26", LeaveReportViewModel.yearTitle(year("2025-04-01", "2026-03-31"))?.title)
+    }
+
+    @Test fun theRulebooksRowsAreShown() {
+        val page = (LeaveReportViewModel.present(state(JsonPrimitive(3))) as PageState.Ready).value as LeaveReportPage.Shown
+        assertEquals("Ollie Op", page.name)
+        assertEquals(listOf("2026", "2025/26"), page.years.map { it.title })
+        assertEquals(listOf(ReportRow("h1", "11 Dec 2026 – 15 Dec 2026", 3.0)), page.rows)
+        assertEquals(3.0, page.totalDays, 0.0)
+    }
+
+    @Test fun aMissingFigureIsNeverGuessed() {
+        assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(null)))
+        assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(JsonPrimitive(1), total = JsonPrimitive("x"))))
+    }
+}

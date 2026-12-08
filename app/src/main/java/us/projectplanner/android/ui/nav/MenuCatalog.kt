@@ -87,6 +87,10 @@ object Routes {
     const val HELP_TOPIC = "helpTopic"
     /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
     const val ORGANISATION_SETTINGS_PAGE = "organisationSettingsPage"
+    /** A Team person's leave calendar (Annual leave › Your team): arg `id` (users id, or a catalogue operative's id). */
+    const val PERSON_LEAVE = "personLeave"
+    /** A person's Annual leave report: arg `id` (users id). */
+    const val LEAVE_REPORT = "leaveReport"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */
