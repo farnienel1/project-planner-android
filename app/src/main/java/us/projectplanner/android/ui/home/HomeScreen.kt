@@ -112,7 +112,7 @@ fun HomeScreen(
             }
         }
         // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
-        HomeCardsContent(cards) { target ->
+        HomeCardsContent(cards, onRetry = extras::retry) { target ->
             when (target) {
                 is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
                 is HomeCardTarget.Tab -> nav.showTab(target.name)

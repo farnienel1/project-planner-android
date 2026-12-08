@@ -59,10 +59,10 @@ data class OnboardingChecklist(
 private fun JsonObject.onboardingItem(): OnboardingItem? = OnboardingItem(
     key = this["key"].str() ?: return null,
     title = this["title"].str() ?: return null,
-    detail = this["detail"].str() ?: "",
+    detail = this["detail"].str() ?: return null,
     done = this["done"].bool() ?: return null,
     optional = this["optional"].bool() ?: return null,
-    destination = this["destination"].str() ?: "",
+    destination = this["destination"].str() ?: return null,
 )
 
 private fun JsonObject.onboardingChecklist(): OnboardingChecklist? {
@@ -76,7 +76,7 @@ private fun JsonObject.onboardingChecklist(): OnboardingChecklist? {
         complete = this["complete"].bool() ?: return null,
         ready = this["ready"].bool() ?: return null,
         title = this["title"].str() ?: return null,
-        subtitle = this["subtitle"].str() ?: "",
+        subtitle = this["subtitle"].str() ?: return null,
         raw = this,
     )
 }
@@ -174,7 +174,7 @@ suspend fun RulebookEngine.orgComplianceReminder(counts: OrgComplianceCounts): A
         is JsonObject -> OrgComplianceReminder(
             count = row["count"].int() ?: return null,
             title = row["title"].str() ?: return null,
-            detail = row["detail"].str() ?: "",
+            detail = row["detail"].str() ?: return null,
         ).let { Answered(it) }
         else -> null
     }

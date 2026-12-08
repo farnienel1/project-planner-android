@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,15 +76,24 @@ internal fun onboardingTarget(destination: String, insuranceTitle: String): Home
  * and the insurance reminder below it (iOS puts Quick actions between them; they are not built on Android yet).
  */
 @Composable
-internal fun HomeCardsContent(state: HomeCardsState, onOpen: (HomeCardTarget) -> Unit) {
+internal fun HomeCardsContent(state: HomeCardsState, onRetry: () -> Unit, onOpen: (HomeCardTarget) -> Unit) {
     when (state) {
         HomeCardsState.Loading -> Unit
-        HomeCardsState.RulesUnavailable -> Text(
-            stringResource(R.string.engine_failed),
-            style = MaterialTheme.typography.bodyMedium,
-            color = PPInk.Ink2,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("home.cards.rulesUnavailable"),
-        )
+        HomeCardsState.RulesUnavailable -> Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("home.cards.rulesUnavailable"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.engine_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = PPInk.Ink2,
+                modifier = Modifier.weight(1f),
+            )
+            // Asks the rulebook again (the answer may have failed once, for example at the organisation's midnight).
+            TextButton(onClick = onRetry, modifier = Modifier.testTag("home.cards.retry")) {
+                Text(stringResource(R.string.try_again))
+            }
+        }
         is HomeCardsState.Ready -> {
             val insuranceTitle = stringResource(R.string.home_insurance_title)
             state.gettingStarted?.let { checklist ->

@@ -51,7 +51,9 @@ class HomeCardsContentTest {
 
     private val reminder = OrgComplianceReminder(2, "2 insurance or accreditation certificates need attention", "1 expired · 1 expiring within 30 days")
 
-    private fun show(state: HomeCardsState) = rule.setContent { Column { HomeCardsContent(state) { opened += it } } }
+    private var retries = 0
+
+    private fun show(state: HomeCardsState) = rule.setContent { Column { HomeCardsContent(state, onRetry = { retries++ }) { opened += it } } }
 
     @Test fun gettingStartedShowsTheRulebooksWordsAndOpensEachScreen() {
         show(HomeCardsState.Ready(checklist, "Optional", null))
@@ -95,6 +97,8 @@ class HomeCardsContentTest {
     @Test fun noRulesSaysSo() {
         show(HomeCardsState.RulesUnavailable)
         rule.onNodeWithTag("home.cards.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("home.cards.retry").performClick()
+        assertEquals("Try again asks the rulebook again", 1, retries)
     }
 
     @Test fun theHomeProfilePageHasAGearToSettings() {

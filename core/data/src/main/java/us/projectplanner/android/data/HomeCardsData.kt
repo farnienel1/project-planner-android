@@ -2,12 +2,14 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -68,6 +70,24 @@ class HomeCardsData(
 ) {
     private val zone = session.timeZone
 
+    /** Bumped by [retry]: every rulebook question is asked again (the "Try again" under "Couldn't load the rules"). */
+    private val attempts = MutableStateFlow(0)
+
+    /** Asks the rulebook again after "Couldn't load the rules — try again" (iOS re-asks on its next refresh). */
+    fun retry() {
+        attempts.update { it + 1 }
+    }
+
+    /**
+     * The "Invite your team" counts passed to `onboardingChecklist` (`people`, `pendingInvites`). Null on Android until
+     * proposal P35 (known issue #35), so the card never shows. Tests set it to drive the card's wiring (organisation
+     * document, jobs count, compliance total) end to end; the app never does.
+     */
+    internal var teamCounts: Flow<TeamCounts?> = flowOf(null)
+
+    /** `people` and `pendingInvites` as `onboardingChecklist` takes them. */
+    internal data class TeamCounts(val people: Int, val pendingInvites: Int)
+
     private sealed interface OrgDoc {
         /** The organisation document has not answered yet. */
         data object Waiting : OrgDoc
@@ -88,9 +108,10 @@ class HomeCardsData(
         data class Known(val admin: Boolean) : Admin
     }
 
-    private val admin: Flow<Admin> = organization
-        .map { doc -> (doc as? OrgDoc.Known)?.let { it.data?.text("creatorUserId") to true } }
-        .distinctUntilChanged()
+    private val admin: Flow<Admin> = combine(
+        organization.map { doc -> (doc as? OrgDoc.Known)?.let { it.data?.text("creatorUserId") to true } }.distinctUntilChanged(),
+        attempts,
+    ) { known, _ -> known }
         .mapLatest { known ->
             if (known == null) return@mapLatest Admin.Waiting
             val superAdmin = engine.isOrganizationSuperAdmin(
@@ -124,15 +145,24 @@ class HomeCardsData(
     }.distinctUntilChanged()
 
     /** The organisation's today (`orgComplianceTodayKey`), again at each organisation midnight. */
-    private val today: Flow<String?> = organizationMidnights(engine, zone, nowMs)
+    private val today: Flow<String?> = combine(organizationMidnights(engine, zone, nowMs), attempts) { _, _ -> nowMs() }
         .mapLatest { engine.orgComplianceTodayKey(it, zone) }
-        .distinctUntilChanged()
 
-    val state: Flow<HomeCardsState> = combine(admin, organization, compliance, org.jobs, today) { admin, doc, compliance, jobs, today ->
-        Inputs(admin, doc, compliance, jobs, today)
+    val state: Flow<HomeCardsState> = flowOf(Unit).flatMapLatest {
+        combine(admin, organization, compliance, org.jobs, today, teamCounts, attempts) { values ->
+            @Suppress("UNCHECKED_CAST")
+            Inputs(values[0] as Admin, values[1] as OrgDoc, values[2] as Compliance, values[3] as Live?, values[4] as String?, values[5] as TeamCounts?)
+        }
     }.mapLatest { build(it) }.distinctUntilChanged()
 
-    private data class Inputs(val admin: Admin, val doc: OrgDoc, val compliance: Compliance, val jobs: Live?, val today: String?)
+    private data class Inputs(
+        val admin: Admin,
+        val doc: OrgDoc,
+        val compliance: Compliance,
+        val jobs: Live?,
+        val today: String?,
+        val team: TeamCounts?,
+    )
 
     private suspend fun build(inputs: Inputs): HomeCardsState {
         val admin = when (val a = inputs.admin) {
@@ -159,8 +189,8 @@ class HomeCardsData(
         }
         val checklist = engine.onboardingChecklist(
             organization = orgDoc,
-            people = null,
-            pendingInvites = null,
+            people = inputs.team?.people,
+            pendingInvites = inputs.team?.pendingInvites,
             jobs = jobs,
             complianceDocuments = counts?.total,
         ) ?: return HomeCardsState.RulesUnavailable

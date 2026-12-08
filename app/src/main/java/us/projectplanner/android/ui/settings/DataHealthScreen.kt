@@ -40,7 +40,6 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.DataHealth
 import us.projectplanner.android.data.DataHealthData
-import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -51,7 +50,7 @@ import javax.inject.Inject
 /** Settings › Data health (A25), read only. The answers are [DataHealthData]'s. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class DataHealthViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class DataHealthViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<DataHealthData?>(null)
 
     val state: StateFlow<AccountLoad<DataHealth>> = data
@@ -60,7 +59,7 @@ class DataHealthViewModel @Inject constructor(private val config: PlatformConfig
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = DataHealthData(shared.engine, accountData(session, shared, config, viewModelScope).hub, session)
+        data.value = DataHealthData(shared.engine, shared.listener, shared.platformConfigSnapshots, session)
     }
 }
 
