@@ -87,8 +87,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
 | A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
 | A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
-| A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
-| A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
+| A63 | Person leave calendar, adjustments, half-day editor | 🟡 read only: opened from "Your team" (only people `annualLeaveTeamPeople` lists), month calendar (`leaveDayKind`), the person's records with days and status (`leaveRecordsForAccount`, `leaveDaysInRange`), link to the report for accounts `canViewAnnualLeaveAdjustments` allows. No balance hero (#15), no adjustments, day panel or half-day editor (writes), no Booked / Pending split, "Upcoming" list, role hint or trade pill (known issue #28) | 4 | P20 |
+| A64 | Annual leave report, entitlement editor | 🟡 read only: report opened from a Team person's calendar, for whoever `canViewAnnualLeaveAdjustments` allows: year pills (`leaveReportYears` over `annualLeaveReportYearMonths`, employment from the pay profile by `annualLeaveEmploymentInput`), summary and approved rows (`leaveReportRows`). No bank holidays yet (#9), no entitlement editor (write), not reachable from Edit User, first day worked out as iOS `joinDate` until P29 (known issue #28) | 6 | P18, P20, P29 |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
 | A66 | User / Operative timesheets (awaiting, signed off, exported, export by email, PDF) | ⬜ | 5 | P22 |
 | A67 | Review timesheet, manager sign-off, revisions | ⬜ | 5 | |
@@ -138,6 +138,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P25 (new) | Android's own remembered-organisation key (the script has `IOS_SESSION_ORGANIZATION_STORAGE_KEY` and a web key, none for Android). `minimumAndroidBuild` stays P1 | Start-up |
 | P29 (new, part 1) | A list-level `worksCards(jobs, now, timeZone, roster)`: today each card's `jobManagerDisplayName` call carries the whole roster (known issue #27) | Works lists |
 | P29 (new, part 2, web only) | Web's menu (`dashboardNavigation.ts` `getDashboardNav`) asks `navigationPages` with `organizationSuperAdmin` from `isOrganizationSuperAdmin`, as iOS and Android do, so the organisation's creator gets the same pages (known issue #26) | Web menu |
+| P29 (new, part 3) | Annual leave report's first day: `leaveReportFirstDayKey` in web `lib/canonical` (web uses the earliest of `employmentStartDate` and the person's earliest leave; iOS `joinDate` uses the catalogue row's start date, the `linkedUserId` row for an account with no email, else the account's creation). Android shows the current leave year only until then (known issue #28). Also for iOS: gate the report with `canViewAnnualLeaveAdjustments` instead of the Swift-only Edit User check | Leave |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 

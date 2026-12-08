@@ -17,9 +17,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveTeamEmptyMessage
-import us.projectplanner.android.rulebook.annualLeaveTeamPeople
-import us.projectplanner.android.rulebook.annualLeaveTeamTabVisible
-import us.projectplanner.android.rulebook.catalogueOperativeSubjects
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.leaveDecisionQueue
@@ -28,7 +25,6 @@ import us.projectplanner.android.rulebook.leaveRecordsForAccounts
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveYearBounds
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
-import us.projectplanner.android.rulebook.rosterPeopleRows
 
 /**
  * One Team person off on a day (iOS `TeamLeaveEntry`): `leaveDayKind` over that person's records gave [kind]
@@ -149,9 +145,8 @@ class AnnualLeaveData(
             "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
             "aliasIds" to ids,
         ))
-        val operativeRows = operatives.items.map { row ->
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
-        }
+        val team = LeaveTeam.of(engine, session, read, users.items, operatives.items) ?: return unavailable
+        val operativeRows = team.operativeRows
         val mineRecords = engine.leaveRecordsForAccount(leave.items, account, operativeRows) ?: return unavailable
         val mine = mineRecords.map { record ->
             val start = record.text("startDayKey") ?: return unavailable
@@ -163,29 +158,9 @@ class AnnualLeaveData(
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
 
-        // Team: the viewer as iOS `AnnualLeaveTeamViewer` passes it, same-email ids from `rosterPeople`.
-        val roster = engine.rosterPeopleRows(users.items) ?: return unavailable
-        val sameEmail = roster.firstOrNull { it.text("id") == session.uid }?.get("sameEmailUserIds") ?: JsonArray(emptyList())
         val role = read.viewer["role"] ?: return unavailable
-        val teamViewer = JsonObject(mapOf(
-            "id" to JsonPrimitive(session.uid),
-            "email" to (read.email?.let(::JsonPrimitive) ?: JsonNull),
-            "formerUserIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
-            "sameEmailUserIds" to sameEmail,
-            "role" to role,
-        ))
-        // Catalogue operatives with no account are Team people too (admins see them, iOS `candidateRows`): the rulebook
-        // picks the rows; the operative row gives their name and active flag.
-        val catalogue = engine.catalogueOperativeSubjects(operatives.items, users.items) ?: return unavailable
-        val operativesById = operatives.items.associateBy { it.text("id") }
-        val cataloguePeople = catalogue.map { subject -> JsonObject((operativesById[subject.text("id")] ?: JsonObject(emptyMap())) + subject) }
-        val teamInput = JsonObject(mapOf(
-            "viewer" to teamViewer,
-            "people" to JsonArray(users.items + cataloguePeople),
-            "roster" to JsonArray(users.items),
-        ))
-        val teamVisible = engine.annualLeaveTeamTabVisible(teamInput) ?: return unavailable
-        val teamPeople = engine.annualLeaveTeamPeople(teamInput) ?: return unavailable
+        val teamVisible = team.visible
+        val teamPeople = team.people
         val waiting = engine.leaveDecisionQueue(
             JsonObject(mapOf("id" to JsonPrimitive(session.uid), "role" to role)),
             // Your own requests never wait for you (iOS `decidableRequests` drops `isOwnRequest`): the records
@@ -193,23 +168,15 @@ class AnnualLeaveData(
             leave.items.filter { record -> mineRecords.none { it.text("id") == record.text("id") } },
             users.items,
         ) ?: return unavailable
-        val empty = engine.annualLeaveTeamEmptyMessage(teamViewer) ?: return unavailable
+        val empty = engine.annualLeaveTeamEmptyMessage(team.viewer) ?: return unavailable
 
         // The Team calendar, as iOS `teamLeave(on:)` / `teamAway(on:)`: each listed person's records under every id they
         // go by (`leaveRecordsForAccount`), then `leaveDayKind` for each day. Only people with records are asked.
         val teamMonth = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(teamMonthOffset.toLong()) }.getOrNull() ?: return unavailable
         val teamDayKeys = (1..teamMonth.lengthOfMonth()).map { teamMonth.atDay(it).toString() }
         // Every id a person goes by: their former ids and same-email accounts (`rosterPeople`), as iOS `myBookings` passes.
-        val sameEmailById = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        val people = if (teamVisible) teamPeople else emptyList()
-        val accounts = people.map { person ->
-            JsonObject(mapOf(
-                "id" to (person["id"] ?: JsonNull),
-                "email" to (person["email"] ?: JsonNull),
-                "formerIds" to (person["formerUserIds"] ?: JsonArray(emptyList())),
-                "aliasIds" to (sameEmailById[person.text("id")] ?: JsonArray(emptyList())),
-            ))
-        }
+        val people = team.openable
+        val accounts = people.map(team::accountOf)
         // Kept until the leave, the people or the catalogue change (iOS caches `teamLeaveRecords` the same way), so a
         // month tap or the midnight tick doesn't ask again.
         val recordsKey = Triple(leave.items, accounts, operativeRows)
@@ -248,7 +215,7 @@ class AnnualLeaveData(
             teamMonthKey = teamMonth.toString(),
             teamDays = teamDays,
             awayToday = awayToday,
-            users = users.items + cataloguePeople,
+            users = users.items + team.cataloguePeople,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )
