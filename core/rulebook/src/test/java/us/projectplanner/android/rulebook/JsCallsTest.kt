@@ -25,6 +25,13 @@ class JsCallsTest {
         assertTrue(code.contains("JSON.stringify(r===undefined?null:r)"))
     }
 
+    @Test fun aConstantIsReadAsAValueNotCalled() {
+        val code = JsCalls.batch(listOf(RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", JsonArray(emptyList()), constant = true)))
+        assertTrue(code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"SUBSCRIPTION_LAPSED_MESSAGE\")"))
+        assertTrue("a function is not a constant", code.contains("typeof v==='function'"))
+        assertTrue("never called", !code.contains(".apply("))
+    }
+
     @Test fun aFunctionNameCannotBreakOutOfItsString() {
         val code = JsCalls.batch(listOf(RuleCall("a\"];alert(1);//", JsonArray(emptyList()))))
         assertTrue(code.contains("ProjectPlannerCanonical[\"a\\\"];alert(1);//\"]"))

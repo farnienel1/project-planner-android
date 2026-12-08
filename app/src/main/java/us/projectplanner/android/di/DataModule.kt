@@ -1,0 +1,39 @@
+package us.projectplanner.android.di
+
+import android.content.Context
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.firestore
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.FirestoreDocumentReader
+import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.SessionRepository
+import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.rulebook.RulebookEngine
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DataModule {
+    @Provides @Singleton
+    fun provideAuthRepository(): AuthRepository = AuthRepository(Firebase.auth)
+
+    @Provides @Singleton
+    fun provideDocumentReader(): DocumentReader = FirestoreDocumentReader(Firebase.firestore)
+
+    @Provides @Singleton
+    fun provideSessionStore(@ApplicationContext context: Context): SessionStore = SessionStore(context)
+
+    @Provides @Singleton
+    fun provideSessionRepository(engine: RulebookEngine, reader: DocumentReader, store: SessionStore): SessionRepository =
+        SessionRepository(engine, reader, store)
+
+    @Provides @Singleton
+    fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
+}

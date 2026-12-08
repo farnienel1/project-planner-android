@@ -11,3 +11,14 @@ condition = "AND"
 paths = ['''core/rulebook/src/androidTest/assets/CanonicalParityFixture\.json''']
 regexTarget = "line"
 regexes = ['''"resolutionKey":\s*"[^"]*"''']
+
+[[allowlists]]
+# The Firebase Android API key in google-services.json. It identifies the Firebase project and ships inside every
+# copy of the app, so it is not a secret (owner decision 8 Dec 2026: commit google-services.json). It is protected by
+# its API restrictions (Android app + signing certificate) in Google Cloud, set by the owner. Only the
+# "current_key" line of that one file is skipped; any other key anywhere is still caught.
+description = "Firebase Android config key"
+condition = "AND"
+paths = ['''app/google-services\.json''']
+regexTarget = "line"
+regexes = ['''"current_key":\s*"[^"]*"''']

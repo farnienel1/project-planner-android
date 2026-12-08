@@ -17,12 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.displayName
 import us.projectplanner.android.ui.theme.PPColor
 
-/** Placeholder until the Home slice. The navy header is the iOS Midnight header colour. */
+/**
+ * Placeholder until the Home slice: proves sign-in and the organisation choice by showing the organisation and the
+ * person as the rulebook read them. The navy header is the iOS Midnight header colour.
+ */
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit) {
+fun HomeScreen(session: Session, onOpenSettings: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(
             Modifier
@@ -31,7 +37,12 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 24.dp),
         ) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, color = Color.White)
+            Column {
+                Text(session.organizationName, style = MaterialTheme.typography.headlineMedium, color = Color.White, modifier = Modifier.testTag("home.organisation"))
+                session.displayName()?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.75f))
+                }
+            }
         }
         Column(Modifier.padding(16.dp)) {
             Text(stringResource(R.string.home_placeholder), style = MaterialTheme.typography.bodyLarge)

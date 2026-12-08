@@ -1,15 +1,36 @@
 package us.projectplanner.android.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import kotlinx.serialization.Serializable
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.ui.auth.PasswordResetScreen
+import us.projectplanner.android.ui.auth.SignInScreen
+import us.projectplanner.android.ui.auth.SignInViewModel
+import us.projectplanner.android.ui.gates.AccountUnreadableScreen
+import us.projectplanner.android.ui.gates.ForcedUpdateScreen
+import us.projectplanner.android.ui.gates.GateScreen
+import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.home.HomeScreen
+import us.projectplanner.android.ui.session.ForcedUpdateViewModel
+import us.projectplanner.android.ui.session.SessionUi
+import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.SettingsScreen
 import us.projectplanner.android.ui.startup.EngineFailedScreen
 import us.projectplanner.android.ui.startup.StartingScreen
@@ -21,25 +42,76 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 @Serializable data object SettingsRoute
 
 /**
- * The gates come first, in the order iOS checks them. This skeleton has the rule-engine gate only; sign-in,
- * organisation, forced update (§18) and lapsed subscription (§19) arrive with the Firebase slice.
+ * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
+ * in or out), then sign-in, then deactivated → organisation deleted → subscription lapsed → no organisation → Home.
+ *
+ * Not here yet (docs/HANDOVER.md): the legal-pack gate (`legalPackNeedsAcceptance`, iOS `PolicyAcceptanceView`),
+ * which must come before any slice that shows organisation data; and iOS's second-trial block
+ * (`rejectTrialBlockedOrganizationIfNeeded`), which is Swift-only and needs a rulebook export first (proposal P13).
  */
 @Composable
 fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
     val state by startup.engineState.collectAsStateWithLifecycle()
-    when (val s = state) {
+    when (state) {
         EngineState.Starting -> StartingScreen()
         is EngineState.Unsupported -> UnsupportedPhoneScreen()
         is EngineState.Failed -> EngineFailedScreen(onRetry = startup::retry)
-        is EngineState.Ready -> MainNavigation()
+        is EngineState.Ready -> Box(Modifier.fillMaxSize()) {
+            SessionRoot()
+            ForcedUpdateOverlay()
+        }
     }
 }
 
 @Composable
-private fun MainNavigation() {
+private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel()) {
+    val required by viewModel.updateRequired.collectAsStateWithLifecycle()
+    if (required) {
+        // Back must not reach the screens underneath either.
+        BackHandler {}
+        ForcedUpdateScreen()
+    }
+}
+
+@Composable
+private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel()) {
+    val ui by viewModel.state.collectAsStateWithLifecycle()
+    when (val s = ui) {
+        SessionUi.Checking -> OpeningScreen()
+        SessionUi.SignedOut -> SignedOutFlow()
+        is SessionUi.SignedIn -> when (val gate = s.gate) {
+            SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
+            SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+            SessionGate.Deactivated ->
+                GateScreen(stringResource(R.string.account_deactivated), null, "accountDeactivated", viewModel::signOut)
+            is SessionGate.OrganizationDeleted ->
+                GateScreen(gate.organizationName, gate.message, "organizationDeleted", viewModel::signOut)
+            is SessionGate.SubscriptionLapsed ->
+                GateScreen(gate.message, null, "subscriptionLapsed", viewModel::signOut)
+            SessionGate.OrganizationNotFound ->
+                GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
+            SessionGate.NoOrganization ->
+                GateScreen(stringResource(R.string.no_org_title), stringResource(R.string.no_org_body), "noOrganisation", viewModel::signOut)
+            is SessionGate.Open -> MainNavigation(gate.session, onSignOut = viewModel::signOut)
+        }
+    }
+}
+
+@Composable
+private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
+    var resetting by rememberSaveable { mutableStateOf(false) }
+    if (resetting) {
+        PasswordResetScreen(viewModel, initialEmail = viewModel.ui.value.email, onClose = { resetting = false })
+    } else {
+        SignInScreen(viewModel, onForgotPassword = { viewModel.startReset(); resetting = true })
+    }
+}
+
+@Composable
+private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
     val nav = rememberNavController()
     NavHost(navController = nav, startDestination = HomeRoute) {
-        composable<HomeRoute> { HomeScreen(onOpenSettings = { nav.navigate(SettingsRoute) }) }
-        composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }) }
+        composable<HomeRoute> { HomeScreen(session, onOpenSettings = { nav.navigate(SettingsRoute) }) }
+        composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }, onSignOut = onSignOut) }
     }
 }

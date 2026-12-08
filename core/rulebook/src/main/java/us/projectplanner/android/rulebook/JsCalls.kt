@@ -24,6 +24,13 @@ internal object JsCalls {
 
     private fun one(call: RuleCall): String {
         val name = JsonPrimitive(call.function).toString()
+        if (call.constant) {
+            // An exported value, not a function: a function under that name is not a constant.
+            return "(function(){try{if(!Object.prototype.hasOwnProperty.call(ProjectPlannerCanonical,$name))" +
+                "return {$MISSING:true};var v=ProjectPlannerCanonical[$name];" +
+                "if(typeof v==='function'||v===undefined)return {$MISSING:true};" +
+                "return JSON.stringify(v);}catch(e){return {$THREW:String(e&&e.message||e)}}})()"
+        }
         val args = call.args.toString()
         // Own exports only: "toString" or "constructor" must not count as rulebook functions.
         return "(function(){try{if(!Object.prototype.hasOwnProperty.call(ProjectPlannerCanonical,$name))" +

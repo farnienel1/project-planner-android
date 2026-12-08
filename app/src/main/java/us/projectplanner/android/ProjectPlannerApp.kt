@@ -17,6 +17,8 @@ class ProjectPlannerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Firebase itself starts from google-services.json before this runs; App Check goes in before any read.
+        installAppCheck()
         // Warm the rule engine in the background at launch (about 0.6–0.7 s); screens wait for it to be ready.
         appScope.launch { engine.start() }
     }

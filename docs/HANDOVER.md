@@ -6,11 +6,11 @@ Read this first in every new chat. Update it before a chat gets long.
 
 ## Where things stand
 
-- **Phase 4a (project skeleton)** is in a PR: Gradle project, `app` and `core/rulebook`, `RulebookEngine`, parity tests, sync script, CI, docs. Rulebook mirror: **1.117.1** (web `main`, 8 Dec).
-- **Next, Phase 4b:** Firebase connection and the first runnable milestone (sign-in → organisation → gates → Home → Settings "Rules x.y.z" → Daily Overview matching web and iPhone). It needs:
-  1. the owner's Firebase console steps (P6), which give `google-services.json`;
-  2. web P1 (`minimumAndroidBuild`) merged, then a "Sync rulebook" PR here.
-- **Stop point:** after 4b, the owner runs the app from Android Studio and approves before any Phase 5 slice.
+- **Phase 4a (project skeleton)** merged (PR #1). Rulebook mirror: **1.117.1**.
+- **Phase 4b (Firebase, sign-in, organisation, gates)** is in a PR on branch `firebase-signin`: `core/data`, sign-in and password reset, the organisation choice, and the gates (forced update, deactivated, deleted, lapsed, no organisation). Home shows the organisation name; Settings has Sign Out.
+- **Before any slice that shows organisation data (so before or inside 4c):** the legal-pack gate (`legalPackNeedsAcceptance`, iOS `PolicyAcceptanceView`). 4b opens Home without it; Home shows only the organisation name.
+- **Next, Phase 4c:** Daily Overview matching web and iPhone. The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
+- **Stop point: after 4b, the owner runs the app from Android Studio and approves before any Phase 5 slice.
 
 ## Things to know
 
@@ -19,6 +19,8 @@ Read this first in every new chat. Update it before a chat gets long.
 - Only one JavaScriptSandbox connection per process: tests share one engine (`TestEngine`).
 - `scripts/sync-rulebook-from-web.sh --github` is the safe way to sync; without `--github` it reads `../project-planner-web` and warns if that checkout isn't on `main`.
 - Never write into `../project-planner-web` or `../project-planner-ios`.
+- Each gate needs a rulebook answer; with none, the screen is "Couldn't load the rules — try again", never a guess. `SessionRepositoryTest` (emulator) runs every gate against the real rulebook with made-up documents.
+- The App Check debug token is printed in Logcat on the first debug launch. It is a secret: the owner copies it into the Firebase console himself; it never goes in chat, code or docs.
 
 ## Files
 
