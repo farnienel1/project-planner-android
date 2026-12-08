@@ -1,0 +1,125 @@
+package us.projectplanner.android.ui.job
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.JobDetailData
+import us.projectplanner.android.data.JobDetailState
+import us.projectplanner.android.data.JobTile
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+
+/** One Manage tile: its badge (`jobTileBadges`), red for Scheduling as on the iPhone. */
+data class JobTileUi(val tile: JobTile, val badge: Int?, val danger: Boolean)
+
+/** What a job's page shows. Display only: every answer is the rulebook's ([JobDetailData]). */
+sealed interface JobUi {
+    data object Loading : JobUi
+    data object RulesUnavailable : JobUi
+    data object NotFound : JobUi
+    data class Ready(
+        val smallWorks: Boolean,
+        val jobNumber: String,
+        val siteName: String,
+        /** Hidden from operatives, as on the lists. */
+        val client: String?,
+        /** `active`, `upcoming`, `completed` or `inactive`. */
+        val status: String,
+        val typeLabel: String?,
+        val openTasks: Int,
+        val operativeMode: Boolean,
+        val tiles: List<JobTileUi>,
+        val managers: String?,
+        val timeline: String?,
+        val description: String?,
+        /** The address, or the pin as "lat, lng" when only a pin is stored; null when neither. */
+        val location: String?,
+        val offline: Boolean,
+    ) : JobUi
+}
+
+/** A job's page (iOS `ProjectDetailView`), read only, for the job [open] names. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class JobDetailViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<JobDetailData?>(null)
+
+    val ui: StateFlow<JobUi> = data
+        .flatMapLatest { it?.state ?: flowOf(JobDetailState.Loading) }
+        .map(::present)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobUi.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
+        if (data.value != null) return
+        val org = shared.organization(session)
+        val tasks = TasksData(shared.engine, org, shared.listener, session, viewModelScope)
+        data.value = JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope)
+    }
+
+    companion object {
+        private val timelineFormat = DateTimeFormatter.ofPattern("dd MMM yy", Locale.UK)
+
+        private fun day(key: String?): String? =
+            key?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it).format(timelineFormat) }.getOrNull() }
+
+        private fun number(job: JsonObject, name: String): Double? = (job[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+        /** iOS `locationDisplayText`: the address, else the stored pin to 5 decimals. */
+        internal fun location(job: JsonObject): String? {
+            job.text("siteAddress")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            val lat = number(job, "latitude") ?: return null
+            val lng = number(job, "longitude") ?: return null
+            return String.format(Locale.UK, "%.5f, %.5f", lat, lng)
+        }
+
+        internal fun present(state: JobDetailState): JobUi = when (state) {
+            JobDetailState.Loading -> JobUi.Loading
+            JobDetailState.RulesUnavailable -> JobUi.RulesUnavailable
+            JobDetailState.NotFound -> JobUi.NotFound
+            is JobDetailState.Ready -> {
+                val job = state.job
+                val start = day(job.text("startDayKey"))
+                val end = day(job.text("endDayKey"))
+                JobUi.Ready(
+                    smallWorks = state.collection == "smallWorks",
+                    jobNumber = job.text("jobNumber").orEmpty(),
+                    siteName = job.text("siteName").orEmpty(),
+                    client = if (state.operativeMode) null else (job["client"] as? JsonObject)?.text("name")?.takeIf { it.isNotBlank() },
+                    status = state.status,
+                    typeLabel = state.typeLabel,
+                    openTasks = state.badges["openTasks"] ?: 0,
+                    operativeMode = state.operativeMode,
+                    tiles = state.tiles.map { tile ->
+                        when (tile) {
+                            JobTile.Scheduling -> JobTileUi(tile, state.badges["tentativeBookings"], danger = true)
+                            JobTile.Tasks -> JobTileUi(tile, state.badges["openTasks"], danger = false)
+                            else -> JobTileUi(tile, null, danger = false)
+                        }
+                    },
+                    managers = state.managerNames.joinToString(", ").ifBlank { null },
+                    timeline = if (start != null && end != null) "$start – $end" else start ?: end,
+                    description = job.text("description")?.takeIf { it.isNotBlank() },
+                    location = location(job),
+                    offline = state.failedSources > 0,
+                )
+            }
+        }
+    }
+}

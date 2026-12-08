@@ -75,9 +75,7 @@ suspend fun RulebookEngine.variationLabourTextEach(lines: List<JsonObject>): Lis
 suspend fun RulebookEngine.variationLineTotalEach(lines: List<JsonObject>): List<Double>? =
     each("variationLineTotal", lines.map { args(it) })?.map { it.numberOrNull() ?: return null }
 
-/** `canSeeVariations(role)`: staff outside operative mode. iOS: `canSeeVariations` (`WorkAccess.canAccessVariations`). */
-suspend fun RulebookEngine.canSeeVariations(role: JsonObject): Boolean? =
-    call("canSeeVariations", args(role)).valueOrNull().boolOrNull()
+// `canSeeVariations(role)` lives in JobDetailRules.kt (the job page's Variations tile uses the same wrapper).
 
 /** `canSeeVariationCosts(role)`. iOS: same name. */
 suspend fun RulebookEngine.canSeeVariationCosts(role: JsonObject): Boolean? =

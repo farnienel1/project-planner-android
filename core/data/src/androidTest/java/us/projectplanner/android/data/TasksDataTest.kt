@@ -1,0 +1,204 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Tasks, a job's page and its deadlines from stored documents, through the readers and the §21, §23 and §34 rules,
+ * as the app runs them. Today is Tuesday 8 December 2026 in London.
+ */
+@RunWith(AndroidJUnit4::class)
+class TasksDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private val nowMs = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli()
+    private val now = { nowMs }
+    private fun day(iso: String) = Timestamp(Instant.parse(iso).epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private val stored = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+        "users" to listOf(
+            doc("admin-uid", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
+            doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative", "firstName" to "Al", "surname" to "Op"),
+        ),
+        "operatives" to listOf(doc("op-row", "firstName" to "Al", "lastName" to "Op", "email" to "op@example.test", "isActive" to true)),
+        "managers" to listOf(doc("m-row", "firstName" to "Mo", "lastName" to "Manager", "email" to "mo@example.test")),
+        "subcontractors" to emptyList(),
+        "bookings" to listOf(
+            doc("b1", "operativeId" to "op-row", "projectId" to "p-booked", "date" to day("2026-12-08T09:00:00Z"), "status" to "Tentative", "timeSlot" to "FULL DAY"),
+        ),
+        "managerSiteBookings" to emptyList(),
+        "subcontractorBookings" to emptyList(),
+        "holidayBookings" to emptyList(),
+        "projects" to listOf(
+            doc("p-booked", "jobNumber" to "P1", "siteName" to "Booked", "siteAddress" to "1 High Street", "description" to "Fit-out",
+                "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z"), "managerIds" to listOf("m-row"), "client" to mapOf("name" to "Acme")),
+            doc("p-task", "jobNumber" to "P2", "siteName" to "Tasked", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
+            doc("p-deadline", "jobNumber" to "P3", "siteName" to "Dated", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
+            doc("p-other", "jobNumber" to "P4", "siteName" to "Other", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
+        ),
+        "smallWorks" to emptyList(),
+        "tasks" to listOf(
+            doc("t-late", "title" to "Fix fuse board", "projectId" to "p-booked", "status" to "To Do", "priority" to "High",
+                "dueDate" to day("2026-12-01T10:00:00Z"), "assignedOperativeIds" to listOf("op-row"), "createdBy" to "Bo Boss",
+                "createdByUserId" to "admin-uid", "createdAt" to day("2026-11-20T10:00:00Z"),
+                "items" to listOf(mapOf("id" to "i1", "title" to "Isolate"), mapOf("id" to "i2", "title" to "Replace")), "completedItemIds" to listOf("i1")),
+            doc("t-soon", "title" to "Paint hall", "projectId" to "p-booked", "status" to "In Progress", "priority" to "Normal",
+                "dueDate" to day("2026-12-09T10:00:00Z"), "assignedManagerIds" to listOf("m-row")),
+            doc("t-done", "title" to "Survey", "projectId" to "p-booked", "status" to "Completed", "completedAt" to day("2026-12-05T10:00:00Z")),
+            doc("t-elsewhere", "title" to "Snag list", "projectId" to "p-task", "status" to "To Do", "assignedOperativeIds" to listOf("op-row")),
+        ),
+        "organizations/orgA/settings/deadlines_projects_P-BOOKED" to listOf(doc("deadlines_projects_P-BOOKED", "items" to listOf(
+            mapOf("id" to "d1", "title" to "1st fix", "due" to day("2026-12-10T12:00:00Z"), "start" to day("2026-11-01T00:00:00Z"),
+                "status" to "inProgress", "progress" to 20, "location" to "Ground Floor", "trade" to "Electrical", "assignees" to listOf("Al Op")),
+            mapOf("id" to "d2", "title" to "Handover", "due" to day("2026-12-01T12:00:00Z"), "status" to "complete", "completedAt" to day("2026-11-30T10:00:00Z")),
+        ))),
+        "organizations/orgA/settings/deadlineAssignments" to listOf(doc("deadlineAssignments", "projects" to mapOf("P-DEADLINE" to listOf("op-uid")))),
+    )
+
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+    }
+
+    private suspend fun session(uid: String, level: String): Session {
+        val raw = stored.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        return Session(uid, raw.text("email"), "orgA", "Acme Build", zone, level, person, raw)
+    }
+
+    private class World(val session: Session, val listener: PlannedListener, val org: OrganizationData, val scope: CoroutineScope)
+
+    private suspend fun world(uid: String, level: String): World {
+        val listener = Listener(stored)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val session = session(uid, level)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        return World(session, listener, org, scope)
+    }
+
+    private fun tasks(w: World) = TasksData(engine, w.org, w.listener, w.session, w.scope, nowMs = now)
+
+    private fun ids(rows: List<JsonObject>?) = rows?.map { it.text("id") }
+
+    @Test fun anAdminSeesEveryTaskInItsTabs() = runTest(timeout = 120.seconds) {
+        val hub = tasks(world("admin-uid", "admin")).hub(flowOf(null)).first { it !is TaskHubState.Loading }
+        assertTrue("got $hub", hub is TaskHubState.Ready)
+        hub as TaskHubState.Ready
+        assertEquals("everyone", hub.scope)
+        assertEquals(mapOf("active" to 3, "overdue" to 1, "completed" to 1), hub.slice.counts)
+        // sortTasksForTab: overdue first, then by due day.
+        assertEquals("t-late", ids(hub.slice.tabs["active"])?.first())
+        assertEquals(listOf("t-late"), ids(hub.slice.tabs["overdue"]))
+        assertEquals(listOf("t-done"), ids(hub.slice.tabs["completed"]))
+        val late = hub.board.words.getValue("t-late")
+        assertEquals("7 days overdue", late.dueLabel)
+        assertEquals("To do", late.statusLabel)
+        assertEquals("High", late.priorityLabel)
+        assertEquals(2, late.checklistTotal)
+        assertEquals(1, late.checklistDone)
+        assertEquals(listOf("Al Op"), hub.board.people.getValue("t-late").operatives)
+        assertEquals(listOf("Mo Manager"), hub.board.people.getValue("t-soon").managers)
+    }
+
+    @Test fun anOperativeSeesOnlyTheirOwnTasks() = runTest(timeout = 120.seconds) {
+        val hub = tasks(world("op-uid", "operative")).hub(flowOf("everyone")).first { it !is TaskHubState.Loading }
+        hub as TaskHubState.Ready
+        // taskScopeFor: an operative never gets Everyone.
+        assertEquals("mine", hub.scope)
+        assertEquals(setOf("t-late", "t-elsewhere"), hub.board.visible.map { it.text("id") }.toSet())
+    }
+
+    @Test fun aJobsTasksAreItsOwn() = runTest(timeout = 120.seconds) {
+        val job = tasks(world("admin-uid", "admin")).job("p-booked").first { it !is JobTasksState.Loading }
+        job as JobTasksState.Ready
+        assertEquals(mapOf("active" to 2, "overdue" to 1, "completed" to 1), job.slice.counts)
+        assertEquals(emptyList<String>(), ids(job.mine))
+    }
+
+    @Test fun aTaskPage() = runTest(timeout = 120.seconds) {
+        val task = tasks(world("admin-uid", "admin")).task("t-late").first { it !is TaskDetailState.Loading }
+        task as TaskDetailState.Ready
+        assertEquals("20 Nov", task.createdDay)
+        assertEquals(listOf(true, false), task.ticked)
+        assertEquals(TaskDetailState.NotFound, tasks(world("op-uid", "operative")).task("t-soon").first { it !is TaskDetailState.Loading })
+    }
+
+    @Test fun anAdminsJobPage() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin")
+        val state = JobDetailData(engine, w.org, tasks(w), w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is JobDetailState.Loading }
+        assertTrue("got $state", state is JobDetailState.Ready)
+        state as JobDetailState.Ready
+        assertEquals("active", state.status)
+        assertEquals(
+            listOf(JobTile.Scheduling, JobTile.Visibility, JobTile.Tasks, JobTile.Materials, JobTile.HealthSafety, JobTile.Deadlines, JobTile.SiteAudit, JobTile.Variations),
+            state.tiles,
+        )
+        assertEquals(1, state.badges["tentativeBookings"])
+        assertEquals(2, state.badges["openTasks"])
+        assertEquals(listOf("Mo Manager"), state.managerNames)
+    }
+
+    @Test fun anOperativesJobPageHasTheirTiles() = runTest(timeout = 120.seconds) {
+        val w = world("op-uid", "operative")
+        val state = JobDetailData(engine, w.org, tasks(w), w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is JobDetailState.Loading }
+        state as JobDetailState.Ready
+        assertEquals(JobTile.Tasks, state.tiles.first())
+        assertTrue(JobTile.Scheduling !in state.tiles)
+        assertTrue(JobTile.Deadlines in state.tiles)
+    }
+
+    @Test fun aJobsDeadlines() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin")
+        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        assertTrue("got $state", state is DeadlinesState.Ready)
+        state as DeadlinesState.Ready
+        assertEquals(listOf("d2", "d1"), state.rows.map { it.item.text("id") })
+        assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 1, "behindPace" to 1, "completed" to 1), state.counts)
+        assertEquals("Behind pace", state.rows[1].display.text("statusLabel"))
+        assertEquals("Thu 10 Dec 2026", state.rows[1].dueDay)
+        assertEquals("1 of 2 complete · 1 on time · Next: 1st fix, Thu 10 Dec", state.summary)
+    }
+
+    /** iOS filters an operative's deadlines in Swift; with no rulebook rule, Android shows none rather than all. */
+    @Test fun anOperativeGetsNoDeadlineListYet() = runTest(timeout = 120.seconds) {
+        val w = world("op-uid", "operative")
+        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        assertEquals(DeadlinesState.NotForOperativesYet, state)
+    }
+
+    /** Known issue #11: an operative's list holds the jobs of their bookings, tasks and deadlines (`visibleJobs`). */
+    @Test fun anOperativesListHoldsTheirTaskAndDeadlineJobs() = runTest(timeout = 120.seconds) {
+        val w = world("op-uid", "operative")
+        val state = WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list.first { it !is WorksListState.Loading }
+        assertTrue("got $state", state is WorksListState.Ready)
+        state as WorksListState.Ready
+        assertEquals(setOf("p-booked", "p-task", "p-deadline"), ids(state.visible)?.toSet())
+    }
+}
