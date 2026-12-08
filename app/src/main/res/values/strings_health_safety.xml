@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Health & Safety (A54): the iPhone's wording (ProjectHealthSafetyView, HSComponents). -->
+<resources>
+    <string name="hs_title">Health &amp; Safety</string>
+    <string name="hs_eyebrow">%1$s · %2$s</string>
+    <string name="hs_kind_project">Project</string>
+    <string name="hs_kind_small_work">Small Work</string>
+    <string name="hs_tab_tracking">Tracking</string>
+    <string name="hs_tab_rams">RAMS</string>
+    <string name="hs_tab_other">Other</string>
+    <string name="hs_issued_talks">Issued talks</string>
+    <string name="hs_nothing_sent">Nothing sent yet</string>
+    <string name="hs_nothing_sent_message">Send RAMS or issue a toolbox talk so signatures can be tracked.</string>
+    <string name="hs_week">W/C %1$s</string>
+    <string name="hs_sent">Sent %1$s</string>
+    <string name="hs_status_signed">Signed</string>
+    <string name="hs_status_awaiting">Awaiting</string>
+    <string name="hs_status_scheduled">Scheduled</string>
+    <string name="hs_rams">RAMS</string>
+    <string name="hs_no_rams">No RAMS yet</string>
+    <string name="hs_no_rams_message">Upload a risk assessment and method statement so the team can preview and share it.</string>
+    <string name="hs_rams_meta">%1$s · v%2$s</string>
+    <string name="hs_uploaded">Uploaded %1$s</string>
+    <string name="hs_view">View</string>
+    <string name="hs_no_file">No file</string>
+    <string name="hs_other_title">Other H&amp;S documents</string>
+    <string name="hs_no_documents">No documents yet</string>
+    <string name="hs_no_documents_message">Add Safe Isolation, COSHH, permits and other trade-specific files here.</string>
+    <string name="hs_general">General</string>
+</resources>
