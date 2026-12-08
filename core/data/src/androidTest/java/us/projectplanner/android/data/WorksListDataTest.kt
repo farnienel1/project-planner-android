@@ -1,0 +1,166 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Projects and Small works from stored documents, through the readers and the list rules (RULEBOOK §17, §21), as the
+ * app runs them. Today is Tuesday 8 December 2026 in London.
+ */
+@RunWith(AndroidJUnit4::class)
+class WorksListDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private fun day(iso: String) = Timestamp(Instant.parse(iso).epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private val picksPath = "organizations/orgA/worksListPicks/admin-uid"
+
+    private val stored = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+        "users" to listOf(
+            doc("admin-uid", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
+        ),
+        "operatives" to emptyList(),
+        "managers" to emptyList(),
+        "subcontractors" to emptyList(),
+        "bookings" to emptyList(),
+        "managerSiteBookings" to emptyList(),
+        "subcontractorBookings" to emptyList(),
+        "holidayBookings" to emptyList(),
+        "projects" to listOf(
+            doc("p-now", "jobNumber" to "P1", "siteName" to "Now", "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z"), "managerId" to "admin-uid"),
+            doc("p-later", "jobNumber" to "P2", "siteName" to "Later", "startDate" to day("2027-01-05T09:00:00Z"), "endDate" to day("2027-02-01T09:00:00Z")),
+            doc("p-done", "jobNumber" to "P3", "siteName" to "Done", "startDate" to day("2026-10-01T09:00:00Z"), "endDate" to day("2026-11-01T09:00:00Z")),
+            doc("p-off", "jobNumber" to "P4", "siteName" to "Off", "isLive" to false, "startDate" to day("2026-12-01T09:00:00Z"), "endDate" to day("2026-12-20T09:00:00Z")),
+        ),
+        "smallWorks" to listOf(
+            doc("s-now", "jobNumber" to "S1", "siteName" to "Small", "startDate" to day("2026-12-07T09:00:00Z"), "endDate" to day("2026-12-09T09:00:00Z")),
+        ),
+    )
+
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val picksFromCache: Boolean = false) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), picksFromCache, 0))
+    }
+
+    private suspend fun adminSession(): Session {
+        val raw = stored.getValue("users").first().data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive("admin-uid"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        return Session("admin-uid", "boss@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
+    }
+
+    private suspend fun list(
+        kind: String,
+        docs: Map<String, List<StoredDocument>> = stored,
+        picksFromCache: Boolean = false,
+        picksWaitMs: Long = 60_000,
+        neededDays: List<String> = emptyList(),
+    ): WorksListState.Ready {
+        val listener = Listener(docs, picksFromCache)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val session = adminSession()
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        // No screen asks for a day by default: the list must still load (bookings start from today).
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(neededDays), scope, nowMs = now)
+        val data = WorksListData(engine, org, listener, session, kind, scope, nowMs = now, picksWaitMs = picksWaitMs)
+        val state = data.list.first { it !is WorksListState.Loading }
+        assertTrue("got $state", state is WorksListState.Ready)
+        return state as WorksListState.Ready
+    }
+
+    private fun ids(jobs: List<JsonObject>?) = jobs?.map { it.text("id") }
+
+    @Test fun anAdminsProjectsInTheirTabs() = runTest(timeout = 120.seconds) {
+        val state = list("projects")
+        assertEquals(listOf("p-now", "p-later", "p-done", "p-off"), ids(state.visible))
+        assertEquals(mapOf("all" to 4, "active" to 1, "upcoming" to 1, "completed" to 2), state.counts)
+        assertEquals(listOf("p-now"), ids(state.tabs["active"]))
+        assertEquals(listOf("p-later"), ids(state.tabs["upcoming"]))
+        assertEquals(listOf("p-done", "p-off"), ids(state.tabs["completed"]))
+        assertEquals(mapOf("p-now" to "active", "p-later" to "upcoming", "p-done" to "completed", "p-off" to "inactive"), state.statuses)
+        assertEquals(false, state.operativeMode)
+    }
+
+    @Test fun smallWorksHoldOnlySmallWorks() = runTest(timeout = 120.seconds) {
+        assertEquals(listOf("s-now"), ids(list("smallWorks").visible))
+    }
+
+    @Test fun myProjectsAreTheJobsTheyManageUntilTheySave() = runTest(timeout = 120.seconds) {
+        val state = list("projects")
+        assertEquals("mine", state.defaultTab)
+        assertEquals("My Projects", state.myTabLabel)
+        assertEquals(listOf("p-now"), ids(state.mine))
+    }
+
+    @Test fun mySavedListWins() = runTest(timeout = 120.seconds) {
+        val saved = stored + (picksPath to listOf(doc("admin-uid", "projects" to listOf("p-later", "p-done"))))
+        assertEquals(listOf("p-later", "p-done"), ids(list("projects", saved).mine))
+    }
+
+    @Test fun myListIsUnknownWhileOnlyTheCacheAnswered() = runTest(timeout = 120.seconds) {
+        assertNull(list("projects", picksFromCache = true).mine)
+    }
+
+    /** iOS `serverWaitSeconds`: offline with nothing cached, the pre-fill shows after the wait instead of spinning. */
+    @Test fun myListShowsThePrefillAfterTheWait() = runTest(timeout = 120.seconds) {
+        val listener = Listener(stored, picksFromCache = true)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val session = adminSession()
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val data = WorksListData(engine, org, listener, session, "projects", scope, nowMs = now, picksWaitMs = 300)
+        val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(30_000) { data.list.first { it is WorksListState.Ready && it.mine != null } }
+        } as WorksListState.Ready
+        assertEquals(listOf("p-now"), ids(state.mine))
+    }
+
+    /** An operative has no My list and sees the jobs of their own bookings (`visibleJobs`), with no picks read. */
+    @Test fun anOperativeSeesTheirBookedJobs() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "users" to stored.getValue("users") + doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative"),
+            "bookings" to listOf(doc("b1", "operativeId" to "op-uid", "projectId" to "p-later", "date" to day("2026-12-08T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")),
+        )
+        val raw = docs.getValue("users").last().data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive("op-uid"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session("op-uid", "op@example.test", "orgA", "Acme Build", zone, "operative", person, raw)
+        val listener = Listener(docs)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val state = WorksListData(engine, org, listener, session, "projects", scope, nowMs = now).list.first { it !is WorksListState.Loading }
+        assertTrue("got $state", state is WorksListState.Ready)
+        state as WorksListState.Ready
+        assertEquals(listOf("p-later"), ids(state.visible))
+        assertEquals(false, state.hasMine)
+        assertEquals("active", state.defaultTab)
+        assertEquals(emptyList<JsonObject>(), state.mine)
+    }
+}

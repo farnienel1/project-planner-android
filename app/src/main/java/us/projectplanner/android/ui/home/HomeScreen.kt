@@ -44,6 +44,7 @@ import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.overview.GlanceCard
 import us.projectplanner.android.ui.overview.OverviewUi
+import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 
 /**
@@ -52,8 +53,8 @@ import us.projectplanner.android.ui.theme.PPColor
  * map) arrives in later slices.
  */
 @Composable
-fun HomeScreen(session: Session, overview: DailyOverviewViewModel) {
-    LaunchedEffect(session) { overview.open(session) }
+fun HomeScreen(session: Session, shared: SessionDataViewModel, overview: DailyOverviewViewModel) {
+    LaunchedEffect(session) { overview.open(session, shared) }
     var showOverview by rememberSaveable { mutableStateOf(false) }
     if (showOverview) {
         DailyOverviewScreen(overview, onClose = { showOverview = false })

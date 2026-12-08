@@ -1,0 +1,64 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// Projects and Small works lists (RULEBOOK §17, §21; web `lib/canonical/worksLists.ts`). iOS: `CanonicalBusinessEngine`
+// wrappers of the same names (`WorksListScreenCache`). Kotlin only passes inputs and returns answers.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private fun JsonElement?.string(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** `worksListMembership(jobs, kind)`: the documents of [kind] (`projects` / `smallWorks`) a list holds, once by id. */
+suspend fun RulebookEngine.worksListMembership(jobs: List<JsonObject>, kind: String): List<JsonObject>? =
+    call("worksListMembership", args(JsonArray(jobs), JsonPrimitive(kind))).valueOrNull().objects()
+
+/** `visibleJobs(jobs, viewer, context)`: the jobs this viewer sees, in order. */
+suspend fun RulebookEngine.visibleJobs(jobs: List<JsonObject>, viewer: JsonObject, context: JsonObject): List<JsonObject>? =
+    call("visibleJobs", args(JsonArray(jobs), viewer, context)).valueOrNull().objects()
+
+/** `worksTabCounts(jobs, now, timeZone)`: `{ all, active, upcoming, completed }`. */
+suspend fun RulebookEngine.worksTabCounts(jobs: List<JsonObject>, nowIso: String, timeZone: String): JsonObject? =
+    call("worksTabCounts", args(JsonArray(jobs), JsonPrimitive(nowIso), JsonPrimitive(timeZone))).valueOrNull() as? JsonObject
+
+/** `worksInTab(jobs, tab, now, timeZone)`: the jobs under `active`, `upcoming`, `completed` or `all`, in order. */
+suspend fun RulebookEngine.worksInTab(jobs: List<JsonObject>, tab: String, nowIso: String, timeZone: String): List<JsonObject>? =
+    call("worksInTab", args(JsonArray(jobs), JsonPrimitive(tab), JsonPrimitive(nowIso), JsonPrimitive(timeZone))).valueOrNull().objects()
+
+/** `jobWorkStatus(job, now, timeZone)`: `active`, `upcoming`, `completed` or `inactive` on the organisation day. */
+suspend fun RulebookEngine.jobWorkStatus(job: JsonObject, nowIso: String, timeZone: String): String? =
+    call("jobWorkStatus", args(job, JsonPrimitive(nowIso), JsonPrimitive(timeZone))).valueOrNull().string()
+
+/** `defaultWorksListTab(viewer)`: `mine` for people with My Projects / My Small works (`hasMyWorksList`), else `active`. */
+suspend fun RulebookEngine.defaultWorksListTab(viewer: JsonObject): String? =
+    call("defaultWorksListTab", args(viewer)).valueOrNull().string()
+
+/** `myWorksTabLabel(kind)`: "My Projects" / "My Small works". */
+suspend fun RulebookEngine.myWorksTabLabel(kind: String): String? =
+    call("myWorksTabLabel", args(JsonPrimitive(kind)), memo = true).valueOrNull().string()
+
+/** `myWorksEmptyTitle(kind)`: "No projects in your list yet" / "No small works in your list yet". */
+suspend fun RulebookEngine.myWorksEmptyTitle(kind: String): String? =
+    call("myWorksEmptyTitle", args(JsonPrimitive(kind)), memo = true).valueOrNull().string()
+
+/** `myWorksPicksPath(organizationId, uid)`: where the person's My lists are stored. */
+suspend fun RulebookEngine.myWorksPicksPath(organizationId: String, uid: String): String? =
+    call("myWorksPicksPath", args(JsonPrimitive(organizationId), JsonPrimitive(uid))).valueOrNull().string()
+
+/** `parseMyWorksPicks(data)`: `{ projects, smallWorks }`, each a saved id list or null (never saved). */
+suspend fun RulebookEngine.parseMyWorksPicks(data: JsonObject?): JsonObject? =
+    call("parseMyWorksPicks", args(data ?: JsonNull)).valueOrNull() as? JsonObject
+
+/** `myWorksList(jobs, picks, viewer, context, kind)`: the person's My list, in list order. */
+suspend fun RulebookEngine.myWorksList(jobs: List<JsonObject>, picks: JsonObject, viewer: JsonObject, context: JsonObject, kind: String): List<JsonObject>? =
+    call("myWorksList", args(JsonArray(jobs), picks, viewer, context, JsonPrimitive(kind))).valueOrNull().objects()
+
+/** `hasMyWorksList(viewer)`: admins, super admins and managers outside operative mode get My Projects / My Small works. */
+suspend fun RulebookEngine.hasMyWorksList(viewer: JsonObject): Boolean? =
+    (call("hasMyWorksList", args(viewer)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()

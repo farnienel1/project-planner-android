@@ -122,4 +122,18 @@
         <item quantity="one">%d person</item>
         <item quantity="other">%d people</item>
     </plurals>
+    <!-- Projects and Small works lists (wording from iOS WorksDashboardListStyle). -->
+    <string name="works_projects_title">Projects</string>
+    <string name="works_projects_subtitle">Main project pipeline</string>
+    <string name="works_small_works_title">Small works</string>
+    <string name="works_small_works_subtitle">Reactive and ad-hoc jobs</string>
+    <string name="works_active">Active</string>
+    <string name="works_upcoming">Upcoming</string>
+    <string name="works_completed">Completed</string>
+    <string name="works_inactive">Inactive</string>
+    <string name="works_all">All</string>
+    <string name="works_chip">%1$s · %2$d</string>
+    <string name="works_loading">Finding jobs…</string>
+    <string name="works_my_list_loading">Loading your list…</string>
+    <string name="works_empty">Nothing here right now.</string>
 </resources>

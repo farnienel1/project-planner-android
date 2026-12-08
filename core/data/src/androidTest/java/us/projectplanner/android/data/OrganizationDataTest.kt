@@ -20,6 +20,8 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.SandboxRulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.bookingLoadStart
+import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -55,6 +57,9 @@ class OrganizationDataTest {
 
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
             flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache = false, failedSources = 0))
+
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            flowOf(PlannedRows(stored[path].orEmpty(), fromCache = false, failedSources = 0))
 
         fun askedFor(collection: String) = synchronized(asked) { asked.filter { (q, _) -> q.any { it.collection == collection } } }
     }
@@ -167,6 +172,7 @@ class OrganizationDataTest {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
             override fun listenUsers(organizationId: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
             override fun listenOrganization(organizationId: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
+            override fun listenDocument(path: String) = kotlinx.coroutines.flow.emptyFlow<PlannedRows>()
         }
         val org = OrganizationData(engine, never, sessionFor("admin-uid", raw("admin-uid")), flowOf(null), flowOf(listOf("2026-12-07")),
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
@@ -176,13 +182,21 @@ class OrganizationDataTest {
         assertNull(kotlinx.coroutines.withTimeoutOrNull(500) { org.bookings.filterNotNull().first() })
     }
 
-    @Test fun anEmptyDayListNeverStartsAnUnboundedDownload() = runBlocking {
+    /**
+     * With no screen asking for a day (Projects opened first, or an operative with no Daily Overview), the bookings
+     * still load, from today's `bookingLoadStart`: never unbounded, never waiting forever.
+     */
+    @Test fun withNoScreenDaysTheBookingsLoadFromToday() = runBlocking {
         val listener = FakeListener(stored)
+        val now = java.time.Instant.parse("2026-12-08T10:00:00Z").toEpochMilli()
         val org = OrganizationData(engine, listener, sessionFor("admin-uid", raw("admin-uid")), flowOf(null), flowOf(emptyList()),
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
-        assertTrue(org.viewer.first { it !is ViewerState.Loading } is ViewerState.Ready)
-        assertNull(kotlinx.coroutines.withTimeoutOrNull(2_000) { org.bookings.filterNotNull().first() })
-        assertTrue("no booking query ran", listener.askedFor("bookings").isEmpty())
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default), nowMs = { now })
+        org.bookings.filterNotNull().first()
+        val asked = listener.askedFor("bookings")
+        assertTrue("a booking query ran", asked.isNotEmpty())
+        assertTrue("bounded by a start day", asked.all { it.second != null })
+        val start = engine.bookingLoadStart(null, listOf("2026-12-08"))!!.startDayKey!!
+        assertEquals(engine.organizationDayStartMs(start, zone), asked.first().second)
     }
 
     @Test fun anOperativesOwnIdsIncludeTheirSecondUsersDocumentOnTheSameEmail() = runTest(timeout = 120.seconds) {
