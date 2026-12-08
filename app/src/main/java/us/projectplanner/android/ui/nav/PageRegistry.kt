@@ -41,7 +41,9 @@ fun PageRegistry(page: Page, session: Session) {
     when (page.route) {
         Routes.DAILY_OVERVIEW -> {
             val overview: DailyOverviewViewModel = hiltViewModel()
-            LaunchedEffect(session) { overview.open(session, shared); overview.goToToday() }
+            // The same view model as Home's card (one Daily Overview); `open` only starts it once, and the day shown is
+            // kept across rotation and pages above it. Home's card resets it to today before opening.
+            LaunchedEffect(session) { overview.open(session, shared) }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(), onBack = nav::back)

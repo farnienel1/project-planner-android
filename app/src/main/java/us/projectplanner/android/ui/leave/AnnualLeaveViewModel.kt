@@ -41,6 +41,12 @@ data class LeaveRow(
     val days: Double?,
 )
 
+/** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
+data class TeamOff(val name: String, val slot: String, val pending: Boolean)
+
+/** One Team calendar cell. */
+data class TeamDayCell(val dayKey: String, val day: Int, val title: String, val off: List<TeamOff>, val isToday: Boolean, val isWeekend: Boolean)
+
 /** A person on the Team list. */
 data class TeamPersonRow(val id: String, val name: String, val role: String?)
 
@@ -60,6 +66,10 @@ sealed interface LeaveUi {
         val waiting: List<LeaveRow>,
         val people: List<TeamPersonRow>,
         val teamEmptyMessage: String,
+        val teamMonthTitle: String,
+        val teamLeadingBlanks: Int,
+        val teamDays: List<TeamDayCell>,
+        val awayToday: Int,
         val offline: Boolean,
     ) : LeaveUi
 }
@@ -73,10 +83,11 @@ sealed interface LeaveUi {
 class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
+    private val teamMonthOffset = MutableStateFlow(0)
     private val page = MutableStateFlow(LeavePage.Mine)
 
-    val ui: StateFlow<LeaveUi> = combine(data, monthOffset) { d, offset -> d to offset }
-        .flatMapLatest { (d, offset) -> d?.state(offset) ?: flowOf(AnnualLeaveState.Loading) }
+    val ui: StateFlow<LeaveUi> = combine(data, monthOffset, teamMonthOffset) { d, offset, team -> Triple(d, offset, team) }
+        .flatMapLatest { (d, offset, team) -> d?.state(offset, team) ?: flowOf(AnnualLeaveState.Loading) }
         .let { state -> combine(state, page) { s, p -> present(s, p) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveUi.Loading)
 
@@ -93,6 +104,10 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
 
     fun moveMonth(by: Int) {
         monthOffset.value += by
+    }
+
+    fun moveTeamMonth(by: Int) {
+        teamMonthOffset.value += by
     }
 
     private fun present(state: AnnualLeaveState, chosen: LeavePage): LeaveUi = when (state) {
@@ -122,6 +137,24 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], null) },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
+                teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),
+                teamLeadingBlanks = YearMonth.parse(state.teamMonthKey).atDay(1).dayOfWeek.value - 1,
+                teamDays = state.teamDays.map { (key, entries) ->
+                    val date = LocalDate.parse(key)
+                    TeamDayCell(
+                        dayKey = key,
+                        day = date.dayOfMonth,
+                        title = date.format(dayFormat),
+                        off = entries.map { entry ->
+                            val full = entry.kind == "approvedFull" || entry.kind == "pendingFull"
+                            // As iOS: a half day shows its record's own slot, PM or else AM.
+                            TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.kind.startsWith("pending"))
+                        },
+                        isToday = key == state.todayKey,
+                        isWeekend = date.dayOfWeek.value >= 6,
+                    )
+                },
+                awayToday = state.awayToday,
                 offline = state.failedSources > 0,
             )
         }

@@ -29,7 +29,13 @@ class AnnualLeaveContentTest {
     private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(TeamPersonRow("ollie", "Ollie Op", "operative"))) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
         yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = listOf(mine), waiting = listOf(waiting), people = people,
-        teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.", offline = false,
+        teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.",
+        teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
+        teamDays = (1..31).map { d ->
+            val key = "2026-12-%02d".format(d)
+            TeamDayCell(key, d, "$d Dec 2026", if (d == 11) listOf(TeamOff("Ollie Op", "Full day", false)) else emptyList(), isToday = d == 8, isWeekend = false)
+        },
+        awayToday = 2, offline = false,
     )
 
     private val pages = mutableListOf<LeavePage>()
@@ -76,6 +82,15 @@ class AnnualLeaveContentTest {
         rule.onNodeWithText("Pending approval").assertIsDisplayed()
         scrollTo("leave.person.ollie")
         rule.onNodeWithTag("leave.person.ollie").assertIsDisplayed()
+    }
+
+    @Test fun theTeamHeroAndCalendarShowWhoIsOff() {
+        show(ready(page = LeavePage.Team))
+        rule.onNodeWithTag("leave.awayToday").assertTextEquals("2")
+        scrollTo("leave.teamCalendar")
+        rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
+        rule.onNodeWithTag("leave.teamDaySummary").assertIsDisplayed()
+        rule.onNodeWithText("Full day").assertExists()
     }
 
     @Test fun anEmptyTeamShowsTheRulebooksMessage() {

@@ -156,6 +156,36 @@ class AnnualLeaveDataTest {
         assertTrue("Ollie's request still waits", s.waiting.any { it.text("id") == "h-pending" })
     }
 
+    /** iOS `teamLeave(on:)`: each listed person's `leaveDayKind`, rejected never, weekends inside a range not leave. */
+    @Test fun theTeamCalendarShowsWhoIsOff() = runTest(timeout = 120.seconds) {
+        val s = state("mia")
+        assertEquals("2026-12", s.teamMonthKey)
+        fun off(day: String) = s.teamDays.getValue(day).map { it.person.text("id") to it.kind }
+        assertEquals(listOf("ollie" to "approvedFull"), off("2026-12-11"))
+        assertEquals(emptyList<Pair<String?, String>>(), off("2026-12-12"))
+        assertEquals(listOf("ollie" to "pendingHalf"), off("2026-12-18"))
+        assertEquals("AM", s.teamDays.getValue("2026-12-18").single().timeSlot)
+        assertEquals(emptyList<Pair<String?, String>>(), off("2026-12-21"))
+        assertEquals(0, s.awayToday)
+    }
+
+    /** Review fix: leave stored under a second account on the same email is that person's (iOS `sameEmailUserIds`). */
+    @Test fun theTeamCalendarFindsLeaveUnderASameEmailAccount() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + mapOf(
+            "users" to base.getValue("users") + doc("ollie2", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "assignedManagerUserIds" to listOf("mia")),
+            "holidayBookings" to base.getValue("holidayBookings") + leave("h-ollie2", "ollie2", "2026-12-29", "2026-12-29", "Approved"),
+        )
+        val s = state("mia", docs)
+        assertEquals(listOf("approvedFull"), s.teamDays.getValue("2026-12-29").map { it.kind })
+    }
+
+    @Test fun awayTodayCountsApprovedLeaveToday() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-today", "ollie", "2026-12-08", "2026-12-08", "Approved"))
+        assertEquals(1, state("mia", docs).awayToday)
+    }
+
     @Test fun anAdminSeesEveryoneElse() = runTest(timeout = 120.seconds) {
         val s = state("ada")
         assertEquals(true, s.teamVisible)
