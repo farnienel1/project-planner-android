@@ -14,6 +14,19 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.help.HelpScreen
+import us.projectplanner.android.ui.help.HelpTopic
+import us.projectplanner.android.ui.help.HelpTopicScreen
+import us.projectplanner.android.ui.help.PrivacyTermsScreen
+import us.projectplanner.android.ui.help.PrivacyTermsViewModel
+import us.projectplanner.android.ui.notifications.MyNotificationsScreen
+import us.projectplanner.android.ui.notifications.NotificationsInboxScreen
+import us.projectplanner.android.ui.orgsettings.OrgSection
+import us.projectplanner.android.ui.orgsettings.OrgSettingsHubScreen
+import us.projectplanner.android.ui.orgsettings.OrgSettingsPageScreen
+import us.projectplanner.android.ui.overview.DailyOverviewScreen
+import us.projectplanner.android.ui.profile.MyProfileScreen
+import us.projectplanner.android.ui.settings.AppearanceScreen
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.ui.deadlines.DeadlineDetailScreen
 import us.projectplanner.android.ui.deadlines.DeadlinesNoJob
@@ -21,11 +34,13 @@ import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
 import us.projectplanner.android.ui.job.JobSectionNotBuilt
-import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.report.WeeklyReportScreen
+import us.projectplanner.android.ui.schedule.JobSchedulingScreen
+import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.HealthSafetyScreen
 import us.projectplanner.android.ui.site.JobSiteAuditsScreen
@@ -37,6 +52,7 @@ import us.projectplanner.android.ui.site.SiteAuditJobsScreen
 import us.projectplanner.android.ui.site.SiteMapScreen
 import us.projectplanner.android.ui.site.VariationDetailScreen
 import us.projectplanner.android.ui.site.VariationsListScreen
+import us.projectplanner.android.ui.warnings.WarningsScreen
 
 /**
  * Draws a pushed [Page]. Each feature adds one branch here and keeps its screen in its own package, with its own
@@ -96,6 +112,27 @@ fun PageRegistry(page: Page, session: Session) {
             HealthSafetyScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
         } ?: NotBuiltYet(page)
         Routes.SITE_MAP -> SiteMapScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back)
+        Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
+        Routes.JOB_SCHEDULING -> {
+            // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
+            val jobId = page.arg("id").orEmpty()
+            JobSchedulingScreen(session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back)
+        }
+        Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
+        Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
+        Routes.HELP_TOPIC -> HelpTopic.of(page.arg("id"))?.let { HelpTopicScreen(it, onBack = nav::back) } ?: NotBuiltYet(page)
+        Routes.PRIVACY_TERMS -> PrivacyTermsScreen(hiltViewModel<PrivacyTermsViewModel>().pack, onBack = nav::back)
+        Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { route, args ->
+            nav.open(route, *args.toList().toTypedArray())
+        }
+        Routes.ORGANISATION_SETTINGS_PAGE -> OrgSection.of(page.arg("section"))?.let { section ->
+            OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        } ?: NotBuiltYet(page)
         Routes.JOB -> {
             val id = page.arg("id").orEmpty()
             val kind = page.arg("kind").orEmpty()
@@ -104,6 +141,7 @@ fun PageRegistry(page: Page, session: Session) {
                 onBack = nav::back,
                 onOpenTile = { tile ->
                     when (tile) {
+                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind)
                         JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
                         JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
                         JobTile.Variations -> nav.open(Routes.JOB_VARIATIONS, "id" to id, "kind" to kind)
@@ -155,7 +193,7 @@ private fun jobArgs(page: Page, idArg: String = "id"): Pair<String, String>? {
 @Composable
 fun NotBuiltYet(page: Page) {
     val nav = LocalNavigator.current
-    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.route
+    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.arg("title") ?: page.route
     PPPage(title = title, tag = "page.${page.route}", onBack = nav::back) {
         item {
             Text(

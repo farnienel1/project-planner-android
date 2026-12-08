@@ -132,7 +132,7 @@ private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
                         MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
                         MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
                         MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
-                        MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
+                        MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
                         MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
                     }
                 }

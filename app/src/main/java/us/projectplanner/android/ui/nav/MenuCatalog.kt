@@ -60,6 +60,8 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
+    const val JOB_SCHEDULING = "jobScheduling"
     /** A job's Tasks page: args `id` and `kind`. */
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */
@@ -88,6 +90,19 @@ object Routes {
     const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
     /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
     const val JOB_HEALTH_SAFETY = "jobHealthSafety"
+    /** Settings pages (iOS `SettingsView` rows). */
+    const val MY_PROFILE = "myProfile"
+    const val APPEARANCE = "appearance"
+    const val MY_NOTIFICATIONS = "myNotifications"
+    const val PRIVACY_TERMS = "privacyTerms"
+    const val SWITCH_ORGANISATION = "switchOrganisation"
+    const val SIGN_IN_PASSWORD = "signInPassword"
+    const val DELETE_MY_ACCOUNT = "deleteMyAccount"
+    const val DATA_HEALTH = "dataHealth"
+    /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
+    const val HELP_TOPIC = "helpTopic"
+    /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
+    const val ORGANISATION_SETTINGS_PAGE = "organisationSettingsPage"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */

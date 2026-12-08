@@ -1,0 +1,127 @@
+package us.projectplanner.android.ui.schedule
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ScheduleContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
+    private val marker = ClashMarkerUi(false, "Booking clash", "Ollie Op is booked in 2 places on Tuesday.", "Open Warnings")
+    private val b1 = ScheduleBookingUi("b1", "project", "C1 One", "07:30", "16:00", "8h", "1.5h × 1.5", marker)
+    private val m1 = ScheduleBookingUi("m1", "office", "Office", "08:00", "16:30", "8h", null, null)
+
+    private fun days() = week.map { key ->
+        ScheduleDayUi(
+            dayKey = key,
+            isToday = key == "2026-12-08",
+            leaveSlot = if (key == "2026-12-11") "Full day" else null,
+            leavePending = false,
+            attendance = if (key == "2026-12-08") listOf(m1) else emptyList(),
+            onSite = if (key == "2026-12-08") listOf(b1) else emptyList(),
+        )
+    }
+
+    private fun ready(operative: Boolean, selected: String = "2026-12-08") =
+        MyScheduleUi.Ready(operative, selected, "2026-12-08", "2026-12-07", "2026-12-13", days(), offline = false)
+
+    private val shifts = mutableListOf<Int>()
+    private val picked = mutableListOf<String>()
+    private var warningsOpened = 0
+
+    private fun show(ui: MyScheduleUi) = rule.setContent {
+        MyScheduleContent(ui, onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
+    }
+
+    @Test fun theManagerViewShowsTheDaysBookings() {
+        show(ready(operative = false))
+        rule.onNodeWithText("My Schedule").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.day").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.booking.m1").assertIsDisplayed()
+        rule.onNodeWithText("08:00 – 16:30 · 8h").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+        rule.onNodeWithTag("schedule.booking.b1.ot").assertIsDisplayed()
+    }
+
+    @Test fun theArrowsAndTheStripMoveTheDay() {
+        show(ready(operative = false))
+        rule.onNodeWithTag("schedule.next").performClick()
+        rule.onNodeWithTag("schedule.previous").performClick()
+        rule.onNodeWithTag("schedule.strip.2026-12-10").performClick()
+        assertEquals(listOf(1, -1), shifts)
+        assertEquals(listOf("2026-12-10"), picked)
+    }
+
+    @Test fun anEmptyDaySaysSo() {
+        show(ready(operative = false, selected = "2026-12-09"))
+        rule.onNodeWithText("No bookings for this day.").assertIsDisplayed()
+    }
+
+    @Test fun theClashMarkerOpensWarnings() {
+        show(ready(operative = false))
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+        rule.onNodeWithTag("schedule.booking.b1.marker").performClick()
+        rule.onNodeWithText("Ollie Op is booked in 2 places on Tuesday.").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.marker.action").performClick()
+        assertEquals(1, warningsOpened)
+    }
+
+    @Test fun theOperativeWeekListsEveryDay() {
+        show(ready(operative = true))
+        rule.onNodeWithTag("schedule.weekRange").assertIsDisplayed()
+        rule.onNodeWithText("This week").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.nextWeek").performClick()
+        assertEquals(listOf(7), shifts)
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.onNodeWithText("Annual Leave - Full day").assertIsDisplayed()
+    }
+
+    @Test fun nobodyElseSeesALockedTile() {
+        show(MyScheduleUi.Locked)
+        rule.onNodeWithTag("schedule.locked").assertIsDisplayed()
+    }
+
+    @Test fun noRulesSaysSo() {
+        show(MyScheduleUi.RulesUnavailable)
+        rule.onNodeWithTag("schedule.rulesUnavailable").assertIsDisplayed()
+    }
+
+    private fun tile(day: String, tone: String?, headline: String?) = GridTileUi(day, tone, headline, null, null, null, null, false)
+
+    private fun grid() = JobSchedulingUi.Ready(
+        jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
+        people = listOf(GridRowUi("ollie", "Ollie Op", false, week.map { if (it == "2026-12-08") tile(it, "standard", "8h") else tile(it, null, null) })),
+        subcontractors = emptyList(),
+        legend = listOf("Standard", "Std + OT", "OT only", "Ann. leave", "Half day"),
+        offline = false,
+    )
+
+    @Test fun theJobGridShowsTheWeek() {
+        val moved = mutableListOf<Int>()
+        rule.setContent { JobSchedulingContent(grid(), onClose = {}, onShift = { moved += it }) }
+        rule.onNodeWithText("C1 · One").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.row.ollie").assertIsDisplayed()
+        rule.onNodeWithText("8h").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.nextWeek").performClick()
+        assertEquals(listOf(1), moved)
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.legend"))
+        rule.onNodeWithText("Std + OT").assertIsDisplayed()
+    }
+
+    @Test fun theJobGridIsForSchedulers() {
+        rule.setContent { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }
+        rule.onNodeWithText("You can't open scheduling").assertIsDisplayed()
+    }
+}
