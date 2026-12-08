@@ -167,13 +167,7 @@ suspend fun RulebookEngine.isWarningActive(row: JsonObject, decisions: JsonObjec
 suspend fun RulebookEngine.isClashApproved(row: JsonObject, decisions: JsonObject): Boolean? =
     call("isClashApproved", args(row, decisions)).valueOrNull().asBool()
 
-/** `parseWarningDetection(raw)`: the organisation's warning settings. iOS: `OrganizationSettings.warningDetection`. */
-suspend fun RulebookEngine.parseWarningDetection(raw: JsonObject?): JsonObject? =
-    call("parseWarningDetection", args(raw ?: JsonNull)).valueOrNull() as? JsonObject
-
-/** `parseInvoicing(raw)`: the organisation's invoicing settings. iOS: `OrganizationSettings.invoicing`. */
-suspend fun RulebookEngine.parseInvoicing(raw: JsonObject?): JsonObject? =
-    call("parseInvoicing", args(raw ?: JsonNull)).valueOrNull() as? JsonObject
+// `parseWarningDetection` and `parseInvoicing` are in OrganisationSettingsRules.kt.
 
 /** `clashScanDays(input)`: `{ startDayKey, endDayKey, dayKeys, fallbackReason? }`. iOS: `CanonicalBusinessEngine.clashScanDays`. */
 suspend fun RulebookEngine.clashScanDays(input: JsonObject): JsonObject? =
