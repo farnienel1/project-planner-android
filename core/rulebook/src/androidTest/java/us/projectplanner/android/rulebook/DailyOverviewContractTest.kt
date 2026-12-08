@@ -3,6 +3,8 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -29,7 +31,8 @@ class DailyOverviewContractTest {
             val name = entry.getValue("name").jsonPrimitive.content
             val day = engine.call("dailyOverviewDay", JsonArray(listOf(entry.getValue("input"))))
             if (CanonicalJson.of(day) != CanonicalJson.write(entry["expected"])) {
-                failures += "$name: day differs: ${CanonicalJson.of(day).take(400)}"
+                val got = (day as? RuleAnswer.Value)?.json
+                failures += "$name: day differs at " + (got?.let { firstDifference("", it, entry["expected"]) } ?: CanonicalJson.of(day))
             }
             val settings = engine.call("dailyOverviewSettings", JsonArray(listOf(entry.getValue("settingsInput"))))
             if (CanonicalJson.of(settings) != CanonicalJson.write(entry["settingsExpected"])) {
@@ -37,5 +40,18 @@ class DailyOverviewContractTest {
             }
         }
         assertEquals("Daily Overview contract failures:\n${failures.joinToString("\n")}", 0, failures.size)
+    }
+
+    /** The first path where [got] and [want] differ, with both values, so a failure says what moved. */
+    private fun firstDifference(path: String, got: JsonElement?, want: JsonElement?): String? {
+        if (CanonicalJson.write(got) == CanonicalJson.write(want)) return null
+        if (got is JsonObject && want is JsonObject) {
+            for (key in (got.keys + want.keys).sorted()) firstDifference("$path.$key", got[key], want[key])?.let { return it }
+        }
+        if (got is JsonArray && want is JsonArray) {
+            if (got.size != want.size) return "$path: ${got.size} items, expected ${want.size}"
+            got.indices.forEach { i -> firstDifference("$path[$i]", got[i], want[i])?.let { return it } }
+        }
+        return "$path: got ${CanonicalJson.write(got).take(200)}, expected ${CanonicalJson.write(want).take(200)}"
     }
 }
