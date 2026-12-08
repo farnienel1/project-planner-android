@@ -12,7 +12,8 @@ Read this first in every new chat. Update it before a chat gets long.
 - **Waiting on web:** P17 (which tabs a person gets) is with the iOS chat. P18 (dayLabel without `Intl`, bank holiday region filter, `dateMs`, roster folding, `dailyOverviewMayPublish`, `formatOverviewHours`) is with the owner. Known issues #8, #9, #10 wait for P18.
 - **4c-2b Daily Overview** merged (PRs #10, #11, #12).
 - **Phase 5a (read-only Projects and Small works lists)**: branch `works-lists`. The tabs show the iPhone's navy header, Active / Upcoming / Completed tiles, the My / All / status chips and job cards, all from the rulebook's list rules. One shared `SessionDataViewModel` now holds the session's `OrganizationData` (Home and both lists share its listeners). Not yet: opening a job, the ⚙ My list picker (a write), search, progress and days-left (known issues #11, #12; proposal P19).
-- **Next:** read-only Annual Leave, unless the owner says stop.
+- **Parity checklist (8 Dec):** `docs/ANDROID_PARITY_CHECKLIST.md` lists every iPhone screen and behaviour (about 1,840 items, from a line-by-line read of iOS), Android's status for each, the build order in eight waves, and the Swift-only logic that becomes web proposals P20–P25. It is the to-do list from now on; the launch checklist page shows its screen index.
+- **Next:** wave 1 (design system, shell, write layer, offline, notifications), with read-only Annual Leave (branch `leave-read`) finished first because it is half started.
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## Things to know
@@ -27,6 +28,7 @@ Read this first in every new chat. Update it before a chat gets long.
 
 ## Files
 
+- Parity checklist (the to-do list): `docs/ANDROID_PARITY_CHECKLIST.md`
 - Decisions: `docs/ANDROID_DECISIONS.md`
 - Architecture: `docs/ANDROID_ARCHITECTURE.md` (§16 lists what changed while building)
 - Progress: `docs/ANDROID_PROGRESS.md`

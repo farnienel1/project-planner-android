@@ -1,0 +1,4658 @@
+# Android ↔ iPhone parity checklist
+
+**Built:** 8 Dec 2026, from a line-by-line read of the iOS app (`project-planner-ios` at dd4d5b74: 162 screen files, about 108,000 lines, plus `Core/`).
+**Purpose:** the full list of what Android must have to look and work like the iPhone, and in step with web and the rulebook. It replaces the 14 broad rows in section 1 of the launch checklist page, which were too coarse to show the real gap.
+**Size:** about 1,840 iPhone items. Android today: about 6,000 lines of Kotlin. Done or started: sign-in, gates, the terms screen, a basic tab bar (Home, Projects, Small works, More with Leave and Settings) and read-only Daily Overview, Projects and Small works lists.
+
+## How to read it
+
+- **Part A** is the screen index: one row per iPhone screen, with Android's status and the wave it is built in. The launch checklist page shows these rows.
+- **Part B** is the build order (waves).
+- **Part C** is the register of iPhone logic that is written in Swift, not in the rulebook. Under hard rule 3 none of it is copied into Kotlin: each item becomes a web proposal, and Android shows it once the rulebook has it.
+- **Part D** holds the detailed checklists, screen by screen (every section, button, wording, state and write). A slice is finished only when every box of its screens is ticked or marked as waiting on a proposal.
+
+Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web proposal (named).
+
+## Copy rules for "looks exactly like the iPhone"
+
+1. **Colours, sizes, spacing, corner radii, wording and order** are copied exactly from iOS (`PPDesign/`, `Theme.swift`, the `*Theme` files). They are presentation, not business rules, so copying them is allowed.
+2. **Icons:** Apple's SF Symbols may not be shipped on Android (Apple licence). Android uses the closest Material Symbols, drawn at the iOS sizes inside the same `PPIconTile` shapes and colours. [Certain]
+3. **Font:** SF Pro and SF Pro Rounded may not be shipped on Android either. Proposed: Inter for body text, plus a separate rounded face (Nunito suggested; Inter has no rounded version) for the headings iOS draws in SF Rounded, sizes matched point for point. **Owner decision D1.**
+4. **Platform behaviour stays Android:** system back, the share sheet, the photo picker, notification permission and biometrics use Android's own versions, with the same wording.
+5. **Business rules** (who sees what, counts, hours, dates, statuses, labels the rulebook exports) only come from `RulebookEngine`. Anything Part D marks "Swift-only" goes to Part C.
+
+## Part A: screen index
+
+| # | Screen (iOS file) | Android | Wave | Waits on |
+|---|---|---|---|---|
+| A1 | Design system: PPTheme colours, families, PPIconTile, navy header, content sheet, grouped cards, menu rows, booking components | 🟡 colours and families only | 1 | D1 font |
+| A2 | Login (`AuthenticationView`) | 🟡 layout and glows; check every size and wording | 2 | P12 |
+| A3 | Password reset sheet | 🟡 | 2 | |
+| A4 | Gates: forced update, account deactivated, subscription lapsed, no organisation, organisation deleted, gate account actions | 🟡 plain screens; iPhone icons, wording and Switch / Delete actions missing | 2 | P1 |
+| A5 | Customer terms (`PolicyAcceptanceView`) | ✅ check visuals | 2 | |
+| A6 | App lock, privacy cover, sign-in offer | ⬜ | 1 | |
+| A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | 🟡 basic confirm only | 1 | |
+| A8 | Switch organisation | ⬜ | 2 | |
+| A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings) | 1 | P17 |
+| A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | ⬜ | 1 | P17 |
+| A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
+| A12 | Home profile sheet, admin metrics customise sheet, add quick action | ⬜ | 2 | |
+| A13 | Getting started card, insurance reminder card | ⬜ | 6 | |
+| A14 | Notifications inbox, bell dot, badge | ⬜ | 1 | |
+| A15 | Push registration and tap routing (deep links) | ⬜ | 1 | |
+| A16 | Offline banner, sync queue sheet, Not synced page | ⬜ | 1 | |
+| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 Sign out and footers only | 2 | |
+| A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | ⬜ | 3 | |
+| A19 | My notifications toggles, notifications check, sounds & haptics | ⬜ | 3 | |
+| A20 | Appearance (light / dark / system) | ⬜ | 2 | |
+| A21 | Sign-in & password (change password) | ⬜ | 3 | |
+| A22 | Delete my account | ⬜ | 3 | (Play requires it) |
+| A23 | Help (topics, FAQ), Privacy & terms | ⬜ | 2 | |
+| A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
+| A25 | Data health panel | ⬜ | 6 | |
+| A26 | Daily Overview (+ Historic, edit sheets, Book labour entry) | 🟡 read only | 3 | P14, P16, P18 |
+| A27 | My Schedule (manager view, custom hours, Book yourself in, operative week, clash markers, calendar export) | ⬜ | 3 | |
+| A28 | Book labour flow | ⬜ | 3 | P14 (who may book) |
+| A29 | Job scheduling page (week grid, cells, quick add, edit booking) | ⬜ | 3 | |
+| A30 | Schedule booking (dates, hours, operatives, confirm), Select people | ⬜ | 3 | |
+| A31 | Check these days (clash / leave gate), multi-person blocks, booking confirmation | ⬜ | 3 | |
+| A32 | Booking hours editor (overtime rate, unpaid break, delete) | ⬜ | 3 | |
+| A33 | Schedule subcontractor, subcontractor booking edit | ⬜ | 3 | |
+| A34 | Warnings (hero, filters, clash / unbooked / leave / materials / qualification cards, dismiss, approved clashes) | ⬜ | 4 | |
+| A35 | Weekly report (launch, ranges, generate Excel + PDF, share) | ⬜ | 5 | |
+| A36 | Payrun snapshot | ⬜ | 5 | |
+| A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 lists without search, ring, deadline tag, type colours | 2 | P19 |
+| A38 | My works picker (⚙ My list) | ⬜ | 3 | |
+| A39 | Job detail root (navy hero, Manage tiles with badges, Details, Location) | ⬜ | 2 | |
+| A40 | Create project, Create small works, Edit job, Assigned managers editor, map pin picker | ⬜ | 6 | |
+| A41 | Hide job from operatives (View), Active users | ⬜ | 6 | |
+| A42 | Tasks (job page, hub, new / edit / complete / detail, filters) | ⬜ | 4 | |
+| A43 | Deadlines (list, timeline, detail, reschedule, edit, attach audit) | ⬜ | 4 | |
+| A44 | Site map (OSM, info card, unplaced jobs) | ⬜ | 7 | |
+| A45 | Clients (list, detail, new, edit), Job types | ⬜ | 6 | |
+| A46 | Subcontractors (list, firm, editors, documents) | ⬜ | 6 | |
+| A47 | Insurance & accreditations (zip, share links) | ⬜ | 6 | |
+| A48 | Materials (week strip, cards, add / edit with catalogue search, history) | ⬜ | 4 | |
+| A49 | Send list (quote / order email, one-off emails, resend review, confirmation), WhatsApp | ⬜ | 4 | |
+| A50 | Material catalogue (browse, editor, detail, CSV import / export) | ⬜ | 4 | |
+| A51 | Wholesalers (list, detail, history, editor) | ⬜ | 4 | P17 |
+| A52 | Variations (list, detail, editor, tracker, Excel export) | ⬜ | 7 | |
+| A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | ⬜ | 7 | P10 |
+| A54 | Health & Safety (hub, library, tracking, RAMS, other, toolbox signing, issue, scheduled, sign-off tracking, uploads) | ⬜ | 7 | |
+| A55 | Manage Users (lists, notices, row actions), Manage Operatives mode | ⬜ | 6 | |
+| A56 | Edit user (details, role setup, leave, permissions, account actions), Change user type | ⬜ | 6 | |
+| A57 | Add user wizard (4 steps, ghosts) | ⬜ | 6 | |
+| A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
+| A59 | Qualifications (editor, organisation library, picker, My qualifications) | ⬜ | 6 | |
+| A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
+| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | ⬜ (rule wrappers drafted on branch `leave-read`, not committed) | 2 read, 3 write | P18, P20 |
+| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | ⬜ | 2 read, 4 decide | P20 |
+| A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
+| A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
+| A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
+| A66 | User / Operative timesheets (awaiting, signed off, exported, export by email, PDF) | ⬜ | 5 | P22 |
+| A67 | Review timesheet, manager sign-off, revisions | ⬜ | 5 | |
+| A68 | Overtime hub, users, person, ranges, lines with approve / decline buttons, cog sheet, overtime report PDF | ⬜ | 5 | |
+| A69 | PAYE claims (price work, expenses, evidence, claim form, claim report PDF) | ⬜ | 5 | |
+| A70 | Organisation settings hub | ⬜ | 6 | P23 |
+| A71 | Company details, Currency | ⬜ | 6 | |
+| A72 | Working hours & overtime | ⬜ | 6 | P23 |
+| A73 | Annual leave defaults, Schedule options (My Schedule general options) | ⬜ | 6 | |
+| A74 | Warnings settings (detection period, excluded users, weekend cover) | ⬜ | 6 | P23 |
+| A75 | Material cut-off settings | ⬜ | 6 | P23 |
+| A76 | Payment runs & timesheets settings (pay periods, pay day, reminders, PAYE payday) | ⬜ | 6 | |
+| A77 | Local reminders: material cut-off, qualification expiry, deadlines, timesheet submission | ⬜ | 4 | |
+| A78 | Client error reporting, sounds and haptics, welcome chord | ⬜ | 1 | P8 |
+| A79 | Data loading parity: every live listener, read plans, retry, stale-cache watchdog, foreground reload, last-seen heartbeat | 🟡 org data, bookings, jobs, leave, roster | 1 | |
+| A80 | Write layer: write metadata, write acks, bounded waits, write discipline, edit-of-missing refusal | ⬜ | 1 | |
+| A81 | Offline outbox, replay, replace, tombstones, Not synced results | ⬜ | 1 | |
+| A82 | Tests mirrored from iOS (fixtures, contract, data parity, per-release suites, UI and snapshot tests) | 🟡 rulebook parity and contract | every wave | |
+
+## Part B: build order
+
+Each wave ends with a side-by-side check against the iPhone, by me first and then by you.
+
+1. **Wave 1, foundations (no new screens, but every later screen depends on it):** A1, A6, A7, A9, A10, A14, A15, A16, A78, A79, A80, A81. The design system first, so later screens are built once in the right look.
+2. **Wave 2, finish what's started, read only:** A2–A5, A8, A11, A12, A17, A20, A23, A37, A39, A61 and A62 read only.
+3. **Wave 3, first writes (the actions the iPhone allows offline):** bookings (A26–A33), leave requests (A61), own profile and notification toggles (A18, A19), change password, delete my account (A21, A22), My list picker (A38).
+4. **Wave 4, rest of daily work:** warnings (A34), tasks (A42), deadlines (A43), materials, catalogue and wholesalers (A48–A51), leave decisions and person calendar (A62, A63), local reminders (A77), viewers (A24).
+5. **Wave 5, pay:** weekly report, payrun snapshot, timesheets, overtime, PAYE claims (A35, A36, A65–A69).
+6. **Wave 6, people and admin:** users, add / edit user, operatives, managers, qualifications, subcontractors, clients, job types, compliance, organisation settings, getting started, data health (A13, A25, A40, A41, A45–A47, A55–A60, A64, A70–A76).
+7. **Wave 7, site:** H&S, site audits, variations, site map (A44, A52–A54).
+8. **Wave 8, release:** the launch checklist's sections 3–6.
+
+## Part C: Swift-only logic register (each becomes a web proposal; Android never copies it)
+
+| Proposal | What the iPhone does in Swift today | Found in |
+|---|---|---|
+| P12 (existing) | Sign-in form messages | Login |
+| P14 / P16 (existing) | Daily Overview texts, counts, sort orders; who may book labour | Daily Overview |
+| P17 (existing) | Which tabs and pages each person gets | Shell, menus |
+| P18 (existing) | Bank holiday region filter, day label, roster folding | Daily Overview, leave |
+| P19 (existing) | Works card progress ring, days left / over, job-type colour and label, manager name, list search | Works lists |
+| P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team candidates incl. catalogue operatives, team calendar colours | Annual leave |
+| P21 (new) | People lists: operative search ranking, roster badge choice and colours, delete-alert booking counts, email format check, `staffMaterialsAlwaysOn`, Managers / Operatives filters, duplicate qualification name check | Manage Users, Add / Edit user |
+| P22 (new) | Pay: Timesheets landing admin check, job-number and agreed-manager suggestions, 24-period look-back, rate change notes and the timesheet PDF's contents, export email size limits and retry | Timesheets |
+| P23 (new) | Organisation settings: role counts on the hub, UK postcode formatting, working-hours clamping (`sanitizePolicy`), the 30-minute cut-off options, weekend cover auto-fill, "days" text parsing | Settings |
+| P24 (new) | Home task-limit banner (≥500 tasks), home metrics catalogue and default, quick-action registry gates and default orders; Warnings missing-hours text (`formatMissingHours`); Wholesalers search and stats | Home, Warnings, Wholesalers |
+| P25 (new) | Android's own remembered-organisation key (the script has `IOS_SESSION_ORGANIZATION_STORAGE_KEY` and a web key, none for Android). `minimumAndroidBuild` stays P1 | Start-up |
+
+Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
+
+## Owner decisions this list needs
+
+- **D1:** the Android font (Inter plus Nunito for rounded headings suggested, or Android's Roboto; SF fonts can't ship on Android).
+- **D2:** iPad-style tablet layouts: the iPhone app runs on iPad in all orientations. Android tablets get the phone layout stretched, unless you want more.
+- **D3:** the legacy iOS screens the readers found unused (Create manager, Edit operative, old materials editor, Edit wholesaler, `AppearanceModeView`, General settings route). Suggested: not ported.
+
+---
+
+# Part D: detailed checklists
+
+The seven parts below are the readers' line-by-line lists of the iPhone, edited only for layout. "Swift-only" lines go to Part C, never into Kotlin.
+
+**Not yet tagged:** D1–D4 do not mark Swift-only logic (the tags start in D5). Until each slice's tagging pass, treat every `userStore.can…()` gate, search, sort, count or text format named in D1–D4 as Swift-only unless the line names a rulebook function, and check it against `canonical-manifest.json` before building. Access gates belong to P17.
+
+
+## D1. App shell, sign-in, gates, Home, menus, Settings, design system
+
+All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Planner/`.
+
+**Two navigation surfaces carry most of the logic:**
+- **NotificationCenter routing.** Screens open by posting named events: `selectTab`, `mainMenuOpenSurface` (with a `route`), `openWorkCatalogueDetail`, `openHoliday`, `openTasksDetail`, `navigateToWarnings`, `goBackToPreviousTab` and `resetNavigationForTab`. On Android this maps to one shared event bus or a ViewModel `SharedFlow`.
+- **`HomeView` owns almost every top-level sheet.** If a surface is requested while another tab is open, ContentView switches to Home and posts the event again 0.25 s later (`ContentView.swift:175-188`).
+
+---
+
+#### App root / launch gate stack (`Project_PlannerApp.swift`, `ProjectPlannerRootView.swift`, `AppBranding.swift`)
+- Opened from: app launch. The root is a ZStack whose layers are decided in this order (`ProjectPlannerRootView.swift:460-542`).
+- [ ] `WindowGroup` content fills the whole window and ignores the safe area. Each screen measures its own status-bar overlap (`StatusBarOverlap`).
+- [ ] Theme: `appSettings.settings.theme.applyToKeyWindows()` sets the window's light/dark/unspecified style. It runs on change, and Home applies it 0.4 s after first draw. Never apply it on the first frame (that gave a black window).
+- [ ] Not signed in → `AuthenticationView`.
+- [ ] Signed in, in priority order:
+  1. `userStore.isDeactivatedForLastUsedOrganization` → `AccountDeactivatedView`
+  2. org `deletionState.isLocked` and not `CanonicalBusinessEngine.isPlatformOwnerEmail` → `OrganizationDeletedView`
+  3. `organization.subscriptionAccess(viewer:) != .open` → `SubscriptionLapsedView`
+  4. `sessionHasNoOrganization` → `NoOrganisationView`
+  5. `legalGateState == .gate` → `PolicyAcceptanceView`
+  6. `.checking` → `LegalGateCheckingView`, which waits `LegalGateState.cacheGraceSeconds` and then fails closed
+  7. otherwise `VStack { OfflineStatusBanner; ContentView }`
+- [ ] Splash `AppLaunchSplashView` shows only while `isSwitchingOrganization`: 120pt AppLogo (radius 26, shadow 0.08/12/y4), spinner, "Loading your jobs" (subheadline semibold, secondary), systemBackground.
+- [ ] `ForcedUpdateView` sits on top (z 2) when `platformConfig/app.minimumIosBuild` blocks the build. It is checked on launch, on uid change and on every foreground.
+- [ ] App lock is drawn in a separate UIWindow at alert+1 level. `.locked` → `AppLockView`; `.privacy` (enabled, not authenticating, scene not active) → `AppPrivacyCover`.
+- [ ] After a password sign-in, the `AppLockSignInOfferView` sheet is shown.
+- [ ] Alert "Couldn't switch organisation" with the error text and an OK button.
+- [ ] Org switch (`performQueuedOrganizationSwitch`): `switchActiveOrganization`, then discard every store, then bootstrap again, then force a warnings refresh. `contentShellEpoch` changes, which remounts ContentView.
+- [ ] Bootstrap (`bootstrapOrgDataIfNeeded`):
+  - Single-flight: projects, operatives and bookings, then managerSchedule and tasks.
+  - Then org live listeners start (holidays, projects, operatives, subcontractors, tasks, dismissed warnings, users).
+  - 30 s launch-quiet period.
+  - Holidays load after 2.5 s, subcontractors 0.5 s after that.
+  - The notification inbox listener starts after 4 s.
+  - A stale-cache watchdog runs at 21 s.
+- [ ] The push token is registered again on org load and whenever `currentUser.id` changes (`users/{uid}.pushTokens`).
+- [ ] `DataParityMonitor.appBecameActive()` runs on each foreground.
+- [ ] `AppBranding` URLs: web `https://www.projectplanner.us`, `/privacy`, `/terms`, `/processors`. `appStoreId` is nil, so the update screen has no button.
+
+#### Login (`AuthenticationView.swift`)
+- Who sees it: anyone signed out. Always dark (`preferredColorScheme(.dark)`).
+- [ ] Background:
+  - vertical gradient #060E1A → #0B1828 → #071422
+  - cyan glow circle (#22E5FF @12%, 300pt, blur 60, y −220)
+  - blue glow (#1A6BF5 @15%, 220pt, blur 50, offset 100,320)
+  - 40pt grid, stroke rgb(0,180,255) @4%, layer opacity 0.5
+- [ ] Logo tile:
+  - 88pt rounded rect, radius 22, gradient #0D1B2E→#0A1525
+  - cyan stroke @25%, cyan glow shadow r18
+  - 64pt AppLogo inside
+  - 52pt top padding, 44pt bottom padding
+- [ ] Wordmark "PROJECT" (white) over "PLANNER" (cyan): 30pt black weight, tracking −0.5.
+- [ ] Tagline "BUILT FOR CONSTRUCTION TEAMS": 12pt medium, tracking 1.5, white @50%.
+- [ ] Fields "EMAIL" / "PASSWORD":
+  - label 12pt semibold uppercase, tracking 0.8
+  - field 52pt tall, radius 14, fill white 5% (8% when focused)
+  - border white 10% (cyan 50% plus cyan glow when focused)
+  - placeholders "your@email.com" / "Enter your password" at white 28%
+  - UIKit fields so password autofill works; keyboard appearance dark
+- [ ] Eye toggle (`eye` / `eye.slash`): cyan when the password is shown, white 25% otherwise.
+- [ ] Error box:
+  - 13pt medium, text #FF6B6B, fill red @10%, stroke @20%, radius 10, centred
+  - clears on every keystroke
+  - fallback text "Sign in failed. Please check your email/password and try again."
+- [ ] "Forgot password?" is right-aligned (cyan 80%) and opens the `PasswordResetView` sheet.
+- [ ] Sign In button:
+  - 56pt tall, radius 16, horizontal gradient #1A6BF5→#0E4FD8→#0A3EC4
+  - 40% opacity while invalid or loading; shadow blue 45%
+  - white spinner while loading
+  - online-only (`.onlineOnly`); offline shows `OfflinePolicy.onlineOnlyMessage`
+- [ ] Validation comes from `AuthFormValidation.loginMessages`. Return on email moves to password; Return on password submits.
+- [ ] On success: `AppLockService.noteInteractiveSignIn()`, then the `SignInWelcome` chord (sound).
+- [ ] Divider row "New to Project Planner?", then "New organisations are set up by your company administrator." There is no sign-up link (App Store 3.1.1).
+- [ ] Links "Privacy Policy" and "Terms of Service" (cyan, link trait) open in an external browser.
+- [ ] Footer "v{version} · Project Planner": 11pt, white 18%.
+
+#### Password reset sheet (`PasswordResetView.swift`)
+- [ ] Inline title "Reset Password"; "Cancel" on the leading side.
+- [ ] Blue 60pt `key.fill`, largeTitle "Reset Password", and the explanatory text.
+- [ ] TextField "Email Address" (rounded border), then "Send Reset Link" (PrimaryButtonStyle #0D67ED, radius 10) with a spinner.
+- [ ] Validation: `AuthFormValidation.emailMessage`. Sends with Firebase `sendPasswordResetEmailFromLogin`.
+- [ ] Success state: green checkmark, "Check your email", "If an account exists for {email}, you'll receive a password reset link shortly.", and "Done".
+
+#### CustomSecureField (`CustomSecureField.swift`)
+- [ ] Rounded-border SecureField that swaps to a TextField. Gray `eye.slash`/`eye` toggle. No autocorrect, no capitalisation, submit label "done".
+
+#### Forced update (`Views/ForcedUpdateView.swift`)
+- [ ] Centred and blocking: 48pt blue `arrow.down.app`, "Update required" (20 semibold).
+- [ ] Body: "This version of Project Planner is no longer supported. Update the app to keep using it." (15, muted).
+- [ ] Optional "Open the App Store" button: blueFill, radius 14. Content max width 420.
+
+#### App lock (`Views/AppLockViews.swift`)
+- [ ] `AppLockView`:
+  - 96pt logo (radius 22), "Project Planner is locked" (18 semibold), `lastError` in 13pt muted
+  - "Unlock with {Face ID/Touch ID}" button: max width 280, blueFill, radius 14; 40% opacity if the device can't lock
+  - "Sign out" link → alert "Sign Out" with "You'll need your email and password to sign back in."
+  - The biometric prompt runs automatically once per lock, when the app is active.
+- [ ] `AppPrivacyCover`: logo only, on canvas.
+- [ ] `AppLockSignInOfferView` (sheet, height 380):
+  - 44pt biometry icon, "Lock the app with {name}?"
+  - explainer mentioning 30 minutes away
+  - "Turn on {name}" (blueFill) and "Not now"
+  - can't be dismissed while authenticating
+
+#### Account deactivated (`Views/AccountDeactivatedView.swift`)
+- Shown when `isDeactivatedForLastUsedOrganization`.
+- [ ] Muted 44pt `person.crop.circle.badge.xmark`; "Your account has been deactivated, please contact your organisation" (17 semibold).
+- [ ] Spinner while memberships load. "Switch organisation" (blueFill) appears only if other orgs exist (`fetchOrganizationsForCurrentUser` minus the last-used org).
+- [ ] Bottom: `GateAccountActions(showsSwitchOrganisation:false)`. The Switch sheet has "Close" on the leading side.
+
+#### Subscription lapsed (`Views/SubscriptionLapsedView.swift`)
+- Shown when `subscriptionAccess != .open`. Same message for admins (no billing screen on iOS).
+- [ ] 44pt `exclamationmark.circle`; headline `CanonicalBusinessEngine.subscriptionLapsedMessage`; optional detail from `SubscriptionLapsedCopy.detail`.
+- [ ] "Switch organisation" button, then GateAccountActions (Sign Out, Delete my account).
+
+#### No organisation / Organisation deleted (`Views/GateAccountActions.swift`)
+- [ ] `NoOrganisationView`: `building.2` icon, "You're not a member of an organisation yet", "Ask your company administrator to invite you, then sign in again or switch organisation.", and all three actions.
+- [ ] `OrganizationDeletedView`: `building.2.crop.circle`, org name, `organization.deletedMessage`. Switch is shown only if another membership exists; no Delete account.
+- [ ] `GateAccountActions` (stacked, spacing 14):
+  - "Switch organisation" (15 semibold) → sheet
+  - "Sign Out" (red) → sign-out confirmation
+  - "Delete my account" (red 85%) → sheet with title "Delete my account" and "Close"
+
+#### Sign-out confirmation (`Views/SignOutConfirmation.swift`)
+- [ ] With nothing pending: alert "Sign Out", "Are you sure you want to sign out?", Cancel / Sign Out (destructive).
+- [ ] With pending changes (outbox + site-audit queue): alert "Changes waiting to sync".
+  - Message: "You have N change(s) waiting to sync. Signing out will discard it/them."
+  - Buttons: "Sync now", "Sign out anyway", "Cancel".
+- [ ] Extra paragraph when drafts exist: "Your N site audit draft(s) on this phone will be deleted."
+- [ ] "Finishing sync…" modal: black 25% scrim, material card, at most 12 s. If changes are still pending after Sync now, the alert opens again with the new count.
+
+#### Customer terms gate (`Views/PolicyAcceptanceView.swift`)
+- Shown when `legalPackNeedsAcceptance` (`AppUser.legalGateState`).
+- [ ] Inline nav title "Customer terms"; systemGroupedBackground.
+- [ ] Title "Welcome — please review the customer terms" (title2 bold), the intro naming the org, and `CustomerLegalPack.summary`.
+- [ ] `CustomerLegalWebLinks`: "Privacy on web", "Terms on web", "Processors on web" (blue).
+- [ ] Toolbox-talk disclaimer box: orange 12%, radius 12.
+- [ ] One `LegalDocumentCard` per document (SaaS, DPA, AUP, Privacy):
+  - collapsible header with title, "Agreement" or "Acknowledgement", chevron
+  - intro and body text
+  - blue accept button (`document.acceptLabel`) that becomes a green "Accepted" check
+- [ ] Super admin only: toggle "I confirm that I am authorised to accept these terms on behalf of the organisation…".
+- [ ] "Welcome to Project Planner" (blue, gray when disabled; "Saving…" while saving):
+  - writes `users/{uid}` through `recordLegalPackAcceptance` (policyAccepted, version, authorisedToBind)
+  - haptic `Feedback.saved`
+- [ ] Error alert "Could not save acceptance". "Saving acceptance…" toast at the bottom while saving.
+- [ ] GateAccountActions at the bottom. Ticks survive rebuilds (`PolicyAcceptanceDraft`).
+- [ ] `LegalGateCheckingView`: spinner and "Checking your account…".
+
+#### Switch organisation (`Views/SwitchOrganisationView.swift`)
+- Opened from: Settings → Personal, and from the gate screens.
+- [ ] Navy inline bar "Switch organisation". Page background `PPColor.page`. Pull to refresh.
+- [ ] Intro card: "Work across teams" and "Choose which organisation you want to use in the app. Your schedule, projects, and settings will update to match."
+- [ ] Loading: "Loading organisations…". Empty card: "No organisations found" and "If you were invited to another organisation, pull to refresh or sign out and sign in again."
+- [ ] Section "YOUR ORGANISATIONS". Each row:
+  - `building.2.fill` tile: `.plan` family if current, `.system` otherwise
+  - name; role; "Trial" pill (amber 18%); "Locked" pill (red 12%)
+  - "subscription is not active" when lapsed
+  - trailing: "Active" capsule (brand 12%), red lock if inactive, spinner while switching, else chevron
+- [ ] The list is online-only. A tap calls `queueOrganizationSwitch`. Known memberships paint first.
+- [ ] Footer well: "New organisations are set up by your company administrator." Errors show in red.
+
+#### Main shell + tab bar (`ContentView.swift`)
+- [ ] There is no TabView. `selectedTab` maps to content:
+  - 0 Home; 1 ProjectsView; 2 SmallWorksView; 3 Operatives
+  - 4 Managers (admin); 5 Settings; 6 Help (not operative)
+  - 7 Wholesalers; 8 HolidayView (annual leave); 9 Subcontractors
+- [ ] An invalid tab falls back to 0 (`isValidTabTag`, `:1005`).
+- [ ] Role-preview banner on top:
+  - orange gradient, `theatermasks.fill`, "Role preview: {title}"
+  - caveat text, "Reset" button
+- [ ] Custom bottom bar:
+  - Background: systemBackground at 0.9 opacity, two upward shadows.
+  - Each row is an `.ultraThinMaterial` capsule.
+  - Buttons: icon 20pt medium over a 10pt label. Selected: brand colour on a brand 18% fill, radius 14. Otherwise primary 85%.
+- [ ] Primary row: Home `house.fill`, then the first movable tabs (defaults: Projects `folder.fill`, "Small\nWorks" `hammer.fill`, "Manage\nOperatives" `person.3.fill`), then "More" (`ellipsis.circle` → `.fill` when open).
+- [ ] More opens `MainMenuMoreSheet`.
+- [ ] Movable secondary tabs:
+  - Annual Leave `sun.max.fill`
+  - Managers `person.badge.key.fill`
+  - Wholesalers `building.2.fill`
+  - Sub Contractors `person.2.badge.gearshape.fill`
+  - Settings `gearshape.fill`
+  - Help `questionmark.circle.fill`
+  - Operatives get only AL and Settings.
+- [ ] Edit mode ("Edit main menu bar"):
+  - "Drag icons to reorder" capsule; secondary rows slide up; an "Edit"/"Done" toggle
+  - movable icons jiggle ±1.4° every 120 ms
+  - drag over another tab swaps them
+  - order saved per uid (`LocalLayoutPreferences.saveTabOrder`), merged with new permissions without wiping
+- [ ] Re-selecting the open tab:
+  - Tabs 5, 6, 7, 8, 9 rebuild at their root.
+  - If a Settings draft is dirty, alert "Discard unsaved changes?" with "Keep editing" / "Discard".
+  - Always posts `resetNavigationForTab`.
+- [ ] Tab switches are never animated.
+- [ ] A screen can hide the bottom bar through the `HideBottomMenuKey` preference (0.3 s ease).
+- [ ] Booking toast at the top: green 95%, `calendar.badge.plus`, white text, radius 12, slides in from the top, auto-hides after 3 s.
+- [ ] Annual Leave can open as a sheet (`HolidayView(presentedAsSheet:true)`) or switch to tab 8 (`openHoliday` event, `showRequests`).
+- [ ] Foreground:
+  - clear the app icon badge
+  - reload the user and org data, re-attach listeners
+  - lastSeen heartbeat every 15 min (`users/{uid}.lastSeenAt`)
+- [ ] `authClaimsDidRefresh` triggers a reload. Booking, manager-schedule, live-input or roster changes trigger a debounced warnings scan.
+
+#### Home (`Views/HomeView.swift`)
+- Who sees it: everyone (tab 0). It is not inside a NavigationStack.
+- [ ] One ScrollView with pull-to-refresh (`smartCache.refreshConnectionAndSync` + derived refresh). Page background `PPColor.page`.
+- [ ] Task-limit banner (admins): any project with ≥500 tasks shows:
+  - orange "Warning: Task limit reached"
+  - up to 3 lines "{jobNumber}: Delete first 50 completed tasks to clear some space"
+  - "And N more project(s)..."
+- [ ] Navy header (`ppNavyHeader`, bleeds 900pt upward, forced dark). Top padding is 8 + status-bar overlap; bottom 44.
+  - [ ] Greeting:
+    - date "EEEE d MMM" (footnote medium, white 62%)
+    - "Hi, {firstName}" (largeTitle rounded bold, white, minimum scale 0.8)
+    - first name falls back to the capitalised email prefix, then "there"
+  - [ ] 40pt glass circle buttons:
+    - Refresh `arrow.clockwise` (spinner while busy; a11y "Refresh")
+    - Bell `bell.fill` → NotificationsView sheet; red `PPBellDot` when `notificationService.unreadCount > 0`
+    - Avatar (`ProfilePhotoAvatar` or initials on blue, 13pt) → `HomeProfileCardSheet`
+  - [ ] Overview title: "TODAY'S OVERVIEW" eyebrow, then "{n}" and "active project(s)".
+    - n = `WorkAccess.homeActiveProjectCount` (RULEBOOK §21 `activeJobsCount`).
+  - [ ] Admins get a 32pt gear → `AdminHomeOverviewCustomizeSheet`.
+  - [ ] Status pill (hi-vis #FFD43B, ink #14171C, dot, height 32): "Heads up" if any metric counts, else "On track" (`todayOverviewIsHeadsUp`, `:597`).
+  - [ ] Three stat columns with hairline dividers (title rounded bold; Warnings value in amber #FFB547):
+    - operative: Tasks Due Today, Tasks Due This Week, My Tasks Overdue
+    - admin: the 3 chosen `HomeOverviewMetricID`s
+    - others: Tasks Due Today, Tasks Due This Week, Open Tasks (My Tasks)
+    - Figures come from `CanonicalBusinessEngine.homeOverviewMetrics` (RULEBOOK §23, scoped by `dailyOverviewScopeFor`).
+  - [ ] Chips row:
+    - Warnings (when `canViewStaffWarnings`; `.alert` tile, value from `WarningsDisplayPhase.homePillValue`: "Checking…" / "All clear" / "N active") → WarningsDetailView sheet
+    - Tasks (`checklist` tile, "N pending") → TasksDetailView sheet
+    - Pending = `TaskAssignmentRulebook.assignedTasks`, plus leave approvals (`AnnualLeaveApproval.decidableRequests`), or plus own qualification expiries for operatives (`qualificationExpiryCount`)
+    - Chip style: radius 18, white 9% fill, 16% stroke
+- [ ] Light content sheet: top corners 28, overlaps the navy by 24, gutter 16.
+  - [ ] `GettingStartedHomeCard` (admins only, see below).
+  - [ ] Header "Quick actions" (title3 rounded bold) with trailing controls:
+    - `plus.circle.fill` while customising and something can be added → `HomeQuickActionAddSheet`
+    - "Main Menu" with `arrow.up.left.and.arrow.down.right` (brand) → `QuickMenuSheet`
+    - "Customise"/"Done" (secondary)
+  - [ ] Grid: 4 columns, 58pt lifted icon tiles, 2-line labels (12.5pt semibold, max width 82), press scale 0.95.
+  - [ ] Customise mode:
+    - drag and drop to reorder (no jiggle)
+    - remove badge (22pt graphite circle with xmark)
+    - first-time alert "Quick actions" / "Drag the icons to your desired layout."
+    - layout saved per uid (`LocalLayoutPreferences.saveQuickActionOrder`)
+    - operative defaults are always merged back in
+  - [ ] `OrgComplianceHomeReminderCard` (admins).
+  - [ ] "Up next" with "See all" (brand) → MyScheduleView sheet.
+    - Days from `CanonicalBusinessEngine.homeUpNextRows` (first 2 days, 48 rows max).
+    - Day heading "Monday 11th May". Row = calendar stub (red weekday band) + site name + "07:30 · C123 · Booker".
+    - Tapping a row opens My Schedule.
+    - Empty: "No upcoming bookings on your schedule."
+  - [ ] Site map card (admins, not operative mode):
+    - header "Site map" / "Open full map"
+    - card: `map.fill` tile, "Today's jobs on the map", blue dot "Project", red dot "Small works", chevron → OrgSitesMapView sheet
+  - [ ] Maintenance teaser (`canViewProjects`, not operative): `PPComingSoonCard` "Maintenance", "SOON" badge, "Coming in a future update", dashed border.
+- [ ] Sheets and covers owned by Home:
+  - Warnings, Tasks, Notifications
+  - CreateClient, CreateProject, CreateSmallWorks
+  - AddUser (`mode .admin`; ghost variant for create-operative)
+  - Qualifications, My Qualifications (`OperativeQualificationsReadOnlyView`; "Profile not linked" empty state)
+  - JobTypes, MaterialCatalogue, Wholesalers
+  - DailyOverview (optional dayKey), WeeklyReport (`canOpenWeeklyReport`)
+  - OrgSitesMap, MySchedule, SiteAudit
+  - Full-screen: Clients, ManageUsers (no animation, reads as a pushed page), Invoicing/Timesheets (with targetUserId / weekStart / surface deep link)
+  - ProfileCard, QuickMenu, GeneralAppSettings
+- [ ] Reset password (from the menu): `firebaseBackend.resetPassword(email)`, then alert "Reset password" with "A password reset email has been sent to {email}." or the failure text.
+- [ ] Derived data refreshes when a store count changes: 1 s debounce, 2.5 s during bootstrap or launch quiet. Task figures keep their last values until tasks are known.
+- [ ] Home never auto-scans warnings; the badge reads the cache. If no scan has published yet, `requestFirstScanWhenInputsReady`.
+
+#### Home profile sheet (`HomeView.swift:1921`)
+- [ ] NavigationStack root `SettingsProfileDetailView(isSheetRoot:true)`.
+- [ ] Leading `gearshape.fill` pushes `SettingsView(popsNavigationOnBack:true)`.
+- [ ] "Done" asks first if the draft is dirty; swipe-down is disabled while dirty.
+
+#### Quick action registry (`Views/HomeQuickActionRegistry.swift`)
+| id | title | gate |
+|---|---|---|
+| op-projects / op-small / op-schedule / op-settings | Projects / "Small\nworks" / "My\nSchedule" / Settings | operative mode |
+| op-leave | "Annual\nleave" | operative + `isAnnualLeaveFeatureEnabled` |
+| op-audit | "Site\naudit" | operative + `canViewSiteAudit` (or still loading) |
+| staff-weekly | "Weekly\nreport" | `canViewWeeklyReports` (admins) |
+| staff-daily | "Daily\noverview" | `canViewDailyOverview` |
+| staff-tasks | Tasks | not operative |
+| staff-projects / staff-small / staff-schedule | | `canViewProjects` |
+| staff-leave | | AL feature + (admin or manager) |
+| staff-audit | | `canViewSiteAudit` |
+| staff-managers / staff-map / staff-job-types | | `hasAdminAccess` |
+| staff-operatives | | `canViewOperatives` |
+| staff-subs | | `canManageSubcontractors` |
+| staff-settings / staff-clients / staff-help | | not operative |
+| staff-create-project / staff-create-small | | `canManageWorkCatalogue(.projects / .smallWorks)` |
+| staff-qualifications | "Qualifi-\ncations" | `canAccessQualificationsHub` |
+| staff-my-qualifications | | operative |
+| staff-wholesalers | "Whole-\nsalers" | `canAccessWholesalers` |
+| staff-material-catalogue | | `canManageMaterialCatalogue` |
+| staff-add-user / staff-manage-users | "Add operative" / "Manage operatives" for non-admins | `canManageUsers` or (manager + operatives permission) |
+| staff-invoicing | Timesheets | `canAccessTimesheetsSurface` |
+
+- [ ] Barred from Home: `staff-holiday`, `staff-skills`, `staff-general-app`, account reset, sign-out.
+- [ ] Default order for operatives: projects, small, leave, audit, invoicing, schedule, settings.
+- [ ] Default order for staff: weekly, daily, tasks, projects, small, leave, schedule, audit, managers, operatives, subs, map, settings, invoicing.
+- [ ] Titles can be renamed per org through `userStore.navigationLabel(key)`. The second word is capitalised for display (`HomeView.swift:1034`).
+- [ ] Symbols and families on Home are overridden by `PPMidnightAppearance.quickActionSymbol/Family`.
+
+#### Admin overview customise sheet (`Views/HomeOverviewCustomization.swift`)
+- [ ] Navy inline bar "Dashboard metrics"; Cancel / Save in white; Save disabled when empty.
+- [ ] "Shown on home (up to 3)": three navy replica pills, each with a minus badge (only when more than 1). Empty slots are dashed outlines.
+- [ ] "These are just organisation metrics."
+- [ ] "Add metrics" list: catalog title, "Current: N", and `plus.circle.fill` (disabled at 3).
+- [ ] Metric catalogue:
+  - Tasks Due Today (My Tasks)
+  - Tasks Due This Week (My Tasks)
+  - Warnings
+  - People on Site (Operatives + Managers)
+  - Managers on Site
+  - Operatives on AL
+  - Managers on AL
+  - Open Tasks (All Users)
+- [ ] Saved locally (`UserDefaults homeOverviewMetrics.v1.{uid}`); success haptic. Default: today, week, warnings.
+
+#### Add quick action sheet (`HomeView.swift:1977`)
+- [ ] "Add quick action" list with tinted SF icons. Empty state: "No more actions" / "All available quick actions are already on your home screen." Cancel.
+
+#### Main Menu sheet (`Views/QuickMenuSheet.swift`)
+- Opened from: Home "Main Menu".
+- [ ] Nav bar hidden. Large rounded header "Main Menu" with a prominent "Done" capsule (glass on iOS 26).
+- [ ] Navy Quick create card (radius 24):
+  - eyebrow "Quick create", title "Start something new", decorative sparkle circle
+  - tiles on navy: Project (if `canCreateProject`), Small work, User (`canManageUsers`), Task (always)
+  - each tile has a "+" badge
+- [ ] "Edit main menu bar" prominent card (not for operative mode) with its subtitle.
+- [ ] Grouped cards NAVIGATE / TOOLS / TEAM / APP & ACCOUNT (see Navigation). Row detail on the right:
+  - "N on file", "N in progress", "N open", "N team members", "N active"
+  - Qualifications badge "N expiring"
+- [ ] Red Sign out button (`PPSignOutButtonStyle`).
+- [ ] Footer "Project Planner · v{x}".
+- [ ] Tapping a row dismisses the sheet, then emits the action after 0.15 s.
+
+#### More sheet (`Views/MainMenuMoreSheet.swift`)
+- [ ] Centred title "More" with a glass close `xmark.circle.fill` on the leading side. Drag indicator; corner radius 24.
+- [ ] Order: edit-bar row, then "QUICK CREATE" in a light card (icon tiles, not navy), then the groups, then Sign out. No version footer.
+- [ ] Emits the action 0.18 s after dismiss.
+
+#### Getting started card (`Views/GettingStartedHomeCard.swift`)
+- Who sees it: admins (`canManageOrganizationCompliance`), only while `CanonicalBusinessEngine.onboardingCardVisible` returns a checklist.
+- [ ] Card (radius 14):
+  - title and "Hide" (opens confirm `ONBOARDING_DISMISS_CONFIRM`)
+  - subtitle
+  - ProgressView (brand) and progress label "3 of 6 done"
+- [ ] Items: circle / green check, strikethrough when done, "· Optional" suffix, detail line, chevron.
+- [ ] Item destinations:
+  - companyDetails, projects
+  - workingHours, paymentRuns, manageUsers, insuranceAccreditations (sheet with "Done")
+- [ ] Hide calls `dismissOnboardingChecklist` (writes the org document). Error text: "Could not hide the card. Try again."
+
+#### Insurance reminder card (`Views/OrgComplianceHomeReminderCard.swift`)
+- [ ] Admins only. Shown when `orgComplianceReminder(orgComplianceCounts)` returns a value (expired or ≤30 days).
+- [ ] Orange `checkmark.shield`, title, detail, chevron → `InsuranceAccreditationsView` sheet.
+- [ ] Starts and stops the `OrgComplianceStore` listener.
+
+#### Works dashboard components (`Views/WorksDashboardCard.swift`)
+- Used by ProjectsView, SmallWorksView and SiteAuditView.
+- [ ] Own palette `WorksDashboardPalette` (light/dark pairs): bg #F2F5FA / #0B1220, card white / #131C2E, proj green #0EA97C, sw orange #E07B22, plus blue, amber, red, violet, teal, slate with tints.
+- [ ] Hero:
+  - 46pt tile, radius 15
+  - title largeTitle heavy
+  - Projects: "Main project pipeline", `folder`
+  - Small works: "Reactive and ad-hoc jobs", `wrench.and.screwdriver`
+- [ ] Stats row: Active / Upcoming / Completed tiles (radius 19, 4pt left rail). Tapping toggles the filter; selection haptic.
+- [ ] Search row (radius 16): placeholders "Search projects, addresses" / "Search small works, addresses", plus a filter menu slot.
+- [ ] Card (radius 24, 6pt job-type rail, shadow 0.06/10/y6; 72% opacity when completed):
+  - job number (title3 heavy) and job-type chip (CAT A green, CAT B blue, Decarbonisation teal, Maintenance amber, New Build violet, Small Works orange, otherwise slate)
+  - site name
+  - meta rows: client `building.2`, address `mappin.and.ellipse`, manager `person`, dates "d MMM yyyy – …" `calendar`
+- [ ] 74pt progress ring:
+  - animates over 0.4 s once; respects reduce-motion
+  - red if live and past its end date
+- [ ] Footer:
+  - deadline tag "N days left" (amber when ≤14 days), "N days over" (red), or "Completed"
+  - status tag
+  - "Open ›" in the list accent
+- [ ] Empty prompt: "Nothing here right now. Tap + to start a project/small works job."
+
+#### Notifications inbox (`Views/NotificationsView.swift`)
+- Opened from: Home bell, or a push or deep link to `notifications`.
+- [ ] Navy inline bar "Notifications" with a white "Done". A 44pt navy band with the light sheet overlapping it.
+- [ ] Loads on open (`loadNotifications`); pull to refresh. Opening the inbox does not mark anything read.
+- [ ] Empty: 58pt `bell.slash` tile, "No Notifications", "You're all caught up!".
+- [ ] Row card (radius 20):
+  - 36pt type icon tile (map at `NotificationsView.swift` iconForType/familyForType)
+  - title, message (6 lines, then "Show more"/"Show less" if longer than 180 characters or multi-line)
+  - optional `detail`, date in caption
+- [ ] Tapping a row: `markAsRead`, dismiss, post `openNotificationDeepLink` after 0.25 s.
+
+#### Notifications check (`Views/NotificationsCheckCard.swift`)
+- In Settings → My notifications.
+- [ ] Section "NOTIFICATIONS CHECK". Rows (failing values in red):
+  - Permission: Allowed / Allowed quietly / Turned off in iPhone Settings / Not asked yet
+  - Apple registration
+  - Phone token: "Present …xxxx" or "Missing"
+  - Saved to your account
+  - Last saved
+- [ ] "Send test notification" sends a `push_test` to self. "Check again" force-refreshes the token.
+- [ ] "Open iPhone notification settings" appears when permission is denied.
+- [ ] Footer about the notification centre.
+
+#### Offline banner + sync queue (`Views/OfflineStatusBanner.swift`)
+- Sits above ContentView for everyone. Tinted 12% rows; the status-bar strip uses the same tint.
+- [ ] Red "Not synced" row (`CanonicalBusinessEngine.offlineSyncResultBanner`) → `NotSyncedView`.
+- [ ] Blue syncing row: "Syncing N change(s)…" or "Syncing your offline changes…".
+- [ ] Orange offline row (`wifi.slash`): "You are working offline. N change(s) will sync when signal returns. Tap to see the queue." or the generic text.
+- [ ] Orange pending row (`icloud.and.arrow.up` / `envelope.badge`): "N change(s) waiting to sync. Tap to see the queue." Prefixed with "N material email(s) have NOT been sent yet." when emails are queued.
+- [ ] Red failed row: "N change(s) could not sync. Tap to review and retry."
+- [ ] Alert "Change not saved" or "Booking deleted" with the outbox refusal or notice text.
+- [ ] `OfflineSyncQueueSheet` (medium/large detents, title "Changes to sync"):
+  - Online/Offline header; "Nothing waiting to sync."
+  - Not-synced link
+  - entries with a pending badge, "Undo delete", "Undo replace"
+  - after max attempts: "Couldn't sync after N tries." with Retry / Discard
+  - "Done" and "Retry now"
+
+#### Not synced (`Views/NotSyncedView.swift`)
+- [ ] List of refused rows: title, orange detail, when.
+- [ ] `openDayLabel` pushes `DailyOverviewView(date)`. `dismissLabel` ("Got it") clears the row.
+- [ ] Empty text: `offlineSyncResultEmpty`. Opening marks the rows seen.
+
+#### Plumbing: ReloadOnForeground / StatusBarOverlap
+- [ ] `reloadsOnForeground` runs the screen's load each time the app returns to the foreground.
+- [ ] `listensWhileOpen` attaches one Firestore listener while the screen is visible; it re-runs only on server snapshots.
+- [ ] `measuresStatusBarOverlap` adds top padding equal to the safe-area overlap.
+
+#### Settings hub (`Views/SettingsView.swift`)
+- Opened from: tab 5, or the Home profile gear (pushed). Everyone sees it.
+- [ ] Navy inline bar "Settings". Custom back is a 36pt glass chevron: posts `goBackToPreviousTab`, or dismisses when pushed.
+- [ ] Navy profile header:
+  - 64pt avatar (photo, or a glow→brand gradient with initials)
+  - `PPNavyPageTitle(name, org name via displayOrganizationName)`
+  - role pill with `checkmark.shield.fill`: "Admin" / "Manager" / "Operative"
+- [ ] PERSONAL card:
+  - Switch organisation (`building.2.fill`, plan; subtitle org)
+  - My Profile (`person.fill`, people; "Name, photo, contact details")
+  - Appearance (`circle.lefthalf.filled`, system; current theme name)
+  - Sign-in & password (`key.fill`, people; "Email, password, security")
+  - Lock with Face ID: inline toggle; subtitle "Asks for X after 30 minutes away" / "Ask for X when opening the app" / "Set a passcode on this iPhone to use this"
+  - My notifications (`bell.fill`, trade; "Choose which reminders you receive")
+  - Delete my account (`trash.fill`, alert; "Permanently delete your login")
+- [ ] COMPANY-WIDE (admin, org loaded):
+  - PAYE payday banner (`payePaydayBanner`) → pushes OrganisationInvoicingSettingsView
+  - navy "Organisation Settings Hub" card → OrganisationSettingsHubView
+  - caption "Tap to manage how {org} runs — affects everyone in your team."
+- [ ] DATA HEALTH (admin and `platformConfig/app.dataCheckPanel` on): row "Data health" / "Compare this device's lists with the server".
+- [ ] SUPPORT & LEGAL:
+  - Help & support ("Get in touch, browse FAQs")
+  - Privacy & terms ("Legal information")
+- [ ] Red Sign out → sign-out confirmation.
+- [ ] Footers: "Project Planner · v{x}", `rulebookVersionLabel()`, and `projectStore.jobDocumentCountsLine` (caption2).
+
+#### Settings chrome (`Views/SettingsHubChrome.swift`)
+- [ ] Section title: footnote semibold, uppercase, tracking 0.8.
+- [ ] Card: `PPColor.card`, radius 22. Footer: footnote, secondary. Divider: 0.5pt.
+- [ ] Sticky Save bar (`.ultraThinMaterial`):
+  - hint "Changes are only saved when you press Save." / "Save your changes, or they will be lost if you leave."
+  - 52pt button, radius 16; gray well when clean, brand when dirty
+  - can be online-only
+- [ ] `settingsUnsavedLeave`: custom navy back button; swipe-back disabled while dirty; alert "Unsaved changes" with Cancel / Continue.
+- [ ] `SettingsUnsavedDrafts` is read by the shell before rebuilding a tab.
+
+#### My Profile (`Views/SettingsHubSupportViews.swift:149`)
+- [ ] Navy bar "My Profile"; sticky Save.
+- [ ] PROFILE IMAGE card:
+  - 52pt avatar, "Profile photo", "Used across Home and Settings", "Change"
+  - Change opens a dialog: Take Photo / Photo Library / Cancel
+  - `ProfileImagePicker` with square crop, refused above 40 MB / 50 MP
+  - uploads with `updateUserProfilePhoto` (Storage + `users/{uid}`), then alert "Profile photo updated."
+- [ ] Info card:
+  - Name, Email
+  - Mobile number (editable phone pad, keyboard "Done"; saves with `updateOwnMobileNumber`, copied to the operatives row; "Mobile number saved.")
+  - Organisation ("Not linked" in red)
+  - Day rate / Hourly rate (`readStoredRates`, `OrgMoney.format`, pay profile when `privatePay` is on)
+  - Employment type
+  - Qualifications ("None added")
+- [ ] `MyProfileFiguresCard`.
+- [ ] BILLING DETAILS:
+  - VAT and UTR `SensitiveFieldEditor`s, saved with `updateUserBillingProfile`
+  - pending-sync indicator; "Billing details saved."
+  - footer mentioning `sensitiveExportOptionLabel`
+- [ ] With no org: "Link organisation manually" (ID sheet).
+
+#### My notifications (`SettingsHubSupportViews.swift:616`)
+- [ ] Toggles come from `CanonicalBusinessEngine.visibleNotificationPreferenceKeys(audience)`; copy from `notificationPreferenceCopy`.
+- [ ] Empty: "Notification options for this account are managed by your organisation."
+- [ ] Footer about cut-off time and Schedule options.
+- [ ] Save patches only the changed keys (`appSettings.updateNotifications`), then re-schedules local reminders. Failure alert "Not saved".
+- [ ] Followed by NotificationsCheckCard and FeedbackSettingsCard.
+
+#### Sounds & haptics (`Views/FeedbackSettingsCard.swift`)
+- [ ] "SOUNDS & HAPTICS": Sounds and Haptics toggles, device-only (`pp.feedback.sounds` / `pp.feedback.haptics`), default on.
+- [ ] "Play a sample" (`speaker.wave.2`), disabled when both are off. Footer "Applies to this iPhone only."
+
+#### Appearance (`Views/AppearanceSettingsView.swift`; alt `AppearanceModeView.swift`)
+- [ ] "COLOUR MODE" card: "Light mode" / "Dark mode" / "System" with a brand checkmark on the selected one. Calls `appSettings.updateTheme`.
+- [ ] Footer: "Light keeps the usual white screens. Dark uses black and white. Match system follows your iPhone appearance setting."
+- [ ] Alternative `AppearanceModeView` ("Choose Mode"): cards with a 52pt preview swatch, "Dim canvas, light text" / "Bright canvas, original look", and a 1.5pt brand border when selected.
+
+#### General (`Views/GeneralAppSettingsView.swift`)
+- [ ] "General" → "My Schedule" row → `MyScheduleGeneralOptionsView`:
+  - toggles Office, Working From Home, Site Survey
+  - custom items with delete
+  - "Add My Schedule Item" alert
+  - Save via `updateMyScheduleOptions`
+- [ ] Not reachable from the menu: the route is a no-op on Home.
+
+#### Help (`Views/HelpView.swift`)
+- [ ] Tab 6 (with navy back) or pushed from Settings.
+- [ ] Intro card: "Find answers and how-to guides".
+- [ ] Search field "Search topics" filters categories.
+- [ ] BROWSE TOPICS (7 categories):
+  - Projects `folder.fill`
+  - Small Works `hammer.fill`
+  - Operatives `person.3.fill`
+  - Managers `person.badge.key.fill`
+  - Bookings `calendar`
+  - Clients `building.2.fill`
+  - Settings `gearshape.fill`
+  - Each opens a `CategoryHelpView` sheet: numbered brand steps, "Tips", "Done".
+- [ ] FAQ: 10 expandable Q&As with an animated chevron.
+
+#### Privacy & terms (`Views/PrivacyPolicyView.swift`)
+- [ ] Own NavigationStack; navy header "Privacy & terms" with `CustomerLegalPack.summary`; light sheet.
+- [ ] Web links; amber 14% disclaimer; one card per legal document.
+- [ ] Optional "I Accept"; "Done" (white) when acceptance isn't required.
+
+#### Sign-in & password (`Views/ChangePasswordView.swift`)
+- [ ] Sentence-case section "Change password". Three `CustomSecureField`s: current, new, confirm.
+- [ ] Validation:
+  - `CanonicalBusinessEngine.passwordPolicyError`
+  - "The new passwords do not match."
+- [ ] Sticky Save, online-only. Calls `firebaseBackend.changePassword` (reauthenticates).
+- [ ] Green "Password changed successfully", then auto-dismiss after 2 s.
+
+#### Delete my account (`Views/DeleteMyAccountView.swift`)
+- [ ] Navy bar "Delete your account?". Numbered consequences card (3 lines).
+- [ ] Path from `CanonicalBusinessEngine.accountDeletionPath`:
+  - handoverRequired: red message, no button
+  - deleteWithCompany: `accountDeleteWithCompanyMessage` plus "Type the company name: X" fields
+- [ ] "Type DELETE" field and current password field.
+- [ ] Red "Delete my account" / "Deleting…": reauthenticates, then calls `AccountDeletionClient.perform` (server delete API with ID token), then clears local data and signs out.
+- [ ] Haptic `Feedback.saved(refusal:)`.
+
+#### File report sheet (`Views/FileReportSheet.swift`)
+- [ ] Opened from a file's context or "…" menu (`FileReportMenuButton`, `exclamationmark.bubble`). Label comes from `fileReportLinkLabel`; shown only for Storage paths.
+- [ ] Form header "An admin in your company will review it."; reason list (`fileReportReasons` / `fileReportReasonCopy`) with checkmark selection.
+- [ ] "Details (optional)": 3–8 lines, capped at `fileReportDetailsMax`.
+- [ ] Error: "The report could not be sent. Try again."
+- [ ] Cancel / "Send report" (calls `submitFileReport`). Success shows a green check with `fileReportSentCopy`, then auto-dismiss after 1.5 s.
+
+#### In-app document viewer (`Views/InAppRemoteDocumentViewer.swift`)
+- [ ] Title (default "Certificate"); "Done"; share button `square.and.arrow.up` → system share sheet.
+- [ ] Loading: "Loading {noun}…".
+- [ ] PDF: continuous vertical PDFView. Image: scrollable fit.
+- [ ] Failure: "Couldn't open {noun}" with the reason ("Server returned status N." / "The {noun} file was empty." / "This file doesn't look like a readable PDF." / "Unsupported {noun} format. Use PDF or an image.").
+
+#### Data health (`Views/DataParityPanel.swift`)
+- [ ] Title "Data health". Panel: "Data check" label (`checklist`), "Check now"/"Checking…".
+- [ ] Summary title (red when tone is warning) and lines, from `CanonicalBusinessEngine.dataParitySummary`.
+- [ ] Panel fill secondary 8%, radius 10.
+
+#### ProfileImagePicker / ProfilePhotoAvatar
+- [ ] Picker: camera or library, `allowsEditing`, refusal callback.
+- [ ] Avatar:
+  - shows the placeholder until loaded
+  - cache key is url + updatedAt in ms
+  - on failure, re-resolves the Storage download URL
+  - retries after 5 s, 30 s, 120 s, and on becoming active
+  - in-memory cache
+
+---
+
+#### Design system (PPDesign/*, Theme.swift)
+- **Colours (`PPTheme.swift`):**
+  - navy #0E1A2E, navyRaised #16284A, glow #4B87FF
+  - on-navy: secondary white 62%, caption 66%, hairline 12%, fill 10%, stroke 18%
+  - brand #2457D6 / dark #5A8BFF
+  - warningAmber #FFB547; hiVis #FFD43B with ink #14171C
+  - danger #D93A3F / dark #FF6369
+  - page = systemGroupedBackground, card = secondarySystemGroupedBackground, well = tertiarySystemFill
+- **Families (top→bottom gradient):**
+  - plan #4B87FF→#2257D9
+  - sites #25B894→#0A8A6B
+  - people #7A73F0→#4A43C6
+  - trade #F4A640→#D2760B
+  - system #8F96A6→#5C6374
+  - alert #F2676B→#D12F35
+- **Metrics:**
+  - gutter 16, header bottom padding 44, content overlap 24, content radius 28
+  - quick-action icon 58, 4 columns, row spacing 18, column spacing 6
+  - menu icon 31, quick-create icon 36, chip icon 30
+  - card radius 22, row card radius 20
+  - header button 40, small header button 32
+- **Press effect:** scale 0.95, spring (response 0.25, damping 0.7).
+- **`PPIconTile`:**
+  - corner radius = size × 0.29, continuous
+  - white semibold glyph at size × 0.44, or fitted into a glyph box (58 × 0.46)
+  - 0.5pt white 22% border
+  - "lifted" shadow: family bottom @35%, radius 7, y 5
+- **Navy header:**
+  - `PPNavyBackdrop`: navy, plus an 18pt grid at white 5.5% masked by a diagonal gradient, plus a radial glow (glow 55%, r150, offset 90,−60)
+  - `ppNavyHeader` forces dark mode and bleeds 900pt upward
+  - `ppContentSheet`: page colour, top radius 28, overlap 24
+  - `ppNavyNavigationBar`: solid navy toolbar, dark colour scheme
+- **Components:**
+  - Home: PPOnNavyCircleButtonStyle (white 12%/20% fill), PPBellDot (#FF4D55, 8pt, navy ring), PPGreetingLabel, PPOverviewTitle, PPStat/PPStatDivider, PPOnNavyChipButtonStyle (radius 18), PPStatusChipLabel, PPSectionHeader (title3 rounded bold, top 24, bottom 12)
+  - Tiles and rows: PPQuickActionTile, PPRemoveBadgeLabel, PPCalendarStub (46w, danger weekday band, radius 12), PPTagPill (brand 12%, radius 6), PPUpNextRowLabel, PPDayHeading, PPComingSoonCard (dashed 4/3)
+  - Menus: PPGroupedCard, PPRowDivider (inset 58), PPGroupLabel, PPMenuRowLabel (min height 54/64, detail on the right in monospaced digits), PPMenuRowButtonStyle (systemFill on press), PPQuickCreateCard, PPQuickCreateTileLabel (radius 16, PPPlusBadge 16pt), PPLargeSheetHeader, PPInlineSheetHeader, PPSignOutButtonStyle (52pt, danger text, card fill), PPVersionFooter
+  - Navy pages: PPNavyPageTitle, PPOnNavyPill (26h), PPOnNavyProgressBar (glow→white), PPManageTileLabel (count badge), PPDetailRowLabel
+  - Booking (PPBookingComponents): PPBookingColor (overtime = trade, leave #9A5B27, selected #0E1A2E/#3A5FA8), PPChipTone, PPDiagonalStripes/PPOvertimeFill, PPBookingActionCard (38 icon, radius 18, min height 72), PPSheetSectionTitle, PPGlanceHeadline, PPStatRow, PPDayTimelineBar/Axis/Legend, PPTimeTileLabel, PPChip/PPChipRow, PPBottomActionBar, PPSegmentedPills, PPOnNavyPillButtonStyle, PPJobHeaderBlock, PPStepTracker, PPInitialsAvatar
+  - Add user (PPAddUserComponents): colours headerMuted #93A1BC, selected #2F6FE0, included green, error red set, info #EEF4FF; PPFormSectionLabel, PPInfoBox, PPErrorCallout, PPUserPreviewCard, PPToggleRow (module icons e.g. adminAccess `shield.fill`, timesheetSelfSign `signature`, qualifications `rosette`), PPWizardBottomBar, PPWrapLayout, PPAccessChip
+- **Liquid Glass (iOS 26, with fallbacks):** `ppProminentCapsule` (Done), `ppGlassCircle` (close), `ppTabBarStyle`.
+- **Legacy `Theme.swift`:**
+  - `Color.theme.primary` #0D67ED (per-org `AppColorScheme` tint), primaryLight #139CFE
+  - Primary / Secondary / Destructive / Success button styles (radius 10, press 0.95)
+  - `cardStyle` (radius 12), `inputFieldStyle` (radius 8)
+  - `AccessibilityID.token` for test IDs
+  - `ProjectWorksRevampColors` (blue, blueFill, muted, ink, canvas, tints) is defined outside this file set
+- **Menu catalogue appearance (`PPMidnightAppearance`):**
+  - plan: holiday, invoicing
+  - sites: clients, projects, site_map, site_audit, help
+  - trade: small_works, qualifications, my_qualifications, job_types, wholesalers, material_catalogue
+  - people: operatives, managers, subcontractors, add_user, manage_users
+  - system: everything else, including settings, reset_password, sign_out, edit_tab_bar
+  - Quick create: Project `folder.fill.badge.plus` (sites), Small work `hammer.fill` (trade), User `person.fill.badge.plus` (people), Task `checklist` (plan)
+
+#### Navigation
+
+**MainMenuCatalog** (`Navigation/MainMenuCatalog.swift`). Same rows in Main Menu and More. Icons shown are the PPMidnightAppearance overrides.
+
+| Section | Row | Icon | Who | Action |
+|---|---|---|---|---|
+| (edit) | Edit main menu bar — "Icons jiggle — drag onto a slot in the bar below to reorder." | dock.arrow.down.rectangle | not operative | tab-bar jiggle |
+| NAVIGATE | Clients ("N on file") | briefcase.fill | not operative | fullscreen ClientsView |
+| | Projects ("N in progress", `worksTabCounts(visibleJobs(worksListMembership))`.active) | folder.fill | canViewProjects | tab 1 |
+| | Small works ("N open") | hammer.fill | canViewProjects | tab 2 |
+| | Operatives ("N team members", active) | person.3.fill | canViewOperatives | tab 3 |
+| | Managers ("N active") | person.badge.shield.checkmark.fill | canViewManagers | tab 4 |
+| | Annual Leave | sun.max.fill | isAnnualLeaveFeatureEnabled | tab 8 |
+| | Site map | map.fill | hasAdminAccess | OrgSitesMap sheet |
+| | Site audit | doc.viewfinder.fill | canViewSiteAudit (or loading) | SiteAuditHub sheet |
+| | Timesheets — "My timesheets and operative sign-off" | list.clipboard.fill | canAccessTimesheetsSurface or `overtimeHubAccess().showButton` | Invoicing fullscreen |
+| TOOLS | Qualifications (badge "N expiring", `qualificationExpiryCount`) | graduationcap.fill | canAccessQualificationsHub | sheet |
+| | My qualifications | graduationcap.fill | operative | sheet |
+| | Job types | square.grid.2x2.fill | hasAdminAccess | sheet |
+| | Wholesalers | building.2.fill | canAccessWholesalers | sheet |
+| | Material catalogue — "Organisation materials library" | shippingbox.fill | canManageMaterialCatalogue | sheet |
+| | Sub contractors | person.2.badge.gearshape.fill | canManageSubcontractors | tab 9 |
+| TEAM | Add user | person.fill.badge.plus | canManageUsers | AddUser sheet |
+| | Manage users / "Manage operatives" | person.2.fill | canManageUsers or (manager + operatives) | ManageUsers fullscreen |
+| APP & ACCOUNT | Settings | gearshape.fill | all | tab 5 |
+| | Help & support | questionmark.circle.fill | not operative | tab 6 |
+| | Reset password | key.fill | all | Firebase reset email + alert |
+| | Sign out (separate red button) | rectangle.portrait.and.arrow.right | all | sign-out confirmation |
+
+- Titles can be renamed with `navigationLabel` keys: `dashboard_projects`, `dashboard_small_works`, `dashboard_operatives`, `dashboard_managers`, `site_audit`, `dashboard_settings`. "General" rows are filtered out.
+- Surface routes (`MainMenuSurfaceRoute`): clients, createProject, createSmallWorks, qualifications, myQualifications, jobTypes, wholesalers, materialCatalogue, addUser, manageUsers, tasksDetail, generalAppSettings (no-op), orgSitesMap, siteAudit, invoicing, mySchedule, dailyOverview, warnings, notifications.
+
+**Notification deep links** (`Navigation/NotificationDeepLink.swift`)
+- [ ] Payload keys:
+  - in-app: `pp_type`, `pp_relatedId`, `pp_userId`, `pp_weekStart`, `pp_dayKey`, `pp_catalogue`, `pp_organizationId`, `pp_notificationId`
+  - push: plain keys plus `deepLinkUserId` and `deepLinkWeekStartMs`
+  - normalised by `CanonicalBusinessEngine.pushPayloadFields`
+- [ ] A notice from another org switches org first (`notificationOrganizationSwitch`), then routes once `organizationDidLoad` fires.
+- [ ] Role comes from `accountKindFromFlags`. Destination comes from `CanonicalBusinessEngine.notificationDestination(type, relatedId, dayKey, catalogue, role, deepLinkUserId)`.
+- [ ] Person-specific kinds from a push without `deepLinkUserId` fall back to the list.
+- [ ] Routing always goes to Home first, then waits 0.3 s.
+
+Destination kinds:
+- `variations` / `variationDetail`: job → Variations section. Parent is looked up with `FirebaseBackend.variationParent`; with no job, Projects or Small works tab.
+- `dailyOverviewDay`: DailyOverview sheet at dayKey.
+- `projectScheduling` / `smallWorksScheduling`: job, section "scheduling".
+- `mySchedule`: MySchedule sheet.
+- `annualLeave`: holiday tab. `annualLeavePending` and `annualLeavePerson`: holiday with requests shown; `annualLeavePerson` sets `pendingPersonUserId`.
+- `projectDetail` / `smallWorksDetail`: job detail. `projectsList` / `smallWorksList`: tab 1 / tab 2.
+- `warnings`: Warnings sheet.
+- `materialOrders`: Wholesalers. `jobMaterials`: job, section "materials".
+- `clients`, `manageUsers`, `userEdit` (opens with `editUserId`), `tasks` (Tasks sheet).
+- `healthSafety`: job, section "healthSafety". An older issue id is resolved through `toolboxNoticeJob`.
+- Timesheets:
+  - `timesheetMine`: invoicing, surface "mine", dayKey / weekStart
+  - `timesheetTeamAwaiting` / `timesheetTeamSigned`: surfaces teamAwaiting / teamSigned with `targetUserId` and weekStart
+  - `overtimeMine` / `overtimeUser`: invoicing, sets `OvertimeDeepLinkContext.pending`
+- `qualifications`, `home` (tab 0), `notifications`. Anything unknown goes to Notifications.
+- Job opens go through `WorkCatalogueDeepLink.set(projectId, isSmallWorks, dayKey, section)`, then the tab switch, then `pushWorkCatalogueDetail` is posted twice.
+- Local "Not synced" notice → `openOfflineSyncResults`. Timesheet reminder → `timesheetSubmissionNoticeFired`, which refreshes the reminders.
+
+## D2. Scheduling, bookings, warnings, weekly report, deadlines
+
+All files below are in `/Users/farnienel/Developer/project-planner-ios/Project Planner/Views/`, except `PPBookingComponents.swift`, which is at `/Users/farnienel/Developer/project-planner-ios/Project Planner/PPDesign/PPBookingComponents.swift`.
+
+**Rules that apply to every screen:**
+- **Time zone:** days, keys and date pickers always use the organisation's zone (`OrganizationRulebookContext.calendar/timeZone/dayKey`), never the phone's zone.
+- **Haptics:** saves play `Feedback.play(result, success: .bookingSaved / .bookingEdited / .bookingDeleted)`. A save that writes several bookings plays exactly one sound via `Feedback.play(results:)`.
+- **Clash and leave checks:** every booking save goes through `BookingConflictGate` (run / runSingle / runChoices / runSingleReplacing). It plays a `.warningShown` haptic when the sheet opens and waits 450 ms after it closes.
+- **Offline:**
+  - Read-only screens show `LastUpdatedOfflineLabel` while offline.
+  - Rows with queued changes show `PendingSyncIndicator` ("Pending sync").
+  - Deletes and replaces are allowed only when `OfflinePolicy.isEnabled(...)` is true; otherwise show `OfflinePolicy.onlineOnlyMessage`.
+- **Who can book:** `userStore.canOpenJobScheduling()` (RULEBOOK §2 canScheduleOperatives) and `userStore.canWriteBooking(on:)`.
+- **Who can delete:**
+  - Labour bookings: `bookingStore.canDeleteBooking`.
+  - Manager bookings: `managerScheduleStore.canDeleteBooking`.
+  - Subcontractor bookings: `JobAccessContext.bookingRemoveAction(collection:"subcontractorBookings") == "delete"`.
+
+---
+
+#### Daily overview (`DailyOverviewView.swift`)
+Opened from / who sees it: the Home tile; Warnings "Open daily overview" (as a sheet, with `displayDate`); and from inside Historic overview. Rows shown are filtered by `DailyOverviewScopeSupport` (`dailyOverviewScopeFor` / `isDailyOverviewRowInScope`): an admin sees everyone, a manager sees themselves plus their reports, and subcontractor rows are admin only. Editing needs `canOpenJobScheduling`. While `JobAccessContext.viewerPending`, show a progress spinner with a message.
+
+**Header and day navigation**
+- [ ] Navy header. Inline nav title "Daily overview"; white "Done" button.
+- [ ] Top-right "View by date" on-navy pill with a calendar icon (:558). Opens the Historic overview sheet.
+- [ ] Day navigator: round ‹ › buttons calling `shiftOverviewDay(±1)` (:397). Only shown when `displayDate == nil`.
+  - Caption "TODAY · TAP TO CHANGE" (today) or "TAP TO CHANGE" (other days).
+  - Date shown as "EEEE, d MMMM yyyy" with a calendar icon.
+- [ ] Fixed-date mode shows `PPNavyPageTitle` with eyebrow "Today" or "Daily overview".
+- [ ] Moving to a day that isn't loaded calls `noteScheduleNeedsDate` (on-demand load of older days).
+
+**Hero card: "Today at a glance" / "Day at a glance"**
+- [ ] Headline: total paid hours plus "· N person/people".
+- [ ] Amber capsule "N unbooked" with a triangle icon.
+- [ ] Three stats:
+  - Standard hours: label from `dailyOverviewStandardHoursLabel` / `dailyOverviewStandardHoursText`, with a hint.
+  - Overtime: from `overtimeTotalText`, e.g. "12h OT × 1.5 = 18h". With mixed rates it shows clock hours only, "Xh OT". With none, "0h OT".
+  - "Job(s) active".
+- [ ] "WHERE THE TEAM IS" with "N booked · N unbooked".
+- [ ] Distribution bar: office / WFH / on site / unbooked (the unbooked segment is striped).
+- [ ] Legend: Office (building.2.fill), WFH (house.fill), On site, Unbooked (person.fill.questionmark). A legend item is dimmed when its count is 0.
+
+**Sections, in this order**
+- [ ] Offline "Last updated" label.
+- [ ] Unbooked labour card (:906)
+  - Red border, `PPIconTile` person.fill.questionmark (alert family), title "Unbooked labour".
+  - Subtitle "N person/people with nothing booked".
+  - Red capsule "Book labour", shown when `canBookLabour`. Pushes `BookLabourFlowView(bookDate, embedsNavigationStack:false)`.
+  - Rows: 26pt initials circle plus "Name (missing Xh)".
+  - Data: `WarningsComputation.unbookedLabourRowsOnDay` with scope `.dailyOverview`.
+- [ ] Leave-cover card
+  - Orange border, sun.max.fill tile, title `leaveCoverWarningTitle` ("Half-day unbooked").
+  - Subtitle "N with half a day not booked"; orange "Book labour" button.
+  - Rows: "{leaveLabel} annual leave · Not booked: ranges".
+- [ ] Annual leave block
+  - Ids come from `dailyOverviewLeaveRecordIds`. If that returns nil, show "Annual leave for this day could not be worked out. Pull to refresh or try again shortly."
+  - Each row: name, then "Annual leave · {leaveHalfDayLabel}", on a gradient picked by hashing the name across 4 palettes.
+- [ ] "Other" section
+  - Trailing "N person(s)". Groups: Office / Working from home / custom locations.
+  - Inner caption "Managers / admins". Rows here are read-only.
+- [ ] "Site survey" section: manager rows, editable.
+- [ ] "By project" section, sorted by siteName. Each project card has:
+  - Folder or hammer tile, jobNumber plus siteName, and a "SMALL WORKS" tag for small works.
+  - Subtitle "N people · {bookedWithOvertimeText}".
+  - Person rows: initials, name, subcontractor operative names, subtitle "Custom 07:00–22:00" (timesOnlySubtitle), and `PendingSyncIndicator`.
+  - Hours pill "Xh", amber when overtime is emphasised.
+  - Type chip `DailyOverviewTypeChip` with Standard / Std + OT / OT only / Half day, from `constant("JOB_SCHEDULE_LEGEND")`.
+  - Chevron when the row is editable. Rows sorted by `minutesSortKey`, then name.
+  - Footer "Open project →" or "Open small works →" (:1146). Dismisses, then posts `openWorkCatalogueDetail` after 0.25 s.
+- [ ] Empty state: "No bookings" with a calendar tile (:1350).
+
+**Behaviour**
+- [ ] Refresh: after `bookingStoreDidChange` or `managerScheduleDidChange`, warnings refresh once, coalesced, 1.2 s later.
+
+#### Daily overview: edit booking sheets (`DailyOverviewView.swift` → `BookingHoursEditSheet.swift`)
+Opened from / who sees it: tapping an editable row in Daily overview (needs `canOpenJobScheduling`).
+
+- [ ] Operative booking: `OperativeCustomHoursSheet` titled "Edit booking".
+  - Subtitle "EEE d MMM · jobNo site". Options from `LabourBookingEditOptions.forOperative`, plus `.withSlotChoice`.
+  - Save (`saveOperativeBookingEdit`): uses `savedOtMultiplierOverride`; runs the leave check if times changed; writes `bookingStore.updateBooking`; haptic `.bookingEdited`.
+  - Delete: needs `canDeleteBooking`; calls `deleteBookingReportingRefusal`. A refusal shows the alert "Booking not deleted" with OK (:1318).
+  - Offline, delete is disabled and the reason is shown.
+- [ ] Manager booking: same sheet with `allowsOtMultiplierOverride=true`. Saves via `managerScheduleStore.saveBooking`; delete only if `canDeleteBooking`.
+- [ ] Subcontractor booking: `SubcontractorBookingEditSheet`. Delete is online only.
+
+#### Historic daily overview (`DailyOverviewView.swift`, about :1708)
+Opened from / who sees it: the "View by date" pill.
+
+- [ ] Nav title "Date Overview"; Done button.
+- [ ] "Select date" graphical DatePicker, range ±1 year from today. Shows the chosen day's `DailyOverviewView(displayDate:)`.
+
+#### My Schedule (`MyScheduleView.swift`)
+Opened from / who sees it: the Home tile. Routing:
+- `isOperativeMode()` → the operative week view.
+- `canOpenJobScheduling()` → the manager view.
+- Anyone else → a lock tile reading "Office and site attendance booking is only available to administrators and managers." (:770).
+
+- [ ] Nav title "My Schedule", Done, offline "Last updated" label. Calls `managerScheduleStore.loadData()` on appear.
+
+#### My Schedule: manager view (`MyScheduleView.swift`)
+Opened from / who sees it: managers and admins (`canOpenJobScheduling`).
+
+**Header and day picker**
+- [ ] Navy header with `MyScheduleDayNavigatorCard`.
+  - ‹ › arrows. Caption "Today · Tap to pick a day"; title "EEEE, d MMM".
+  - Tapping opens the "Choose a day" sheet: graphical DatePicker, medium/large detents, closes as soon as a day is picked (`onDayPicked`), Done button.
+- [ ] Stats: "Bookings" count, "Total hrs", "Days booked this week" shown as N/7.
+- [ ] Multi-day pill (:1785) toggles between "Book more than one day" and "Booking N days". A "Clear" pill appears while multi-day is on.
+- [ ] Week strip: 48×64 tiles showing weekday and day number, an amber dot for leave and a glow dot for bookings. Selected days get a glow border.
+- [ ] Mixing weekend and weekday days is blocked by `weekendWeekdayMixRefusal`, which shows the alert "Choose days" (:1292).
+
+**Total hours card (`MyScheduleTodaysHoursCard`)**
+- [ ] Title "Total hours".
+- [ ] Subtitle "Standard hh:mm–hh:mm · X hrs" from `weekdayPaidHours`; "paid day unavailable" if that fails.
+- [ ] Big hours figure plus "incl. 6h OT × 1.5 = 9h" from `overtimeIncludedText`.
+- [ ] Timeline bar with ticks at 6:00, 9:00, 12:00, 15:00, 18:00.
+- [ ] Line "{min}-minute unpaid break (hh:mm–hh:mm)", shown when `unpaidBreakAppliesOnDay`.
+- [ ] Leave variant: amber "Annual Leave" pill and a brown gradient bar (full day or half).
+
+**Lists**
+- [ ] "Annual leave" section. Tapping a row posts `openHoliday`.
+- [ ] "Bookings" section (`MyScheduleBookingStripeRow`)
+  - Icon by location: office building.2.fill (plan), WFH house.fill (people), survey mappin.and.ellipse (trade), project hammer.fill, small work wrench.and.screwdriver.fill, custom mappin.
+  - Subtitle "HH:mm – HH:mm · paidHoursLabel"; chip "OT {multipliedHours.text}"; clash marker.
+  - "Edit" opens the edit sheet. The trash button deletes straight away with no confirmation, and appears only if `canDeleteBooking`.
+- [ ] Empty: "No bookings for this day."
+- [ ] Dashed "+ Add booking" button opens the "Book yourself in" picker.
+- [ ] "Project / small works" section: the user's own operative bookings.
+  - Edit sheet uses `allowsOtMultiplierOverride=true` and posts `bookingStoreDidChange`.
+- [ ] Footer: "Tap + Add booking to choose company locations, projects, or small works."
+- [ ] "Add this week to Calendar" (borderedProminent).
+  - With nothing to add, shows the alert "Calendar": "No bookings this week to add." (:2191).
+  - Otherwise opens `ScheduleCalendarDestinationPicker`.
+
+**Save flow (`runBookingFlow`)**
+1. Check `weekendWeekdayMixRefusal`.
+2. Duplicate check (`isSameBookingRequest`) adds the row "Already booked · this matches a booking you already have".
+3. Overlap check (`BookingClashWindow`, the day ±1) adds the row "Already booked · {labels}".
+4. Add leave rows, then run `leaveGate.run`.
+5. For a single day that already has bookings, show the confirmation dialog "Another booking this day" (:1604): "You already have:\n• …\n\nAdd: X?" with "Add booking" (:1271) and Cancel.
+6. Write `managerScheduleStore.saveBooking` (collection `managerSiteBookings`) once per day. Custom hours use `createOtMultiplierOverride`. Play one haptic via `Feedback.play(results:)`.
+
+- [ ] Slot buttons: Full / AM / PM as offered by `ManagerTimeSlot.offered` (from `slotOffered`), plus an amber "Custom…".
+
+#### Manager custom hours sheet (`MyScheduleView.swift`, ManagerCustomHoursSheet)
+Opened from / who sees it: "Custom…" in the manager view.
+
+- [ ] Form fields "Start (HH:mm)" and "End (HH:mm)".
+- [ ] Toggle "No break (on this booking)", shown only when the unpaid break applies (`unpaidBreakAppliesOnDay`).
+- [ ] `WeekendBookingNoteView`; `HoursBreakdownCardView` (`hoursBreakdown`); `BookingCreateOvertimeRateField` (`overtimeRateCreateControl`).
+- [ ] Footer: "Uses your organisation standard day (...) as the default. Touching times ... are allowed."
+- [ ] Error: "Enter valid times (HH:mm) with end after start."
+- [ ] Alert "Unpaid break" (:676) from `customHoursBreakWarning`, with "Go back" / "Save anyway".
+
+#### Book yourself in (`MyScheduleView.swift`, ManagerSelfBookingLocationPickerSheet + ManagerSelfBookingEntryView)
+Opened from / who sees it: "+ Add booking".
+
+**Picker**
+- [ ] Title "Book yourself in" plus the abbreviated date. Search placeholder "Search office, project, small works...". Close button.
+- [ ] "Company locations": Office / WFH / Site survey / custom ("Custom location"). Gated by `canBookOtherLocationsFor` and the per-location My schedule settings toggles.
+- [ ] "My projects and small works". Empty: "No projects or small works assigned to you."
+- [ ] "Jobs": "Projects" and "Small works" navigation rows, each with "N active".
+
+**Entry view**
+- [ ] Title plus "Standard day set: x–y"; timeline card.
+- [ ] Preset buttons FULL DAY / AM / PM.
+- [ ] Compact time DatePickers that round to the quarter hour. Changing a time switches the slot to custom.
+- [ ] "Overtime rate" field (custom hours only).
+- [ ] Error: "End time must be after start time."
+- [ ] "Save booking" button.
+- [ ] Legacy ManagerBookingSheet: "You're already booked here for this slot." with "Remove booking" / "Confirm booking".
+
+#### My Schedule: operative week (`MyScheduleView.swift`, OperativeScheduleContentView)
+Opened from / who sees it: operative mode. Read-only.
+
+- [ ] Week navigation ‹ › with "This week" or "Week", and the range "d MMM – d MMM".
+- [ ] Stats: Days booked / Bookings / Days on leave.
+- [ ] One block per day:
+  - `PPCalendarStub` with "EEEE, d MMM" and a "Today" tag.
+  - Leave row: "Annual Leave" or "Pending Annual Leave".
+  - Labels: "Annual Leave - Full Day", "AM (06:30–10:30)", "Pending Annual Leave - …".
+  - "No bookings" when empty.
+  - Hours card; captions "Your attendance" and "On-site bookings"; rows have no actions.
+- [ ] Bottom "Add this week to Calendar".
+
+#### Clash marker (`MyScheduleClashMarkerViews.swift`)
+Opened from / who sees it: booking rows in My Schedule. Data from `myScheduleClashMarkers`.
+
+- [ ] Triangle button: red while the clash is unapproved, system grey once approved.
+- [ ] Opens a medium-detent sheet with an icon tile, title and message.
+- [ ] Optional action button (`actionLabel`). Posts `mainMenuOpenSurface` (warnings) and `navigateToWarnings`.
+- [ ] "Close".
+
+#### Book labour flow (`BookLabourFlowView.swift`)
+Opened from / who sees it: Daily overview "Book labour", Warnings "Book labour for this day" / "Book the PM" (full screen, with `focusedUserIds`).
+- `displayUser == nil` shows a ProgressView.
+- `!canOpenJobScheduling` shows a ContentUnavailable lock with `JobSchedulingAccessCopy`.
+- `embedsNavigationStack` decides whether the flow has its own navigation stack.
+
+**Navigation**
+- [ ] Phases: pickPerson → pickDestination → pickOtherLocation / pickProject → pickSlotManager / pickSlotOperative → pickCustomManager / pickCustomOperative.
+- [ ] Toolbar: Close (first step) or Back. Title "Book labour", or "Custom hours" on the custom steps.
+- [ ] Alerts: "Could not book" (:326); "Unpaid break" with Go back / Save anyway.
+
+**Step 1: people**
+- [ ] Candidates are `unbookedLabourRowsOnDay` plus `leaveCoverRowsOnDay`, with focused users listed first.
+- [ ] While `viewerPending`: spinner, or wifi.slash when offline. Never show "Everyone is booked" or "no access" while loading (:466).
+- [ ] No scope (`warningScopeListsUnbookedLabour` false): "You can't see unbooked labour for the whole company" / "Unbooked labour is listed for people who can see every booking. Ask an admin to book this day." (:2901).
+- [ ] Empty: "Everyone is booked" / "No unbooked team members for this day."
+- [ ] Band stats: "N unbooked" (red) and "N half-day unbooked" (amber).
+- [ ] Header "Select a person" or "Select people", with "day · N unbooked".
+- [ ] Buttons "Select all" / "Clear" and "Multi-select" / "Multi-select on".
+- [ ] Person row:
+  - Optional tick; 38pt avatar, blue for operatives and purple for everyone else.
+  - Role chips: Operative/trade, or Manager/Admin/trade/User.
+  - Cover line "{leave} annual leave · book the {working} hh:mm–hh:mm".
+  - Chip "Half-day unbooked" (amber) or "Unbooked" (red); chevron.
+- [ ] Hint (:501): "Tap anywhere on a row..." or "Tick everyone to book, then Continue."
+- [ ] Multi-select bottom bar "Continue · N", with "N selected" or "No one selected", and `MultiPersonBookingBlocksView` (`multiPersonBookingBlocks`).
+  - If that check fails: "Couldn't check who is already booked — try again."
+
+**Step 2: destination**
+- [ ] Person summary card.
+- [ ] "Book to" card with three options:
+  - Other: blue ellipsis.circle. Disabled unless `canBookOtherLocationsFor` and at least one location is enabled.
+  - Projects: green folder.fill.
+  - Small works: amber hammer.fill.
+- [ ] Notes explaining why Other is off: "Enable at least one location under App & account → General → My schedule to use Other." (:855) or "Other is only available when every selected person can be booked to office / WFH locations."
+
+**Other locations**
+- [ ] "Select location" list. Icon colours: office blue, WFH green, survey rose, custom amber.
+- [ ] Empty: "No locations" / "Configure My schedule under General in app settings."
+
+**Project list**
+- [ ] Search "Search projects…" or "Search small works…"; label "Active projects · N".
+- [ ] Rows: jobNumber, site, town plus postcode. "No matches" when the search finds nothing.
+- [ ] Empty: "No live projects" / "Create or activate work to book here."
+- [ ] Error "No operative profile is linked to this user." (or "...one of the selected users.").
+
+**Slot steps**
+- [ ] Manager slot: location label, day, weekend note, "Select slot" card with Full / AM / PM (`slotOffered`) plus "Custom".
+- [ ] Operative slot:
+  - "Quick options" FULL DAY / AM / PM.
+  - "Custom hours" card with wheel pickers at 30-minute steps (`slotInterval`).
+  - Toggle "No break on this booking".
+  - Breakdown box: Existing booked / New booking / Total booked, `HoursBreakdownCardView`, and a shortfall line (`bookingShortfall` / `shortfallRow`).
+  - "Save booking" (gated by `customHoursBreakWarning`); "Advanced editor" goes to the custom step.
+
+**Save**
+1. Re-check multi-person blocks; failures read "Name: message".
+2. Clash rows: "Already booked · overlaps another booking that day", or one line per clash, with Replace offered from `bookingReplaceOffer` / `bookingReplaceCandidates`.
+3. Add leave rows; run `leaveGate.runChoices`.
+4. Operative path: `bookingStore.bookOperative`, or `addBookingReplacing` when replacing, then `notificationService.notifyBookedUsers`. Manager path: `managerScheduleStore.saveBooking` or `saveBookingReplacing`.
+5. Errors: "Not signed in." and "That booking already exists." (:2252).
+6. On success: dismiss and play one haptic.
+
+#### Schedule booking, project scheduling (`ScheduleOperativeView.swift`)
+Opened from / who sees it: project or small-works Scheduling, with `canOpenJobScheduling`. Takes optional `editingBooking` / `editingGroupId` and an `onBooked` callback.
+
+**Header**
+- [ ] Nav title "Schedule booking" with a custom "‹ Back" button.
+- [ ] `PPJobHeaderBlock`: job, site, "client · type", address.
+- [ ] Before the booking is ready: `PPStepTracker` with Dates / Hours / Operatives.
+- [ ] When ready: "Booking at a glance" (`bookingHoursCountText`, "N shifts"), with stats Days / People / "Paid hrs / day" (or "Mixed / custom").
+
+**Dates step**
+- [ ] Chip "N selected".
+- [ ] Month calendar starting Monday, with ‹ ›. Today is ringed, selected days are filled, and consecutive selected days are joined by a band.
+- [ ] Quick chips: "Today", "Next 3 working days", "Next 5 working days" (:1517).
+- [ ] Text listing the selected dates. "Done" collapses the step into a summary card with "Edit".
+- [ ] A message from `ScheduleDateSelectionPolicy.toggle` shows the alert "Date selection" (:244).
+
+**Hours step**
+- [ ] `PPSegmentedPills` AM / PM / Full day / Custom (`slotOffered`). Custom and the time tiles open the Hours sheet.
+- [ ] Weekend note; `PPDayTimelineBar`.
+- [ ] Confirmation line "X hours · Yh on site less Nm unpaid break · OT …", green or amber. If the selection is a weekend, show only the breakdown card.
+
+**Operatives step**
+- [ ] Multi-person blocks; "Add people" opens Select people.
+- [ ] Empty card: "Choose who is on this job. You can set hours per person after they're selected." plus "Select dates first." Tapping Add with no dates shows the alert "Select dates first" (:223).
+- [ ] Person row:
+  - Avatar, name, clash triangle.
+  - "role · hours" subtitle, one of: "Varies by day · tap to edit", "FULL DAY · x–y", "Standard · …", "s–e · no break · OT 1.5×".
+  - Dates, "Xh", and a ✕ remove button.
+- [ ] `ScheduleOperativeMainConflictBlock` under the list.
+- [ ] Note while the group prefill is still loading. Kept pending bookings are shown read-only ("A person who cannot be booked").
+- [ ] Red notice: "Acknowledge each clash above before you can confirm booking." (:1469).
+- [ ] Alert "Hours caused clashes", shown once per session (:229).
+
+**Bottom bar (`PPBottomActionBar`)**
+- [ ] Title "Confirm N shift(s)" with trailing "Xh".
+- [ ] Disabled titles: "Choose dates to confirm", "Add operatives to confirm", "Booking…", "Book Saturday and Sunday separately to confirm", "Couldn't check…", "Remove people already booked to confirm", "Acknowledge each clash to confirm".
+- [ ] Chips include an amber "missing" chip and "Some people have custom hours — tap a name above to review."
+
+**Save (`proceedWithBooking`, :1961)**
+- [ ] Editing a booking is a partial update of the same id (`updateBookingReportingProblem`).
+- [ ] Duplicates are skipped. Replacing uses `addBookingReplacing`; a batch uses `addBookingsReportingProblem` (collection `bookings`).
+- [ ] Notifications are sent from a detached Task.
+- [ ] Outcome (`ScheduleBookingSaveOutcome`):
+  - Confirmed: show `BookingConfirmationView` at a 0.35 detent, auto-close after 1.2 s, then dismiss.
+  - Any other outcome: show an alert, and close the screen if the outcome requires it.
+
+#### Clash rows and acknowledgement (`ScheduleOperativeConflictViews.swift`, `ScheduleOverlapWarningViews.swift`)
+Opened from / who sees it: inline in Schedule booking and Select people.
+
+- [ ] `ScheduleConflictRowView`.
+- [ ] Main block: header "Clashes need acknowledgement" (red) or "Booking days"; heading from `bookingConflictsHeading`; legend; rows.
+- [ ] `OperativeClashReviewPanel`: "Don't book" / "Confirm booking".
+
+#### Check these days (`BookingConflictRowsView.swift`)
+Opened from / who sees it: `BookingConflictGate` on any booking save that has clash or leave rows.
+
+- [ ] Nav title "Check these days" (:387); Cancel / Book. Book is enabled only once every row is resolved.
+- [ ] Row ids use the form `personKey|dayKey|kind`.
+- [ ] Legend: orange dot "Already booked", purple dot "Annual leave".
+- [ ] Row:
+  - Dot, "Name · EEE d MMM", detail.
+  - Suffix " · confirmed", " · day dropped", or `bookingReplaceChosenText`. A dropped row is struck through.
+  - Buttons: ✕ (drop the day), Replace capsule (`bookingReplaceLabel`, help text `bookingReplaceHelp`), ✓ (confirm).
+- [ ] Pending leave is shown at 0.8 opacity.
+- [ ] Offline, Replace is replaced by a wifi.slash label (`OfflinePolicy .replaceBooking`).
+
+#### Multi-person blocks (`MultiPersonBookingBlocksView.swift`)
+Opened from / who sees it: Book labour multi-select, Schedule booking, Select people.
+
+- [ ] Red box. Each entry shows "Name · days", a message, and a Remove button labelled with `multiPersonAlreadyBookedRemoveLabel`.
+
+#### Booking confirmation (`BookingConfirmationView.swift`)
+- [ ] Animated green check, "Booking Confirmed", "Operatives have been successfully booked.", Done. Closes itself after 1.2 s.
+
+#### Select people (`SelectOperativesView.swift`)
+Opened from / who sees it: Schedule booking, "Add people".
+
+- [ ] Title "Select people"; ‹ back; Save, enabled only when `canSave`.
+- [ ] Search "Search by name, email, or trade".
+- [ ] Segmented filter All / Available / On this job / Annual Leave; Trade picker defaulting to "All trades".
+- [ ] Multi-person blocks.
+- [ ] Loading: "Loading people…". Empty: "No matching people" / "Try a different filter or add staff in Manage Users."
+- [ ] Row:
+  - Radio, name, role capsule, clash triangle, email, trade.
+  - "Dropped from booking: …" when relevant.
+  - Expand chevron reveals the conflict rows.
+
+#### Quick add (`ScheduleQuickAddSheet.swift`)
+Opened from / who sees it: tapping a cell in the job schedule grid (`canOpenJobScheduling`).
+
+- [ ] Title "Quick Add" and the day line.
+- [ ] "SLOT" chips Full day / AM / PM / Custom, each showing its range, or "Set times" for Custom.
+- [ ] Custom: Start and End menus at 30-minute steps.
+- [ ] "HOURS BREAKDOWN": breakdown card plus Existing / New / Total and the shortfall.
+- [ ] "NOTES" field.
+- [ ] Clash rows shown inline. Save button shows "Saving…" while busy.
+- [ ] Errors:
+  - The `bookingConflictsHeading` text while rows are unresolved.
+  - "Working hours are not available."
+  - "Choose an end time after the start time."
+- [ ] If the only day is dropped, the add is cancelled.
+
+#### Schedule subcontractor (`ScheduleSubcontractorView.swift`)
+Opened from / who sees it: project Scheduling, with `canOpenJobScheduling`.
+
+**Choose a firm**
+- [ ] Title "Schedule subcontractor". Search "Search sub contractors..."; trade chips starting with "All trades".
+- [ ] Row: initials, name, type, chip "N op(s)", radio.
+- [ ] Empty: "No sub contractors available. Add one first." or "...match this search/filter."
+- [ ] Selecting a firm pre-selects today.
+
+**Who's attending**
+- [ ] Toggle "{name} (General)" with hint "Use if named operatives are not confirmed yet."
+- [ ] Contact checkboxes.
+
+**Dates**
+- [ ] Calendar plus quick chips.
+- [ ] "Selected dates" list: each day has segmented AM / PM / FULL DAY / Custom and a ✕.
+
+**Footer and save**
+- [ ] "Confirm booking". Disabled titles: "Choose a subcontractor to confirm" / "Choose dates to confirm".
+- [ ] Chips: "{name} · slot" and "N days".
+- [ ] Writes `SubcontractorBooking` to `subcontractorBookings` via `subcontractorStore.saveBooking`, with `bookedBy` "Project Planner".
+
+#### Subcontractor booking edit (`SubcontractorBookingEditSheet.swift`)
+Opened from / who sees it: Daily overview, project schedule.
+
+- [ ] Section "Operatives on site" with the text "Select who from X is booked. Leave none selected for firm-wide attendance." Checkmarks are purple.
+- [ ] Uses `OperativeCustomHoursSheet` with no overtime, no break and no breakdown; the timeline is solid blue.
+- [ ] Save: `subcontractorStore.saveBooking`.
+- [ ] Delete: allowed only when `bookingRemoveAction == "delete"`, and only online (never queued). Play `.actionRefused` if the booking is still there afterwards.
+
+#### Booking hours editor (`BookingHoursEditSheet.swift`, OperativeCustomHoursSheet)
+Opened from / who sees it: every Edit booking / Custom hours entry point, with `canWriteBooking(on:)`.
+
+**Header and glance**
+- [ ] Navy header: avatar, name, subtitle.
+- [ ] Glance block "This booking at a glance" (or "At a glance"): `bookingHoursCountText` ("per day" when several days), "Xh on site", tiles from `bookingHoursTiles`.
+
+**"The day" card**
+- [ ] Times, "· {bookingBreakText}", a timeline with Standard / OT labels, and a legend.
+- [ ] Slot chips via `.withSlotChoice`.
+- [ ] Start and End tiles open quarter-hour wheels, or inline START / FINISH wheels.
+- [ ] Banners that auto-hide after 2.8 s: "The start time cannot be later than the end time." / "The end time cannot be earlier than the start time."
+
+**Unpaid break card**
+- [ ] Toggle. Caption from `bookingBreakDeductionText`, or "Removed · full hours in total" when off.
+- [ ] Amber note when off: "Operative will be paid for the full elapsed hours. This time will be included within the weekly report and invoicing."
+
+**Overtime rate card**
+- [ ] Data from `overtimeRateControl` / `savedOtMultiplierOverride`.
+- [ ] Chips ×1 / Org / ×2 / ×3, with captions such as "Org · 6h"; "More rates".
+- [ ] Note: "Only prices this booking's overtime. Signed timesheets keep their figures."
+- [ ] "More rates" opens OvertimeRateSheet:
+  - Heading "OR A CUSTOM RATE FOR THIS BOOKING".
+  - "From Org settings · follows any future change".
+  - "Use ×N · X hours".
+  - "Signed timesheets keep their figures. Only this booking is re-priced."
+  - Validation from `overtimeMultiplierValidationError` (1–3 in 0.25 steps).
+
+**Other lines**
+- [ ] PAYE note: "This user is PAYE and is not paid hourly."
+- [ ] "Revised amount (this booking)", using `revisedPayrollLineTimesError`.
+- [ ] Error label: "Choose an end time after the start time."
+
+**Save and delete**
+- [ ] Save button text from `saveHoursLabel` ("Save · X hours").
+- [ ] Toolbar: Cancel, plus a trash button (or Save when there is no delete).
+- [ ] Delete confirmation (:1009): "Delete this booking?" with "Delete booking" / "Keep booking", and the message "This removes it from the schedule, daily overview, warnings, weekly report, timesheets, and My Schedule."
+
+**Unpaid break warning (UnpaidBreakWarningSheet, :2125)**
+- [ ] Eyebrow "HEADS UP"; title "This booking runs through lunch".
+- [ ] Option "Keep the break": "N mins deducted, as set", Xh.
+- [ ] Option "Pay the full day": "Turns off the unpaid break for this booking".
+- [ ] Link "Go back and change the hours".
+
+**Create-time field**
+- [ ] `BookingCreateOvertimeRateField`: a Picker "Overtime rate" (`overtimeMultiplierCreateFields`).
+
+#### Job schedule grid cells (`ProjectSchedulingV2Support.swift`)
+Opened from / who sees it: the project Scheduling grid.
+
+- [ ] `SchedulingV2BookingCell`: 46pt, corner radius 10. Kind from `scheduleCellKind`, hours from `scheduleCellHours`.
+  - Empty: dashed outline.
+  - Standard: blue, "Xh STD".
+  - Overtime: stripes, "OT".
+  - Split and half day variants.
+  - Annual leave: "AL", "AL AM", or "AL?" for pending leave (paler).
+- [ ] A 10pt leave band across the top of the cell; today has a border.
+- [ ] Day label from `scheduleDayCell` (hoursText, countText, caption).
+- [ ] Colours: standard #3B6BBF, OT #1E3A7A, AL #9A5B27, half day #5B82C7.
+- [ ] Legend: Standard / Std + OT / OT only / Ann. leave / Half day / "AL? = leave requested".
+
+#### Calendar export (`ScheduleCalendarExport.swift`)
+Opened from / who sees it: My Schedule "Add this week to Calendar".
+
+- [ ] Picker titled "Add this week" with Apple Calendar / Google Calendar / Outlook (each with a subtitle), and Cancel.
+- [ ] Apple: EventKit save, with `Feedback.saved(Bool)`.
+- [ ] Google: `com.google.calendar://`, or the calendar.google.com render URL.
+- [ ] Outlook: `ms-outlook://events/new`, or the Outlook web compose URL.
+- [ ] Google and Outlook get one weekly event "Project Planner — dates".
+- [ ] Event titles: "{place} – {scheduleLabel}".
+- [ ] Messages:
+  - "Added N event(s) to Apple Calendar."
+  - "Could not add events..."
+  - The access-denied text.
+  - "Added N event(s) and opened X."
+  - "Opened X with this week's bookings. Save the event to add it."
+  - "Could not open X. Install the app, or add the account in iOS Settings > Calendar."
+
+#### Date picker auto-close (`DatePickerAutoClose.swift`)
+- [ ] `closesCalendarOnDayPick` / `onDayPicked(date){...}`: a graphical picker closes when the day changes (not when only the month changes). Used by My Schedule, Weekly report and Historic overview.
+
+#### Warnings (`WarningsDetailView.swift` + `WarningsRevampViews.swift`)
+Opened from / who sees it: the Home Warnings tile and the Weekly report sheet. Staff lists need `userStore.canViewStaffWarnings()`. The gear button needs `hasAdminAccess` and opens `OrganisationWarningsSettingsView` full screen. Book-labour buttons need `canOpenJobScheduling`.
+
+**Nav bar**
+- [ ] Custom navy bar: Done; "Warnings" with the organisation name; refresh button (spinner while refreshing); gear.
+
+**Banners**
+- [ ] Incomplete data (wifi.exclamationmark).
+- [ ] Lookahead fallback.
+- [ ] Offline "Last updated".
+- [ ] Saved / weak-signal / updating notes.
+
+**States**
+- [ ] Phases: loading / incomplete / ready / saved.
+- [ ] Loading: "Loading warnings…" or "Scanning for warnings…" plus the inputs message. Data scan waits for every input (`WarningInputsReadiness`, :1418).
+- [ ] Empty: "No active warnings" plus the severity explanation, and the approved clashes section.
+
+**Hero and filters**
+- [ ] `WarningsHeroCard`:
+  - "Active issues", the count, "need attention".
+  - High / medium / low counts.
+  - Caption: "High: operative booking clashes, unbooked labour, and bookings during annual leave (approve clashes for the weekly report) · Medium: manager/admin overlaps and {leaveCoverWarningTitle lowercased} · Low: materials and qualifications".
+- [ ] `WarningsFilterChipsRow`: chips "{name} · N" for all / clashes / unbooked / annualLeave / materials / qualifications. The selected chip is brand-filled; others are card-coloured with a hairline border.
+- [ ] Sort Oldest / Newest, saved per user (`WarningsSortPreference`, `sortWarningsByDate`).
+- [ ] `WarningPriorityBadge`: triangle plus label on a white 0.18 capsule.
+
+**Clash card (`BookingClashWarningCard.swift`)**
+- [ ] Header gradient by severity: high red, medium orange, low slate.
+- [ ] Lede: "{Name} is booked in {N} places on {EEE d MMM}." followed by "Approve if it's intentional and it'll be noted on the weekly report."
+- [ ] Person row; summary "Xh overlap · hh:mm–hh:mm · up to N at once"; mini strip with the overlap hatched.
+- [ ] Booking rows: house or building icon, code, title, "time · sub · Xm clashing".
+- [ ] Trash on a row, shown only when `clashEntryRemovable` (`canDeleteBooking`, :1236).
+  - Deletes with `bookingStore.deleteBooking` or `managerScheduleStore.deleteBooking`.
+  - Then dismisses the warning locally and posts `warningsNeedsHomeRefresh`. No rescan while the sheet is open.
+  - Haptic: `.allWarningsClear` if the list is now empty, otherwise `.bookingDeleted` (:1291).
+- [ ] "Show full timeline" / "Hide full timeline".
+- [ ] Green "Approve for weekly report" (`.onlineOnly`, :1302).
+  - Offline: show `onlineOnlyMessage`.
+  - Not staff: "Only admins and managers can approve clashes." plus `.actionRefused`.
+  - Success: `warningResolved` haptic.
+- [ ] Footer: "Open daily overview" | "Dismiss".
+
+**Unbooked labour card (:720)**
+- [ ] One card per day; red high header.
+- [ ] Text "N person is/people are not booked on **DATE**."
+- [ ] Person rows: initials avatar (colour hashed from the name), name, red hours badge.
+- [ ] Blue "Book labour for this day" button (calendar.badge.plus). Opens Book labour full screen with `personKeys` as the focused users.
+- [ ] Footer "Open daily overview" | "Dismiss". Dismiss clears every unbooked warning for that day (:1220).
+
+**Annual leave card (:861)**
+- [ ] Header uses the alert gradient for `leave_clash` / high severity, otherwise the trade gradient.
+- [ ] Message, then "Not booked: ranges (X hours)". Hours text: Swift-only (`WarningsDetailView` `formatMissingHours`, `%.1f`, so 7.25 shows "7.2"); goes to Part C P24.
+- [ ] Blue "Book the {workingLabel|PM}", shown only when it isn't a clash.
+- [ ] Footer "Open daily overview" | "Annual leave" | "Dismiss".
+  - "Annual leave" dismisses the screen, then posts `openHoliday` 0.35 s later with `showRequests` = not the viewer. It also sets `AnnualLeaveDeepLinkContext.pendingPersonUserId` (:979).
+
+**Materials card (:1006)**
+- [ ] Low header; message; "job · site".
+- [ ] "Managers should confirm material lists with site teams."; Dismiss.
+
+**Qualification card (:1053)**
+- [ ] Low header; message.
+- [ ] "Open operative": opens `EditUserView` as a sheet, only if `WarningOperativeAccess.destination` allows it.
+- [ ] "Dismiss" only when `canDismiss`. Calls `firebaseBackend.dismissExpiredQualification`, then `Feedback.saved`, then a today-only refresh.
+
+**Legacy card**
+- [ ] Low header, message, Dismiss.
+
+**Dismiss sheet (WarningDismissConfirmationSheet)**
+- [ ] Title "Dismiss this warning?"
+- [ ] Text "Are you sure … will not reappear again." and "All admins will get a notification with who dismissed it..."
+- [ ] Buttons "Dismiss permanently" / "Keep warning".
+- [ ] `notifyWarningRemoved` is sent only once at least one dismissal write has been accepted (`WarningDismissNoticeGate`, :1191).
+- [ ] Haptic: `warningResolved(remaining)`, or `.actionRefused`.
+
+**"Approved clashes" section (:1350, staff only)**
+- [ ] Caption "Noted on the weekly report. Un-approve to list a clash as a warning again."
+- [ ] Row: person name, "title · medium date".
+- [ ] Bordered "Un-approve" button: spinner while working; disabled offline.
+  - Errors: "Could not un-approve this clash. Check your connection, or ask an admin." / "Only admins and managers can un-approve clashes."
+- [ ] Offline label: wifi.slash with `onlineOnlyMessage`.
+
+#### Weekly report launch (`WeeklyReportLaunch.swift`)
+Opened from / who sees it: Home quick action. Gated by `userStore.canOpenWeeklyReport()`: not operative mode and `user.canOpenWeeklyReport` (admins and super admins only; `CanonicalBusinessEngine.canOpenWeeklyReport`, RULEBOOK §7/§11).
+
+- [ ] A settling phase shows a spinner, "Opening weekly report…", and Close (in the body and the toolbar).
+- [ ] While settling it calls `setWeeklyReportVisible(true)`, cancels the in-flight warnings refresh, and runs `prepareForHeavySheet`.
+- [ ] It re-checks the gate before showing the report; if the check fails, it dismisses.
+
+#### Weekly report (`WeeklyReportView.swift`)
+Opened from / who sees it: the launch shell (admins only).
+
+**Header**
+- [ ] Navy bar: "✕ Close" capsule on the left; "Weekly Report" in the centre.
+- [ ] Brand header:
+  - Bar-chart icon; "PROJECT" (white) and " PLANNER" (cyan); organisation name.
+  - Organisation logo (56×44), or the text "WEEKLY / REPORT".
+  - Orange and cyan rule.
+  - Pill "d → d" (calendar.badge.clock).
+- [ ] If full history is needed, loads it on appear (`noteScheduleNeedsFullHistory`).
+
+**Range selection**
+- [ ] "QUICK SELECT" card with radio rows: This Week, Last Week, Current invoicing period, Custom range.
+  - Weeks run Monday to Sunday in the organisation's zone.
+  - Choosing Custom reveals Start and End rows. Each expands an inline graphical picker (End limited to ≥ start) that closes on pick. Only one picker is open at a time. Changing Start pushes End forward if needed.
+- [ ] "INVOICING PERIOD" card:
+  - Schedule rows (date-ranges mode) or "Schedule" plus the recurring summary.
+  - Green "CURRENT INVOICING PERIOD" button with the label and "Tap to use this range · configured in Settings → Invoicing."
+- [ ] "PAYRUN" card: a row titled `payrunSnapshotText("PAYRUN_SNAPSHOT_LABEL")` with subtitle "Where everyone's timesheet, overtime, expenses and price work stand". Pushes `PayrunSnapshotView`.
+
+**Generate**
+- [ ] Centred explanation note (:185).
+- [ ] Range capsule; "Generate Report" button (plan gradient), which shows "Generating Report…" with a spinner while busy; caption "Generates Excel (.xlsx) and PDF files ready to share."
+- [ ] Message text under the button. A "Retry" button appears when the pay check failed; it reloads pay profiles and the catalogue pay overlay.
+- [ ] Generate pipeline (:882). Each step stops with a message on failure:
+  1. Scan this period's warnings privately (`WarningsDataCompleteness.blockingReason`).
+  2. Load pay history (`PayInputsLoad.blockMessage`).
+  3. Load the logo and former people.
+  4. Load timesheets (`WeeklyReportTimesheetFeed`; stops on `calculationFailedMessage`).
+  5. Check pay (`reportPayGate`).
+  6. Build the files (`WeeklyReportExportBuilder.makeExports`). On error: "Failed to generate report: …".
+
+**File sections, in order**
+1. Warnings Summary, with columns Status / Priority / Type / Date / Description / Detail / For. Open rows use `weeklyReportWarningOpen`; empty: "No warnings in period".
+2. Project Breakdown, with per-project "Project Total" rows (bold) and "All Project Work Total".
+3. Sub Contractors.
+4. Annual Leave (`weeklyReportLeaveRows`).
+5. Manager / Admin Additional Schedule.
+6. PAYE overtime (`weeklyReportPayeOvertime`).
+7. Price Work.
+8. Expenses.
+9. Pay Summary, with columns from `weeklyReportPayColumns` and rows from `weeklyReportPayRows`.
+
+**Success sheet**
+- [ ] Medium/large detents. Check icon, "Report Generated Successfully", "Your weekly report is ready to share."
+- [ ] Two panels: Excel (.xlsx, green) and PDF (.pdf, blue). Each has a "Share" ShareLink, or "File not ready" if the file is missing.
+- [ ] `warningsCard` ("Warnings in Period": All Clear / High-Medium-Low chips / "View All Warnings") is defined at :433 but not rendered in the current scroll layout. Not needed for parity.
+
+#### Deadlines (`DLScreens.swift`, `DLComponents.swift`, `DLModels.swift`)
+Opened from / who sees it: project or small work → Deadlines (`ProjectDeadlinesView.swift:73`).
+- `canManage` is the job's manage rights AND `OfflinePolicy.isEnabled(.saveDeadlines)`, so add and edit are off offline.
+- People without manage rights only see deadlines assigned to them (`restrictToAssigneeUserId`).
+- Data is stored in `settings/deadlines_{projects|smallWorks}_{ID}` plus `deadlineAssignments`, with a live listener while open. Errors show the alert "Deadlines" / OK.
+- Only the main labels were checked; layout details were not read line by line.
+
+**Main screen**
+- [ ] Nav bar "Deadlines" with subtitle "name · ref". Buttons: list/timeline toggle; "+" when `canManage`.
+- [ ] Tabs (`DEADLINE_TABS`, with counts from `deadlineTabCounts`): All / Overdue / This week / Behind pace / Completed.
+- [ ] Search "Search deadlines, floors, trades"; filter button showing the active count (opens `DLFilterSheet`); grouping button (Date / Floor-area / Trade / Responsible).
+- [ ] Sort options: Due date / Critical first / Least progress first / Trade / Responsible.
+- [ ] Cards (`DLDeadlineCard`): due line from `deadlineDayText`, critical flag with a reason, "Update" pill when `canManage`. Tapping a card opens the detail sheet.
+- [ ] Empty titles:
+  - All: "No deadlines yet". Message for managers: "Add the key dates for this {project/small work} — first fix, sign-offs, handovers — and they will show here in order of urgency." For others: "Deadlines assigned to you on this … will show here." Managers also get "Add a deadline".
+  - Overdue: "Nothing overdue".
+  - Behind pace: "Everything on pace".
+  - This week: "Nothing due this week".
+  - Completed: "Nothing completed yet".
+  - Other tabs' message: "Nothing matches this filter right now. Switch back to All to see the full programme."
+- [ ] Filtered to nothing: "No deadlines match these filters" / "Change or clear the filters to see more." / "Clear filters".
+- [ ] Timeline mode: "Six week view", "Today" line; empty "Nothing to plot". Note: "Bars run start to due. The pale end of a bar is work still outstanding; the teal line is today."
+
+**Detail sheet**
+- [ ] Actions: Edit deadline / Reschedule / Mark complete.
+- [ ] "PROGRESS" picker with "Save progress" and "{status}: {pace} by today."
+- [ ] Fields: Location, Trade, Responsible, Reminder, each with a "Not set" / "Unassigned" / "None" fallback.
+- [ ] Attached file and site audit; Knock-on effects; Scope.
+- [ ] History, with the note: "Every date change is recorded with who moved it and why. This is the record you will want if the programme is ever disputed."
+
+**Reschedule sheet**
+- [ ] CURRENTLY → MOVING TO.
+- [ ] "Reason — required": Materials / Preceding trade / Access / Weather / Labour / Client change / Design change / Inspection / Other.
+- [ ] Note field: "Add a note (required)" when the reason is Other, else "Add detail (optional)".
+- [ ] Disabled titles: "Pick a different date to continue" / "Choose a reason to continue". Enabled: "Confirm new date".
+- [ ] Knock-on list "N deadline(s)…" with "· title — currently due …" and "They are not moved automatically. Review them after saving."
+
+**Edit / New screen**
+- [ ] Title "New deadline" or "Edit deadline"; button "Add deadline" or "Save changes". Disabled: "Give the deadline a title to continue".
+- [ ] "What is due": title placeholder "e.g. 3rd Floor WC 1st Fix"; "Scope detail (optional)".
+- [ ] "Where": floor chips Ground Floor / Roof / Risers / External / Basement / Multiple floors, or Custom "Type floor or area (comma for several)".
+- [ ] "When":
+  - Toggle "Has a start date" ("Needed for pace tracking and the timeline"), with "Starts".
+  - People: "Select all live users" / "Clear live"; "Booked or tasked on this job"; "Add extra people" with search "Search everyone else"; Trade.
+  - Empty: "No people available to assign yet."
+- [ ] "Attach": File; Site audit ("None — tap to attach one").
+- [ ] "Priority and reminders": toggle "On the critical path" ("Slipping this pushes the whole programme"); "Remind me".
+
+**Attach site audit**
+- [ ] "Attach site audit" ("One per deadline").
+- [ ] Rows: "author · N items · date".
+- [ ] Empty: "No site audits yet" / "Create a site audit on this job first, then attach it here."
+- [ ] Buttons: "Remove site audit" / "Use this site audit" / "Done".
+
+#### Shared booking components (`PPBookingComponents.swift`)
+These are the building blocks every screen above uses.
+
+- [ ] `PPBookingColor`:
+  - standard = brand; overtime = trade.top; overtimeDeep = trade.bottom; leave = #9A5B27.
+  - halfDayLight = brand at 0.35 opacity.
+  - selected = #0E1A2E light / #3A5FA8 dark.
+  - field = `PPColor.well`; headerTint = glow; cardBorder = separator at 0.5.
+  - primaryGradient = plan family gradient.
+- [ ] `PPChipTone` ink / background:
+  - blue: brand / brand 0.12.
+  - amber: #8A5300 / #FFC56B ink on trade.top 0.18.
+  - green: #0A7A5E / #5FD8B4 ink on sites.top 0.16.
+  - red: danger / danger 0.12.
+  - neutral: secondary / well.
+  - onNavy: white / onNavyFill.
+- [ ] `PPDiagonalStripes` / `PPOvertimeFill`: the overtime stripe pattern.
+- [ ] Other components: `PPDayTimelineBar`, `PPTimelineAxis`, `PPTimelineLegend`, `PPTimeTileLabel`, `PPChipRow`, `PPSegmentedPills`, `PPJobHeaderBlock`, `PPStepTracker`, `PPGlanceHeadline`, `PPStatRow`, `PPSheetSectionTitle`, `PPOnNavyEyebrow`, `PPInitialsAvatar`, `PPBookingActionCardLabel`.
+- [ ] `PPBottomActionBar`:
+  - Shows `disabledTitle` when disabled, and a spinner when `isBusy`.
+  - Headline font with a monospaced-digit trailing value.
+  - Minimum height 52; horizontal padding 18, vertical 12.
+  - Sits on `.regularMaterial` with screen-gutter side padding, 10 pt top and 8 pt bottom.
+  - Chip row above the button.
+
+## D3. Works lists, job detail, tasks, clients, subcontractors, compliance
+
+All files are in `/Users/farnienel/Developer/project-planner-ios/Project Planner/Views/`. Line numbers are given only where they were checked.
+
+---
+
+#### Shared tokens (`ProjectSmallWorksRevampTokens.swift`)
+Not a screen. Every Works screen uses these.
+- [ ] `ProjectWorksRevampColors`, light / dark:
+
+  | Token | Light | Dark |
+  |---|---|---|
+  | canvas | #F7F8FA | #12141A |
+  | surface | white | #1C1F28 |
+  | ink | #0B1020 | #F3F5F8 |
+  | muted | #6B7280 | #9EA7B5 |
+  | border | #EEF0F3 | #2E3240 |
+  | searchBorder | #E5E7EB | #383D4C |
+  | blue | #185FA5 | #61A7E8 |
+  | blueLight | #378ADD | #7AB8F0 |
+  | activeGreen | #0F6E56 | #4AD3A7 |
+  | upcomingAmber | #854F0B | #F4C460 |
+  | blueFill | #185FA5 | #2968B0 |
+
+  Single values:
+
+  | Token | Value |
+  |---|---|
+  | jobTypePill | bg #EEEDFE, ink #3C3489 |
+  | requiredPill | fg #A32D2D, bg #FCEBEB |
+  | placeholderInk | #C5C9D2 |
+  | pinRose | bg #FBEAF0, fg #993556 |
+  | endDate | bg #FAECE7, fg #993C1D |
+  | leavePurple | #7C3AED |
+  | clashOrange | #D97706 |
+
+  Also: greenTint, amberTint, grayTint, wellFill, disabledFill.
+- [ ] `WorksListStatusCounts.from(...)`: when the rulebook gives no "all" count, use the list length. Also `tab(for:)`, `jobs`, `matches`.
+- [ ] `WorksListProgress.fraction` / `percentDisplay`: progress comes from the timeline (start to end against today), not from tasks.
+- [ ] `WorksListSearchRow`: corner radius 12, 0.5 searchBorder stroke.
+- [ ] `WorksRevampFilterChip`:
+  - Text is subheadline semibold, padding 15 horizontal / 9 vertical.
+  - Selected: accent fill, white text.
+  - Not selected: surface fill with a searchBorder stroke.
+- [ ] Also defined here: `WorksListStatsRow`, `PlannerUIInitials` (initials helper), and the `appChromeCardContainer` modifier.
+
+---
+
+#### Projects list (`ProjectsView.swift`)
+Opened from: tab 1 (NavigationStack). Everyone with access to works sees it. Which jobs are listed comes from §21:
+- `CanonicalBusinessEngine.worksListMembership`, `visibleJobs`, `worksTabCounts`, `worksInTab`, `worksTab`, `jobWorkStatus`.
+- Cached by `WorksListScreenCache`.
+
+Operatives also get the jobs whose deadlines are assigned to them, via `loadDeadlineAssignedProjectIds`.
+
+- [ ] **Toolbar**
+  - Leading: chevron.left in a 36pt on-navy circle. It posts `goBackToPreviousTab`.
+  - Trailing: "+" only if `userStore.canManageWorkCatalogue(.projects)`. It opens the CreateProjectView sheet.
+- [ ] **Navy header**
+  - `PPNavyPageTitle` with the `WorksDashboardListStyle.projects` title and subtitle.
+  - `WorksDashboardStatsRow`: the stat tiles can be tapped and set the status filter.
+  - `WorksDashboardSearchRow` plus a filter Menu: "My · n", "All · n", "Active · n", "Upcoming · n", "Completed · n".
+- [ ] **Chip row**
+  - The My chip, shown when `hasMyWorksList`; label from `myWorksTabLabel(kind)`. When the My list is showing, a 36pt circular gear button opens MyWorksPickerSheet.
+  - Then All / Active / Upcoming / Completed.
+- [ ] **Default tab**
+  - Active.
+  - The My list is the default when `defaultWorksListTab` / `myListIsDefault` says so.
+  - Re-selecting the tab clears navigation and resets to Active (or My).
+- [ ] **Search**: case-insensitive on jobNumber, siteName, siteAddress and client name.
+- [ ] **States**, checked in this order:
+  1. `WorksProfileLoadingState` when `displayJobAccessViewer` is nil.
+  2. Operative still waiting for assignments: "Finding jobs assigned to you...".
+  3. My list loading: "Loading your list…".
+  4. My list empty: star icon tile, `myWorksEmptyTitle`, and a `myWorksEmptyActionLabel` button that opens the picker.
+  5. Search with no match: "No projects match your search."
+  6. Empty view:
+     - "No projects in this filter" with a "Show all projects" button.
+     - "Jobs couldn't be matched to you".
+     - "Couldn't load projects" (wifi.exclamationmark) with a Retry button.
+     - "No projects found" with `emptyCreatePrompt`, or "Nothing here right now."
+  7. Blocking "Loading projects..." spinner. It gives up after 8 s and shows the content or empty state (lines 296-306).
+- [ ] Pull-to-refresh calls `projectStore.loadData()`.
+- [ ] A save note under the chips: `myWorks.saveError` in red, otherwise the `pendingSyncMessage` text.
+- [ ] **Cards**
+  - `WorksDashboardCard`, vertical spacing 13.
+  - `showsClientAndManager` is false for operatives.
+  - Tapping pushes ProjectDetailView through a UUID navigation token.
+- [ ] Deep link: `WorkCatalogueDeepLink.take` opens a job's detail.
+- [ ] **`ProjectDetailRowView`** (also used inside ClientDetails)
+  - Operatives get a compact card.
+  - The full card has:
+    - jobNumber, 16pt medium.
+    - Job-type pill, 9pt (jobTypePill colours).
+    - Status pill: a dot, or a checkmark when completed. Tints: green Active, amber Upcoming, gray Completed.
+    - Rows for client, address and manager.
+    - Date range formatted "d MMM yyyy – d MMM yyyy".
+    - 5pt progress bar with a gradient fill; gray when completed.
+- [ ] `AddProjectView` is a legacy Form and is not used on the main path.
+
+#### Small works list (`SmallWorksView.swift`)
+Same as Projects, with these differences:
+- [ ] Tab 2. Title "Small works"; accent `WorksDashboardListStyle.smallWorks`.
+- [ ] Empty icon is hammer.fill (trade family). The reset button reads "Show all small works".
+- [ ] Pushes `Project` with `NavigationLink(value:)`, not a UUID token.
+- [ ] No 8 s loader cap.
+- [ ] Deep link uses `WorkCatalogueDeepLink.peek` then `take`, and checks again whenever the projects count changes.
+- [ ] Has an EditProjectView sheet that is never used; do not port it.
+
+#### Profile loading gate (`WorksProfileLoadingState.swift`)
+- [ ] Spinner with "Loading your profile...". Calls `userStore.loadCurrentUser` again once.
+- [ ] After 10 s it shows the load error, or "Your profile hasn't loaded yet, so your jobs can't be listed.", plus a "Try again" button.
+
+#### My works picker (`MyWorksPickerSheet.swift`)
+Opened from the gear or the empty-list button on Projects or Small works. Shown only when `hasMyWorksList`. Saves to `organizations/{orgId}/worksListPicks/{uid}`.
+- [ ] Title `myWorksTabLabel(kind)`. Uses a List.
+- [ ] Intro text: "Tick the {noun} you want on your list. Your list is the same on the web and on iPhone."
+- [ ] A "Loading your list…" row until the server answers.
+- [ ] Prefill note when the server can't be reached: "Couldn't reach the server. Your list starts from the jobs you manage; saving replaces a list saved on another device."
+- [ ] Errors in red.
+- [ ] Chips All / Active / Upcoming / Completed with counts. Counts come from `worksTabCounts`; the rows come from a `worksInTab` snapshot taken when the sheet opens.
+- [ ] **Rows** (from `myWorksPickerRows`)
+  - checkmark.circle.fill or circle, in the accent colour.
+  - siteName in semibold (jobNumber if there is no name), with jobNumber as a caption below.
+  - Tapping calls `myWorksPicksAfterToggle`.
+- [ ] Empty: "No {noun} found."
+- [ ] `.searchable` with the prompt "Search {noun}…".
+- [ ] Cancel is always enabled.
+- [ ] Save:
+  - Disabled until the list is ready.
+  - Writes the whole list and closes the sheet straight away.
+  - Haptic for saved / pendingSync / refused.
+- [ ] Toggles made before the server answers are applied again on top of the answer (`MyWorksPickerGate.ids`).
+
+---
+
+#### Project / Small work detail root (`ProjectDetailView.swift`)
+Opened from: a Projects or Small works card, ClientDetails, or a deep link. The tiles are gated per user (lines 593-613).
+- [ ] Title "Project" or "Small work". Swipe-back stays enabled.
+- [ ] Toolbar:
+  - Back chevron dismisses.
+  - Ellipsis opens the EditProjectView sheet, only if `userStore.canEditJob(project)`.
+- [ ] **Navy hero**
+  - Eyebrow: client. Title: jobNumber. Subtitle: siteName.
+  - Status pill with a dot.
+  - Job-type pill, except on small works.
+  - On-navy progress bar.
+  - Three stats:
+    - "% Complete".
+    - "Day left" / "Days left". Shows "—" with the label Completed, Inactive or Ended when there is no count.
+    - Open tasks.
+- [ ] "Manage" header, then `PPQuickActionGrid` of `PPManageTileLabel` tiles, each with an optional badge.
+- [ ] **Tiles in operative mode**: Tasks; Materials (if `canViewMaterials`); H&S; Deadlines; Site Audit (if `canViewSiteAudit`).
+- [ ] **Tiles for everyone else**:
+  - Scheduling, if `canOpenJobScheduling`.
+  - View, if `canManageWorkCatalogue`.
+  - My Tasks, Materials, H&S, Deadlines, Site Audit.
+  - Variations, if `WorkAccess.canAccessVariations`.
+  - Active users, for admin / superadmin or a manager assigned to the job.
+- [ ] **Tile icons**:
+
+  | Tile | Icon |
+  |---|---|
+  | Scheduling | calendar |
+  | View | eye |
+  | Tasks | checklist |
+  | Materials | shippingbox |
+  | H&S | cross.case.fill |
+  | Deadlines | calendar.badge.clock |
+  | Site Audit | clipboard.fill |
+  | Variations | plus.rectangle.on.folder |
+  | Active users | person.3.fill |
+
+- [ ] **Badges**, all from `CanonicalBusinessEngine.jobTileBadges` (lines 499-520):
+  - Scheduling: tentative bookings count, in the danger colour.
+  - Tasks: open tasks.
+  - Variations: `countOpenVariations`, only when above 0.
+  - Active users: count.
+- [ ] **Where each tile goes**:
+
+  | Tile | Destination |
+  |---|---|
+  | View | ProjectVisibilitySettingsView |
+  | Site Audit | SiteAuditProjectHubView |
+  | Variations | VariationsListView |
+  | Materials | MaterialsView |
+  | H&S | ProjectHealthSafetyView |
+  | Deadlines | ProjectDeadlinesView |
+  | Active users | ProjectActiveOperativesView |
+  | Scheduling | Scheduling page, or the lock view below |
+  | Tasks | Tasks page |
+
+  The Scheduling lock view is a ContentUnavailableView: "You can't open scheduling" / "Scheduling is for admins and managers. Your own bookings are on My Schedule."
+- [ ] **"Details" grouped card**
+  - Client.
+  - Manager: every assigned manager, joined.
+  - Timeline: "dd MMM yy – dd MMM yy".
+  - Description, or "No description added" in grey.
+  - Location row in the brand colour with a chevron; pushes the Location page.
+- [ ] Deep-link focus (lines 862-883): a day key opens that week in Scheduling. Section healthSafety / variations / materials opens that tile.
+
+#### Scheduling page (`ProjectDetailView.swift`)
+Gate: `canOpenJobScheduling`. Writes are gated by `ScheduleGridTapGate.canWriteBooking`.
+- [ ] **Navy header**
+  - "CLIENT · TOWN POSTCODE" in uppercase.
+  - Category pill: "SMALL WORKS" or the job type.
+  - jobNumber in largeTitle, rounded, bold; siteName below.
+- [ ] **Week picker card**
+  - Prev / next buttons, 36pt circles.
+  - "Week of" over "d MMM yyyy", in the organisation time zone.
+  - White fill at 0.07 opacity, radius 18.
+- [ ] **Stat row**: "Operatives & managers" and "Subcontractors", each counting unique people this week.
+- [ ] **Two action cards**
+  - "Book people": subtitle "Operatives & managers", person.2.fill. Opens the ScheduleOperativeView sheet.
+  - "Book a sub": building.2.fill. Opens the ScheduleSubcontractorView sheet.
+  - Both show at 0.4 opacity and are disabled unless the gate returns `.openScheduler`.
+- [ ] **Week grid card** (`ppBookingCard`, padding 12)
+  - Header of 7 columns, Mon–Sun: day name, day number, headcount capsule. Today is in the selected colour; weekends are dimmed.
+  - "OPERATIVES & MANAGERS" label with "n people".
+  - "Loading people…" while the roster loads.
+  - Empty: dashed row "No operatives or managers booked this week".
+  - **Person row**:
+    - 26pt initials circle in the role colour.
+    - Name.
+    - Role badge, or an orange "unresolved" chip (`unresolvedBookingPersonChip`).
+    - Seven `SchedulingV2BookingCell`s, each with kind, leave band and dayLabel, from `scheduleDayCell` / `jobScheduleLeaveMarks`.
+  - Subcontractor section only when somebody is booked (`ScheduleWeekGrid.showsSubcontractorSection`, `subcontractorScheduleCell`).
+  - `SchedulingV2Legend` at the bottom.
+- [ ] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`).
+- [ ] **Cell tap** (lines 1654-1705)
+  - More than one booking on the day opens a chooser sheet:
+    - Detents medium and large. Title: name plus the full date.
+    - Each row shows a label and a place: "Labour · job", "Manager schedule · job" or "Sub contractor · job".
+    - Footer: "Pick the booking to open."
+  - A labour booking opens `OperativeCustomHoursSheet`:
+    - Title "Edit booking"; subtitle "EEE d MMM · job".
+    - Inline time wheels, overtime override options, and `.withSlotChoice` (Full day / Custom).
+    - Delete only if `canDeleteBooking`.
+    - When offline, controls are disabled and the reason is shown.
+  - A manager booking opens the same sheet without the overtime override.
+  - A sub booking opens `SubcontractorBookingEditSheet`. Delete works online only.
+  - An empty day opens `ScheduleQuickAddSheet`:
+    - Clash rows in orange: "Already booked · …" with a Replace button (`bookingReplaceOffer` / `bookingReplaceCandidates`).
+    - Leave conflict rows.
+    - Commits through `bookingStore.bookOperative` / `addBookingReplacing` or `managerScheduleStore.saveBooking` / `saveBookingReplacing`, then notifies the people booked.
+- [ ] **Saving an edit**
+  - Runs after the sheet has closed.
+  - If the times changed, a leave check runs first (`updateBookingReportingProblem`).
+  - The result alert waits until no sheet is showing.
+  - A refused delete shows the alert "Booking not deleted" with the reason.
+- [ ] Do not port the dead code: `schedulingListWeekOverview`, `schedulingCompactWeekGrid`, `settingsContent`, `toggleWeekViewMode`, `showingMapOptions`.
+
+#### Site Location page (`ProjectDetailView.swift` 2544-2637)
+- [ ] "Site Location" header with a paperplane icon. An "Active users" capsule link when the user is allowed.
+- [ ] Address text, or "lat, lng" to 5 decimals when only a pin exists.
+- [ ] Apple Maps button (filled): `mapItem.openInMaps`, else a maps.apple.com URL.
+- [ ] Google Maps button (gray6): `comgooglemaps://` if installed, else a Google web search URL.
+- [ ] Map: not interactive, height 200, one Marker.
+  - Uses the stored pin when `usesMapPinForLocation`.
+  - Otherwise geocodes the address with MKLocalSearch.
+- [ ] Fallback text: "Site Location not available".
+
+#### Tasks page inside a job (`ProjectDetailView.swift` 3075-3251)
+- [ ] Blue "+" circle (36pt) opens AddProjectTaskView.
+- [ ] Three stat chips: Active (amber), Overdue (red), Completed (green). Overdue uses `isTaskOverdue`.
+- [ ] Search field "Search tasks…" matches title and details.
+- [ ] `TaskFilterSortBar` with prefix "projectDetail". Filters are remembered under scope "location", with no project or small-works filters (`TaskViewingRulebook`).
+- [ ] Scope pills: "Assigned to me", "Active · n", "Overdue[ · n]", "Completed[ · n]". Default Active. Counts from `TaskRulebook.tabCounts` / `tabs`.
+- [ ] Failed state with Retry; loading spinner.
+- [ ] **Empty card**
+  - Clipboard icon in a 56pt square with a blueTint fill.
+  - A title for each scope.
+  - On Active, a "Create a task" capsule button.
+- [ ] **`ProjectTaskRow`**
+  - Title in headline.
+  - Priority capsule: low gray, normal blue, high orange, urgent red.
+  - Pencil edit button only if `TaskRulebook.access.canEdit`.
+  - Status badge: todo orange, inProgress blue, completed green.
+  - Details text.
+  - Operative names (person.fill) and manager names (person.text.rectangle), from `TaskPeopleRulebook.assigneeNames`.
+  - Due label from `dueText`, red when overdue.
+  - Divider, then "Created by X".
+  - Tapping the row opens the CompletedTaskDetailView sheet. The pencil opens EditProjectTaskView.
+
+#### View: hide job from operatives (`ProjectVisibilitySettingsView`, in `ProjectDetailView.swift`)
+Gate: `canManageWorkCatalogue`.
+- [ ] Title "Hide this job from these operatives", with explanatory text.
+- [ ] Filter menu All / Active / Inactive / Pending, using `GhostRulebook.segment`. Default Active.
+- [ ] A Search toggle button that shows a text field.
+- [ ] List of operative-mode users, sorted by name. A blue checkmark.circle.fill means the user can see the job.
+- [ ] Toggling changes `hiddenOperativeUserIds` and saves with `projectStore.updateProject(editedFrom:)`.
+
+#### New task sheet (`AddProjectTaskView`, in `ProjectDetailView.swift`)
+- [ ] Hero: "Create a new task" / "Assign to a manager or operative".
+- [ ] **TASK** (required): title and description fields, plus a tip.
+- [ ] **CHECKLIST** (optional): rows with a local tick, a text field, a drag handle and a minus to remove. "Add checklist item" button.
+- [ ] **ASSIGN TO** (required)
+  - Pills Myself / Manager / Operatives; Myself is on by default.
+  - A picker row opens `TaskPeoplePickerSheet`:
+    - Selected people as chips.
+    - Search "Search name, email, or trade…".
+    - Trade menu.
+    - Sections Managers / Operatives / "Already assigned".
+    - Done.
+  - Uses `TaskPeopleRulebook.pickerPeople`, `toggle` and `isSelected`.
+- [ ] **PRIORITY**: 2x2 grid Low / Normal / High / Urgent.
+- [ ] **DUE DATE** (required): date picker with a flag icon.
+- [ ] **ATTACHMENTS**
+  - Dashed buttons: Photo, Camera (disabled when the device has no camera), File.
+  - Helper text "Files up to 10MB…".
+  - Image previews 100x100 with a remove button; a file card with Remove.
+  - Limits: `TaskRulebook.photosAllowed`, `attachmentRefusal`, `StorageUploadPolicy.refusal`.
+- [ ] **Bottom bar**: "Create task".
+  - When disabled it shows "Add a title and assignee to continue".
+  - While saving it reads "Saving…".
+- [ ] **Uploads**
+  - Images go 3 at a time through `uploadTaskImage`. A retry keeps the photos that already uploaded.
+  - The file goes through `uploadTaskFile`; HEIC files are renamed to .jpg.
+  - Then `taskStore.addTask`, then `notifyTaskCreated`.
+  - Failures show an "Error" alert.
+
+#### Edit task (`EditProjectTaskView`, in `ProjectDetailView.swift`)
+- [ ] Form titled "Edit Task".
+- [ ] Fields: title, description, Priority (segmented).
+- [ ] Checklist items, each with an optional note; a green "Add checklist item" button.
+- [ ] **Assignments**
+  - Trade filter picker.
+  - Managers and Operatives rows open `TaskPersonMultiSelectView` (List with checkmarks, an "Already assigned" section, Done).
+  - Assigned people listed with remove buttons.
+- [ ] Due date.
+- [ ] Status: segmented To do / In progress. A completed task shows a read-only LabeledContent instead, with a footer hint. Logic from `TaskRulebook.editStatus` and `checklistAfterEdit`.
+- [ ] Save error shown inline. Saves with `updateTaskReportingError`.
+- [ ] "Delete task" for admins only. It asks first in an alert using the `TaskRulebook.copy` texts, then calls `deleteTaskReportingError`.
+
+#### Complete task (`TaskCompletionPopupView`, in `ProjectDetailView.swift`)
+- [ ] Green gradient hero with the task title and job line.
+- [ ] **CHECKLIST**
+  - REQUIRED pill when there is more than one item.
+  - "x of y" and a progress bar.
+  - Tick rows: green fill and strikethrough when done.
+  - Helper text.
+- [ ] **PROOF OF WORK**: Take photo / From library / Add file. 78pt thumbnails with an x to remove.
+- [ ] **NOTES**: placeholder "Anything the manager should know…".
+- [ ] **Bottom buttons**
+  - "Save progress": enabled only when something changed; keeps the current status.
+  - "Complete task": needs `TaskRulebook.completeStep.completeEnabled`.
+  - A hint line below.
+- [ ] Photos get a timestamp watermark "dd MMM yyyy HH:mm:ss" in the bottom-left, on a black 0.2-opacity rounded background.
+- [ ] Alerts: "Photo not added", "Cannot complete task".
+
+#### Task detail (`CompletedTaskDetailView`, in `ProjectDetailView.swift`)
+Opened from task rows here and from the Tasks hub.
+- [ ] Sheet titled "Task". Circular back button.
+- [ ] Ellipsis menu:
+  - Edit, when `canEdit` and the job still exists.
+  - Delete, admins only.
+- [ ] Hero: title, status capsule (`statusLabel`), details, priority pill (`priorityLabel`), job capsule.
+- [ ] **DETAILS card**
+  - "Created by · d MMM".
+  - Due: the label plus a secondary line.
+  - Assigned to: "You + n others", up to 4 avatars, "?" for users who were removed (`assigneeEntries`).
+- [ ] Amber note to editors when an assignee has been removed.
+- [ ] **CHECKLIST**: header "x of y done", read-only card. Tapping it opens the complete flow when `canAct`.
+- [ ] **ATTACHMENTS · n files**
+  - Each row opens `TaskAttachmentViewerSheet`.
+  - Long-press shows a context menu to report the file.
+- [ ] **COMPLETION**: completed by, completed at, notes, image grid, files.
+- [ ] **ACTIVITY**: "created", plus "Task updated" when updatedAt is more than 60 s after createdAt.
+- [ ] Bottom primary button: Start / Complete / Reopen, from `TaskRulebook.actions`, `actionStatus`, `actionLabel` and `applyingStatus`. Completing a task calls `notifyTaskCompleted`.
+
+---
+
+#### Create project (`CreateProjectView.swift`)
+Opened from the "+" on Projects (gate `canManageWorkCatalogue(.projects)`).
+- [ ] Sheet titled "New project". Navy bar with a white Cancel.
+- [ ] Hero: "Create a new project" / "Fill in the essentials, add the rest later".
+- [ ] Required-fields progress bar: "n of 7".
+- [ ] **BASICS**: Project reference (placeholder "e.g. C646"), Site name ("e.g. Lancelot Place").
+- [ ] **ADDRESS**
+  - Badge: REQUIRED (requiredPill), or "MAP PIN SET" in green.
+  - Fields: line 1, line 2 (optional), Town/City, Postcode.
+  - Postcode is uppercase, uses `UKPostcodeText.inputValue`, and has no autocorrect.
+  - With a pin set, the fields collapse into an "Address fields hidden" row and the asterisks turn into green checks.
+- [ ] **"Set pin on map"** row (pinRose) opens MapPinPickerView. It centres on, in order of preference:
+  1. The organisation's default lat/lng.
+  2. The geocoded office address.
+  3. London.
+- [ ] **TIMELINE**
+  - Start and end, shown as "EEE d MMM yyyy"; end uses the endDate tint.
+  - Banner "Duration: n days".
+  - End defaults to start + 30 days.
+- [ ] **CLASSIFICATION**
+  - Client menu, including "Create client…" (opens CreateClientView).
+  - Job type menu from `projectStore.jobTypes`, with "Manage job types…" (opens JobTypesManagementView). When there are no job types, a "Manage…" button instead.
+- [ ] **TEAM**: `ProjectAssignedManagersEditor`. **DESCRIPTION**: TextEditor.
+- [ ] **Bottom button** "Create project" (folder.badge.plus)
+  - Enabled: blueFill. Disabled: placeholderInk, with the hint "Fill the 7 required fields to continue".
+  - While saving: a "Saving…" overlay.
+- [ ] Validation messages:
+  - "Please select a client".
+  - `CanonicalBusinessEngine.jobManagerRequiredError`.
+  - "End date must be on or after start date."
+- [ ] Save:
+  - `projectStore.addProject`.
+  - Job type mapping: smallWorks becomes catA; anything else goes in `customJobType`.
+  - managerName = the first manager. Managers go through `resolveManagersForSave`.
+
+#### Create small works (`CreateSmallWorksView.swift`)
+Same layout as Create project, with these differences:
+- [ ] Accent is rust (0.6, 0.235, 0.114) on a soft background (1.0, 0.94, 0.88). Hammer icon (trade family).
+- [ ] Title "New small works"; hero "Create a new small works job"; reference placeholder "e.g. SW-1024".
+- [ ] End defaults to start + 7 days. The first client is selected automatically when the sheet opens.
+- [ ] jobType `.smallWorks`. Button "Create small works". Saves with `projectStore.addSmallWorks`.
+- [ ] Date error text: "End date must be after start date."
+
+#### Edit project / small work (`EditProjectView.swift`)
+Opened from the detail ellipsis. Gate: `canEditJob`.
+- [ ] Title "Edit project" or "Edit small work".
+- [ ] Cancel capsule and Save capsule. Save is in the brand colour only when `canSaveEdits`: the form is valid and differs from the snapshot taken on open.
+- [ ] Hero: 64pt icon tile, jobNumber, type pill, "Update details, dates and team".
+- [ ] **PROJECT**: reference and name.
+- [ ] **LOCATION**
+  - Segmented control Address / Map pin. The two are exclusive, and the address is kept as a backup.
+  - Pin card: "Pinned at %.5f, %.5f" or "No pin set yet", a "Set pin on map" button, and "Set address" (opens a quick address Form sheet).
+- [ ] **TIMELINE**: two date pickers and "Project duration: m months, d days".
+- [ ] **CLASSIFICATION**: client and job type menus.
+- [ ] **TEAM**
+  - The editor, if `canChangeJobManagers(kind:)`.
+  - Otherwise read-only text: "Only an admin, or a manager with the … permission, can change a job's managers." plus notes about former managers.
+- [ ] Description TextEditor.
+- [ ] Save:
+  - Builds `editedJob`, keeping sourceCollection, storedManagerIds and managerName.
+  - Calls `projectStore.updateProject(_, editedFrom:)`.
+  - On failure shows `projectStore.errorMessage`.
+
+#### Assigned managers editor (`ProjectAssignedManagersEditor.swift`)
+- [ ] "Managers" header with a "+ Add" button.
+- [ ] **Rows**
+  - 34pt initials circle with a gradient: purple, or amber for a former manager.
+  - Name, or "Assigned manager".
+  - Email.
+  - Amber note for a former manager.
+  - Red minus to remove.
+- [ ] Empty: "No managers assigned".
+- [ ] **`ProjectManagersMultiPickSheet`**
+  - Title "Managers (n)". Cancel / Done.
+  - Searchable, prompt "Search managers and admins".
+  - Circle ticks.
+  - When nobody is left to add: "All managers added", or `jobManagerNoCandidatesMessage`.
+  - "Create manager…" row.
+
+#### Active users (`ProjectActiveOperativesView.swift`)
+Gate: admin / superadmin, or a manager assigned to the job.
+- [ ] Navy header: eyebrow jobNumber, title siteName, "n users previously booked on this job".
+- [ ] **Rows**
+  - 44pt initials circle. Colour family: operative = plan, staff = people, sub = trade.
+  - Name.
+  - Subtitle: "Operative", "Manager / staff", "Staff", or the sub's type.
+  - "n days · Xh" and the date range.
+  - Chevron.
+- [ ] Empty: "No booking history".
+- [ ] **Detail page**
+  - Total hours, Days booked, Job.
+  - "Day by day" rows: full date, schedule label, and the hours label in the brand colour.
+  - Hours follow `payrollPolicyInEffect`; overtime text from `overtimeTotalText`.
+
+#### Deadlines (`ProjectDeadlinesView.swift`)
+Opened from the Deadlines tile.
+- [ ] Wraps `DLDeadlinesScreen` with the nav bar hidden.
+- [ ] While loading: `HSNavBar` header with placeholder stats (Deadlines / Met / Overdue, "0 of 0 deadlines met").
+- [ ] `canManage` means not an operative and online (`OfflinePolicy.saveDeadlines`). Operatives see only the deadlines assigned to them.
+- [ ] Trade options: "General" plus the StaffTradeType values.
+- [ ] **Loading**
+  - `firebaseBackend.loadDeadlinesState`, falling back to `OfflineDeadlineLocalStore`.
+  - A live listener on the `settings` docs: `deadlines_<kind>_<ID>` and `deadlineAssignments` (`deadlinesDocumentId`).
+- [ ] **Saving**
+  - `saveDeadlineChanges` compares the base with the new state. On conflict: "Not saved — changed or deleted on another device: …".
+  - Saves run one at a time.
+  - Files upload through `uploadHealthSafetyFile` (category "deadlines").
+  - A history entry is added, new assignees are notified, and local and inbox notifications are synced.
+- [ ] Alert title: "Deadlines".
+
+---
+
+#### Tasks hub (`TasksDetailView.swift`)
+Opened from the Home / Tasks entry point. Permissions from `TaskRulebook.access`; the tasks shown from `TaskAssignmentRulebook.assignedTasks`.
+- [ ] Done button.
+- [ ] **Navy header**
+  - Stats: Active, Overdue (highlighted), Completed.
+  - Search field on the navy.
+  - Scope pills: "My tasks" / "Everyone". Everyone appears only if `seesEveryone`. The choice is saved in UserDefaults under "pp.tasks.scope".
+  - Tab pills with counts.
+- [ ] **Annual leave approvals** (`HolidayApprovalTaskCard`)
+  - Buttons Approve / Decline, or "Approve Cancellation" / "Keep Booking" for a cancellation request.
+  - Online only.
+  - Uses `AnnualLeaveApproval` and holidayStore approve / reject / delete / refuseCancellation, then sends notifications.
+- [ ] Qualification reminders for operatives, from `qualificationExpiryRows`.
+- [ ] Filter bar with scope "main" (Project and Small works filters are included). Failed, loading and empty states.
+- [ ] **`MyTasksRedesignTaskCard`**
+  - 4pt strip down the left edge: red overdue, amber in progress, green done, gray todo.
+  - Title and status capsule.
+  - Project line with a hammer (small works) or folder icon.
+  - Due label coloured by tone.
+  - Checklist "x of y items" or "No checklist".
+  - Start / Complete / Reopen action button.
+  - Progress bar.
+  - Up to 3 assignee avatars.
+  - Priority pill.
+  - Tapping the card opens CompletedTaskDetailView.
+- [ ] Search also matches job number and site name.
+
+#### Task filters (`TaskFilterViews.swift`)
+- [ ] **`TaskFilterSheet`** titled "Filters"
+  - Groups: Project and Small works (main scope only), Assigned by, Assigned to, Priority, Due.
+  - Options read "label (count)", plus a "Selected (0)" entry.
+  - "Clear all" and Done.
+  - Data from `TaskViewingRulebook.filterOptions`, `dueFilterChoices` and `TaskAssigneeFilterChoices`.
+- [ ] **`TaskFilterChips`**: blueLight capsules with an x, plus "Clear all".
+- [ ] **`TaskFilterSortBar`**
+  - "Filters (n)" button, n from `activeFilterCount`.
+  - Sort menu (`sortChoices`) with a checkmark on the current choice.
+  - Chips show only once the data is ready.
+  - Filters are cleaned with `pruned` and stored with `remember*` / `remembered*`.
+
+#### Attachment viewer (`TaskAttachmentViewer.swift`)
+- [ ] Accepts only https URLs that pass `safeExternalURL`.
+- [ ] Downloads to a temporary file and shows it in QuickLook. "Opening…" while downloading.
+- [ ] Any non-2xx response counts as a failure: "This file can't be opened. Check your connection and try again." with "Try again" and Close.
+- [ ] The file extension comes from the URL path or the MIME type. The temporary file is deleted on close.
+
+---
+
+#### Site map (`OrgSitesMapView.swift`)
+- [ ] Title "Site Map". Done resets the region and closes. Spinner while loading.
+- [ ] **Controls bar**
+  - Legend: Project in blue, Small works in red.
+  - "Show completed jobs" toggle, off by default.
+  - "… See which" link for jobs that could not be placed.
+- [ ] **Map**
+  - MKMapView with an OpenStreetMap tile overlay drawn above labels.
+  - Marker glyph "•", tinted by kind.
+  - Selecting a pin zooms to a 0.02 span.
+- [ ] **Info card**
+  - Title and kind capsule.
+  - Rows Job Number / Job Name / Client / Manager; "N/A" when empty.
+  - Four tiles: On site, Hours, Overtime, On leave.
+  - "On annual leave: …".
+  - Day label "EEE d MMM yyyy" with Previous / Next buttons.
+  - Schedule rows "slot - name", or "No bookings for this day."
+- [ ] With no pin selected, the footer reads "Tap a pin to view job info".
+- [ ] **Data**
+  - Pins from `siteMapPins`. Visibility uses `jobWorkStatus` / `worksTab` and `SiteMapPlacementRules.jobShown`.
+  - Placement order: the stored pin, then "lat,lng" text in the address, then a postcodes.io lookup.
+  - Leave from `siteMapLeaveSummary`; daily figures from `SiteMapJobDaySummary`.
+- [ ] **Starting region**, in order of preference:
+  1. The organisation's default lat/lng with a 10-mile radius.
+  2. The geocoded office address.
+  3. The country's capital.
+  4. London.
+- [ ] **Unplaced sheet** "Jobs without an address"
+  - Rows: dot, name, "job · kind · address · reason".
+  - Retry when the lookup failed.
+  - "Set pin" if `canEditJob`: opens MapPinPicker, then `updateProject` with lat/lng and `usesMapPinForLocation`.
+  - Otherwise the row reads "Ask an admin to set the pin".
+  - Explanatory footer.
+  - Errors: "That pin could not be used. Try again." / "This was deleted on another device."
+
+#### Map pin picker (`MapPinPickerView.swift`)
+- [ ] Title "Set pin on map". Cancel and "Use this pin".
+- [ ] Tapping anywhere moves the red marker (mappin.circle.fill). Span 0.02, points of interest hidden, rotation allowed.
+- [ ] Watch for this quirk: the bindings update on every pin move, so pressing Cancel after a tap still leaves the new lat/lng set.
+
+---
+
+#### Clients (`ClientsView.swift`)
+- [ ] Navy header: `PPOverviewTitle` "Your clients" with the count, and "The companies or individuals you work for."
+- [ ] Toolbar: Done, and "New Client" (opens CreateClientView).
+- [ ] Empty card: "No Clients Added Yet" with a "Create Client" button.
+- [ ] "Clients" group label.
+- [ ] `ClientCardView` rows: 38pt building icon, name, phone (phone.fill), email, and the tidied address on up to 2 lines.
+- [ ] **Tapping a client** opens the `ClientDetailsView` sheet:
+  - Large name.
+  - Email, phone and address with coloured icons.
+  - "Projects (n)" listed with ProjectDetailRowView, filtered by `WorkAccess.visibleWorks`.
+  - Done; Edit opens EditClientView.
+  - Data reloads when the sheet closes.
+
+#### New client (`CreateClientView.swift`)
+- [ ] Form titled "New Client" with Client Name, Email, Phone, Address.
+- [ ] "Create Client" button: brand colour, or gray when disabled. The name is required (trimmed).
+- [ ] Calls `projectStore.addClient`, then `onCreated`.
+- [ ] Then an alert "Client Created": "Client 'X' has been created successfully!". OK closes the sheet.
+
+#### Edit client (`EditClientView.swift`)
+- [ ] Titled "Edit Client". Same fields. "Save Changes" calls `updateClient`.
+- [ ] "Delete Client" in the danger colour asks first: "Are you sure you want to delete X? This action cannot be undone." It then calls `deleteClient`.
+
+#### Job types (`JobTypesManagementView.swift`)
+Opened from the Create / Edit project job-type menus ("Manage job types…" / "Manage…").
+- [ ] NavigationView titled "Job Types Management" (inline), navy bar.
+- [ ] Leading button: xmark in a 36pt on-navy circle; closes.
+- [ ] Trailing button: "Add Job Type", white semibold. Disabled offline.
+- [ ] Navy header: `PPOverviewTitle` eyebrow "Your job types", the count, "job type" / "job types", and "Options shown when you create or edit a project." in onNavySecondary.
+- [ ] **Empty card**
+  - folder.fill tile (people family, lifted).
+  - "No Job Types Added Yet" in title2, rounded, bold.
+  - Body: "Add job types that you can assign to your projects. These will appear as options when creating or editing projects."
+  - Footnote: "Recommended: Create job types like 'CAT A', 'CAT B', 'Small Works', 'Maintenance', or any custom types you use."
+  - Prominent capsule "Add Your First Job Type", online only.
+- [ ] **List**
+  - When offline, a "wifi.slash" label with `OfflinePolicy.onlineOnlyMessage`.
+  - "Job types" group label.
+  - Plain list sorted alphabetically. Rows: folder.fill tile and the name.
+  - Swipe to delete, disabled offline. It calls `projectStore.removeJobType` with no result reported; the haptic is always "saved".
+- [ ] **`AddJobTypeView`**
+  - "Add New Job Type" heading and helper text.
+  - "Job Type Name" field, placeholder "e.g., Renovation, New Build, Repair".
+  - Errors: "Job type name cannot be empty", "This job type already exists" (exact match).
+  - "Create New Job Type" button (borderedProminent): disabled when the name is blank, online only. It calls `projectStore.addJobType` and closes.
+  - Done button.
+
+---
+
+#### Sub contractors list (`SubcontractorsView.swift`)
+Gate: `canManageSubcontractors` (staff).
+- [ ] Toolbar: "< Back" posts `goBackToPreviousTab`; "+" only when `canManageSubcontractors`.
+- [ ] **Navy header**
+  - "YOUR SUB CONTRACTORS".
+  - Stats Firms / Operatives.
+  - Search "Search firms or trades…".
+  - Trade chips: All plus one per trade. The selected chip is white.
+- [ ] "Firms" label.
+- [ ] **Firm card**
+  - 44pt initials tile with a gradient by trade: electrical, plumbing, carpentry, drylining, bricklaying and mechanical each have their own; other trades get a colour hashed from the name.
+  - Name, trade capsule, "n Operatives".
+  - Up to 3 contact previews (20pt avatars in 4 colours), then "More (+n)".
+- [ ] Empty: "No sub contractors yet".
+- [ ] Loads the organisation's trade types into `TradeTypeInventory`.
+- [ ] **Firm details page**
+  - Title "Firm details", pencil to edit.
+  - Navy header: 64pt tile, name, trade pill and operatives pill.
+  - "OPERATIVES · n" with "+ Add". Operative rows open the operative edit sheet.
+  - "FIRM CONTACT": Website and Address, or "Not set".
+  - Then `SubcontractorDocumentsSection`.
+  - Saves with `saveSubcontractor(.update)`. Failure shows a "Not saved" alert.
+- [ ] **Firm editor**
+  - Title "New sub contractor" or "Edit sub contractor".
+  - Name* and trade*; trade suggests up to 6 matches.
+  - Website and address.
+  - Operatives list with an x to remove; a dashed "Add operative" button; caption "Names only · no logins".
+  - Saves with `saveSubcontractor(.create / .update)` and registers the trade.
+- [ ] **Operative editor**
+  - Title "Add operative" or "Edit operative".
+  - Card showing the firm.
+  - First* and last* name; email; phone.
+  - Trade search suggesting up to 8 matches from positions and known trades.
+  - Saving calls `mergeOrganizationTradeTypes`.
+
+#### Sub contractor documents (`SubcontractorDocumentsSection.swift`)
+Shown on the Firm details page, staff only (RULEBOOK §30).
+- [ ] One block for each `CanonicalBusinessEngine.subcontractorDocumentKinds` (Insurance and RAMS). Label from `subcontractorDocumentLabel(kind)`.
+- [ ] **Block header** (lines 72-96)
+  - "LABEL · n": footnote semibold, uppercase, tracking 0.8.
+  - "Upload" button with arrow.up.doc, brand tint. It turns into a spinner for the kind being uploaded, and all upload buttons are disabled while any upload runs.
+- [ ] Card. Empty: `subcontractorDocumentsEmptyText`.
+- [ ] **Document row** (lines 113-142)
+  - doc.richtext icon for PDFs, photo otherwise.
+  - Name, up to 2 lines.
+  - Expiry label from `subcontractorDocumentExpiryState(expiresOn:, timeZone: org tz)`, coloured by state: expired or expiresToday red, expiringSoon orange, valid green, otherwise secondary.
+  - Menu (ellipsis.circle) with View, "Edit expiry", and Remove (destructive).
+  - Minimum height 58.
+- [ ] **Picking files**
+  - `fileImporter` allows pdf, jpeg, png, heic, heif and webP, several at once.
+  - Picked files open the upload sheet.
+- [ ] **Upload sheet** (lines 320-381)
+  - Title "Upload document", or "Upload n documents".
+  - A section named after the kind lists the files.
+  - Toggle `subcontractorDocumentExpiryLabel`; when on, an "Expiry date" picker in the organisation time zone.
+  - With more than one file, footer: "The date applies to all n files. Change one later with Edit expiry."
+  - Cancel and Upload. Upload turns into a spinner while working, and the sheet can't be swiped away.
+  - The sheet closes even if some files fail.
+  - Detents medium and large.
+- [ ] **Upload**
+  - One file at a time through `uploadSubcontractorDocument(data, fileName, contentType from the extension's MIME type, orgId, subcontractorId, kind, expiresOn as a day key or nil)`.
+  - Failures show in red under the blocks: "Not uploaded — name: err · …".
+- [ ] **Edit expiry sheet** (lines 246-308)
+  - Medium detent.
+  - Shows the file name, the toggle and the date picker.
+  - Save calls `setSubcontractorDocumentExpiry`; errors show inside the sheet.
+- [ ] **View**: gets a download URL from `subcontractorDocumentDownloadURL(path)`, checks it with `safeExternalURL`, then opens it. Otherwise "This file cannot be opened."
+- [ ] **Remove**
+  - Calls `removeSubcontractorDocument(..., viewerRole: staffAccountRole)`.
+  - If the file is kept in storage, shows `fileKeptOnRemoveCopy`.
+  - No confirmation step.
+
+#### Insurance & accreditations (`InsuranceAccreditationsView.swift`)
+Opened from: Settings › Organisation › Compliance (RULEBOOK §31). Gate: `canManageOrganizationCompliance(permissionSubject)`, which means admins.
+- [ ] Without permission the page shows only "Only an admin can open insurance & accreditations."
+- [ ] Title `orgCompliancePageTitle` (inline); subtitle `orgCompliancePageSubtitle`.
+- [ ] Data: `store.start(orgId, db)` live, plus the share links loaded for the organisation.
+- [ ] **Stat chips**, from `orgComplianceCounts`, on card backgrounds with radius 12:
+  - Documents (green).
+  - Expiring soon (orange).
+  - Expired (red).
+- [ ] Errors (`store.loadError`, or the last action's message) in red. A spinner while loading.
+- [ ] **Share / zip bar** (lines 232-277)
+  - Helper text "Tick documents to download them as a zip or share them with a 7-day link.", or "n selected".
+  - "Download zip" (doc.zipper, bordered):
+    - Calls `orgComplianceZip`, then opens the share sheet.
+    - The temporary zip is deleted when the share sheet closes.
+  - "Create share link" (link, borderedProminent):
+    - Selection checked with `orgComplianceShareSelection` first.
+    - Then `OrgComplianceShareClient.create`.
+  - Both are disabled when nothing is ticked or work is running.
+  - **Created-link card**:
+    - "Share link (works for 7 days, read only)".
+    - The URL in monospaced, selectable text.
+    - "Copy link" copies to the clipboard; "Share" opens the system share.
+- [ ] **One block per `orgComplianceSections`** (lines 132-165)
+  - Group label "Title · n" with helper text.
+  - Upload button labelled `orgComplianceLabel("upload")`.
+  - Empty card: emptyTitle in semibold, emptyBody below.
+- [ ] **Rows** (lines 167-211), sorted by `orgComplianceSortedEntries`
+  - Tick box: checkmark.square.fill in the brand colour, or square.
+  - PDF or photo icon.
+  - Title.
+  - Detail line: issuer · reference · cover (`orgComplianceCoverText`).
+  - Status label from `orgComplianceExpiryStatus`, coloured by tone (red / amber=orange / green).
+  - Menu: View, "Edit details", "Replace file", Remove.
+  - Minimum height 62.
+- [ ] **Remove** asks first in a confirmationDialog (title = the document's title, message "Remove this document?"), then calls `removeOrgComplianceDocument`.
+- [ ] **Active share links**
+  - Shown when there are active links or a links error.
+  - Label "Active share links · n".
+  - Rows: "n document(s)"; "Expires d MMM yyyy, HH:mm · Opened n time(s)"; a red statusText when present.
+  - "Turn off" (destructive) calls `OrgComplianceShareClient.revoke`.
+- [ ] **Document form** (Add to {section} / Edit details / Replace file; lines 471-635)
+  - File section (Add and Replace only): "Choose a file" / "Change file", single pick, same file types as above. Replace shows the `replaceHelper` footer.
+  - Document type Picker from the section's documentTypes. A stored type that is not in the list is still offered. Changing the type sets the title to that type's name unless the user has edited the title.
+  - Name field.
+  - "Has an expiry date" toggle and date picker, with the `expiryHelper` footer.
+  - "{issuerLabel} (optional)", "{referenceLabel} (optional)", and "{coverLabel} (optional)" (number pad, only when the section has a cover field).
+  - Submit:
+    - Checked with `orgComplianceDetailsError`.
+    - "Choose a file." when a file is required and missing.
+    - Then add / replace / update the document (`addOrgComplianceDocument`, `replaceOrgComplianceFile`, `updateOrgComplianceDocument`).
+  - Errors show in the form. The sheet can't be swiped away while saving.
+- [ ] **View**: `orgComplianceDownloadURL`, then `safeExternalURL`, then open. Otherwise "This file cannot be opened."
+
+## D4. Materials, wholesalers, variations, site audits, Health & Safety
+
+All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Planner/Views/`. The rulebook is `CanonicalBusinessEngine`, a JS bridge called through `callJSON`.
+
+**Offline actions that are refused, never queued:**
+- materials.save_line, materials.delete_line, materials.send_request
+- variations.renumber
+- the personal site audit save
+
+The refusal message is `OFFLINE_ONLINE_ONLY_MESSAGE`, with fallback "Connect to the internet to change this".
+
+**The one action that queues offline:** health_safety.sign_toolbox_talk (rulebook 1.96.0).
+
+**Days and weeks:** all day and week maths use `OrganizationRulebookContext.calendar`, `timeZone` and `dayKey`. Weeks start on Monday in the organisation's time zone.
+
+**Legacy or unused (do not port):**
+- In `MaterialsView.swift`: the private `OperativeMaterialsView`, `MaterialItemRow`, `AddMaterialView` (multi-entry, "Submit All", "Material Time Check" alert) and the old editor.
+- `EditMaterialView.swift`.
+- `EditWholesalerView.swift`.
+- `EditWholesalerContactView` and `AddWholesalerContactView` in `WholesalersView.swift`.
+
+**Unused parameter:** `canSendQuoteOrOrder` is passed to the add sheet but never read.
+
+---
+
+#### Materials entry (`MaterialsView.swift`)
+Opens from the Materials tile in ProjectDetailView:592-612. In operative mode the tile shows only if `userStore.canViewMaterials()` (`effectivePermissions.materials`). Non-operatives always see it. `isOperativeMode()` picks `OperativeMaterialsPanel`; otherwise it shows `AdminManagerMaterialsView`.
+
+- [ ] Loading state: ProgressView "Loading materials...".
+- [ ] `.task` keyed on org id: set the selected day and week to today, then `firebaseBackend.loadMaterialItems`.
+- [ ] Merge the loaded lines with `MaterialOfflineService.mergedMaterials` (OfflineMaterialLocalStore).
+- [ ] Attach the live listener `observeMaterialItems` after `resolveOrganizationIdForMaterials` (`listensWhileOpen`).
+- [ ] Pull to refresh.
+- [ ] On the "reloadMaterials" notification (userInfo `materialBookingDayIntervals`), jump to the earliest booked day.
+- [ ] `syncWeekSelectionToLoadedMaterialsIfNothingForCurrentDay`: on non-initial loads, if today has no lines, jump to the nearest day that has lines.
+- [ ] `MaterialsWeekNavigation.applyWeekDelta` keeps the same weekday offset when the week changes.
+- [ ] One-time alert "Materials orders retention", non-operatives only.
+  - UserDefaults key: `materialsOneYearRetentionNoticeShown_{uid}_{projectId}`.
+  - Text: "Material orders are kept in the app for about one year per job (by the date the material is needed). Older lines are removed automatically to keep lists manageable."
+
+#### Week navigator and day strip (`MaterialsProjectListUI.swift`)
+Shown in the navy header of both materials panels.
+
+- [ ] MaterialsWeekNavigator:
+  - 36pt circle chevron buttons (PPOnNavyCircleButtonStyle) that shift the week by ±7 days.
+  - Title such as "3 – 9 Mar 2026" in rounded headline bold white.
+  - Subtitle "N items this week" in onNavySecondary.
+- [ ] MaterialsDayStrip: seven Mon–Sun buttons, each with an EEE label and the day number.
+  - Selected: white fill, navy text.
+  - Day has lines: onNavyFill plus a 6pt amber dot at top-right.
+  - Otherwise: clear fill.
+  - All buttons: 0.5pt onNavyStroke, corner radius 12.
+
+#### Material line card (`MaterialsProjectListUI.swift`)
+- [ ] Leading `shippingbox` PPIconTile (trade family). Name in semibold, then `subtitleLine`.
+- [ ] MaterialsQuantityBadge: capsule on primaryTint. The text is `quantityText` from rulebook `materialLineText`, for example "2no 50m drums".
+- [ ] MaterialsStatusPill, uppercase `status.displayLabel`:
+  - draft: muted text on well
+  - sentForQuote: white on primary
+  - ordered: white on success
+- [ ] Meta line:
+  - draft: "Not yet sent"
+  - otherwise: "{who} · {relative lastSentAt}"
+- [ ] When the user cannot manage the line: `allowsHitTesting(canManage)` is false and opacity is 0.92.
+
+#### Operative materials panel (`MaterialsProjectListUI.swift`, OperativeMaterialsPanel)
+Shown to operatives with the materials permission.
+
+- [ ] Navy header containing the week navigator and day strip.
+- [ ] Day title "d MMM · N items".
+- [ ] "Quote/Order History" bordered capsule (muted). Shows only if `CanonicalBusinessEngine.canViewMaterialOrderHistory(staffAccountRole)`. Opens MaterialsOrderHistorySheet.
+- [ ] "Add" borderedProminent capsule (primary). Opens MaterialsAddWithCatalogueSheet.
+- [ ] Empty state: "No materials for this day".
+- [ ] Tapping a card opens the edit sheet only if `materialCanBeManagedByCurrentUser`:
+  - operative mode: `addedByUserId == uid`, falling back to a name or email match with `addedBy`
+  - non-operatives: always
+- [ ] Context menu "Delete":
+  - disabled when offline
+  - calls `MaterialOfflineService.deleteMaterial`; the server enforces `canCurrentUserDeleteMaterial`
+  - error alert "Could Not Delete Material"
+
+#### Admin/manager materials panel (`AdminManagerMaterialsView.swift`)
+Shown to non-operatives.
+
+- [ ] Same navy header as the operative panel.
+- [ ] Day header buttons:
+  - History (same gate as the operative panel)
+  - "Add"
+  - green paperplane circle, disabled when the day is empty; opens MaterialsSendListSheet with the day's lines and `materialsDay`
+- [ ] Empty card: "No materials for {medium date}" / "Add what you need delivered on this day." with an "Add material" prominent capsule.
+- [ ] Cards are always manageable. Context menu Delete works as on the operative panel.
+- [ ] MaterialsDraftSendBanner, shown if any draft exists across the job:
+  - PPNavyBackdrop, paperplane icon, "Draft ready to send", chevron
+  - "Cut-off {HH:mm} today" from `formatMaterialCutOffClock(OrgMaterialCutOff.resolve)`
+  - Quirk: the banner sets `selectedMaterials` to all drafts, but the sheet still receives the selected day's lines.
+
+#### Quote & order history (`MaterialsProjectListUI.swift`, MaterialsOrderHistorySheet)
+Gate: `canViewMaterialOrderHistory`. Detents medium and large; Close button.
+
+- [ ] Title "Quote & order history"; navy subtitle "Every quote and order sent for this job".
+- [ ] Load `loadMaterialSendRecords`. Fall back to `loadAllMaterialSendRecords` filtered by project.
+- [ ] Live listener `listenMaterialSendRecords` (key "materialSendRecords").
+- [ ] States:
+  - loading
+  - error card "Could not load history"
+  - empty: "No quotes or orders for this job yet" / "When you send a quote or order to a wholesaler, it appears here."
+- [ ] Collapsible card per record:
+  - QUOTE chip (plan family) or ORDER chip (sites family), plus sentAt
+  - "{itemCountLabel} · sent by X"
+  - recipients: "To: A (Firm), B +N more", or "No recipients recorded"
+  - `requiredDeliverySummary`
+  - line names joined with " · "
+- [ ] Expanded card:
+  - "SENT TO" list (name, email, firm)
+  - "MATERIALS ON THIS QUOTE/ORDER" using the stored `line.historyText` (`materialSendLineText`). Show it as stored; never re-render it.
+
+#### Order unit row (`MaterialsProjectListUI.swift`, MaterialsOrderUnitRow)
+Used in the add/edit material sheet.
+
+- [ ] QUANTITY field: decimalPad if the unit has `decimalQuantity`, otherwise numberPad.
+- [ ] ORDER UNIT menu: options from `CanonicalBusinessEngine.materialOrderUnits`, labelled by `materialOrderUnitDetails[unit].label`, with a hint line.
+- [ ] "WHAT'S IN ONE (OPTIONAL)" amount ("e.g. 50") with a MEASURE menu. Shown only if the unit has measures. Changing the unit calls `fitMeasureToUnit`.
+- [ ] Validation: `MaterialQuantityDraft.validationError(comparedWith:)`, which wraps rulebook `materialQuantityError` and `materialContentError`.
+
+#### Add / edit material (`MaterialsAddWithCatalogueSheet.swift`)
+Opens from "Add" or from tapping a card. Navy bar; title "Add material" or "Edit material"; Cancel and Save.
+
+- [ ] Save is enabled only when the name is non-empty, quantity > 0, nothing is saving, and the device is online.
+- [ ] Loads MaterialCatalogStore and the job's previous lines (recents).
+- [ ] Suggestion pool: catalogue plus recents, deduped by normalizeName|normalizeCode. Ranked with `installMaterialSearchRecords` + `rankMaterialRecords` (limit 80, cacheIdentity).
+- [ ] MATERIAL section search field "Try 2.5mm LS or a product code" with a brand-colour stroke.
+- [ ] Suggestions card:
+  - header "N matches" or "No items match"
+  - row icon: shippingbox for catalogue items, clock for recents
+  - matched text highlighted with warnTint
+  - subtitle "{brand via materialBrandText, else N/A} · {code or —} · {materialCatalogueUnitSummary} · Size: {materialSizeText}"
+  - tag "In catalogue" or "Previously used"
+  - footer row "Use “q” as custom item" / "Not in catalogue · add details below"
+- [ ] Matched card:
+  - name, green check, brand, "Code:" in monospace, size or length
+  - gear toggles line-item detail editing; × removes the match
+  - banner "Matched from organisation catalogue · auto-filled", or "· line-item detail edit enabled"
+- [ ] Hint: "Predictions use your catalogue and previously used materials (name · brand · code · unit · size/length)."
+- [ ] ITEM DETAILS:
+  - Item name * (custom items only)
+  - Category * (default "Other") with up to 6 suggestion chips
+  - Manufacturer (Optional), Code (Optional), Size (Optional), Product website URL (Optional)
+- [ ] Order unit row, then a DATE NEEDED date picker in the org calendar.
+- [ ] "NOTES · OPTIONAL" with placeholder "e.g. for Level 3 plant room".
+- [ ] New lines:
+  - `MaterialCatalogDuplicateDetection.findCatalogueMatch` → alert "Duplicate material" with "Add anyway"
+  - status `.draft`
+  - brand via `materialBrandStored` (never stores "Custom")
+- [ ] Edits stamp editedBy, editedByUserId and editedAt, and save with `opened:`. `materialSaveMode` refuses a line that was deleted elsewhere.
+- [ ] Write: `organizations/{org}/materials/{id}` with `materialLineWriteFields` (`peopleDocumentWrite`) through MaterialOfflineService. Throws `OnlineOnlyActionError` when offline.
+- [ ] On create: `notificationService.notifyMaterialAdded`, recipients from `MaterialOrderRecipientsRulebook.recipientUserIds` (rulebook §13 `materialOrderRecipients`, excluding the actor).
+- [ ] Afterwards: post "reloadMaterials" and fire `Feedback.saved`. Error alert "Could not save".
+
+#### Send list (`MaterialsSendListSheet.swift`)
+Opens from the green send circle or the draft banner. Gate: `canSendMaterialOrders` (admins and super admins outside operative mode; managers).
+
+- [ ] Project card:
+  - jobNumber in primary colour, siteName, address
+  - "N items" menu with a checkbox per line
+  - expandable "Materials in this send": checkbox, quantityText, status pill, lastSentAt
+- [ ] MaterialRequiredDeliveryEditor:
+  - text "What day and time is the material delivery required"
+  - subtext "Used on orders only. Quotes ask the wholesaler to confirm availability and time."
+  - day and time pickers in `businessCalendar`
+  - default from `defaultMaterialDeliveryRequiredAt`; label from `formatMaterialDeliveryRequired`
+  - composed via `dayKeyInOrganizationZone`, `clockMinutesFromDeliveryInstant` and `materialDeliveryInstant`
+  - fallback "Required delivery time is unavailable."
+- [ ] "WHOLESALERS · N selected":
+  - expandable groups with a 2-letter monogram on primaryGradient, "N contacts", "N selected"
+  - contact rows with checkboxes
+- [ ] "ONE-OFF EMAIL · not saved to wholesalers":
+  - fields "Name (for email greeting)" and "Email"; added rows have a ×
+  - orange "Add a name to include this email." when an email has no name
+  - cap of `materialOrderTypedRecipientsMax`, message `materialOrderTypedRecipientsMessage`
+  - a filled pending row counts without pressing Add
+  - keyboard Done button; the footer hides while a one-off field has focus
+- [ ] Footer:
+  - toggle "Send Material List in Plain Text"; the subtext switches between plain and styled HTML
+  - "N items · N recipients" and "Cut-off X"
+  - "Quote" (bordered) and "Order" (prominent green); both disabled when nothing is selected, there are no recipients, a send is in progress, `!canSendMaterialOrders`, or offline
+- [ ] "Send via WhatsApp", shown if `MaterialWhatsAppRulebook.isAvailable`. Note: "Opens WhatsApp with the message prepared. You press Send there — this does not mark the list as sent."
+- [ ] beginSend checks, in this order:
+  1. `canSendOrders` — "Only admins and managers can send quotes and orders."
+  2. `materialOrderRecipientCheck(recipients, savedContactEmails, senderEmail)`
+  3. An order to more than one wholesaler → alert "Multiple wholesalers" / "Orders can only go to one wholesaler at a time."
+  4. Lines already quoted (for a quote) or already quoted/ordered (for an order) → resend review.
+- [ ] MaterialsResendIncludeExcludeSheet ("Review materials"):
+  - sections "Already sent for quote" / "Already ordered", each row with a red ×/+ toggle that strikes the line through
+  - "New items" section
+  - Continue disabled when nothing is selected
+- [ ] Request contents:
+  - sender signature (name, phone, email, org), `companyLogoURL`, `sendAsPlainText`
+  - `requiredDeliveryDate` only if `materialOrderIncludesDeliveryRequired`
+  - `MaterialSendRecord` with recipient snapshots and `sendLineSnapshot`
+- [ ] Sending:
+  - `firebaseBackend.sendMaterialRequest` calls the sendEmail function with a `requestId` for dedupe (`MaterialRequestRetryIds`, `MaterialRequestEmailPayload.contentSignature`)
+  - retries via `MaterialRequestSendRetry`
+  - then writes material status, plus `materialSendRecords` via `materialSendRecordCreateFields`
+- [ ] Timeout throws `MaterialSendUnconfirmedError` with the "may already have been sent … Pressing Send again is safe" message.
+- [ ] MaterialsSendConfirmationView (overlay; interactive dismiss disabled):
+  - success: "Quote sent" / "Order placed", "Sent to N recipients · N items", green Done
+  - queued or unconfirmed: "...not sent yet" / "...not confirmed yet" with an orange warning box ("has NOT received / may not have received … Pending sync")
+  - Done posts "reloadMaterials"
+- [ ] Error alert "Could not send" with `sendFailureMessage`. Afterwards post "materialSendHistoryDidChange".
+
+#### WhatsApp message (`MaterialsWhatsAppSheet.swift`)
+Opens from "Send via WhatsApp". Back button.
+
+- [ ] Segmented Order / Quote.
+- [ ] Contact picker if there is more than one recipient; otherwise show name and firm.
+- [ ] "Mobile (for WhatsApp)" phone field.
+- [ ] "Save mobile to this contact": only for a saved wholesaler contact whose phone changed; calls `saveWholesaler`.
+- [ ] Row from `MaterialWhatsAppRulebook.rows(input)`:
+  - if refused: show the reason in red
+  - otherwise: "WhatsApp will open a chat with +digits" and the monospace, selectable message
+- [ ] Fallback text: "WhatsApp messages are not available yet. Update the app, or email the list instead."
+- [ ] "Copy message" copies to the pasteboard and shows "Message copied."
+- [ ] "Open WhatsApp" (enabled when `row.ok`) opens the URL, with a hint for both the opened and failed cases.
+- [ ] Writes no send record and does not change status.
+
+#### Materials theme (`MaterialsOrderingTheme.swift`)
+- [ ] primary = PPColor.brand.
+- [ ] primaryTint: light (0.890, 0.949, 0.996), dark (0.110, 0.173, 0.247).
+- [ ] success = activeGreen; successTint: light (0.886, 0.965, 0.918), dark (0.090, 0.220, 0.165).
+- [ ] danger = requiredPillFg; warn = upcomingAmber.
+- [ ] warnTint: light (0.984, 0.949, 0.886), dark (0.239, 0.180, 0.090).
+- [ ] muted, ink and disabled come from ProjectWorksRevampColors.
+- [ ] primaryGradient = PPFamily.plan.gradient.
+
+#### Material catalogue (`MaterialsCatalogueFlow.swift`, MaterialCatalogueRootView)
+Opens from a HomeView sheet (MainMenuSurfaceRoute.materialCatalogue or the quick action). Gate: `userStore.canManageMaterialCatalogue()` → `CanonicalBusinessEngine.canManageMaterialCatalogue`; never shown in operative mode.
+
+- [ ] Title "Material catalogue"; Done on the left.
+- [ ] Navy hero:
+  - PPOverviewTitle "Catalogue" with an "items" count
+  - stats Brands / Categories / Added today
+  - "Upload / Download" (bordered) and "Add item" (prominent)
+- [ ] Search "Search by name, brand or code" → `store.search`. Results header "N matches" or "No items match".
+- [ ] Category DisclosureGroups: uppercase category name and "N items"; a blank category shows as "Other".
+- [ ] Rows: name, brand text (N/A when empty), code chip, `orderUnitSummary` chip, "Size:" chip.
+- [ ] States:
+  - "Loading catalogue…"
+  - empty: "No catalogue items yet" (or "Catalogue could not be loaded") / "Add materials manually or update the catalogue from a CSV."
+- [ ] Live listener on the `materialCatalogue` collection.
+
+#### Catalogue item editor (`MaterialsCatalogueFlow.swift`)
+- [ ] Title "New material" or "Edit material".
+- [ ] Fields:
+  - Name *
+  - Category * ("e.g. Electrical") with suggestion chips
+  - Manufacturer / Brand
+  - Product code
+- [ ] ORDER UNIT: 3-column grid of unit buttons with a hint; "What's in one" with a Measure menu; Size.
+- [ ] `materialContentError` runs only when the unit changed.
+- [ ] Duplicate check (create only): "“name” with code “x” is already in your catalogue. Add this entry anyway?"
+- [ ] Saves through `store.save(mode:)` using `materialCatalogueItemFields`.
+
+#### Catalogue item detail (`MaterialsCatalogueFlow.swift`)
+- [ ] Title "Item details"; Close and Edit.
+- [ ] Spec rows: Order unit, Size, Category, "Added {d} by {name}".
+- [ ] "Remove from catalogue" → confirmation "Remove from catalogue?" → `store.delete`.
+
+#### Catalogue CSV (`MaterialsCatalogueFlow.swift`, bulk import)
+- [ ] Info banner at the top.
+- [ ] STEP 1: "Download Material Catalogue" (gradient) and "Download blank template".
+  - Both show alert "⚠️ CSV Warning" first.
+  - Then `MaterialCatalogCSV` is written to a temp file and opened in the share sheet.
+- [ ] STEP 2: dashed drop zone "Use this to upload your updated catalogue" (mode updateExisting).
+- [ ] STEP 3: amber "Use this to upload a brand new catalogue" → custom confirm "Replace entire catalogue?" (green Continue, red Cancel) → replaceAll.
+- [ ] File importer: .commaSeparatedText only; "Max 5MB · 5,000 items".
+- [ ] `MaterialCatalogCSV.parse`. Row errors show alert "Some rows cannot be imported" (first 8 listed) with "Import the other rows".
+- [ ] `store.importCSV` with a progress overlay: "Keep this screen open until the upload finishes."
+- [ ] Result overlay "Catalogue updated" or "No changes needed", with counts Added / Updated / Removed / Duplicates skipped.
+- [ ] Close is disabled while busy.
+
+#### Wholesalers list (`WholesalersView.swift` + `WholesalersRevampViews.swift`)
+Opens from a HomeView sheet (`WholesalersView(presentedAsSheet:true)`) and from ContentView tab 7. Gate `canAccessWholesalers()`:
+- never in operative mode
+- super admin: always
+- otherwise: staff manager or admin with `effectivePermissions.wholesalersOrderHistory`
+
+- [ ] NavigationStack around WholesalersListContent, titled "Wholesalers". Listener on the `wholesalers` collection; also handles "reloadWholesalers".
+- [ ] Done: dismisses the sheet, or posts "goBackToPreviousTab" when shown as a tab. "+" button is a 36pt circle.
+- [ ] Navy "YOUR WHOLESALERS" hero with Wholesalers / Contacts stats and an "Add wholesaler" menu row.
+- [ ] Search "Search by name, trade or contact…" matches name, trade, city, contact name and contact email. List sorted by name.
+- [ ] Empty: "No wholesalers yet" with "+ Add Wholesaler".
+- [ ] Card:
+  - 48pt monogram (`WholesalerFormatting.monogram`) on the people gradient
+  - amber trade chip, city (`cityFromAddress`), "N contacts"
+  - first 2 contacts: initial avatar, green PRIMARY tag, email or "No email"
+  - "+N more contacts"
+- [ ] Loads all send records to compute stats.
+
+#### Wholesaler detail (`WholesalersRevampViews.swift`, WholesalerDetailView)
+- [ ] Title "Wholesaler", with an edit icon that opens the editor sheet.
+- [ ] Navy hero:
+  - 54pt monogram, name, "trade · city"
+  - stats Total orders / Contacts / Last order (relative, via `WholesalerActivity`)
+- [ ] "Quote & order history" row, gated by `canViewWholesalerOrderHistory()` (same as `canAccessWholesalers`).
+- [ ] "CONTACTS · N": coloured avatars and an envelope button that opens mailto:.
+- [ ] DETAILS:
+  - Address via `UKPostcodeText.tidyAddress`
+  - "ACCOUNT NUMBER" with a copy button
+- [ ] "RECENT ACTIVITY": the last 5 sends.
+
+#### Wholesaler send history (`WholesalersRevampViews.swift`, WholesalerSendHistoryView)
+- [ ] Title "{name} history". Segmented Quotes / Orders.
+- [ ] Filters:
+  - Job menu ("All jobs")
+  - "Ordered by" menu: "Anyone", plus past senders and active users with `canSendMaterialOrders`
+  - toggle "Filter by materials day" with a date picker
+  - materials search (`rankMaterialRecords`)
+  - Clear
+- [ ] Expandable record cards, laid out like the job history sheet.
+- [ ] Empty: "No quotes match your filters".
+
+#### Wholesaler editor (`WholesalersRevampViews.swift`, WholesalerEditorSheet)
+- [ ] Title "Add Wholesaler" or "Edit Wholesaler"; capsule Cancel and Save.
+- [ ] Fields: Name (required); "Trade / category"; "Address · optional"; "Account number · optional".
+- [ ] "STAFF / CONTACTS · N" rows:
+  - Name, Email, "Mobile · WhatsApp (optional)"
+  - "PRIMARY · order & quote emails go here", or a "Make primary" button
+  - ellipsis menu with Remove when there is more than one contact
+  - "Add contact" button
+- [ ] Save requires a name and at least one contact with both name and email.
+- [ ] On save:
+  - drop blank contacts and set `primaryContactId`
+  - `saveWholesaler` → `organizations/{org}/wholesalers` via `writeOperationsDocument(writeFields:"wholesalerWriteFields")`
+  - no offline gate
+- [ ] Delete Wholesaler alert: "Are you sure you want to delete X? This cannot be undone." → `deleteWholesaler`.
+
+#### Variations list (`Variations/VariationsListView.swift`)
+Opens from the Variations tile. Gate: `WorkAccess.canAccessVariations` → `CanonicalBusinessEngine.canSeeVariations(staffAccountRole)`.
+
+- [ ] Data: `VariationStore(parentId:, parentType)` with start/stop listeners. Also loads catalogue names.
+- [ ] Navy PPNavyPageTitle:
+  - eyebrow `VariationNumbering.parentName`
+  - subtitle "Variations add up on a project, so capturing the materials and labour is key."
+- [ ] Stats:
+  - Variations
+  - Hours logged (`variationListTotals`)
+  - Cost, only if `canSeeVariationCosts` and custom or subcontractor lines exist (`OrgMoney.format`)
+- [ ] 6pt stacked status bar (orange / green / red) with a legend.
+- [ ] Segmented "All n / Open n / Submitted n / Closed n", plus a status definition card.
+- [ ] Empty: ContentUnavailableView "No variations".
+- [ ] Card:
+  - blue VO number chip; purple "From tracker" chip
+  - status tag: Open orange, Submitted green, Closed red
+  - heading, or "Untitled variation"
+  - "was VO-003" (`variationPreviousNumbers`)
+  - 2-line description
+  - chips: hrs, materials, cost, paperclip count
+  - "Raised by X · date" (`variationDateText`, org zone)
+  - opacity `status.listOpacity`; saturation 0.85 unless Open
+- [ ] Floating bottom "Add variation" capsule (if `canAccessVariations`) opens the editor.
+- [ ] Toolbar share button "Export variations to Excel":
+  - `VariationWorkbookBuilder.writeFile` (`variationExportRows`, logo, includeCost) → share sheet
+  - error alert "Could not export"
+- [ ] Toolbar "Tracker" link, shown if `store.tracker.enabled`.
+
+#### Variation detail (`Variations/VariationDetailView.swift`)
+- [ ] Navy header:
+  - VO pill, "From tracker" pill, coloured status pill, heading, description
+  - stats Hours / Materials / Evidence (highlighted when 0) / Cost (cost only with `canSeeVariationCosts`)
+- [ ] Status card:
+  - segmented Open / Submitted / Closed, disabled unless `canEdit`
+  - choosing Submitted asks "Submit to client?" — "This variation has gone to the client and its number will be locked."
+  - write: `opened.withStatus` (`variationStatusWriteFields`) through `saveVariation(opened:)`
+  - captions: "An admin, or a manager assigned to this job, can mark it submitted or closed." or "Only an admin..."
+- [ ] Sections:
+  - "Labour · N hrs": rows via `variationLabourText`; empty "No labour logged"
+  - "Materials": empty "No materials"
+  - "Costs · total": custom and subcontractor rows, `variationLineTotal`, "q × cost"
+- [ ] "Evidence" thumbnail grid:
+  - tap opens InAppRemoteDocumentViewer
+  - context menu FileReportMenuButton (surface "variation_evidence"), except on the user's own or pending files
+  - empty state in red: "Please upload any supporting evidence here"
+- [ ] "Removed evidence (n)" (`removedEvidenceHeading`), gated `canViewRemovedEvidence(role:)`: name, path, "Removed by X on date".
+- [ ] "History": raised, then each status change as "from → to".
+- [ ] Edit toolbar button if `canEdit`. Missing record shows "Variation not found".
+
+#### Variation editor (`Variations/VariationEditorSheet.swift`)
+- [ ] Title "New variation" or "Edit variation".
+- [ ] VO pill "VO-001 · next number / next in tracker / your number / fixed".
+  - New variations only: tapping it opens alert "VO number" with Save and "Use next number".
+  - Duplicate number check: `newVariationNumberChoice`.
+- [ ] Heading field (21pt bold). Description placeholder "What changed, who asked for it, and where.", with More detail / Less.
+- [ ] Labour card ("Labour", pill "N hrs"):
+  - rows: trade, "2 × 4h = 8h", hrs chip, gear to edit, × to remove (undo toast)
+  - "Choose a trade" opens the "All trades" sheet: searchable, "+ Custom trade" → `addCustomVariationTrade`, note "Saved to your organisation’s trade list for next time."
+  - up to 6 trade chips
+  - steppers: Operatives (min 1) and Hours each (step 0.5)
+  - presets Half day / Full day / Day + 2 from `weekdayPaidHours`; none if it returns nothing
+  - duplicate trade warning with "Add separate" / "Merge"
+  - button "Add · N hrs" or "Update line item"
+  - fields and totals via `variationLabourLineFields` and `variationTotals`
+- [ ] Materials card:
+  - Name and Qty fields; unit segmented control from `variationMaterialUnits`
+  - suggestions via `rankMaterialRecords` (catalogue) or `rankedItems` (names)
+  - validation `variationMaterialQuantityError`
+- [ ] "Custom items" card (only with `canSeeVariationCosts`):
+  - Name, Description, Quantity, "Cost each (£)", "Line total"
+  - validation `variationCustomLineError`
+- [ ] "Subcontractors" card (only with `canSeeVariationCosts`):
+  - "Pick a subcontractor" menu (`loadSubcontractors`), name, quote number, quantity, cost
+  - validation `variationSubcontractorLineError`
+- [ ] Evidence card:
+  - empty state: dashed box "Take photos or choose files", "up to 10 … 20 MB"
+  - "Evidence" dialog: Take photo / Photo library / Choose files (`StorageUploadPolicy.workFileContentTypes`)
+  - `uploadAllowed(kind:"variation_evidence")`
+  - photos re-encoded to JPEG (`VariationEvidenceProcessor`, `preparablePhoto` limits 40MB / 50MP)
+  - files queue as pending ("— queued"); "+ Add more evidence"; "n of 10 added"
+  - removal: `recordVariationEvidenceRemoval` then `deleteVariationEvidenceFile` (`fileDeletePermission`); if the file is kept, show `fileKeptOnRemoveCopy`
+- [ ] Footer:
+  - pills hrs / materials / evidence
+  - "Save variation"
+  - "Saves as Open on {parent} and notifies every admin"
+- [ ] Undo toast lasts 5 seconds.
+- [ ] Save flow:
+  - refused if any line's hours cannot be worked out
+  - `saveVariation(opened:)`; on create, `notifyVariationAdded`
+  - then `uploadVariationEvidence` and `linkVariationEvidence` (2 attempts); unlinked uploads are deleted
+  - partial failure message: "The variation was saved. One file did not upload."
+
+#### Variation tracker (`Variations/VariationTrackerView.swift`)
+Opens from the "Tracker" toolbar link. Reorder gate: `userStore.canRenumberVariations(on:)`. Online only (variations.renumber).
+
+- [ ] Navy PPOverviewTitle with "x hrs · n materials · n evidence".
+- [ ] Info card. Text depends on state:
+  - read-only: "Admins and this job's managers change the order of the variations."
+  - offline: an offline note
+  - editable: "Drag an open variation to change the order. The numbers follow; Submitted and Closed keep theirs."
+- [ ] Info card extras:
+  - `variationTrackerNumberNote`
+  - when locked: "Locked by X · date. {variationOrderLockedMessage}" with button `variationUnlockOrderButtonLabel` → `unlockVariationTrackerOrder`
+- [ ] Rows from `variationRenumberPlan`: drag handle, status dot, new number, pin icon if pinned, heading, status pill, ↑/↓ buttons.
+- [ ] Reordering:
+  - drag and drop or the arrows stage a pending order
+  - a bar shows "This order is not saved yet." with Undo and Save order
+  - Save calls `applyVariationOrder`, shows `variationRenumberSavedMessage`, then `notifyVariationRenumbered`
+- [ ] Context menu "Change number" → VariationNumberChangeSheet (`variationNumberChangeChoice`, reuse confirmation `variationNumberReuseConfirmButtonLabel`, `changeVariationNumber`).
+- [ ] Tapping a pinned row shows `variationPinnedMoveText` with a Reopen button (`variationReopenButtonLabel`).
+
+#### Site audit list (`SiteAudit/SiteAuditRevampViews.swift`, SiteAuditProjectListView)
+Opens from the Site audit tile via SiteAuditView.swift (SiteAuditProjectHubView:805; that file is out of scope). Operatives need `canViewSiteAudit()` (`effectivePermissions.siteAudit`).
+
+- [ ] Principal title: jobNumber over "Site audits"; "+ Add" pill.
+- [ ] Hero: Audits / Photos stats and "Last submitted {relative} by X". Loading header while loading.
+- [ ] Filter chips: All plus each type, with counts.
+- [ ] Empty: "No site audits" / "Create your first audit for this project."
+- [ ] Card: type icon chip, type pill, Draft pill, job name, author, "n items".
+
+#### Site audit create: details step (`SiteAuditRevampViews.swift`)
+Opened from SiteAuditView:1154.
+
+- [ ] Type grid.
+- [ ] Details card:
+  - Project: locked, or picker "Select Project/Small Works"
+  - Title with `siteAuditFieldLabel` and `siteAuditFieldCounter`
+  - Author and Date
+- [ ] Toggle "Visible to operatives", shown if `canManageVisibility`.
+
+#### Site audit create: items step (`SiteAuditRevampViews.swift`)
+Opened from SiteAuditView:1171.
+
+- [ ] Summary card with savedLabel ("Draft saved on this phone").
+- [ ] "Add item" button and a "Multi-add" PhotosPicker (max 20); failure banner and loading text.
+- [ ] Item card: thumbnail, #n, title, comments, assignee or "Needs review", trash button; swipe or context menu Delete.
+- [ ] Empty: "No items yet" with a tip.
+
+#### Site audit create: preview step (`SiteAuditRevampViews.swift`)
+Opened from SiteAuditView:1197.
+
+- [ ] Navy hero "Site audit report": type, title, org initials badge, Project, Date.
+- [ ] Summary: Author ("Manager"), Client, Items ("Ready"); then the item list.
+- [ ] Bottom bar: Edit and "Submit & generate PDF" (shows "Working…" while busy).
+
+#### Site audit types and pills (`SiteAudit/SiteAuditDesignSystem.swift`)
+- [ ] preStart: amber, `checkmark.seal`, "Site state before work begins".
+- [ ] general: blue, `doc.text`, "Ad-hoc walkthrough".
+- [ ] variations: purple, `book`, "Changes from spec".
+- [ ] snags: red, `exclamationmark.triangle`, "Defects to fix".
+- [ ] Pill styles and colours are defined here as well.
+
+#### Site audit drafts, media and PDF (`SiteAuditDraftSupport.swift`, `SiteAuditMediaProcessor.swift`, `SiteAuditPDFBuilder.swift`)
+- [ ] Drafts autosave on the phone, debounced; photos stored at 1280px, JPEG quality 0.82.
+- [ ] CompanyLogoLoader with a 15s timeout.
+- [ ] `SiteAuditBackgroundUpload.start` uploads; offline work queues in `SiteAuditOfflineStore`.
+- [ ] Image sizes: display 1200, upload 1280, PDF 720.
+- [ ] Timestamp watermark "dd MMM yyyy HH:mm:ss": white bold text on a 25% black rounded box at bottom-left.
+- [ ] PDF:
+  - drawn from `siteAuditReportInput` / `siteAuditReportLayout` ops
+  - Helvetica; footer "Page n of N"
+  - photos that fail to load become grey boxes with the `photosNotDrawnNotice` text
+
+#### Personal site audits (`SiteAudit/PersonalSiteAuditViews.swift`)
+Opens from SiteAuditView:435 (`showingPersonal` sheet). Owner only: `canViewPersonalSiteAudit`.
+
+- [ ] List ("Personal"; Done):
+  - note `PERSONAL_SITE_AUDIT_PRIVATE_NOTE`
+  - "Create Personal Site Audit" button
+  - live `personalSiteAudits` where ownerUserId == uid
+  - "Loading…" / "No personal site audits yet."
+  - rows are OvertimeTile with title `personalSiteAuditTitle`
+- [ ] Detail:
+  - header line
+  - "Share PDF" (shows "Making PDF…") via `PersonalSiteAuditPDF.makeData` → share sheet
+  - photos loaded with `payeClaimStoredFileData`
+- [ ] Create form:
+  - type grid
+  - Job number ("e.g. J-1042"), Job name, Title, Author (read-only), Date, each with a counter
+  - photo cards: "Taken d MMM yyyy, HH:mm", Title, Location, Comments, Remove
+  - Take photo / Photo library (`photoPrepareRefusal`, `jpegDataFittingUploadLimit`)
+- [ ] Save (online only):
+  - validate with `personalSiteAuditValidationError` and `siteAuditFieldLimitError`
+  - upload "Uploading photo i of n" (`uploadPersonalSiteAuditPhoto`, `siteAuditPhotoObjectPath`)
+  - "Saving audit": `personalSiteAuditWriteFields` with setData
+  - on failure, delete the photos already uploaded
+
+#### Health & Safety hub (`ProjectHealthSafetyView.swift`)
+Opens from the H&S tile; everyone sees it. Manager vs operative is decided only by `userStore.isOperativeMode()`.
+
+- [ ] Loading:
+  - `loadHealthSafetyData` reads the `settings` documents (`healthSafetyDocumentIds`)
+  - an empty library is seeded with `ToolboxTalkLibrary.bundledTalks()` and saved
+  - otherwise missing bundled talks are shown but not saved
+- [ ] Saving:
+  - `saveHealthSafetyData(fields:removedIds:signatureRemovals:)`
+  - on failure: reload, then "Your change was not saved. {reason} Try again."
+- [ ] Custom HSNavBar "Health & Safety" with subtitle "job · site"; the system nav bar is hidden.
+- [ ] Navy PPNavyPageTitle: eyebrow "job · Project/Small Work", title siteName, shield tile.
+- [ ] HSSegmented tabs:
+  - manager: Hub / Library / Tracking (pending count) / RAMS (count) / Other (count)
+  - operative: Toolbox (my pending count) / RAMS / Other
+- [ ] Loading overlay "Loading H&S...". A single alert titled "Health & Safety" for errors and reminder results.
+
+#### H&S manager Hub tab (`ProjectHealthSafetyView.swift`)
+- [ ] Blue "Manager access" card: "Add, edit, issue & track all H&S records".
+- [ ] "My toolbox talks": 3 shown with "See all"; empty "Nothing to sign" with "Issue a talk".
+- [ ] "This project" 2x2 HSStatTile grid: Talks issued, Awaiting signatures, RAMS documents, Scheduled talks.
+- [ ] Quick actions:
+  - Issue a toolbox talk
+  - Upload a toolbox talk
+  - Upload RAMS
+  - Add H&S document ("Safe isolation, COSHH, permits and more")
+  - Scheduled toolbox talks (with badge)
+
+#### H&S Library tab (`ProjectHealthSafetyView.swift`)
+- [ ] Search "Search {max(n,100)}+ talks…".
+- [ ] Trade chips: All, General, each trade, "My uploads".
+- [ ] "Download blank template" (HSTalkPDFBuilder → share sheet) and "Upload your own".
+- [ ] Talks grouped in a preferred trade order; HSLibraryRow has open and issue actions.
+- [ ] Empty: "No talks found".
+
+#### H&S Tracking tab (`ProjectHealthSafetyView.swift`)
+- [ ] HSSignOffHero "All sent RAMS & talks".
+- [ ] "Assigned to me" section.
+- [ ] "Issued talks" as HSTalkCard with Open, which goes to Sign-off tracking.
+- [ ] Empty: "Nothing sent yet".
+- [ ] A talk is overdue once its week start (org zone) + 7 days has passed.
+- [ ] Issue status comes from `healthSafetyIssueStatus`.
+
+#### H&S RAMS and Other tabs (`ProjectHealthSafetyView.swift`)
+- [ ] Search fields.
+- [ ] "Upload RAMS" / "Add trade / site doc" buttons, non-operatives only.
+- [ ] Rows: title, "trade · vN", "Uploaded d", status badge, HSRowFileButton (View, or "No file").
+- [ ] Empty states for both tabs.
+
+#### H&S operative Toolbox tab (`ProjectHealthSafetyView.swift`)
+- [ ] Banner "N toolbox talks to sign".
+- [ ] Week chips.
+- [ ] "Your talks": "Open to sign" or "View signed".
+- [ ] Empty: "No talks this week".
+
+#### H&S writes and notifications (`ProjectHealthSafetyView.swift`)
+- [ ] `issueTalk`, then `notifyToolboxTalkIssued`.
+- [ ] `addUploadedTalk`: `uploadHealthSafetyFile` to the talks folder, id prefixed TBT-UP-.
+- [ ] `signTalk`:
+  - per signer, `saveHealthSafetySignature` (`healthSafetySignatureWriteFields`), then persist ["issues"]
+  - offline: `queueHealthSafetySignature` (Firestore's own write queue) plus `PendingToolboxSignatureStore`, with the `PendingToolboxSignatureRules` overlay and "Signed — will sync when online"
+  - other messages: "Connect to the internet to sign. Your signature was not saved."; a lost offline signature asks the user to sign again
+- [ ] `sendReminder`:
+  - stamps reminderSentAt
+  - recipients from `toolboxTalkRecipients`
+  - AppNotification `hsToolboxReminder`, title "Toolbox Talk Reminder", body "{title} is still awaiting your signature." (relatedKey `notificationRelatedIdFor`)
+- [ ] Remove issue; add and remove recipients.
+- [ ] `addRams` is auto-issued to live recipients; also `issueRams` and `addOtherDoc`.
+- [ ] Live recipients = manager site bookings plus labour bookings on the job.
+
+#### Issue Toolbox Talk (`ProjectHealthSafetyView.swift`, HSIssueTalkSheet)
+- [ ] Selected talk card, with a "View Library" picker (search and trade chips).
+- [ ] Collapsible graphical date picker.
+- [ ] "Choose recipients":
+  - trade chips All / Live / each trade
+  - "Search operative"
+  - "Select all in trade"
+  - eligible users: active, and operative, manager, admin or super admin
+- [ ] "Names Selected Recipients" chips.
+- [ ] Teal "Issue to N operatives", disabled when the selection is invalid.
+
+#### Toolbox Talk detail (`ProjectHealthSafetyView.swift`, HSToolboxTalkDetailView)
+- [ ] Badge "Library · id" or "Your upload · id".
+- [ ] Purpose, or "About this talk"; Key points.
+- [ ] Buttons: Issue; Download (PDF), or "Preview / download original file" for uploads.
+- [ ] Ellipsis menu with a file report option.
+
+#### Scheduled talks (`ProjectHealthSafetyView.swift`)
+- [ ] HSScheduledTalksView: title "Scheduled Toolbox Talks"; empty "No scheduled toolbox talks."
+- [ ] HSScheduledTalkDetailView ("Scheduled Talk"):
+  - summary
+  - Recipients list with remove
+  - Add Recipients: trade chips and "Search users in organization", then "Add Selected Recipients"
+  - destructive "Cancel Toolbox Talk"
+- [ ] HSAddRecipientsSheet: "Add Recipients", "Filter recipients by trade", "Add N recipients".
+
+#### Sign-off tracking (`ProjectHealthSafetyView.swift`, HSTrackIssueView ~2816)
+- [ ] Title "Sign-off tracking"; Close; destructive "Remove" (removes the issue, then dismisses).
+- [ ] HSSignOffHero showing signed / total and the talk title (or "RAMS").
+- [ ] "Signed n" section:
+  - HSOperativeRow: name (else email, else uid), trade, "Signed {dateLine} {timeLine}"
+  - empty card: "No signatures yet."
+- [ ] "Awaiting n" section, only if any are pending.
+- [ ] Actions (HSActionRow):
+  - "View signed toolbox talk" (blue) — subtitle "Open the custom talk signature sheet" for uploads, or "Preview or download the signed talk PDF"
+  - "Send to further operatives" (teal) — "Add more people to this issue"
+  - "Remind pending" (amber) — "Notify people who have not signed yet"
+
+#### Sign and signed talk views (`ProjectHealthSafetyView.swift`, `HSHealthSafetyDocuments.swift`)
+- [ ] HSSignTalkView ("Sign Toolbox Talk"):
+  - Key control points
+  - HSSignaturePad (PencilKit; HSStrokeSignaturePad in HSComponents:1000)
+  - "Submit signature", which produces a base64 PNG
+- [ ] HSSignedTalkView ("Signed Talk"): "Signed by X at {date} {time}". The PDF comes from HSSignedTalkPDFBuilder.
+- [ ] HSCustomSignedTalkView ("Signed toolbox talk", Close; `HSHealthSafetyDocuments.swift`:392):
+  - title, trade, purpose, "W/C {date}", signature rows "date · time"
+  - "Preview signature PDF" (blue filled) and "Download / share PDF" (ghost)
+
+#### Upload sheets (`ProjectHealthSafetyView.swift`)
+- [ ] HSUploadTalkSheet ("Upload Toolbox Talk"): PDF only; Talk title, Trade menu, description; "Save to library".
+- [ ] HSRamsUploadSheet:
+  - "Document title", "Trade / area", "Review date"
+  - "Publish RAMS"
+  - accepts `workFileContentTypes`
+- [ ] HSOtherDocumentUploadSheet ("Add H&S Document"):
+  - Category trade / site_wide
+  - toggle "Issuable to client"
+  - "Save document"
+
+#### RAMS and H&S document detail (`HSHealthSafetyDocuments.swift`)
+- [ ] HSRamsDocumentDetailView (:89, "RAMS", Close):
+  - title and file name (fallback "RAMS document")
+  - uppercase label/value spec rows
+  - "Preview RAMS" (blue filled; long-press opens the file report menu)
+  - "Download / share" (ghost)
+  - "Send for signatures" (teal filled)
+  - toolbar "More" FileReportMenuButton
+- [ ] HSOtherDocumentDetailView (:250, "H&S document", Close): same pattern as the RAMS detail.
+- [ ] HSRowFileButton (:30): "View", or a disabled "No file".
+- [ ] HSDocumentPreviewItem: wraps a document for preview.
+
+#### H&S design tokens (`HSTheme.swift`, `HSComponents.swift`)
+- [ ] Colours, each light / dark:
+
+  | Token | Light | Dark |
+  |---|---|---|
+  | bg | #F4F6FA | #0B1017 |
+  | card | #FFFFFF | #151C26 |
+  | line | #E6EBF2 | #252F3D |
+  | fill | #EFF2F7 | #1B2430 |
+  | ink | #0E1726 | #F2F5F9 |
+  | slate | #667488 | #9AA7B8 |
+  | blue | #2F6BFF | #6B95FF |
+  | navy | #12233C | #0D1622 |
+  | teal | #0FAE9E | #2BD3C1 |
+  | green | #12A46A | #2ED18D |
+  | amber | #E08A1E | #F2AE45 |
+  | red | #E2493F | #FF6F63 |
+  | violet | #6D5AE6 | #9585F5 |
+
+- [ ] Tinted backgrounds, light / dark:
+  - greenBg #E3F6ED / #12321F
+  - amberBg #FDF3E3 / #382A12
+  - redBg #FCEBEA / #3A1E1B
+  - blueBg #E9F0FF / #16244A
+  - tealBg #E2F6F4 / #0E3230
+- [ ] Gradients: heroBlue, heroTeal, heroNavy.
+- [ ] HSMetric:
+  - screenPad 18, cardRadius 20, cardPad 16
+  - rowGap 10, sectionGapTop 22, sectionGapBot 10
+  - controlRadius 14, tileRadius 12, minTap 44
+- [ ] HSFont:
+  - screenTitle 20 bold; heroTitle 24 bold; heroSub 13 medium
+  - sectionLabel 11.5 bold; cardTitle 16 semibold; body 14; meta 12.5 medium
+  - badge 11 bold; stat 28 heavy; statLabel 12 medium
+  - button 16 bold; buttonSm 13.5 bold
+- [ ] Haptics: notification, light impact and rigid impact generators.
+- [ ] Components to match one-to-one: HSSectionHeader, HSBadge, HSIconTile, HSFilledButton (tone), HSGhostButton, HSPillButton, HSNavBar, HSContextHero, HSSegmented, HSStatTile, HSTalkCard, HSLibraryRow, HSActionRow, HSSignOffHero, HSOperativeRow (signed / pending), HSRowGroup, HSDivider, HSSearchField, HSChipRow, HSEmptyState, HSBottomBar, HSStrokeSignaturePad.
+
+## D5. Users, operatives, qualifications, annual leave
+
+All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Planner/Views/`. "Swift-only" means the logic lives in the Swift code, not in the CanonicalBusinessEngine (JS rulebook) or its wrappers. Under hard rule 3 it is never copied into Kotlin: it goes to Part C as a web proposal.
+
+---
+
+#### Manage Users page (`ManageUsersView.swift`)
+Opened from: Home (`ManageUsersPushedFromHome`, ~L5122) and the Settings hub, as a pushed page. Admins see the full screen. A non-admin with `CanonicalBusinessEngine.canManageOperatives(permissionSubject)` sees "Manage Operatives" mode. Everyone else sees access denied.
+- [ ] While `needsProfileBeforeManageUsersGate`: spinner with "Loading profile…".
+- [ ] Access denied view: `lock.shield.fill` icon, text "Only users with admin access can manage users...".
+- [ ] Org has no users: "No Users Yet" plus an "Add First User" button (online only).
+- [ ] Nav: inline title "Manage Users" ("Manage Operatives" in operative mode), `ppNavyNavigationBar`. Toolbar "Add" is white semibold, disabled offline, and opens `AddUserView(mode: .admin)` as a sheet. Reload users on dismiss. No Add in operatives mode.
+- [ ] Navy header (~L468): `PPOverviewTitle` with eyebrow Administrators/Managers/Operatives, count = `filteredUsers.count`, countLabel = segment title lowercased.
+- [ ] Role segment capsule Admins / Managers / Operatives. Selected: white bg, navy text. Unselected: white at 0.82.
+- [ ] Status chips `UserRosterSegment.allCases` (Active / Inactive / Pending), each with a count badge, radius 12, selected white.
+- [ ] Search field: `onNavyFill`, radius 14, placeholder "Search admins/managers/operatives by name", xmark clear button.
+- [ ] Changing tab resets the segment to Active and clears search.
+- [ ] Operatives mode shows only operatives, with the search field above the chips.
+- [ ] Admin-only notices (orange 0.12 bg, radius 10). Each name is a blue button that opens EditUserView directly:
+  - [ ] `AnnualLeaveApproval.usersMissingLineManager`: "N people need a line manager for timesheet and annual leave approval."
+  - [ ] `PayRateRequiredRulebook.usersMissingPayRate`, only once the privatePay overlay is ready (`PayEditorLoadGate`): "N self-employed people need a pay rate" plus `payRateRequiredMessage`.
+  - [ ] `accountTypeSyncState` / `accountTypeOutOfSyncMessage`.
+  - [ ] `RulebookRosterLists.usersMissingLevel`: "N people have no user level" plus `missingLevelMessage`.
+- [ ] Offline label with a `wifi.slash` icon.
+- [ ] List header: uppercase role title plus "N people".
+- [ ] List pipeline: `rosterList(tab)`, then `GhostRulebook.listed(claimedEmails:)`, then segment filter, then `ManageOperativesSearch.matches` / `sorted` (Swift-only).
+- [ ] Empty card with a query: "No matches for “q”" and "Try another spelling...". Without a query: "No {segment} {role}", with different admin and non-admin copy.
+- [ ] Row tap opens the `UserProfileSummaryView` sheet, only when `isStoredUserDocument`.
+- [ ] Context menu "Delete", shown when `canDeleteUser` and online. It opens the alert "Delete User", whose copy includes booking counts (Swift-only): manager bookings are reassigned to the super admin; operative bookings are deleted via `labourBookingIds`. Then `deleteUser`.
+- [ ] Alerts: "Deleted" (`deleteNotice`), "Could not delete", "Check your email" (`selfEmailChangeNotice`).
+- [ ] Deep link: `WorkCatalogueDeepLink.pendingEditUserId` / `userToHighlight` opens EditUserView directly.
+
+#### Manage user row (`ManageUsersView.swift` ~L998, `ManageUserRowView`)
+Used in the Manage Users list.
+- [ ] Avatar: 46pt circle with a family gradient (operative `.sites`, admin `.people`, otherwise `.plan`). Initials fall back to the email prefix.
+- [ ] Name in semibold. Below it, the email, or the ghost badge for ghosts.
+- [ ] Trailing key button (purple bg) sends a password reset via `userStore.sendPasswordResetEmail`. Shown when `passwordSet`; for another super admin only when the viewer is super admin.
+- [ ] Trailing `envelope.badge.fill` button (admins; pending manager or operative with an email) resends the sign-up email. It writes a new `invitations` doc (`InvitationDocument`), calls `closeEarlierInvitations`, then `sendSignUpEmailWithVerification`. Alert "Email" with a success or failure message.
+- [ ] Badge flow (11.5pt semibold, radius 8):
+  - Role: Administrator `#E11D48` on `#FDECF1`; Manager blue; Operative `#15A34A` on `#E9F9EF`.
+  - Trade: custom trade, or a preset other than "Other"; grey, bordered.
+  - Ghost badge.
+  - Status: Inactive; Pending invite `#E08600` on `#FFF5E6`; Verified.
+  - On the Managers tab, an "Admin" badge goes first for admins.
+  - Badge choice and colours are Swift-only.
+
+#### Edit User sheet (`ManageUsersView.swift` ~L1555, `EditUserView`)
+Opened from: Manage Users notices, deep links, and the "Edit profile" button in UserProfileSummaryView (gated by `canOpenEditProfile`). Shown as a NavigationStack sheet.
+- [ ] Title "Edit operative" or "Edit user".
+- [ ] Toolbar: Cancel capsule; Save capsule, blue when `hasChanges`.
+- [ ] Bottom safe-area footer: red blocking message plus a full-width Save. Save is disabled while updating, with no changes, when the line manager is blocked, offline, or while the pay record is loading.
+- [ ] Banners: offline; account type out of sync (orange); "Loading pay…" (privatePay).
+- [ ] Header: 84pt photo or initials (gradient `#7F77DD` to `#534AB7`).
+  - [ ] Camera button opens a confirmationDialog: Take Photo / Photo Library, then `updateUserProfilePhoto`.
+  - [ ] Chips: role, Verified or Pending, Active or Inactive.
+- [ ] "User details" section:
+  - [ ] Name edit row, disabled unless `canEditName`. Note "The name {org} uses for them..." or `memberNameRefusedMessage`.
+  - [ ] Email and mobile fields; hidden for ghosts.
+  - [ ] For ghosts, an "App access" row.
+  - [ ] Last active: `LastActiveText`, format "d MMM yyyy 'at' HH:mm" in org timezone. Admins only; others see "—".
+  - [ ] Employment type: a Menu when `canChangePay`, otherwise static text. Hidden for ghosts or when `!canViewPay(.profile)`.
+  - [ ] Employment date: `employmentEffectiveLabel`.
+- [ ] Role setup card (Operative / Manager / Administrator / Super Admin):
+  - [ ] Line manager row opens `LineManagersMultiSelectSheet`. Locked by `LineManagerRulebook` `canChangeLineManager`, with `lineManagerLockedMessage`.
+  - [ ] Day rate row (`sterlingsign`, coral) with `payBasisSaveNote`. PAYE warning alert.
+  - [ ] Trade Menu from `StaffTradeType.pickerCases`, plus "Enter trade name".
+  - [ ] "Previous day rates" list (live listener `operativeDayRateHistory`).
+  - [ ] Qualifications nav row: `ensureOperativeProfileForAppUser`, then `OperativeQualificationsEditorView(.manageQualifications)`.
+- [ ] "Annual leave allowance" toggle with `annualLeaveAllowanceCopy`.
+- [ ] Annual leave section:
+  - [ ] `AnnualLeaveEntitlementEditor` (form style).
+  - [ ] "Remaining this leave year" or "Counting leave…" (`AnnualLeavePolicy.usageSummary`), plus an adjust note.
+  - [ ] Start date row (admins) with Set / Clear.
+- [ ] Employment & timesheets section: VAT and UTR `SensitiveField` rows, or `HeldByAdmin` for non-admins.
+- [ ] Account status: Active toggle (admins; not on a super admin).
+- [ ] Permissions:
+  - [ ] Super admin: locked card with two disabled toggles that are on, plus `SUPER_ADMIN_SELF_MANAGE_MESSAGE`.
+  - [ ] Viewer without permission: text only.
+  - [ ] Manager viewing an operative: only materials and siteAudit.
+  - [ ] Otherwise: `permissionToggleRows(level, mode: .edit, viewerIsSubject)`. Icon map at ~L4314; help notes per row. Tapping a locked row shows alert "Admin Access" with `adminLockedPermissionMessage`.
+- [ ] Line manager validation text above the Account actions.
+- [ ] Account actions (`AccountActionButton` rows):
+  - [ ] Send password reset / Resend sign-up (verification code) / Resend verification email, with explanatory text.
+  - [ ] Change Super Admin (crown icon): picker of active admins with `passwordSet`, confirm alert, then `transferSuperAdmin`.
+  - [ ] "Annual leave report": opens `HolidayReportView`.
+  - [ ] Give app access: `GhostRulebook.canUpgrade`, `ghostUpgradeLabel` / help. Sheet with an email field and "Send invitation", then `giveGhostAppAccess`.
+  - [ ] Change user type: opens the sheet below.
+  - [ ] Deactivate / Reactivate (amber, confirm alert).
+  - [ ] Delete user (red, confirm alert).
+- [ ] Save flow (`saveChanges` ~L4411). Checks run in this order:
+  1. Line manager lock (`lineManagerChanged`).
+  2. `AnnualLeaveApproval.lineManagerRequiredError`.
+  3. `PayRateRequiredRulebook` `payRateRequiredError`.
+  4. `leaveYearMonthsError`.
+  5. Confirm alert when turning self-book off.
+  6. Employment type confirm alert, then an effective-date sheet: Today / Tomorrow / pick a date, with "Use this date".
+  7. Email validity (Swift-only regex).
+  8. Day rate effective-date confirmationDialog: Today / Tomorrow.
+- [ ] Persist (`runPersistUserEdits`), writes in this order:
+  - `updateUserPermissions` (`UserPermissionsDraftMerge`; materials and siteAudit forced on for staff (Swift-only `staffMaterialsAlwaysOn`); manager=true unless admin or operative).
+  - `changeAccountType` repair.
+  - `updateUserActiveStatus`.
+  - `updateOperativeProfileFields`.
+  - `updateManagerDayRate`.
+  - `updateUserStaffTrade` (validation "Please choose a trade type...").
+  - `updateUserEmploymentType`.
+  - `updateUserEmploymentStartDate`.
+  - `updateUserAnnualLeaveEnabled`.
+  - `updateUserAnnualLeaveEntitlement` (`fieldsToWrite`, `applyRemainingOverride`).
+  - `updateUserBillingProfile`.
+  - `updateUserIdentityProfile`.
+  Dismiss only if every write succeeds; otherwise alert "Could Not Save".
+
+#### Change user type sheet (`ManageUsersView.swift` ~L2795)
+Opened from: Edit User, Account actions. Admins only.
+- [ ] Segmented Picker of `ManagedAccountKind`.
+- [ ] Manager toggles: operatives, annualLeaveSelfBook, weeklyReports (if listed), dailyOverview, subContractors, qualifications, projects, smallWorks. Labels and help from `permissionToggleText`.
+- [ ] Admin: self-book toggle plus "Other administrator permissions are granted automatically."
+- [ ] Operative: materials and siteAudit toggles.
+- [ ] "Apply" is disabled when nothing changes.
+- [ ] Promoting to admin shows the overlay "Make this user an administrator?".
+- [ ] Writes `accountTypePermissions` / `accountTypeWritePermissions`, then `userStore.changeAccountType`.
+
+#### Operative search (`ManageOperativesSearch.swift`), Swift-only
+- [ ] Every query token must match (AND) one of: first name, surname, full name, email, mobile.
+- [ ] Rank 0: full or first name starts with the query. 1: surname starts with it. 2: full name contains it. 3: email starts with it. 4: email contains it. 5: anything else.
+- [ ] Sort by rank, then by name.
+
+#### Profile chrome (`ManageUserProfileChrome.swift`)
+- [ ] Tokens: `primaryBlue`; chip colours with light and dark RGB; `cardCornerRadius` 18; icon chip 34pt, radius 9; avatar gradient.
+- [ ] `ManageUserSectionTitle`: 11pt semibold, uppercase, tracking 0.4. `ManageUserCard`: 0.5pt border.
+- [ ] Rows: DetailStatic, DetailTextField, NameEdit, Chevron.
+- [ ] DayRateEdit: "Day rate", placeholder "Leave blank if not set", decimal keyboard.
+- [ ] PermissionToggleRow: 13pt semibold title, 11pt subtitle, toggle scaled 0.86, opacity 0.55 when disabled.
+- [ ] ExpandablePermissionToggleRow: tapping the title rotates a chevron and expands the description. A disabled row has a tap overlay.
+- [ ] NavigationSubtitleRow.
+- [ ] AccountActionButton: radius 14, title and subtitle, border colour, optional chevron.
+
+#### Add User wizard (`AddUserView.swift`, chrome in `PPDesign/PPAddUserComponents.swift`)
+Opened from: Manage Users "Add" / "Add First User" (`.admin`) and Operatives "+" (`.managerAddingOperative`). `startAsGhost` init option.
+- [ ] Sheet style `ppAddUserSheet` (top radius 28).
+- [ ] Navy backdrop header: "Cancel" pill, "Add new user", "Step N of 4".
+- [ ] `PPUserPreviewCard`: placeholder "New user" / "Choose an account type to start". Chips for type, employment, trade, "Line manager: …". Ghost label.
+- [ ] On review, `PPStatRow`: Account type; Modules "x of y"; Annual leave days or "Off".
+- [ ] `PPStepTracker`: Type / Details / Access / Review.
+- [ ] Step 1, Account type:
+  - [ ] Ghost toggle card, shown when `GhostRulebook.canCreateGhost` and the `SecuritySwitchContext.ghostAccounts` switch is on. Includes a DisclosureGroup "What is a ghost account?".
+  - [ ] Three cards with a radio check: Administrator (shield), Manager (briefcase), Operative (wrench).
+  - [ ] Selecting a type reseeds permissions (`AddUserPermissionSeeding`) and leave defaults, and applies `LineManagerRulebook.selectionChanged` / `lineManagerSelectionAfterLevelChange`.
+- [ ] Step 2, Details:
+  - [ ] First Name, Surname, Email, Mobile. Email and mobile hidden for ghosts (`ghostAddFormRows`).
+  - [ ] Employment pills (`EmploymentType`).
+  - [ ] "Trade type *" card (`StaffTradeTypeFormSection`, card style) for operatives and managers.
+  - [ ] "Day rate *" or "(optional)" with `payRateRequiredMessage`.
+  - [ ] VAT / UTR when `canViewSensitiveProfile("")`, max length `sensitiveValueMax` 20.
+  - [ ] `PPInfoBox` timesheets note (admin mode).
+  - [ ] Ghost: pay basis pills Day / Hourly, plus `ghostRateRequiredMessage`.
+  - [ ] Line manager(s) card: dashed "Choose line manager" button or a chip; footnote required/optional; `PPErrorCallout` with `lineManagerRequiredError`. Disabled by `canChangeLineManager(isCreate:)`.
+- [ ] Step 3, Access:
+  - [ ] Operative info box.
+  - [ ] `PPFormSectionLabel` "Modules", then `PPToggleRow` from `permissionToggleRows(mode: .add)`. Locked-on rows show an "Included" lock capsule.
+  - [ ] Ghost explanatory text.
+  - [ ] Annual leave allowance toggle, its copy, and `AnnualLeaveEntitlementEditor` in `.card` style.
+- [ ] Step 4, Review:
+  - [ ] Rows: Type, Name, Email, Employment type, Mobile, Line manager, Day/Hourly rate, Trade, Annual leave.
+  - [ ] Permissions summary: "Can access" / "Can't access" chips (`mode: .summary`, `PPAccessChip` in `PPWrapLayout`).
+- [ ] Footer `PPWizardBottomBar`:
+  - [ ] Back button (well style).
+  - [ ] Primary button: "Next: details" / "Next: access" / "Next: review" / "Create User" (envelope) / "Add ghost" (`person.fill.badge.plus`). Disabled state shows the reason as its title.
+  - [ ] Height ≥52, radius 15. Gradient when enabled, well when disabled.
+  - [ ] Offline label; refusal callout.
+- [ ] `canProceed` for step 2: names present, email regex (Swift-only), trade valid, line manager valid. For ghosts, `ghostCreateError`.
+- [ ] `createUser` checks, in order:
+  1. Operative-mode level/permission combination refusal.
+  2. Rate error.
+  3. `leaveYearMonthsError`.
+  4. `DuplicateNameRulebook` `usersWithSameName`: alert using `duplicateNameWarningTitle` / Cancel / Confirm labels and `sameNamePersonContactLabel`.
+  5. `inviteEmailClaimInput` / `inviteEmailHasLiveClaim`: "A user with the email address ... already exists".
+  6. `RulebookRosterLists.requireInviteLevel` / `inviteHasNoLevel`.
+- [ ] Then `userStore.inviteUser(... permissionsWriteMap, timesheetsEnabled: defaultTimesheetsEnabled)`, which writes the `invitations` doc and sends the invite email. For operatives, also `notifyOperativeInvited`.
+- [ ] Ghost path: `userStore.createGhost(ghostCreateWrites)`.
+- [ ] Success view: checkmark, "User Created Successfully!". If the email failed, red `lastInviteEmailProblem` text. Ghost-specific copy. "Done" button.
+
+#### Add-user design tokens (`PPDesign/PPAddUserComponents.swift`)
+- [ ] Colours (light / dark):
+  - headerMuted `93A1BC`
+  - selected `2F6FE0` / `5A8BFF`
+  - stepDone `3B7BF0`
+  - includedInk `0B6B47` / `5FD8B4`; includedBg `EAF7F1` / `123A2C`
+  - errorInk `9F1C22`; errorBg `FDECEC`; errorBorder `F4B4B7`; errorIcon `E5484D`
+  - infoBg `EEF4FF` / `16284A`
+  - field `F6F8FC` / `1C1C1E`
+- [ ] `ppFormCard`: radius 18, error border 1.5pt.
+- [ ] `ppFormField`: radius 12, min height 44.
+- [ ] `PPFormSectionLabel`: caption semibold, uppercase, tracking 0.8.
+- [ ] `PPToggleRow` icon tile: `.plan` family when on, `.system` when off.
+
+#### Managers tab (`ManagersView.swift`)
+Opened from: a tab page (navigation bar hidden). Read-only list; no add or delete.
+- [ ] Navy header: back circle (posts `goBackToPreviousTab`), title "Managers", filter circle.
+- [ ] Filter circle opens `ManagerFilterOptionsView`: Form "Filter By" picker (First Name / Surname / Email / Mobile Number), a search TextField, "Done".
+- [ ] Stat tiles Active / Inactive / Pending invite; the current segment's tile is highlighted.
+- [ ] Segment capsule using `OperativeTabButton`.
+- [ ] List: `rosterList(.managers)` through `GhostRulebook.listed`.
+- [ ] Filter bar "Filter: X - text" with "Clear".
+- [ ] Loading: "Loading managers...".
+- [ ] Empty: "No Managers Added Yet" / "No Active/Inactive/Pending Managers".
+- [ ] `ManagerUserRowView`: avatar (`.people`, or `.system` when inactive); name plus a green "Admin" pill; email; trade; phone; segment pill (orange / green / red).
+- [ ] Row tap opens `UserProfileSummaryView`.
+- [ ] Filtering is Swift-only.
+
+#### Create Manager (legacy) (`CreateManagerView.swift`)
+- [ ] Form titled "New Manager" / "Create New Manager".
+- [ ] Fields: First, Last, Email, Mobile (required, marked *), trade, Department, Notes.
+- [ ] Saves with `operativeStore.addManager`, then `notifyManagerCreated`. Errors shown inline.
+- [ ] Probably unused; check before porting.
+
+#### Manage Operatives page (`OperativesView.swift`)
+Opened from: the Operatives entry for users with `canViewOperatives` / `canManageOperatives`.
+- [ ] Title "Manage Operatives". Toolbar: back circle; "+" opens `AddUserView(.managerAddingOperative)`; filter opens `OperativeFilterOptionsView`.
+- [ ] Filter sheet: list of `pickerCases` (First Name / Surname / Email / Start Date / Qualifications / Day Rate) with a checkmark on the selected one, plus search text.
+- [ ] Navy header: stat tiles, segment (`OperativeTabButton`, capsule height 34), live search "Search operatives by name".
+- [ ] Pending segment lists `OperativeUserRowView`. Active / Inactive segments only list users with an operative row.
+- [ ] Swipe action "Delete" (red) opens alert "Delete Operative" with the booking count, then `operativeStore.deleteOperative`. "Deleted" notice alert afterwards.
+- [ ] Row tap opens `UserProfileSummaryView`.
+- [ ] Row pills: ghost badge (grey), Pending (orange), Inactive (red).
+- [ ] Legacy views in the same file:
+  - [ ] EditOperativeView: Form sections Personal Info / Qualifications / Additional Info; `payRateChangeWrites`; `recordOperativeDayRateChange`.
+  - [ ] FinishOperativeSetupView, FilterOptionsView, PendingUserRowView, OperativeDetailRowView.
+  - [ ] All Swift-only legacy views: never ported (owner decision D3; any rule in them goes to Part C).
+
+#### Qualifications editor (`OperativeQualificationsEditorView.swift`)
+Opened from: Edit User "Qualifications" (`.manageQualifications`) and the My Qualifications tab (`.myQualifications`).
+- [ ] Manage mode: title "Qualifications"; Cancel / Save, both dismiss.
+- [ ] Mine mode: "+" to add; Cancel reverts, Done dismisses; Save keeps the screen open.
+- [ ] Filter toolbar button opens a "Filter list" sheet with search.
+- [ ] Section title "Current qualifications" (manage) or "My qualifications" (mine). Separate empty-state copy for each.
+- [ ] Each row:
+  - [ ] `graduationcap` tile, name, check/circle toggle.
+  - [ ] Expiry segmented control No / Yes, with a DatePicker using the org calendar.
+  - [ ] "Upload Certificate" via a file importer. Types: pdf, jpeg, png, heic, heif, webp. Gated by `uploadAllowed` / `uploadAllowedHint`; `StorageUploadPolicy` 10 MB limit.
+  - [ ] States: "Ready to upload…"; "Certificate uploaded" with "View certificate" (`safeExternalURL`, `InAppRemoteDocumentViewer`, report context menu); "No certificate uploaded".
+  - [ ] "Remove Certificate" in red.
+- [ ] "Add qualifications" opens `AssignQualificationsPickerView` full-screen.
+- [ ] Save:
+  - [ ] `OperativeQualificationPatch.mergedWrite` / `changes`, then `patchOperativeQualificationMaps` (20 s `BoundedWait`).
+  - [ ] `uploadQualificationDocument` (180 s timeout).
+  - [ ] On timeout, `waitingForServerMessage`.
+  - [ ] Then `refreshQualificationExpiryReminders`.
+
+#### Qualifications management (`QualificationsManagementView.swift`)
+Opened from: the Qualifications hub. Org mode only with `canManageOrganisationQualifications`.
+- [ ] NavigationStack with a navy header. Segmented control "Organisation Qualifications" / "My Qualifications" (only when the user can manage); otherwise Mine only. Close xmark.
+- [ ] Org mode:
+  - [ ] "Add" opens `AddQualificationView`: name field; duplicate-name refusal (Swift-only); `addQualification`.
+  - [ ] Empty card "No Qualifications Added Yet" with "Create New Qualification".
+  - [ ] List: `QualificationLibraryBrowser`. Row opens `EditOrganisationQualificationView`: rename; "Delete" with a confirmationDialog; footer note.
+- [ ] Mine mode:
+  - [ ] Resolve the operative by email, or `ensureOperativeProfileForAppUser`.
+  - [ ] Loading: "Loading your qualifications…".
+  - [ ] Failure: `ContentUnavailableView` "Profile not linked".
+
+#### Qualification library browser (`QualificationLibraryBrowser.swift`)
+- [ ] Search field.
+- [ ] Filter chips from `qualificationLibraryFilterChips`, labelled "label · count"; selected chip is blue.
+- [ ] Ranking via `rankQualificationRecords`.
+- [ ] Row: name plus `librarySubtitle`. Trailing: plus/check in toggle mode, checkmark when active, otherwise a chevron.
+- [ ] Empty-state labels.
+
+#### Assign qualifications picker (`AssignQualificationsPickerView.swift`)
+- [ ] Nav title "Add qualifications", "Done".
+- [ ] "Add" (if the user can manage) opens `AddQualificationView`.
+- [ ] Already-assigned items are excluded. Hint text and empty texts.
+
+#### Line managers multi-select (`LineManagersMultiSelectSheet.swift`)
+Opened from: Edit User and the Add User wizard.
+- [ ] Pink info box at the top.
+- [ ] "No line manager" option, only when `LineManagerRulebook.allowsNoLineManager`. Selecting it dismisses the sheet.
+- [ ] "Line managers" list from `LineManagerRulebook.candidates`. Initials circle uses `leaveTint`; selected rows get a leave-colour border.
+- [ ] "Clear all" (red) opens a confirm alert.
+- [ ] "Done" validates (error "Line manager required"). Swipe-to-dismiss is disabled (`interactiveDismissDisabled`).
+
+#### User profile summary (`UserProfileSummaryView.swift`)
+Opened from: row taps in Manage Users, Managers, and Operatives.
+- [ ] Title "User profile", "Close".
+- [ ] Header: 64pt avatar; name 20pt bold; chips (`userLevelLabel`, ghost badge or Verified/Pending, segment).
+- [ ] "Edit profile" or "View full profile" (with a "View only" label), via `canOpenEditProfile`. Opens the EditUserView sheet.
+- [ ] Details rows:
+  - [ ] Email, Mobile, Last active, Trade, Employment.
+  - [ ] Day or Hourly rate, only if `canViewPay(.profile)`; "Loading…" while privatePay loads.
+  - [ ] Line manager summary (`LineManagerRulebook.summary`).
+- [ ] Qualifications rows with expiry chips (expired red, expiring soon amber) and "View certificate".
+- [ ] After the user is deleted: "User not found".
+
+#### My profile figures card (`MyProfileFiguresCard.swift`)
+Shown on the My Profile screen; data from `myProfileSummary`.
+- [ ] Title "Your figures".
+- [ ] "Annual leave this year": "X days left", "after N awaiting approval", or "Days taken this leave year: N". Tap opens HolidayView as a sheet.
+- [ ] "Hours booked this week": "Mon–Sun, unpaid breaks taken off". Tap opens MyScheduleView.
+- [ ] "Open tasks": "N overdue · N due this week". Tap opens TasksDetailView.
+- [ ] "Qualifications": "None" or "x expired · y expiring soon". Tap opens OperativeQualificationsReadOnlyView.
+- [ ] "Line manager(s)" list.
+- [ ] Waits for bank holidays (5 s cap), employment, and adjustments before showing the leave figure.
+
+#### Sensitive fields (`SensitiveFieldRow.swift`)
+- [ ] `SensitiveFieldValue`: masked with `maskSensitiveValue`; Show / Hide; "Not set".
+- [ ] Editor: Remove, then "Will be removed" with Undo. Hint "Saved: ••• — type to replace". Max length `sensitiveValueMax`.
+- [ ] `HeldByAdmin` copy (`sensitiveHeldByAdminCopy`). `SensitiveExportToggle`.
+
+#### Trade type section (`StaffTradeTypeFormSection.swift`)
+- [ ] Form style: headline plus a menu picker "Select trade".
+- [ ] Card style: amber wrench tile and a `chevron.up.chevron.down` indicator.
+- [ ] "Other": text field "Enter trade type here" plus up to 6 suggestion chips from `TradeTypeInventory`.
+- [ ] Valid when `StaffTradeType.isComplete`.
+
+---
+
+#### Annual leave (`HolidayView.swift`)
+Opened from: the bottom tab (back button posts `goBackToPreviousTab`), or as a sheet (`presentedAsSheet`) from My profile figures.
+- [ ] Loading: "Loading…" with "Retry". Sync error card.
+- [ ] Navy title "Annual leave".
+- [ ] Tabs "My leave" / "Team", only when `annualLeaveTeamTabVisible`. Team tab shows an amber badge with the count.
+- [ ] My leave tab:
+  - [ ] Adjustments read error (red) replaces the balance.
+  - [ ] Otherwise `AnnualLeaveBalanceHero` (pending caption "Yours awaiting") and `AnnualLeaveAdjustmentsCard` (`showAuthor: false`).
+  - [ ] "Book time off": request copy vs self-book copy, from `AnnualLeaveSelfBookPolicy.canSelfBookAnnualLeave` / `usesAnnualLeaveRequestFlow`.
+  - [ ] No-line-manager notice: `AnnualLeaveApproval.showsNoLineManagerNotice`.
+  - [ ] Month navigator. Legend, with a bank holiday load-error note.
+  - [ ] Month grid, Monday first.
+- [ ] Day cell tap behaviour:
+  - [ ] Weekend or bank holiday: tooltip sheet (height 220).
+  - [ ] Already booked: shows "Already booked"; for a half day, opens the half-day editor sheet.
+  - [ ] Otherwise toggles selection as a full day.
+  - [ ] Cell drawn with `AnnualLeaveDayFace`.
+- [ ] Submit area:
+  - [ ] `FlowDayChips` per picked day: Full / AM / PM toggle and an x.
+  - [ ] Total and "Remaining after" (red when negative).
+  - [ ] `validateProposedDaySlots` allowance violation shown with a red tint.
+  - [ ] Submit button: `paperplane` / `checkmark` icon; label `leaveSubmitLabel` ("Submit" / "Submit request"); leave pink, grey when disabled.
+- [ ] `submitHoliday`:
+  - [ ] Overlap check.
+  - [ ] `holidayStore.createRequests`. Status is pending for the operative/request flow, or approved with `approvedByUserId` for self-book.
+  - [ ] `notifyHolidayRequestSubmittedWhenSynced`.
+  - [ ] Success toast at the bottom (ink colour, 2.2 s).
+- [ ] "Upcoming leave" list (`displaySpans`, `HolidayRowView`). Action "Remove" (self-book: `deleteBooking` after `AnnualLeaveRemoveBookingConfirm`) or "Request cancellation" (`requestCancellation` plus notify).
+- [ ] "Your requests": pending, cancellation requested, and rejected future bookings.
+- [ ] Team tab hero:
+  - [ ] "TEAM · {leave year label}", away today.
+  - [ ] Ring showing away out of people. "N soon" = next 14 days (Swift-only).
+  - [ ] Tiles: Requests waiting / People / Days booked.
+- [ ] "Waiting for you" cards (`AnnualLeaveApproval.decidableRequests` / `canDecide`):
+  - [ ] Initials, trade, violet "Cancellation" tag, dates and day count, "Remaining after".
+  - [ ] "Also off:" in amber (`conflictingApprovedOperatives`, Swift-only).
+  - [ ] Left stripe: amber for requests, violet for cancellations.
+  - [ ] Buttons, online only: Decline or "Keep Booking"; green Approve or "Approve Cancellation".
+- [ ] Decline sheet with an optional reason.
+- [ ] Decision writes:
+  - [ ] Approve: `approveBooking`.
+  - [ ] Approve cancellation: `deleteBooking` plus `notifyAnnualLeaveCancelledByManager`.
+  - [ ] Reject: `rejectBooking`.
+  - [ ] Keep booking: `refuseCancellation`.
+  - [ ] Every decision then sends `notifyDecision` and `notifyAnnualLeavePeerManagers`.
+- [ ] Team calendar ("Who is off, and when"):
+  - [ ] Initials in cells. Two or more away uses manyAway blue. Pending days get a ring.
+  - [ ] Tapping a day shows a summary: Full day / AM / PM, with a Pending or Approved pill.
+  - [ ] Legend with `showsManyAway`.
+- [ ] "Your team" list:
+  - [ ] Search, Sort picker (`AnnualLeavePersonSort`), Trade picker.
+  - [ ] Rows show "X of Y left" or days used. Tap opens `OperativeAnnualLeaveCalendarView`.
+- [ ] Deep link: `AnnualLeaveDeepLinkContext`.
+- [ ] `HalfDayHolidayBookingEditorSheet`: "Update booking", inline Duration picker, `validateTimeSlotIncreaseAgainstAllowance`.
+- [ ] `HolidayRowView`:
+  - [ ] Status text and colours: orange / green / red.
+  - [ ] `PendingSyncIndicator`.
+  - [ ] Decision note via `parseHolidayDecisionNote`.
+  - [ ] Coloured left stripe.
+
+#### Person leave calendar (`OperativeAnnualLeaveViews.swift`, `OperativeAnnualLeaveCalendarView` ~L549)
+Opened from: HolidayView "Your team" rows, deep links, and the directory/hub.
+- [ ] Inline title = person's display name, navy nav bar.
+- [ ] Gates: `canDecideLeave` (~L607), `canAdjustAnnualLeave` (~L617), `canViewAnnualLeaveAdjustments` (~L626).
+- [ ] Content order (~L673-722):
+  1. Adjustments read error (red, `AnnualLeaveAdjustmentsModel.readError`), or `AnnualLeaveBalanceHero` (pending caption "Awaiting approval"; employment type shown only if `canViewPay`).
+  2. `AnnualLeaveAdjustmentForm`, when the viewer can adjust and the person has an allowance.
+  3. `AnnualLeaveAdjustmentsCard` (`showAuthor: true`).
+  4. Booked leave card.
+  5. Pending leave card.
+  6. Legend.
+  7. Month navigator.
+  8. Grid.
+  9. Day action panel.
+  10. "Upcoming booked annual leave" (empty text: "No upcoming approved leave for this person.").
+- [ ] Saving an adjustment:
+  - [ ] Ghosts or people without an app account are refused: "Only people with an app account can have their leave adjusted."
+  - [ ] Writes `addAnnualLeaveAdjustment`, then `notifyAnnualLeaveAdjusted`.
+  - [ ] Success alert "Annual leave adjusted for {name}."
+- [ ] Day action panel (~L844), by day kind:
+  - [ ] Free day: "Book annual leave for {name}", date, slot picker (Full / AM / PM chips). If the viewer can't book: "Only this person's line manager or an admin can book their annual leave." Button "Confirm annual leave booking" opens alert "Confirm annual leave booking" with "Book {slot} annual leave for {name} on {date}?" and buttons Cancel / "Book leave".
+  - [ ] Approved day: "Change approved booking", "{date} · currently {slot}", slot picker, "Confirm annual leave booking change" (disabled if the slot is unchanged). Opens alert with "Save change". If `canDecide`, also "Remove this annual leave day" (`xmark.circle.fill`, pending-colour tint 0.08), which opens the `AnnualLeaveRemoveBookingConfirm` overlay (black 0.32 scrim).
+  - [ ] Pending day: "Pending request", date · slot. Approve (green) and Reject buttons, or "This request goes to the people who approve this person's leave." when the viewer can't decide.
+- [ ] Booking a day (`bookSelectedDay` ~L1506):
+  - [ ] Ghost person: `GhostRulebook.leaveBooking`. Saved as approved, no notification.
+  - [ ] Otherwise: `holidayStore.createRequests` (approved), then `notifyAnnualLeaveBookingConfirmation`.
+- [ ] Changing a booking: `saveBooking`, then `notifyAnnualLeaveBookingConfirmation`.
+- [ ] Removing a booking: `deleteBooking`, then `notifyAnnualLeaveCancelledByManager`.
+- [ ] Approve / reject: `approveBooking` / `rejectBooking`, then `notifyHolidayRequestDecisionToUser` and peer-manager notifications.
+- [ ] Haptics: `FeedbackDecision.leaveEvent` (Booked / Edited / Declined).
+- [ ] Other alerts: "Error"; "Success"; "Cancel and delete annual leave" (Delete is destructive); bank holiday tooltip alert.
+- [ ] Bank holidays: loaded for the resolved region plus `leaveBalanceBankHolidayYears`; force-refreshed when the region changes.
+- [ ] Day kinds come from `CanonicalBusinessEngine.leaveDayKind` (~L1271).
+- [ ] Also in this file:
+  - [ ] `OperativeAnnualLeaveHubView`: title "View and manage user annual leave", segmented "Team view".
+  - [ ] Directory: "Active team", "All trades" filter, empty text "No active team members match your filters.", help text "Select a person to view their calendar, book approved leave, or approve pending requests."
+  - [ ] Approved list: empty "No approved operative bookings."
+  - [ ] Requests list: empty "Nothing is waiting. New leave requests and cancellation requests will show here."
+  - [ ] Team membership: `annualLeaveTeamPeopleIds` / `annualLeaveTeamTabVisible` / `annualLeaveTeamPersonIsCurrent` (~L1762-1788).
+
+#### Annual leave report (`HolidayReportView.swift`)
+Opened from: Edit User, "Annual leave report" (admins).
+- [ ] NavigationView, inline title "Annual leave report", trailing "Done" (white semibold).
+- [ ] Navy header `PPNavyPageTitle`: eyebrow "Annual leave report", title = full name, subtitle = email.
+- [ ] Year pills: horizontal scroll of capsules, height 34, rounded bold monospaced. Selected: white bg, navy text. Unselected: `onNavyFill` with a 0.5pt stroke.
+  - [ ] Pill label: "2026" when the leave year starts 1 Jan, otherwise "2026/27".
+  - [ ] Years from `CanonicalBusinessEngine.leaveReportYears` (join date = operative row startDate, else createdAt; through today), newest first.
+- [ ] Start month: `annualLeaveReportYearMonths`. Returns nil until employment (pay record) is ready, and then the report shows nothing.
+- [ ] Rows: `leaveReportRows`. Person ids = `RulebookPeople.ownerIds` plus operative ids sharing the same email. Bank holidays come from `OrganizationBankHolidays.dayKeys`.
+- [ ] "Summary" card: `sun.max.fill` tile (38pt), text "{N day(s)} approved in {year}".
+- [ ] "Approved annual leave" list: rows with a sun tile, "{start} – {end}" (medium date style, org timezone), and the day count in footnote. Min height 54.
+- [ ] Empty: calendar tile with "No approved annual leave for {year}."
+- [ ] Day format: integer, or 1 decimal place; "day"/"days" pluralised.
+- [ ] Loads with `holidayStore.loadData()` on task.
+
+#### Organisation annual leave defaults (`OrganisationAnnualLeaveDefaultsView.swift`)
+Opened from: Settings hub, "Annual leave" (admins). Inline title "Annual leave", navy nav bar.
+- [ ] Top card (brand 0.10 tint): "Applies to new users only" plus the explanatory text.
+- [ ] Section "Allowance" (footer "Applied when adding new manager / operative users."):
+  - [ ] "Days per year" with subtitle "Half days are allowed, e.g. 25.5".
+  - [ ] Decimal field, placeholder "e.g. 25", width 72, right-aligned bold, followed by "days".
+- [ ] Section "Company leave year":
+  - [ ] Footer text about the first day of the start month to the last day of the end month.
+  - [ ] Starts / Ends month menus with "→" between them. Each syncs the other via `leaveYearEndMonth` / `leaveYearStartMonth(endingIn:)`.
+  - [ ] Pill "Leave year: 1 {Start} – end of {End}".
+  - [ ] Toggle "Carry unused days into next leave year" with subtitle.
+  - [ ] When the toggle is on: "Most days carried over" field. Placeholder = `suggestedMaxCarryOverDays`. Hint "Leave blank for no limit. X is a common limit." The suggested value is never saved.
+- [ ] Section "Bank holiday region":
+  - [ ] Choices from `bankHolidayRegionsForCountry(org country, default GB)`. If none: "No bank-holiday calendar is listed for this country."
+  - [ ] Menu picker. An unlisted saved region is shown as "Choose…" or its label.
+  - [ ] Pill "Currently set to {`bankHolidayRegionLabel`}".
+- [ ] Initial region: `normalizeBankHolidayRegionId(stored)`, then the stored value, then `defaultBankHolidayRegionForCountry`.
+- [ ] Error text in red at the bottom.
+- [ ] Sticky `SettingsStickySaveBar(isDirty, isSaving, isOnline)`. `settingsUnsavedLeave` restores the baseline on discard.
+- [ ] Save:
+  1. Days parsed with "," treated as "."; must be > 0, else "Enter a valid annual leave allowance (a positive number of days)."
+  2. `annualLeaveDefaultsError`.
+  3. `maxCarryOverDays` = `parseMaxCarryOverDays` only when carry-over is on, else nil.
+  4. `updateOrganizationAnnualLeaveSettings(defaults, bankHolidayRegionId)`.
+  5. `BankHolidayService` invalidates its cache and force-reloads.
+  6. Haptic `Feedback.saved`.
+
+#### Annual leave dashboard UI (`AnnualLeaveDashboardUI.swift`)
+- [ ] `AnnualLeavePalette` RGB: leave pink (0.878, 0.271, 0.494); approved green; amber; violet; blue; manyAway `#2563EB`; red. Copy exact values from the file.
+- [ ] `AnnualLeaveDateFormat`:
+  - [ ] Single day "EEE d MMM", en_GB, org timezone.
+  - [ ] `dayCount`, `bookingTitle`, `leaveDays` via `leaveDaysInRange`, `displaySpans`.
+- [ ] Legend items: Approved; Half day (gradient); Pending (bordered); Bank holiday (violet); Weekend (grey); "Two or more on leave".
+- [ ] Day face:
+  - [ ] Radius 13, min height 44.
+  - [ ] Selected: blue shadow.
+  - [ ] Half day: diagonal split gradient.
+  - [ ] Pending: amber tint plus amber stroke.
+  - [ ] Bank holiday: violet tint plus a 5pt dot.
+  - [ ] Today: ink3 stroke, 2.5pt.
+  - [ ] Initials inside the cell.
+- [ ] `AnnualLeaveBalanceHero`:
+  - [ ] Pink gradient card, radius 26, year capsule.
+  - [ ] Big number: days left, "day over", or days taken.
+  - [ ] 86pt white ring.
+  - [ ] Tiles Taken / pending / Allowance.
+  - [ ] Carry-over line, adjustment label, `annualLeaveBalanceNotes`.
+- [ ] Also: `FlowDayChips`, `notifyAnnualLeavePeerManagers`, `AnnualLeaveBankHolidayNote`.
+
+#### Leave chrome and decorations (`HolidayChrome.swift`, `AnnualLeaveCalendarDayDecorations.swift`, `AnnualLeaveUsageHeroView.swift`)
+- [ ] `AnnualLeaveRemoveBookingConfirm` card: "Remove annual leave?", buttons "Keep it" / "Remove" (red).
+- [ ] Weekend fill and stroke; bank holiday stroke. `AnnualLeaveBlockedDayStyle` circle style is legacy.
+- [ ] Legacy usage hero: "Current leave year", Remaining / Allowance, Taken / Pending, ProgressView, carry forward, `formatLeaveDays`.
+
+#### Leave adjustments (`AnnualLeaveAdjustmentViews.swift`)
+- [ ] Adjustments card:
+  - [ ] Title "Adjustments this leave year". Note when the person has no allowance.
+  - [ ] Each row: reason (or "No reason given"); "date · by author" (`annualLeaveAdjustmentAuthorName`, only when `showAuthor`); label `annualLeaveAdjustmentLabel` in red or green.
+- [ ] Adjustment form:
+  - [ ] Collapsed button "Adjust leave for this year" (`plusminus`), disabled offline.
+  - [ ] Open: title "Adjust {name}'s leave", `annualLeaveAdjustmentNote`.
+  - [ ] Add / Take off segmented control. Stepper 0.5 to 365 in steps of 0.5.
+  - [ ] "Reason" field (required).
+  - [ ] Preview "Remaining becomes …".
+  - [ ] Validation `annualLeaveAdjustmentValidationError`.
+  - [ ] Buttons Cancel / "Save adjustment".
+
+#### Entitlement editor (`AnnualLeaveEntitlementEditor.swift`)
+- [ ] Form style:
+  - [ ] "Days per year".
+  - [ ] "Company leave year" From → To menus, synced via `leaveYearEndMonth` / `leaveYearStartMonth(endingIn:)`.
+  - [ ] `leaveYearMonthsError` in red.
+  - [ ] Carry-over toggle.
+- [ ] Card style: the same fields side by side, with month pills.
+
+##### Swift-only logic (to Part C, not Kotlin)
+- [ ] `ManageOperativesSearch` ranking.
+- [ ] Roster badge selection and colours.
+- [ ] Delete-alert booking counts.
+- [ ] Email regex.
+- [ ] `staffMaterialsAlwaysOn`.
+- [ ] `conflictingApprovedOperatives` ("Also off:", matched on `assignedApprover`).
+- [ ] Team "soon" window of 14 days.
+- [ ] Managers and Operatives filter sheets.
+- [ ] AddQualification duplicate-name check.
+- [ ] HolidayReport year-pill title format.
+- [ ] Org defaults "days" text parsing (comma treated as decimal point).
+- [ ] Legacy EditOperativeView / FinishOperativeSetupView / CreateManagerView.
+
+## D6. Timesheets, overtime, payrun, organisation settings
+
+Two conventions apply throughout:
+- "Engine" means `CanonicalBusinessEngine` (the JS rulebook bridge).
+- "Swift-only" marks logic that is not routed through the rulebook. It goes to Part C as a web proposal; Android does not copy it.
+
+---
+
+#### Timesheets landing (`InvoicingView.swift` L13–756)
+Opened full screen from Home. Visibility is decided by four `UserStore` checks: `canAccessTimesheetsSurface`, `canAccessMyTimesheets`, `canAccessOperativeTimesheets` and `shouldShowTimesheetsDisabledMessage`. The Overtime card is gated separately by `CanonicalBusinessEngine.overtimeHubAccess`. Deep links arrive through `initialSurface`, with these values: mine, teamAwaiting, teamSigned, overtimeMine, overtimeUser (`OvertimeDeepLinkContext`).
+
+**Layout**
+- [ ] Toolbar has "Done" at the leading edge. The nav title is "Timesheets", inline, on a navy bar (`ppNavyNavigationBar`). The body is a `ppContentSheet` panel on `PPColor.page`.
+- [ ] The navy header shows one of two things:
+  - The plain title "Timesheets", when the surface is disabled.
+  - Otherwise, a payment summary:
+    - eyebrow "CURRENT PAYMENT RUN"
+    - title "Day X - Day Y" in dateRanges mode, or else `recurringRunDisplaySummary`
+    - `PPOnNavyPill` with a banknote icon: "Paid on day A & B" or "Paid every {weekday}"
+    - an optional user-note card with a `text.quote` icon
+
+**Own-pay states**
+- [ ] While own pay is loading: a spinner with `PrivatePayOverlayReadiness.loadingMessage`.
+- [ ] On failure: ContentUnavailableView "Pay details unavailable". The icon is `wifi.slash` when offline and `wifi.exclamationmark` otherwise.
+
+**No-access and disabled states**
+- [ ] No access: "Timesheets unavailable", lock icon, "No timesheet section is available for this account." This is skipped when the overtime card can be shown instead.
+- [ ] Disabled: card "Timesheets follow employment type" with the PAYE explanation.
+
+**Manager landing**
+- [ ] Optional red error label (`UserTimesheetQueueRulebook.loadFailedMessage`).
+- [ ] `PPGroupedCard` with these tiles:
+  - "My Timesheets" / "Your own hours, expenses and price work". It carries a yellow triangle overlay when `SignedTimesheetChangeContext.ownSheetTriangleMessage` is non-nil.
+  - The Overtime tile. Its label comes from `overtimeText(OVERTIME_HUB_LABEL)` ("Overtime, Expenses & Price Work"). Its subtitle depends on access: "Your PAYE overtime, and your team's" / "Your PAYE overtime" / "Your team's overtime, expenses and price work".
+  - "User Timesheets" (admins) or "Operative Timesheets", subtitle "Review, sign off and export company timesheets" or "...your team's sheets". It shows a brand-colour capsule "{n} new".
+- [ ] Three stat mini-cards, each showing "–" until loaded:
+  - "Awaiting sign-off" (trade colour)
+  - "Signed off" (sites colour)
+  - "Exported" (secondary)
+- [ ] Where the counts come from:
+  - Awaiting and signed: `UserTimesheetQueueRulebook.rows`, falling back to `TimesheetApprovalPolicy.awaitingPayPeriodStarts` / `timesheetListBucket`.
+  - Exported: the `ExportedTimesheetHistoryLoader` row count.
+- [ ] Switching organisation resets all counts.
+
+**Operative landing**
+- [ ] A "My Timesheets" card ("Current pay run, pending sign-off, and past timesheets.") plus the Overtime card.
+
+**Swift-only**
+- [ ] The admin check: `isSuperAdmin || adminAccess || role == .admin`.
+
+#### TimesheetApprovalPolicy / TimesheetDraftStore (`InvoicingView.swift` L758–2306), non-visual
+- [ ] Every rule is delegated to the Engine:
+  - Status: `timesheetWriterIsReviewer`, `isTimesheetFullySigned`, `isTimesheetAwaitingSignOff`, `isTimesheetExported`, `timesheetListBucket`, `pickTimesheetRowForPeriod`.
+  - Review: `timesheetLineReviewActionsAllowed`, `timesheetEntryReviewWriteFields`, `timesheetReviewerReviewRecord`.
+  - Write fields: `timesheetSignOffWriteFields`, `timesheetExportWriteFields`, `timesheetChangedFields`, `timesheetOwnerWritableKeys`.
+  - Owner checks: `timesheetOwnerEntriesError`, `timesheetOwnerCanAddLateExtras`.
+  - Revisions: `canCreateTimesheetRevision`, `timesheetRevisionDue`, `timesheetRevisionLabel`.
+  - Parsing: `parseTimesheetEntries`.
+- [ ] Document id comes from the rulebook's `timesheetDocumentId(userId, startDayKey, zone)` (path `organizations/{org}/settings/<id>`; revisions add `_rev{N}`). Never build the id by hand.
+- [ ] `saveToCloud` writes only the changed fields (`updateData` with `timesheetChangedFields`).
+- [ ] Whether a manager must counter-sign comes from `RulebookRosterSnapshot.timesheetSelfSigned` (negated).
+
+#### My Timesheets hub (`InvoicingView.swift` L2307–2747)
+Opened from the "My Timesheets" tile or the `mine` deep link. Shown to anyone with `canAccessMyTimesheets`.
+
+**Header**
+- [ ] Title "My Timesheets".
+- [ ] Navy header: eyebrow "Current pay run period" and the week title.
+- [ ] Two PPStats: "Pending manager signature" (highlighted when > 0) and "Past timesheets".
+
+**Current period card**
+- [ ] Calendar icon. Title "Current pay run period", subtitle = the week title, detail "Review bookings, add extras, and sign your timesheet."
+
+**"Pending timesheets" group**
+- [ ] Built from the current period plus the last 24 periods. A sheet appears if any of these hold:
+  - it has a change with `waitingForPerson`
+  - `timesheetRevisionDue` is true
+  - it is counter-signed and awaiting the manager
+- [ ] Subtitle: `timesheetRevisionDueStatus`, `signedTimesheetChangedStatus`, or "Timesheet pending manager signature".
+- [ ] Detail: "You signed — waiting for your line manager to counter-sign.", or the change or revision message.
+
+**"Past timesheets" group**
+- [ ] "Loading past pay runs…" spinner while loading.
+- [ ] Each card's subtitle is the first that applies: "Exported", revision due, changed, "Signed off", "Timesheet pending manager signature", "Partially signed", "Saved draft".
+- [ ] Detail: "View breakdown, signatures, and generate the timesheet again."
+- [ ] Cards carry `TimesheetRevisionBadge` (indigo capsule "REV n") and the yellow triangle overlay.
+
+**Data**
+- [ ] `listPersonTimesheetStates` (limit 200), keyed by `PersonTimesheetLookup.lookupPlan` / `ownSheetUserId` to handle alias ids.
+- [ ] `refreshFromCloud` runs on the 24 most recent periods.
+
+#### Timesheet (own sheet) (`InvoicingView.swift` L2756–4837)
+Pushed from the hub, the payrun snapshot or a deep link. The owner edits; everything else is read-only.
+
+**Header and status card**
+- [ ] Nav title "Timesheet". Header shows the week title plus the REV badge.
+- [ ] `TimesheetTopCard` contains, in order:
+  1. `TimesheetNextStepCard` built from `timesheetNextStep`. It has an inline "Generate Timesheet" button when allowed.
+  2. A red save error, when there is one.
+  3. `TimesheetCorrectionEntryView` built from `timesheetCorrectionOption`. Its actions:
+     - reviewAndSignAgain
+     - createRevision → `TimesheetDraftStore.createRevision`
+     - addLateExtras → confirmationDialog "Add price work" / "Add expense"
+  4. Help line from `timesheetRevisionDraftState.personMessage`.
+  5. `TimesheetChangesCard` from `signedTimesheetChangeDetails`.
+  6. `TimesheetNoticesCard`: change notice, revision due, and `overlappingBookingNote(reviewing:false)`.
+
+**Version and change cards**
+- [ ] Earlier versions list (`timesheetEarlierVersions`).
+- [ ] "Changed by your line manager" card (`timesheetReviewerChangesForPerson`).
+- [ ] `TimesheetManagerAdjustmentSummaryCard`, shown once the manager has signed and adjustments exist.
+
+**"THIS PERIOD" lines**
+- [ ] Rows follow `timesheetLineDisplayOrder`. Each row shows:
+  - the date in bold
+  - a title from `timesheetLineDisplay`
+  - clock text
+  - a rate line: `payLineHoursText` plus the rate annotation, orange when highlighted
+  - an amber "Overlaps another booking" chip, when it applies
+  - the amount via `TimesheetAdjustedAmountText`
+- [ ] Removed rows are struck through at 55% opacity.
+- [ ] Leave rows (`TimesheetLeaveInfoRows`) have a blue tint and read "No hours or pay".
+- [ ] Empty text: "No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically."
+- [ ] Totals come from `timesheetTotals` via `TimesheetTotalsSource`:
+  - "Hours subtotal"
+  - "Approved extras" or "Extras (price work & expenses)". When changed, the original is struck through and the new value is green.
+  - "Total", with the caption "Includes line manager adjustments" when it applies.
+
+**Pay and extras**
+- [ ] "Payment Runs and Payouts" card: run bullets, payout lines and a note.
+- [ ] Price Work and Expenses cards. Once the manager has signed, their titles get " (after review)". Each item shows:
+  - title, details
+  - `claimEvidenceCountText` and `ClaimEvidenceLinks`
+  - a decision label
+  - Edit / Delete, gated by `canEditTimesheetEntry`, with labels from `timesheetEntryEditLabel` / `timesheetEntryDeleteLabel`
+- [ ] "Added after sign-off" late-extras card:
+  - each label from `timesheetLateExtraLabel`
+  - `timesheetLateExtraSignedAmount` for items whose review has gone stale
+  - Edit / Delete while `timesheetOwnerCanAddLateExtras` allows
+- [ ] "ADD TO THIS TIMESHEET" has two tiles:
+  - "Price Work" / "Agreed extras" (bolt icon, purple)
+  - "Expenses" / "+ receipts" (sterling sign, orange)
+  - Both are disabled unless `timesheetOwnerCanAddExtras` or the late-extras check allows.
+  - Notes below: `timesheetLateExtraAddConfirmMessage`, or an amber locked message.
+
+**Note and disclaimer**
+- [ ] "Note to manager" TextEditor. It autosaves on every change and is hidden on self-signed sheets.
+- [ ] Red disclaimer: "If you don't agree with the hours shown, contact your line manager..." The self-signed variant drops the line-manager wording.
+- [ ] `PayInputsFailureBanner` with a Retry button.
+
+**Signing**
+- [ ] If a draft revision blocks signing, show `timesheetRevisionDraftRefusedMessage`.
+- [ ] Otherwise a blue button, "Continue to sign" or "Review and sign again", which pushes `SignTimesheetView`.
+- [ ] Once signed: the signature image and green "Signed by X on {date}".
+- [ ] Manager block: "Manager: X · {date}".
+
+**Generate Timesheet**
+- [ ] Green and enabled only when fully approved and `signedTimesheetActions.mayGenerateInvoice` is true.
+- [ ] `SensitiveExportToggle` ("include tax ids", `InvoiceTaxIdsOption`), shown only with `canViewSensitiveProfile`.
+- [ ] A spinner with `SignedTimesheetCheckAvailability.checkingMessage` while checking.
+- [ ] Otherwise a grey placeholder with an explanation.
+- [ ] Counter-signed note: "To edit this timesheet, please go to the signed off timesheets page, export it..."
+
+**Overlays, dialogs and sheets**
+- [ ] When the period can't be read: `TimesheetPeriodLoadFailedView` with Retry.
+- [ ] A live listener (`listenTimesheetState`) keeps the sheet current.
+- [ ] Dialog "Re-sign required", buttons "Accept — add anyway" / "Decline". Accepting clears the signatures.
+- [ ] Sheets: `TimesheetMoneyEntrySheet` (add / edit / late extra), `InvoiceUTRBlankWarningSheet`, `InvoiceGeneratedSuccessSheet`.
+- [ ] Alerts: delete confirm (`timesheetEntryDeleteConfirmMessage`) and the "Added after sign-off" confirm ("Continue").
+
+**Sign flow (`markTimesheetSigned`)**
+- [ ] Steps in order:
+  1. `applySignOff(role:"operative")`
+  2. `stampSignedBookings`
+  3. `applySelfApprovalIfNoLineManager`
+  4. `saveDraft(refreshSignedMoney:true)`
+  5. `notifyTimesheetSubmitted`, only when a line manager must counter-sign
+- [ ] Haptic: `Feedback.play(.timesheetSigned)`.
+
+**Save flow (`saveDraft`)**
+- [ ] Guarded by `TimesheetWeeklyReportOverrideBuilder.saveRefusalWhilePayInputsBlocked`, then `applyIfFullyApproved`, then `saveToCloud`.
+
+**Swift-only**
+- [ ] The `rateChangeNotes` block on the PDF.
+
+#### Sign Timesheet (`InvoicingView.swift`, SignTimesheetView)
+Pushed from the own sheet. Owner only, online only.
+- [ ] Title "Sign Timesheet".
+- [ ] "You're approving" card: Period, Hours, Price work, Expenses, then a navy "Timesheet total" bar, rgb(0.055, 0.122, 0.2).
+- [ ] Reviewer-changes card, when changes exist.
+- [ ] "Your signature" / "Signing as X", with a 120pt `TimesheetSignaturePad` and "Sign above · tap to clear".
+- [ ] Red line: "By signing you confirm these hours match the work you carried out."
+- [ ] Green button: "Confirm and send to line managers", or "Confirm Signature and Approve" when there is no line manager.
+  - Submits only once.
+  - `.onlineOnly`.
+  - The signature is stored as base64 PNG.
+
+#### TimesheetSignaturePad (`InvoicingView.swift`)
+- [ ] "Signature" label with a "Clear" button.
+- [ ] Dashed border; background rgb(0.98, 0.985, 0.992).
+- [ ] Pen colour rgb(0.086, 0.125, 0.18), width 3. iOS draws on a PencilKit canvas; Android needs a Canvas path recorder exported as PNG.
+
+#### TimesheetMoneyEntrySheet (`InvoicingView.swift` L8878–9291)
+Opened from the own sheet: the add tiles, Edit, and the late-extra dialog.
+
+**Header and toolbar**
+- [ ] Title "Add Price Work" / "Add Expense", or `timesheetEntryEditTitle` when editing.
+- [ ] Toolbar: Cancel, plus a confirm button labelled "Add expense" / "Add price work" / `timesheetEntrySaveChangesLabel`. It shows the progress step while saving.
+
+**Fields**
+- [ ] Name.
+- [ ] Description, 3 lines.
+- [ ] Job number, "(required)" for price work:
+  - Horizontal suggestion chips, at most 6. The matcher is Swift-only.
+  - `priceWorkJobNumberError` shown in red.
+- [ ] Amount, labelled by `claimAmountLabel`.
+- [ ] Price work only: "MANAGER WHO AGREED THIS" field with an `agreedManagerSuggestions` list (at most 6).
+- [ ] Dates:
+  - "Date", or "Start date" for price work.
+  - Price work adds an "Add end date" toggle and an End date picker.
+- [ ] `ClaimEvidenceEditor`, required for expenses.
+
+**Validation and save**
+- [ ] `canSave` requires amount > 0, no job-number error, and evidence present for expenses.
+- [ ] Defaults: "Untitled expense" / "Untitled price work". The manager falls back to "Manager".
+- [ ] If the save is refused, the uploaded evidence is discarded.
+
+#### InvoiceUTRBlankWarningSheet / InvoiceGeneratedSuccessSheet (`InvoicingView.swift`)
+- [ ] UTR warning sheet:
+  - Medium detent.
+  - "Before you generate your timesheet", then the UTR message.
+  - Buttons "Back" / "Accept".
+- [ ] Success sheet:
+  - Check icon, "Timesheet generated successfully".
+  - Buttons "Share timesheet" (opens the `InvoicingShareSheet` activity view) and "Done".
+
+#### User / Operative Timesheets (`InvoicingView.swift` L4868–6230)
+Opened from the landing tile, or the teamAwaiting / teamSigned deep links. Requires `canAccessOperativeTimesheets`. The title is "User Timesheets" for admins and "Operative Timesheets" otherwise. Line managers see only their own reports.
+
+**Header and tabs**
+- [ ] Navy header: eyebrow "Pay period", the week title, and three PPStats (Awaiting sign-off / Signed off / Exported), each "–" until loaded.
+- [ ] Segmented tabs "Awaiting sign-off" | "Signed off" | "Exported", each with its own help text (L6561–6576).
+- [ ] Queue error label.
+- [ ] `exportMessage`: red if it contains "Failed", green otherwise.
+
+**Rows**
+- [ ] 40pt initials avatar with the people gradient.
+- [ ] Name.
+- [ ] Summary "{week} · Hrs x · OT y · PW £ · Exp £", from `timesheetTotals` (decided values).
+- [ ] Admins also see "Line manager: X" (`LineManagerLabelCache` / `lineManagerSummary`).
+- [ ] Status pill: Revision due (yellow), Exported, Changed (yellow), Signed off (green), Pending (trade colour), Not signed. Plus the REV badge.
+- [ ] Chevron. Dividers are inset 66.
+
+**Awaiting tab**
+- [ ] Empty: "No timesheets awaiting sign-off" / "When someone signs a timesheet that needs your counter-signature, it appears here."
+
+**Exported tab**
+- [ ] Filter card:
+  - TextField "Name or payment run"
+  - Segmented sort: First name / Last name / Date newest / Date oldest
+  - Picker "Payment run", default "All payment runs"
+- [ ] States:
+  - Loading: "Loading exported timesheets…"
+  - Empty: "No Exported Timesheets" (tray icon) / "Exported timesheets stay here for years after you email them."
+  - No match: "No matching exported timesheets" / "Try another name, sort, or payment run."
+- [ ] Row meta: "16–30 Nov 2026 · Exported 24 Nov, 20:07", in the organisation's time zone. A "Former person" chip (`formerPersonChip`) when it applies.
+- [ ] Context menu "Download PDF", and an inline "PDF" button.
+- [ ] "Versions · N" toggle, which expands `TimesheetExportedVersionsList` / `TimesheetEarlierVersionsList`.
+- [ ] Alert "Rebuild this PDF?" with "Rebuild PDF", shown when the stored snapshot is missing.
+- [ ] The PDF opens in the share sheet.
+
+**Signed off tab**
+- [ ] `SensitiveExportToggle`, admins only.
+- [ ] Button "Email and export {n} timesheets" (envelope icon). It reads "Sending timesheets…" while busy and is online only.
+- [ ] `ownSheetExportNotice` from `timesheetExportOwnSheetNotice`.
+
+**Export pipeline (L5712–6021)**
+1. [ ] Prepare each sheet:
+   - run the gates
+   - re-read it fresh
+   - check `signedTimesheetActions.mayExport`
+   - `applyIfFullyApproved`, then `applyExport`
+2. [ ] Stamp it with `firebaseBackend.stampTimesheetExport`. The result is stamped / late-extras-waiting / already-exported / superseded.
+3. [ ] Deliver per pay run with `TimesheetExportHelper.deliver`:
+   - `makeSheetPDF`
+   - `uploadTimesheetExportPDF` (backup copy)
+   - `AppEmailClient.send` with the `.timesheetExport` template to the caller's own Auth email
+   - Over 10 MB or 80 files it sends backup links instead of attachments.
+   - It retries twice with the same requestId.
+4. [ ] Summary message from `TimesheetExportMessages.summaryMessage`, plus skipped lines from:
+   - `signedTimesheetExportSkippedMessage`
+   - `timesheetLateExtrasExportSkippedMessage`
+   - `PrivatePayOverlayReadiness.exportSkippedMessage`
+5. [ ] Switch to the Exported tab.
+
+**Timesheet PDF**
+- [ ] A4 (595×842), drawn with `InvoicePDFBuilder`.
+- [ ] File name: "{name} timesheet for payment run date dd.MM.yy dd.MM.yy.pdf".
+- [ ] Contents:
+  - Title "Timesheet", "Project Planner".
+  - Meta: COMPANY, NAME, GENERATED, TIMESHEET NO., REVISION, VAT NUMBER, UTR NUMBER, and a "PAYMENT RUN" label on exports.
+  - Columns: Date / Project, Details, Amount.
+  - "Total timesheet amount".
+  - "Rate change notes" (Swift-only).
+  - Signature notes.
+  - Evidence pages appended via `PayeClaimReportPDF.appendTimesheetEvidence`.
+
+#### Review Timesheet (`InvoicingView.swift` L6579–8560)
+Pushed from a User Timesheets row. `viewerIsReviewer = timesheetWriterIsReviewer`. The reviewer can act (`canManagerReview`) only when the sheet is not exported and `timesheetLineReviewActionsAllowed` is true. Everyone else gets a read-only view.
+
+**Header card**
+- [ ] Name (title3), the week plus REV badge.
+- [ ] Status capsule: "Operative signed" (green) or "Awaiting operative signature" (orange).
+- [ ] `PayInputsFailureBanner`.
+
+**Clarity section**
+- [ ] The next-step card.
+- [ ] Its accessory is either `TimesheetRevisionDraftButtons` (`timesheetRevisionDraftState`) or the correction entry:
+  - makeChanges sets `makingChangesFor`
+  - createRevision calls `createRevisionForPerson`
+- [ ] Notices: revision-due reviewer message, change reviewer message, `timesheetRevisionReviewerEditNote`, overlap.
+
+**Breakdown card**
+- [ ] Help text: "Review each day... ✓ approve, ✕ decline, or ⚙ edit..."
+- [ ] Each line has a `TimesheetManagerReviewActionBar`, gated by `timesheetLabourLineReviewActions`.
+- [ ] Summary rows:
+  - "Hours · N shifts (Xh)"
+  - Overtime
+  - "Price work · n"
+  - "Expenses · n"
+  - "{n} added after sign-off waiting for a decision (not in the total)"
+  - "Approved total" or "Total"
+  - the note to manager
+
+**Line actions**
+- [ ] ✓: writes `payrollLineReviews` = approved, then saves.
+- [ ] ✕ (`requestReviewRemoval`):
+  1. `readTimesheetReviewBooking`
+  2. either `timesheetReviewOvertimeStrike` (trims overtime) or `timesheetReviewDeleteBookingWarning` + `timesheetReviewBookingDelete`
+  3. a confirm alert
+  4. `deleteTimesheetReviewBooking` or `applyTimesheetReviewBookingUpdate`, recorded via `TimesheetReviewerEditRecorder`
+- [ ] ⚙: opens `TimesheetPayrollLineEditHoursSheet`, which saves via `timesheetReviewBookingEditWrites`.
+
+**Expenses / Price work cards**
+- [ ] The title adds "— review required" when the items are reviewable.
+- [ ] `managerExtraRow` has ✓ / ✕ / ⚙. The ⚙ opens `TimesheetManagerAmountEditSheet`, which saves `roundPennies` and a decision of approved or edited.
+
+**Late extras card**
+- [ ] `timesheetLateExtrasReviewerMessage`.
+- [ ] ✓ / ✕ / ⚙ on each item where `timesheetLateExtraReviewable` is true.
+
+**Signatures card**
+- [ ] Operative block. When unsigned it shows "Operative has not signed this week yet." in orange.
+- [ ] Manager block: a dashed box with serif italic "Manager signature".
+
+**Sign-off section**
+- [ ] When `waitingForLineManager`: "Counter-sign again" button, plus "Cancel changes" when `timesheetReviewerCancelChangesOffered` is true. Cancel confirms with `timesheetReviewerCancelChangesConfirmMessage`, then runs `cancelTimesheetReviewerChanges`.
+- [ ] When already signed: green "Signed off" plus help text. Make-changes notes use `timesheetMakeChangesActiveNote` / `timesheetMakeChangesCancelLabel`.
+- [ ] "Sign off & finalise" is disabled until the operative has signed and the booking check is ready.
+- [ ] Orange line: "Approve, decline or edit every expense and price-work line before signing off."
+
+**Alerts**
+- [ ] "Review required".
+- [ ] Cancel-revision confirm (`timesheetRevisionCancelConfirmMessage`, button "Keep it").
+- [ ] "Timesheet review" notice.
+- [ ] The removal warning.
+
+**Revision draft**
+- [ ] Send: `sendTimesheetRevisionDraft`, then `notifyTimesheetRevisionToSign`.
+- [ ] Cancel: `cancelTimesheetReviewerChanges`, then `timesheetRevisionCancelOutcome`, then `cancelTimesheetRevisionDraft`.
+
+#### Manager sign-off sheet (`InvoicingView.swift`, ManagerTimesheetSignOffView)
+- [ ] "Manager sign-off" / "Sign as X to finalise this timesheet."
+- [ ] 140pt signature pad.
+- [ ] Buttons "Sign off & finalise" and Cancel.
+- [ ] Steps on sign:
+  1. `applySignOff(role:"manager")`
+  2. `saveDraft(refreshSignedMoney:true)`
+  3. `notifyTimesheetCounterSigned`, with changedByReviewer from `timesheetSheetChangedByReviewer` and payChanged
+
+#### TimesheetClarityViews (`TimesheetClarityViews.swift`)
+- [ ] `TimesheetNextStepCard`:
+  - Kicker "YOUR TURN" (blue), "DONE" (green) or "WAITING" (orange), or `timesheetGenerateInvoicePrompt`.
+  - 4pt left accent bar in the kicker colour.
+  - Error label, accessory slot, help text.
+- [ ] `TimesheetChangesCard`:
+  - Heading, summary and count.
+  - Rows: dayLabel, title, struck-through "before", bold "after", and a chip (green added / red removed / orange changed).
+  - "Show all (N)" / "Show fewer".
+- [ ] `TimesheetCorrectionEntryView`: blue pencil button, "Working…" while busy, help line.
+- [ ] `TimesheetNoticesCard`: rows with coloured dots, plus a footer.
+- [ ] `TimesheetRevisionDraftButtons`:
+  - Blue send button, grey when it can't send; red cancel button.
+  - `ViewThatFits` switches between HStack and VStack.
+- [ ] `TimesheetTopCard`: radius 14, 1pt border, no inner borders.
+
+#### Manager review support (`TimesheetManagerReviewSupport.swift`)
+- [ ] Decision labels: Awaiting review (orange), Approved (green), Declined (red), Edited (blue). A pending decision is displayed as approved.
+- [ ] `TimesheetManagerReviewActionBar`: 34×34 rounded buttons (radius 9) for ✓ / ✕ / gear.
+- [ ] `TimesheetPayrollLineEditHoursSheet` (wraps `OperativeCustomHoursSheet`):
+  - "Edit Hours", with a "Save to booking" button and `timesheetReviewEditBookingNote`.
+  - Alert "Cannot save these hours".
+  - Uses `revisedPayrollLineAmounts` and `revisedPayrollLineTimesError`.
+- [ ] `TimesheetAdjustedAmountText`: original struck through, new value shown.
+- [ ] `TimesheetManagerAdjustmentSummaryCard`: "Line manager adjustments", rows like "Day adjusted · Mon 23 Nov · J-1042…".
+- [ ] `TimesheetManagerAmountEditSheet`:
+  - A Form with a currency-symbol amount field and "Original: £…".
+  - Cancel / Save. The value must be ≥ 0.
+
+#### Signed timesheet change views (`SignedTimesheetChangeViews.swift`)
+- [ ] Yellow triangle button that opens an alert. The title is `timesheetRevisionDueNoticeTitle` or `signedTimesheetChangedLabel`.
+- [ ] Change banner.
+- [ ] Indigo REV badge.
+- [ ] `TimesheetEarlierVersionsList`:
+  - `timesheetEarlierVersionsLabel`, `timesheetOriginalVersionLabel`
+  - "Exported {date}"
+  - "Download PDF"
+- [ ] `TimesheetExportedVersionsList`:
+  - Header "Versions of this pay run · N"
+  - "Latest" tag
+  - invoice number, signed date, total, difference
+  - "Download PDF"
+
+#### Overtime hub (`Overtime/OvertimeViews.swift`)
+Opened from the landing Overtime tile and the overtimeMine / overtimeUser deep links. Gated by `overtimeHubAccess`.
+- [ ] Banner from `payePaydayBanner`.
+- [ ] Tiles:
+  - Mine: `OVERTIME_MINE_LABEL` / "Your overtime, expenses and price work as PAYE."
+  - Users: `OVERTIME_USERS_LABEL` / "The people you manage." or "Everyone you can see. Read-only except approvals."
+- [ ] No access: "This section is for PAYE staff, admins and line managers."
+
+#### Overtime users list (`Overtime/OvertimeViews.swift`)
+- [ ] Search field "Search people".
+- [ ] Segmented Everyone / PAYE / Self-employed.
+- [ ] List from `overtimeUserSubjects`.
+- [ ] Empty: "Nobody to show."
+
+#### Overtime person view (`Overtime/OvertimeViews.swift`)
+- [ ] Three tiles: Overtime / Expenses / Price work. Expenses and Price work open `PayeClaimsSectionView`.
+
+#### Overtime ranges view (`Overtime/OvertimeViews.swift`)
+- [ ] Shows `payePayrunLabel`, or `PAYE_PAYDAY_NOT_SET_MESSAGE` when no payday is set.
+- [ ] Tiles: Current PAYE payrun / Past PAYE payruns / Custom date range.
+- [ ] "WAITING FOR APPROVAL" request tiles.
+- [ ] Self-employed people get a message instead.
+
+#### Past PAYE payruns (`Overtime/OvertimeViews.swift`)
+- [ ] Rows from `payePastPayruns` ("Paid {date}").
+- [ ] "SAVED OVERTIME REPORTS" rows share the PDF; each shows `reportGeneratedText`.
+- [ ] Error: "Saved reports could not be loaded."
+
+#### Custom range (`Overtime/OvertimeViews.swift`)
+- [ ] Start / End date pickers.
+- [ ] Green "View Overtime" button, which uses `payeCustomRange`.
+
+#### Overtime lines view (`Overtime/OvertimeViews.swift`)
+Who can edit:
+- [ ] The owner, per `canEditOwnBookingOvertime`, until `overtimeEditableUntil`.
+- [ ] A decider, per `canDecideOvertimeRequest`.
+
+**Line cards**
+- [ ] Lines come from `payeOvertimeLines`.
+- [ ] Each card shows a title, a detail line, a figure stack, a state pill coloured per state, and a "(not sent)" label when unsent.
+- [ ] Buttons:
+  - ✕ "I didn't work these overtime hours"
+  - ✓ "Confirm this line"
+  - cog "Change start, finish or rate"
+- [ ] Total from `overtimeLinesTotal`.
+
+**Request review cards**
+- [ ] Decider buttons and a stale pill.
+- [ ] "Return overtime" button, enabled by `overtimeReturnReady`.
+- [ ] "Waiting for their line manager or an admin."
+
+**Actions**
+- [ ] "Send for approval" (Mine):
+  - gated by `overtimeSubmitReady`
+  - builds `overtimeSubmitLines`, writes `sendOvertimeRequest` to `overtimeRequests`, calls `notifyOvertimeRequestSubmitted`
+  - message "Sent for approval."
+- [ ] "Generate overtime report":
+  - gated by `overtimeGenerateReady`
+  - `saveOvertimeReport` writes to `overtimeReports`, then `OvertimeReportPDF` is built and shared
+  - message "Report saved. Send it to payroll yourself."
+- [ ] "Withdraw request (…)".
+- [ ] Direct edits: `applyDirectOvertime`, then `notifyBookingHoursChangedByOwner`.
+- [ ] Delete alert, worded from `overtimeStrikeOutcome` / `overtimeDeleteWarning`.
+- [ ] Decisions write to `overtimeReviews`.
+
+**Other**
+- [ ] "SAVED REPORTS FOR THIS RANGE", with an "Out of date" tag where it applies.
+- [ ] Offline message; all actions are `.onlineOnly`.
+
+#### Overtime cog sheet (`Overtime/OvertimeViews.swift`)
+- [ ] Title "Change hours or overtime rate".
+- [ ] Start / Finish pickers in quarter-hour steps.
+- [ ] Rate picker: "Organisation (×1.5)" or "Custom ×N", with steps from `overtimeMultiplierSteps`.
+- [ ] Before / After preview from `overtimeCogPreview`.
+
+#### PAYE claims section (`Overtime/PayeClaimsViews.swift`)
+- [ ] Range tiles plus an add tile (`kind.addLabel`, "Online only").
+- [ ] Note: "Open Custom date range to add … until the PAYE payday is set."
+- [ ] Self-employed people get a read-only note.
+
+#### PAYE claims range view (`Overtime/PayeClaimsViews.swift`)
+**Rows**
+- [ ] Built from `payeClaimListRow`: title, figure, subtitle, evidence count.
+- [ ] Review-state pill from `payeClaimReviewState`.
+- [ ] "Ticked (not saved)" / "Crossed (not saved)" for unsaved decisions.
+
+**Reviewing**
+- [ ] Reviewers (`canReviewPayeClaims`) get ✕ / ✓ on each row.
+- [ ] Help: "{name} adds these themselves. Tick or cross each item, then Approve."
+- [ ] Approve runs `payeClaimReviewWrites`, then `savePayeClaimReviews`.
+
+**Other**
+- [ ] Total from `payeClaimsTotal`.
+- [ ] Add button, shown when `canWritePayeClaim`.
+- [ ] Generate report: `savePayeClaimReport` (collection `payeClaimReports`) plus `PayeClaimReportPDF`, notice "Report ready…".
+- [ ] Self-employed people: rows come from `timesheetClaimRows`, labelled "read-only, from their timesheets".
+
+#### PAYE claim detail sheet (`Overtime/PayeClaimsViews.swift`)
+- [ ] "EVIDENCE" list; each item opens `InAppRemoteDocumentViewer`.
+- [ ] Edit / Delete when `canEditPayeClaim`. Delete confirms with `payeClaimDeleteConfirmMessage`, button "Keep it".
+- [ ] Close.
+
+#### PAYE claim add/edit sheet (`Overtime/PayeClaimsViews.swift`)
+**Cards**
+- [ ] Details.
+- [ ] Dates (From / To).
+- [ ] Approved by, price work only. Picker from `priceWorkApproverCandidates`; note "They are not notified…".
+- [ ] Amount.
+- [ ] Evidence.
+
+**Validation and saving**
+- [ ] Errors come from `priceWorkValidationError` / `expenseValidationError` and are shown on the matching card via `PayeClaimFormSection`.
+- [ ] Bottom action bar plus a toolbar Add / Save.
+- [ ] `payeClaimEditReviewNote` shown when editing.
+- [ ] Writes via `addPriceWork` / `addExpense` / `updatePayeClaim`, to `priceWorkItems` / `expenseItems`.
+
+**Related sheet**
+- [ ] `PersonalSiteAuditPickerSheet`.
+
+#### ClaimEvidenceEditor (`Overtime/PayeClaimsViews.swift`)
+- [ ] Heading from `claimEvidenceHeading`, with "(at least one)" or "(optional)", plus help text.
+- [ ] Buttons: Take photo / Choose photo / Add site audit / Add file.
+- [ ] Maximum `payeClaimEvidenceMax` items (20).
+- [ ] Each upload is checked against `uploadAllowed`.
+
+#### Payrun snapshot (`PayrunSnapshotView.swift`)
+Opened from the Weekly report. Admins only (`canOpenWeeklyReport`).
+- [ ] Period chooser rows from `payrunSnapshotPeriods`: Current PAYE period / Current payment run period / Custom range. Each has a tick, or "Not available".
+- [ ] Custom Start / End pickers, plus a period note.
+- [ ] States:
+  - load error
+  - "Loading"
+  - pay-gate failure with Retry (`retryPayProfiles`)
+- [ ] Rows from `payrunSnapshotRows`:
+  - name, "not active", "{level} · {employment}", note
+  - a 2×2 grid: Timesheet / Overtime / Expenses / Price work
+  - each cell toned good / warn / blocked / neutral, with a chevron when it links somewhere
+- [ ] The links open `MyTimesheetView`, `OperativeTimesheetsView`, `OvertimeLinesView` or `PayeClaimsRangeView`.
+
+#### Organisation settings hub (`OrganisationSettingsHubView.swift`)
+Opened from Settings when `userStore.hasAdminAccess()` is true and an organisation is open.
+
+**Header**
+- [ ] Toolbar principal: "Settings ›" above "Organisation".
+- [ ] Navy hero:
+  - the logo (`safeExternalURL`), or an initials badge
+  - the name (`displayOrganizationName`)
+  - "{country} · Company"
+  - owner row "OWNER & SUPER ADMIN", with "· you" when it is you
+  - "Since Mon 'YY" pill
+
+**Sections**
+- [ ] Identity:
+  - Company details (opens a sheet)
+  - Currency ("£ GBP")
+- [ ] Compliance, when `canManageOrganizationCompliance`: `orgCompliancePageTitle` with an orange attention badge.
+- [ ] Defaults for new operatives:
+  - Working hours & overtime (subtitle from `weekdayPaidHours`)
+  - Annual leave
+- [ ] Booking & scheduling:
+  - Schedule options
+  - Warnings ("Change and alter warning defaults")
+  - Material cut-off ("Daily at X" / "Notifications off")
+- [ ] Payment runs & timesheets.
+- [ ] Team: Roles & permissions, subtitle "n admin · n managers · n ops". The counts are Swift-only.
+- [ ] Danger zone: "Delete Organisation", red-bordered. Its alert reads "To delete the organisation entirely, email info@projectplanner.us."
+
+#### Company details (`CompanyDetailsEditView.swift`, sheet)
+**Fields**
+- [ ] Organisation name.
+- [ ] Abbreviation, at most 3 characters. Typing more shows a toast "Only 3 characters for the abbreviation".
+- [ ] Office toggle.
+- [ ] Country picker (`launchCountryOptions`).
+- [ ] Bank-holiday region picker, or "No bank-holiday calendar…"; prompt from `companyDetailsRegionPrompt`.
+- [ ] Address fields. Postcode formatting uses `UKPostcodeText` (Swift-only).
+- [ ] "Map default: …" line.
+
+**Logo**
+- [ ] "Upload logo (JPEG)": PhotosPicker, resized to 900px.
+- [ ] "Upload PDF": fileImporter, checked by `StorageUploadPolicy`.
+- [ ] "Remove logo".
+
+**States and feedback**
+- [ ] Section footers.
+- [ ] Error text, and "Saved." on success.
+- [ ] `SettingsStickySaveBar`.
+- [ ] Loading overlay with a timeout and Retry.
+
+**Cancel and save**
+- [ ] Cancel when there are changes: "Unsaved changes" alert.
+- [ ] Save steps:
+  1. `companyDetailsValidationError`
+  2. `updateOrganizationCompanyDetails`
+  3. logo upload or update
+  4. reload bank holidays
+  5. dismiss after 0.6 s
+
+#### Currency (`OrganisationCurrencyView.swift`)
+- [ ] Picker rows "{symbol} {code} — {title}", plus a footer.
+- [ ] Preview card: Symbol / Code / Example (1250 formatted).
+- [ ] "Save currency" button, online only. It calls `updateOrganizationCurrencyCode`.
+
+#### Working hours & overtime (`OrganisationWorkingHoursView.swift`)
+**Navigation**
+- [ ] The back button is hidden; there is a Cancel button instead, with an unsaved-changes alert.
+- [ ] Principal title "Working hours" / "Organisation default".
+
+**Top of page**
+- [ ] Intro text.
+- [ ] Scheduled-change banner with "Cancel scheduled change" and a confirm.
+- [ ] History card, admins only (`payrollPolicyHistoryRows`), with badges "In effect today" / "Scheduled".
+- [ ] Success banner.
+- [ ] Day timeline on a 05–21 axis, with a legend.
+- [ ] "WEEK AT A GLANCE".
+
+**Weekday section**
+- [ ] Day starts / Day ends.
+- [ ] "Paid hours for a full day", using `weekdayPaidDayPreview` and `weekdayDayRateNote`.
+- [ ] Lunch break Unpaid / Paid, break length in 15-minute steps, break window.
+- [ ] Overtime multiplier.
+
+**Saturday**
+- [ ] Mode: "All hours at one rate" or "Standard window + overtime".
+- [ ] Time window.
+- [ ] "Same as Monday–Friday" toggle, and a "Counts as" stepper (`weekendCountsAs*`).
+- [ ] Rate outside the window.
+- [ ] Lunch break (`weekendLunchBreakCopy`).
+- [ ] Preview (`weekendDayPreview`).
+
+**Sunday**
+- [ ] "Same setup as Saturday" toggle; otherwise the same controls as Saturday.
+
+**Validation and save**
+- [ ] Validation: `validateDerivedPayrollTimePolicy`.
+- [ ] Bottom bar: Save / Schedule / Clear.
+  - Save asks "Apply changes today?" and then calls `applyOrganizationPayrollTimePolicyImmediately`.
+  - Schedule opens a sheet with an "Effective from" date and calls `scheduleOrganizationPayrollTimePolicyChange`.
+
+**Swift-only**
+- [ ] `sanitizePolicy`, which clamps values on load.
+
+#### Warnings (`OrganisationWarningsSettingsView.swift`)
+Opened from the hub's Warnings row.
+
+**Navigation**
+- [ ] Title "Warnings", inline, navy bar. The system back button is hidden and replaced by a custom chevron, shown as "‹ Warnings" when `exitsToHomeOnBack` (L150–169).
+- [ ] Swipe-back is blocked while there are changes (`SettingsSwipeBackGuard`).
+- [ ] Leaving with changes shows "Unsaved changes" / "You have changes that have not been saved. Leave this page and discard them?", buttons Cancel / Continue.
+- [ ] Navy header: "Warnings" / "Control how and when your team is alerted to scheduling issues".
+
+**Loading the draft**
+- [ ] On open: `refreshWarningDetectionFromServer`, then sync the draft.
+- [ ] Live updates from the server are taken only while there are no changes (L186–193).
+
+**Detection period card (clock icon)**
+- [ ] Three radio cards (L243–285). The selected card has a brand-colour border and an 8% brand fill.
+  - "Set number of days"
+  - "Invoicing period"
+  - "Full week"
+- [ ] Choosing a mode clears `clashLookaheadDaysFallback`.
+- [ ] `lookaheadFallbackNotice`.
+- [ ] Days mode: "Days ahead" stepper, range 1–365, with an info box (scanSummary / `warningScanWindow`).
+- [ ] Invoicing mode:
+  - "Loading payment runs…" while loading.
+  - Then either a "YOUR INVOICING SCHEDULE" / "Active payment run" {label} table (`warningsPaymentRunSummary` → `activePaymentRunSummary`),
+  - or "No payment runs are set up for this company…" with a "Set up payment runs" link that pushes the Payment runs screen.
+- [ ] Footnote: "Save updates the organisation setting…"
+
+**Excluded users card**
+- [ ] "Manage excluded users" row with a count capsule and a chevron that rotates 90° when expanded.
+- [ ] "Open full exclusion list" pushes `WarningExcludedUsersPickerView` ("Excluded users", `listedCurrentLabourPeople`, "Removed user"). The page is marked changed when you come back.
+- [ ] Expanded preview: initials circles, each with a red ✕ remove button. Empty text: "No users excluded — all operatives will appear in warnings."
+- [ ] Caption: "Only exclude users who are permanently not bookable…"
+
+**Warning types card**
+- [ ] "Booking clashes" toggle.
+- [ ] "Include weekends in unbooked labour" toggle. Turning it on also enables both Saturday and Sunday.
+- [ ] Saturday / Sunday rows: a toggle, and when on, "Hours to cover" start–end time fields. Defaults come from `parseWeekendCoverage` / `resolvedWeekendCoverage(policy)`. Editing one end fills in the other (L594–636).
+
+**Severity guide**
+- [ ] High (red), Medium (orange), Low (blue). The Low text includes the cut-off time via `formatMaterialCutOffClock`.
+
+**Save**
+- [ ] Error caption in red.
+- [ ] Success: "Settings saved. Warnings have been updated."
+- [ ] `SettingsStickySaveBar`, online only. It calls `updateOrganizationWarningDetectionSettings`.
+
+#### Material cut-off (`OrganisationMaterialCutOffSettingsView.swift`)
+- [ ] Title "Material cut-off", navy bar.
+- [ ] Intro: "Remind all managers when materials still need ordering before the daily cut-off."
+- [ ] Toggle row "Material cut-off notification" / "Email all managers".
+- [ ] "DAILY CUT-OFF" card:
+  - "Cut-off time" menu picker with 30-minute steps from 00:00 to 23:30. Labels come from `formatMaterialCutOffClock`.
+  - The picker is disabled when the notification is off or the page hasn't loaded (L70–81).
+  - Footer is one of: "Loading the organisation cut-off", "Turn on the notification to choose a time", or "Managers are reminded daily at X".
+- [ ] "Include Saturday" / "Include Sunday" toggles, disabled when the notification is off.
+- [ ] Load: `OrgMaterialCutOff.resolve`, then `materialCutOffClockMinutes`.
+- [ ] Save (sticky bar, online only):
+  1. `updateOrganizationMaterialCutOff`
+  2. `notificationService.refreshDailyMaterialCutOffReminder`
+  3. `Feedback.saved`
+  - On error the global error is "Failed to save material cut-off: …".
+- [ ] `settingsUnsavedLeave` guard on leaving.
+
+#### Payment runs & timesheets (`OrganisationInvoicingSettingsView.swift`)
+Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Payment runs & timesheets".
+
+**At a glance card**
+- [ ] "Current run: {span} · Paid on {day}", built from `activePaymentRunSummary`, `formatPaymentRunDay` and `paymentRunPayDate`.
+- [ ] Hint: "Set your pay periods first, then the pay day…"
+
+**Numbered steps**
+1. [ ] "How you run pay": two mode cards.
+   - "Set payment run date ranges" (e.g. 1st–15th and 16th–31st)
+   - "Choose recurring timeframe" (e.g. Monday to Sunday, paid Friday)
+2. [ ] "Pay periods":
+   - Ranges mode: "Run 1/2" rows with Start / End day menus, plus a `PaymentRunMonthStrip` legend (Run 1 / Run 2) shown when `paymentRunShowsMonthCoverage` is true. Ranges are normalised with `normalizePaymentRunRange`.
+   - Recurring mode: Start day / End day menus and a `recurringRunDisplaySummary` pill.
+3. [ ] "Pay day":
+   - Mode buttons "Set payment date/s" / "Recurring payment date", each enabled only for the matching run mode.
+   - "Payment date 1/2" menus (`monthDayOrdinal`), or "Every {weekday}".
+4. [ ] "Timesheet reminders":
+   - One editor per run: "Timesheets to be submitted by", "Deadline time", "When to send the notification", "Notification time".
+   - Notice copy from `timesheetSubmissionNoticeCopy`.
+   - "Reset to payment-day defaults", with the note "Auto-filled from the payment day. Edit to keep a custom pair."
+   - Rows are derived with `timesheetSubmissionAfterPaymentDayChange` / `timesheetSubmissionAfterPaymentWeekdayChange`, `defaultTimesheetSubmissionFrom*` and `parseTimesheetSubmissionList`.
+   - Fallback text: "Timesheet reminder times will appear when these payment settings can be read."
+5. [ ] Line-manager reminder:
+   - Label and help: `lineManagerReminderLabel` / `lineManagerReminderHelp`.
+   - Days picker: `lineManagerReminderDaysOptions`, with `lineManagerReminderSummary`.
+   - Note: `lineManagerReminderAdminNote`.
+6. [ ] "Note to operatives": TextEditor, minimum height 120.
+7. [ ] "PAYE payday":
+   - Help: `overtimeText(PAYE_PAYDAY_HELP)`.
+   - Current: `payePayrunLabel`, or "No PAYE payday set.".
+   - Pending: "Changes to day N from {date}.", from `payePaydayHistory`.
+   - "Set PAYE payday" day grid.
+   - Notes: "In shorter months the payday is the last day of the month." and "Press Save to apply it from the next PAYE payrun."
+
+**Validation and save**
+- [ ] Inline validation box (red on a pink background) from `validateInvoicingSettings`. Save also checks `payePaydayValidationError`.
+- [ ] Sticky "Save" bar, online only. It calls `updateOrganizationInvoicingSettings(draft, payePayday:)`.
+
+---
+
+**Swift-only items (to Part C, not Kotlin)**
+- The admin check on the Timesheets landing.
+- The job-number and agreed-manager suggestion matchers (at most 6 each).
+- The PDF drawing, including the rate-change notes.
+- The email size limits (10 MB / 80 files) and the retry rule.
+- The 24-period look-back.
+- The role counts on the settings hub.
+- UK postcode formatting.
+- `sanitizePolicy` clamping in Working hours.
+- The 30-minute cut-off time options.
+- The weekend-coverage auto-fill rule.
+
+## D7. Cross-cutting: start-up, data, writes, offline, notifications, integrations, platform, engine, tests
+
+### 1. Startup and session
+
+- [ ] Configure Firebase as early as possible. Install the App Check provider factory **before** `FirebaseApp.configure()`. iOS calls configure from willFinishLaunching, didFinishLaunching, `App.init` and `FirebaseBackend.ensureFirebaseAppConfigured` (`P/Project_PlannerApp.swift` `FirebaseStartup`, `P/AppCheckProviderFactory.swift`).
+- [ ] App Check: iOS uses the debug provider on the simulator and App Attest on devices (DeviceCheck before iOS 14). Android: use Play Integrity, with the debug provider on emulators. App Check tokens are sent but not enforced on `sendEmail` (`Core/AppEmailClient.swift`, header `X-Firebase-AppCheck`).
+- [ ] Turn off Firebase Messaging auto-proxy. iOS sets `FirebaseAppDelegateProxyEnabled=NO` and forwards the APNs token by hand (`Supporting/Info.plist`, the pbxproj build phase).
+- [ ] At launch, wipe the temporary insurance/accreditation zip files (`OrgComplianceZipFiles.removeAll()`, Rulebook §31). Install `ClientErrorReporter` in `App.init`.
+- [ ] One app-wide Firebase Auth state listener posts `firebaseAuthUIDChanged`. When a uid appears, send any crash report that was kept on the device (`installAuthUIDNotifications`).
+- [ ] **How long a user stays signed in:** with no expiry. The Firebase Auth session in the keychain is restored on every launch, and the app adds no session limit. Sign-out happens only when:
+  - the user chooses it
+  - an Auth error 17017, 17021 or 17014 occurs during an org load or password change (shows "Your session has expired…")
+  - a trial is blocked.
+
+  See `FirebaseBackend.swift` around lines 1017–1030, 1301, 2184 and `Core/FirebaseBackend+OrganizationMembership.swift:372`.
+- [ ] Ignore a spurious "signed out" event while `Auth.currentUser` is still set. Never wipe the profile on it (`ProjectPlannerRootView.swift` lines 580–613).
+- [ ] Before the first frame, `installLaunchSession` does the following:
+  - syncs auth into published state
+  - calls `prepareRememberedOrganizationOwner` (clears the remembered org only when a different uid signs in, `shouldClearRememberedOrganization`)
+  - publishes the provisional org (`provisionalOrganizationId`)
+  - unblocks a placeholder launch profile.
+- [ ] **Org selection** goes through the rulebook's `chooseSessionOrganization`, with priority: explicit switch → remembered `cached_organizationId` (key from `IOS_SESSION_ORGANIZATION_STORAGE_KEY`) → `users/{uid}.organizationId`.
+  - Each candidate is probed with `probeSessionOrganizationAccess`. A timeout, denied or missing read counts as "unknown", never "denied".
+  - Persist the chosen org only when `persistOrganizationId` is non-null.
+  - Device keys: `cached_organizationId`, `cached_organizationName`, `cached_organizationOwnerUserId`.
+  - On sign-out, `rememberedOrganizationSurvivesSignOut()` decides whether the remembered org is kept.
+  - Files: `Core/FirebaseBackend+OrganizationMembership.swift` lines 408–460, `FirebaseBackend.swift` lines 1340–1460.
+- [ ] Org recovery: if no org has loaded after about 5 s (50 × 100 ms), call `recoverMissingOrganizationLink`. The profile wait before that is at most 60 × 50 ms (`PlannerStoreWiring.bootstrapOrgDataIfNeeded`).
+- [ ] **Gate order** (`ProjectPlannerRootView.authenticatedShell`):
+  1. Signed out → AuthenticationView.
+  2. Deactivated for the last-used org → AccountDeactivatedView.
+  3. `organization.deletionState.isLocked` and the user is not the platform owner → OrganizationDeletedView.
+  4. `subscriptionAccess(viewer) != open` → SubscriptionLapsedView. iOS has no billing screen; admins see the same block.
+  5. `sessionHasNoOrganization` → NoOrganisationView.
+  6. Legal pack `legalGateState == .gate` → PolicyAcceptanceView.
+  7. `.checking` → LegalGateCheckingView. A cached "not accepted" waits `cacheGraceSeconds = 5` for the server copy, then fails closed (`Core/CustomerLegalPack.swift:316`).
+  8. Otherwise OfflineStatusBanner + ContentView.
+
+  Overlays above the gates: an org-switch splash (z1) and ForcedUpdateView (z2).
+- [ ] **Forced update** (`Core/ForcedUpdateGate.swift`):
+  - Read `platformConfig/app`: from the cache first (only while the switches are still unknown), then from the server, then attach one live listener.
+  - Re-check at launch, on every foreground and when the uid changes. The document is readable while signed out.
+  - The decision is `appUpdateRequired({platform, runningBuild}, config)`.
+  - It never blocks on a missing document, a failed read or a script that does not answer.
+  - A cache "document missing" before the switches are known is ignored.
+  - The same document carries the security switches `enforcedReads` and `privatePay` (`SecuritySwitchContext`).
+  - After the check, post `jobReadPlanDidChange` (replan).
+  - **Gap:** the rulebook's `appUpdateRequired` only knows `ios` (`minimumIosBuild`) and `web` (`minimumWebVersion`). Android needs `minimumAndroidBuild` added on web first; until then the answer is always false.
+- [ ] **App lock** (`Core/AppLockService.swift`) is per user and per device and never synced:
+  - Keys: `appLock.enabled.{uid}`, `appLock.offered.{uid}`.
+  - Grace period: 30 min in the background before it locks.
+  - A cold launch or restored session locks if enabled. A password sign-in just typed does not lock.
+  - Offered once per user right after an interactive sign-in, only if the device has a passcode.
+  - Turning it on or off requires a successful biometric/passcode check (`.deviceOwnerAuthentication`, passcode fallback "Use Passcode"). If the passcode has been removed, the user may switch it off without a check.
+  - A privacy cover hides content whenever the scene is not active (app switcher), except while the app's own prompt is showing.
+  - Sign-out deactivates the lock but keeps the saved preference.
+  - Error copy: "Set a passcode on this iPhone first…", "Couldn't confirm it's you. Try again."
+- [ ] Sign-out order (`Core/AppSignOut.swift` `SignOutSequence`, `FirebaseBackend.signOutRemovingPushToken`):
+  1. If the user chose it: stop site-audit uploads and delete their uploaded photos.
+  2. Remove this device's push token, waiting at most 5 s.
+  3. `auth.signOut()`.
+  4. Clear the outbox, SiteAuditOfflineStore and TimesheetDraftStore. Site-audit drafts are deleted on a chosen sign-out and kept on a forced one.
+  5. Reset LiveListenerClock and UnknownBookedPersonRefresh, then post `appDidSignOut` (clears SmartCache, the inbox and the badge).
+
+  A forced sign-out discards pending changes and only logs it.
+- [ ] Sign-in chord: plays once, only after an interactive sign-in, when Home first draws, and only if `pp.feedback.sounds` is on (`Core/Feedback/WelcomeChord.swift`).
+- [ ] The password policy comes from the rulebook's `passwordPolicyError`: 8 characters, 10 for the platform-owner account. Password reset uses Firebase `sendPasswordReset`.
+- [ ] Auth claims: listen to `users/{uid}/private/authClaims {v}`. When `authClaimsTokenIsStale` says so, force an ID-token refresh, then post `authClaimsDidRefresh`, which runs the same reload as a foreground return. A refused read of the marker is ignored (`Core/FirebaseBackend+AuthClaims.swift`).
+- [ ] Org switch (`performQueuedOrganizationSwitch`):
+  1. Server read, then membership, trial and subscription checks.
+  2. Stop every listener.
+  3. Discard the in-memory stores.
+  4. Bootstrap again.
+  5. Force a warnings refresh.
+
+  On error, show the alert "Couldn't switch organisation".
+
+### 2. Data loading
+
+- [ ] Bootstrap is single-flight (`hasBootstrappedOrgDataLoad` / `isBootstrappingOrgDataLoad`):
+  1. Warm the local job cache.
+  2. projects, operatives and bookings.
+  3. Yield, then manager schedule, then tasks.
+  4. Attach the live listeners.
+  5. `launchQuietUntil = now + 30 s`: warnings and reminders stay quiet.
+  6. Leave (holidays) after a further 2.5 s, subcontractors 0.5 s after that, then attach the listeners again.
+  7. Inbox listener after 4 s.
+- [ ] Live listeners for the open org (`PlannerStoreWiring.startOrgLiveListeners`): holidays, projects, smallWorks, clients, `settings/jobTypes`, operatives, managers, qualifications, subcontractors, subcontractorBookings, tasks, dismissedWarnings, and the users roster (`users where organizationId ==`).
+  - Also always on: the org document (`organizations/{orgId}`, metadata changes on), `users/{uid}` (metadata changes on), memberNames, memberLineManagers, warningResolutions, acceptedBookingClashes.
+  - Full coverage map: `IOSLiveListenerCoverage.listeners` in `Core/OrgLiveListeners.swift` lines 531–588. Port it 1:1 and assert `uncoveredListenIds(LIVE_COLLECTIONS) == []`.
+- [ ] Screen-scoped listeners (`listensWhileOpen`, `Views/ReloadOnForeground.swift`) are attached on appear, removed on disappear, re-attached on foreground and org change, and only react to server snapshots:
+  - wholesalers, siteAudits, healthSafety, deadlines (`settings/deadlines_{KEY}` + deadlineAssignments), materialCatalogue
+  - operativeDayRateHistory, materials per job (`projectId in`), materialSendRecords
+  - variations / variationTrackers
+  - overtimeRequests / overtimeReviews (`userId ==`); PAYE priceWorkItems / expenseItems (`userId ==`); personalSiteAudits (`ownerUserId ==`)
+  - annualLeaveAdjustments (one `userId ==` query per person)
+  - orgCompliance/documents (admins only)
+  - open timesheet `settings/timesheet_*` (latest version of the chain).
+- [ ] **Read plans** (Rulebook §17, `Core/FirebaseBackend+ReadPlans.swift`):
+  - Jobs: `jobQueryPlan(viewer, operativeJobIds, enforced)`. Kinds are `all` or `documents` (point-document listeners).
+  - Bookings: `bookingQueryPlan(viewer, visibleJobIds, ownBookingIds, enforced)`. Kinds are `all` or `own` (`operativeId in` / `==`).
+  - Leave: `leaveQueryPlan` via `LeaveReadDecision`. Kinds are `all`, `own` (an OR of `userId in` and `operativeId in`; an empty part is left out) or `nothing`.
+  - With no viewer yet, read the whole collection.
+  - Sources are merged by document id. A plan counts as "from cache" until every source has answered from the server.
+  - The plan signature is the listener target: the same plan is a no-op, a new plan replaces the listeners.
+- [ ] `bookings` and `managerSiteBookings` are bounded by `date >= bookingLoadStart` (the earlier of the warning window start and this week's Monday). On `failed-precondition` (index still building), fall back to the query without the date bound.
+- [ ] Planned listener retry:
+  - Uncapped: 2, 4, 8, 16, 32, then 60 s.
+  - Capped (`LiveListenerAttachPolicy.retryDelay`): 5, 15, 45, 120, 300 s, then give up. A permission-denied is retried once after 30 s.
+  - A refusal marks the plan for re-attach on the next replan.
+  - A failed point-document read counts as answered and is not retried.
+  - Each failure posts `plannedListenerFailed`; failures of bookings and managerSiteBookings also post `bookingsListenerFailed`, which shows the "Last updated" state.
+- [ ] Metadata-only snapshots go to the ledger only. They are passed on to the store when the server is confirming rows previously delivered from cache. A snapshot with `hasPendingWrites` counts as not confirmed.
+- [ ] Stale-cache watchdog: 21 s after the listeners attach, read operatives, users and the org doc from the server if they have had no server snapshot (`needsServerRead`, grace 20 s). Re-attach a planned key (`projects`, `smallWorks`, `subcontractorBookings`, `bookings`, `managerSiteBookings`) only when none is recorded and the device is online.
+- [ ] Unknown booked person: one fresh server read of the operatives and roster, at most once per org per session (`UnknownBookedPersonRefresh`).
+- [ ] Booking read health: record total/refused/repaired/scriptFailed. The warning scan shows an error instead of treating missing bookings as unbooked (`Core/BookingReadHealth.swift`, `WarningsDataCompleteness.swift`).
+- [ ] Cache:
+  - The Firestore SDK's default persistent cache is on (iOS sets no `FirestoreSettings`).
+  - SmartCache keeps in-memory copies per org.
+  - Device snapshots: tasks (`OfflineTaskLocalStore`), manager schedule, materials overlay, deadlines (per org/project in UserDefaults).
+  - Leave holidays come from the Nager.Date cache (§6).
+  - `lastSyncedAt` per org: key `offline_last_synced_at_{org}`.
+- [ ] "A cache may give the first paint; it is never the only read" (Rulebook §1). Apply it to every list.
+- [ ] Foreground (`ContentView.reloadOpenOrganizationData`):
+  1. Reload the current user.
+  2. `bookingStore.loadData()` and `managerScheduleStore.loadData(force:)`.
+  3. Re-attach the live listeners (resets the failure counts).
+  4. If the role level changed or claims were refreshed (`UserStore.rosterNeedsFreshLoad`), reload operatives and force-reload the roster.
+
+  Also on foreground: refresh notification permission, inbox and timesheet reminders; clear/sync the badge; promote scheduled deadline rows; forced-update check; data-parity check; SmartCache `refreshConnectionAndSync`. Do not reload the full inbox.
+- [ ] Last-seen heartbeat every 15 min in the foreground (2-minute throttle), and on every foreground (`LastSeenHeartbeat`, `ContentView.swift:1233`).
+- [ ] Data parity monitor (`Core/DataParityMonitor.swift`, Rulebook §27):
+  - Silent and read-only. For each `DATA_PARITY_CHECKS` list, compare the server `count()` with the ledger's stored ids, before any filters.
+  - Skip a list with pending writes (unless `waitForPendingWrites` finishes within 5 s) or with no server snapshot yet.
+  - Confirm a difference with a second look after `DATA_PARITY_CONFIRM_DELAY_MS`, then remove and re-attach the listener (self-heal) and re-check after 3 s.
+  - Keep the last 20 results on the device only: `pp.dataParity.v1.{org}`.
+  - Runs 20 s after open, on foreground and every 10 min (`dataParityCheckDue`), never offline.
+  - The admin "Check now" panel shows only while `platformConfig/app.dataCheckPanel` is on.
+  - Ledger: `Core/DataParityListenerLedger.swift`.
+
+### 3. Writes
+
+- [ ] Write metadata: every partial update of a shared document merges `writeMetadataFields(uid, platform)` → `{updatedBy, updatedFrom}` plus `updatedAt: serverTimestamp`.
+  - `WRITE_PLATFORMS = ["web","ios","android"]`, so Android must pass `"android"`.
+  - Metadata never overrides a key the caller set, except `updatedAt`.
+  - It is left off documents whose rules allow only their own keys (`stampsWriteMetadata=false`).
+  - Files: `Core/RulebookFoundation.swift` lines 126–145, `canonical-business.js` 11846.
+- [ ] Partial writes only (Rulebook §1). A save says whether it is a `create` or an `update`. An edit of a missing document is refused (`editOfMissingDocumentIsRefused`, `EDIT_OF_MISSING_DOCUMENT_MESSAGE`) and never re-created. Never re-save what wasn't changed (`ProjectStoreChangeSet`, `Core/RecordWritePlan.swift`).
+- [ ] `syncWriteAllowed(trigger)`: only `userAction` and `offlineReplay` may write. Never write from launch, foreground, reconnect, background sync, pull-to-refresh, a listener snapshot or the weekly report (`Core/Rulebook+WriteDiscipline.swift`).
+- [ ] Write acks (`Core/FirestoreWriteAck.swift`, `BookingWriteSession`):
+  - The first wait for the server ack is 2 s, and the read before an edit is also 2 s.
+  - The org check read is 2 s. The whole save has a 4 s budget. After any timeout, every later wait in that save is 1 s and the edit reads from the local cache.
+  - On timeout throw `TimedOut` and show "Saved on this phone. Pending sync…".
+  - Do **not** copy the write into the app outbox; the SDK queue owns it. `SDKPendingWrites` tracks the path and announces a later refusal ("Change not saved").
+  - The default timeout outside a session is 15 s.
+- [ ] Edit read outcome:
+  - document exists → diff against the stored copy (`bookingUpdateWriteFields`)
+  - the server says it is missing → refuse
+  - the read timed out → write the edited fields unchecked with `update` (the server refuses if the document is gone).
+- [ ] Leave writes (`Core/LeaveWriteAck.swift`) follow the booking pattern: request, edit, cancel request, decision and delete. A pending leave write holds its approver notices until confirmed and drops them if refused.
+- [ ] `BoundedWait`: no Storage upload or Firestore write may stick on "Saving…". Give up after a fixed time with a real message (`Core/BoundedWait.swift`).
+- [ ] Write path families. Each set of fields comes from the rulebook writer named, called through `CanonicalBusinessEngine`; Android should call the same JS exports.
+  - [ ] Bookings: `bookingWrite`, `bookingUpdateWriteFields`, `bookingJobCollectionFields`, `bookingPersonIdForWrite`, `bookingReplaceWrites` (create + delete + tombstone in one batch), `bookingTombstoneWriteFields`/`Path`, `managerSiteBookingUpdateWriteFields`, `subcontractorBookingCreateFields`/`WriteFields`, `clashApprovalWrites`, `acceptedClashWriteFields`, `overtimeDeciderMayWriteBooking`. Edits also send the overtime-reopen notice (`Core/OvertimeReopenNotice.swift`).
+  - [ ] Leave: `holidayRequestWriteFields`, `holidayDecisionWriteFields`, `annualLeavePendingOmitFields`, `annualLeaveAdjustmentCreateFields` (collection `ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION`).
+  - [ ] Timesheets (`settings/timesheet_*` with a version chain): `timesheetOwnerWriteFields`, `timesheetEntryReviewWriteFields`, `timesheetEntryReviewsAfterWrite`, `timesheetEntryEvidenceWriteFields`, `timesheetRevisionCreateFields`, `timesheetRevisionDraftSendWriteFields`, `timesheetReviewBookingEditWrites`, `timesheetChangedFields`, plus the sign-off fields.
+  - [ ] Materials: `materialLineFields`, `materialQuantityWriteFields`, `materialSendRecordCreateFields`, `materialSendStatusWriteFields`, `materialCatalogueItemFields`, `materialCatalogueWrites`, `wholesalerWriteFields`. Sending goes through the `sendEmail` function (template `material_request`, fixed `requestId`).
+  - [ ] Tasks: `taskFields`. Deadlines: `deadlineAssignmentWriteFields`, `deadlineLocationWriteFields`, `deadlineReopenFields` (`settings/deadlines_{KEY}`, `deadlineAssignments`).
+  - [ ] H&S: `healthSafetyDocumentWriteFields`, `healthSafetySignatureWriteFields` (field-path + `arrayUnion`), `healthSafetySignatureRemovalWrites`.
+  - [ ] Audits: `siteAuditWriteFields`, `personalSiteAuditWriteFields`, `siteAuditReport*`.
+  - [ ] Overtime: `overtimeRequestWriteFields`, `overtimeRequestLineFields`, `overtimeRequestWithdrawWriteFields`, `overtimeReturnWrites`, `overtimeDirectWrites`, `overtimeMultiplierCreateFields`/`MoveFields`.
+  - [ ] PAYE claims: `priceWorkWriteFields`/`UpdateWriteFields`, `expenseWriteFields`/`UpdateWriteFields`, `payeClaimReviewWrites`, `payePaydayWriteFields`, `canWritePayeClaim`.
+  - [ ] Variations: `variationWriteFields`, `variationStatusWriteFields`, `variationLogWriteFields`, `variationTrackerWriteFields`, `variationRenumberWriteFields`, `variationNumberChange*`, `variationEvidenceAdd`/`RemovalWriteFields`, `variationTradesWriteFields`, and line fields (labour, material, subcontractor, custom).
+  - [ ] Users/invites: `invitationCreateFields`, `invitationUsedWriteFields`, `userProfileWriteFields`, `operativeRowWriteFields`, `operativeProfileWriteFields`, `managerRowWriteFields`, `permissionsWriteMap`, `lockedPermissionFields`, `accountTypeChangeWrites`, `userActiveWrites`, `userDeleteWrites`, `formerPersonRecordFields` (`deletedPeople`), `ghostCreateWrites`/`UpgradeWrites`, `memberNameWriteFields`, `memberLineManagerWriteFields`, `orgMembershipWriteFields`, `payRateHistoryWriteFields`, `payRateChangeWrites`, `payProfileWriteFieldsFromProfileWrite`, `sharedDocumentPayWrite`, `taxIdsDocumentFields` (`users/{uid}/private/taxIds`), `superAdminTransferWrites`, `signInEmailSyncWrites`, `legalPackAcceptanceWriteFields`, `lineManagerReminderWriteFields`, `myWorksPicksWriteFields`.
+  - [ ] Org settings: `organizationCreateFields`, `companyDetailsWriteFields`, `organizationCurrencyWriteFields`, `scheduleOptionsWriteFields`, `payrollTimePolicy{Schedule,CancelSchedule,ApplyNow}WriteFields`, `jobTypesWriteFields`, `tradeTypeInventoryWriteFields`, `onboardingDismissWriteFields` (+ `onboardingDismissedAt` server time), `orgCompliance{Add,Update,Replace,Remove}WriteFields`, `organizationLineManagerFields`, `warningResolutionWriteFields`/`MigrationWrites`, `skillsCatalogueWrites`.
+  - [ ] Notifications: `notificationCreateFields` (with `actorUserId` = the signed-in uid unless it is a scheduled row), `notificationReadWriteFields`. Client errors: `clientErrorCreateFields`.
+
+### 4. Offline
+
+- [ ] The offline table comes from the rulebook (`OFFLINE_ACTIONS`, `offlineAvailability`). Any id not in the table is online-only. Stable ids are in `Core/Offline/OfflinePolicy.swift`.
+  - Allowed offline: `booking.create`, `booking.edit`, `booking.delete` (labour and manager), `booking.replace`, `annual_leave.request`, `profile.own_fields`, `notifications.own_toggles`, and `health_safety.sign_toolbox_talk` (from 1.96.0).
+  - Read-only offline: daily overview, warnings, weekly report, My Schedule.
+  - Everything else (settings, Manage Users, approvals, sign-in, password, org switch, subcontractor delete, materials, deadlines, variation renumber) is disabled with `OFFLINE_ONLINE_ONLY_MESSAGE`.
+  - Labels: `OFFLINE_PENDING_SYNC_LABEL`; "Last updated" via `offlineLastUpdatedLabel(iso, orgTZ)`.
+- [ ] Outbox (`Core/OfflineOutboxStore.swift`, key `offline_outbox_v1`, a JSON array in UserDefaults, sorted by `createdAt`).
+  - Operations: `saveBooking`, `deleteBooking`, `saveManagerSiteBooking`, `deleteManagerSiteBooking`, `saveMaterialItem`, `deleteMaterialItem`, `sendMaterialRequest`, `saveDeadlines` (the last four are legacy; their actions are now online-only), `saveAnnualLeaveRequest`, `saveOwnProfileFields`, `saveOwnNotificationToggles`, `replaceBooking`.
+  - Each entry has `userId`, `organizationId`, `entityId`, `attemptCount` and `lastError`.
+- [ ] Merge rules:
+  - Two edits of one document become one row, with the changed fields added together.
+  - An edit after a queued create stays a create.
+  - A delete keeps the baseline fingerprint (`bookingDeleteFingerprint`) of the last synced copy.
+  - Created and then deleted offline: drop locally and send nothing.
+  - An offline Replace is one item holding the new booking plus each replaced booking's tombstone. It absorbs queued edits of the replaced bookings and marks any that were `createdOffline`.
+  - An edit of a queued Replace's new booking merges into that item.
+  - A Replace that would remove another Replace's unsent new booking is refused.
+- [ ] Replay (`Core/OfflineSyncCoordinator.processOutbox`):
+  - Nothing replays while nobody is signed in. An entry queued by another account is dropped.
+  - `maxAttempts = 5`, after which the entry waits for Retry or Discard.
+  - Each entry is claimed per pass (no double send) and marked in-flight so a concurrent delete waits for it.
+  - Results:
+    - Success: remove the entry and post `offlineOutboxEntrySynced`.
+    - `TimedOut`: the write now belongs to the SDK; remove the entry.
+    - `stillSending` (409 `inProgress`): keep it, and do not count an attempt.
+    - `RecordDeletedElsewhereError` or a refusal that is final (`bookingReplayRefusedIsFinal` / `replayRefusedIsFinal`): remove it, record it and restore the local copy.
+    - Deletes: `offlineDeleteReplayDecision` / `offlineDeleteRefusalDecision`. Not-found means already gone; permission-denied means refused and the booking comes back.
+    - Replace: `offlineReplaceReplayDecision` / `offlineReplaceRefusalDecision`, one transaction. Not-found or denied: read again and decide once more. A second denial is final. Outcomes are `alreadyApplied` / `dropLocal` / `refuseChanged` / `refusePermission`.
+- [ ] Sync triggers all go through one single-flight runner: network back online, foreground, Retry now, pull-to-refresh, sign-out "Sync now", and a backoff timer of 60, 120, 300, then every 600 s while retryable work exists. Something newly queued restarts the backoff, and timer passes do not count as attempts (`Core/SmartCacheService.swift` `OutboxRetryPolicy`, `SingleFlight`).
+- [ ] Local overlays: stores overlay server snapshots with queued saves and filter out queued deletes until replay (`pendingLabourBookings`, `pendingDeletedBookingIds`). Tombstones and undo go through `offlineBookingDeleteRestored`, `offlineReplaceHidBookings` and related notifications.
+- [ ] Other local stores:
+  - `SiteAuditOfflineStore` (`site_audit_offline_v1` + photo folders)
+  - `SiteAuditDraftStore` (Application Support/SiteAuditDrafts/<user>/<org>/<draft>/draft.json + jpgs; device-only)
+  - `PendingToolboxSignatureStore` (`pending_toolbox_signatures_v1`)
+  - `DeferredLeaveNoticeQueue` (`deferred_leave_notices_v1`: approver notices sent only after the outbox confirms)
+  - `TimesheetDraftStore`
+  - `OfflineDeadline`, `ManagerSchedule`, `Material` and `Task` local stores.
+- [ ] "Not synced" results (`Core/OfflineSyncResultStore.swift`):
+  - Records are per account (`offline_sync_results_v1`, banner flag `offline_sync_results_banner_v1`). Kinds are replace/delete/edit; reasons are changed/permission/missing.
+  - After a pass that recorded new results, send ONE immediate local notification (id and type `offline_sync_result`, text from `offlineSyncResultNotificationText`). If notifications are off, show `OFFLINE_SYNC_RESULT_BANNER` instead.
+  - A tap opens the "Not synced" page. On a cold launch the tap is held in `pendingOpen`.
+  - Rows are built by `offlineSyncResultRows` and cleared by "Got it".
+- [ ] Banner (`OfflineStatusBanner`): shown when offline, syncing, `pending > 0` or `failed > 0`. It shows the last refusal message once and the signed-timesheet delete warning once. The queue sheet offers Retry, Discard and Undo for deletes and Replaces.
+- [ ] Sign-out warns when changes are queued (`ReleaseReadinessTests.testSignOutWarningCountsTheQueuedChanges`).
+
+### 5. Notifications
+
+- [ ] Push token:
+  - Hold the FCM token until someone signs in.
+  - Write it only to the signed-in uid's `users/{uid}`, in a transaction: `pushTokens` (newest first, at most 8, the previously written token for this device replaced) plus `pushTokenUpdatedAt`.
+  - Never write it to a same-email copy or an invite placeholder.
+  - Rewrite it on sign-in, on user load and on org load. Skip a write that changes nothing.
+  - Device memory of the last written token per uid: `PushTokenDeviceMemory`.
+  - On sign-out, `arrayRemove` the current and previous tokens from the user's own doc and from any same-email users in the same org (limit 250).
+  - Files: `FirebaseBackend.swift` lines 7285–7450, `Core/LaunchStartupPolicy.nextStoredPushTokens`.
+- [ ] Permission prompt: not shown at launch. The signed-in shell asks when the status is notDetermined (`ensureSystemNotificationAuthorizationIfNeeded`, on foreground). Register for remote notifications only when authorised. `PushRegistrationStatus` keeps a diagnostic of each step on the device.
+- [ ] Inbox (`Core/NotificationService.swift`):
+  - One listener on `organizations/{org}/notifications where userId == uid orderBy createdAt desc limit 150`. On `failed-precondition`, switch to the unordered query and sort on the device.
+  - Other errors retry after 5, 10 … 60 s. A reset (sign-out or org switch) cancels the retry.
+  - Visibility and order come from `listedInbox`. Toggles never hide a row (`notificationShowsInInbox`).
+  - Read writes use `notificationReadWriteFields`.
+  - Deadline rows with a future `createdAt` are hidden until due, then promoted on foreground.
+- [ ] Preferences:
+  - The full map is kept locally. Only changed keys go to Firestore, as dotted `notificationPreferences.{key}`; this is allowed offline through the outbox.
+  - `notificationPreferenceAllowsDelivery` gates local banners. `devicePushAllowed` / `notificationDeliversDevicePush` decide what is server-pushed.
+  - A type with no toggle key, or no answer from the script, stays allowed.
+- [ ] Local notifications:
+  - Material cut-off: a repeating calendar trigger per weekday at the org clock (`daily-material-order-cutoff` + weekday). Only for admins and managers not in operative mode, when the org's `materialOrderCutOff` is on and the toggle allows it. Recomputed with a 1 s debounce.
+  - Qualification expiry: one-shots 3 months, 1 month, 1 week and 1 day before expiry at 09:00 **in the org time zone**. Ids are `qual-exp-v2-{personKey}-{qualId}-{3m|1m|1w|1d}-{op|lm}`. Sent to the operative for their own qualifications, or to each line manager for their reports. All are cleared and rebuilt on each refresh.
+  - Deadline reminder and due: one-shots at the row's `createdAt` (`DeadlineLocalNotifications`, `Core/WorkAccess.swift` around line 400).
+  - Offline sync result: immediate.
+  - Mirrors of inbox rows as local banners, de-duplicated by `type|relatedId|target|id` (400 keys kept, `NotificationService.localAlertDedupKeysV2` + `lastProcessedNotificationAtV1`).
+  - Material cut-off and qualification reminders run 35 s after first org load (and again with operative sync at about 55 s).
+- [ ] Banner policy (`Core/LocalNotificationBannerPolicy.swift`):
+  - No local banner when the row targets another user, is read, is a future deadline, is one of the on-device clock types (`deadlineReminder`, `deadlineDue`, `materialOrderCutOff`, `qualificationExpiry`), is `timesheetSubmissionReminder` (FCM delivers it), or is a server-push type.
+  - Synthetic rows only for `holidayRequestSubmitted`.
+  - Foreground: a remote push shows a banner only if `devicePushAllowed`; local notifications always show banner, sound and list.
+- [ ] Timesheet submission reminder:
+  - Written as an inbox row only (`onlyIfMissing`, `stampsActor=false`), with dedup id from `timesheetSubmissionNoticeDedupKey`.
+  - Rows come from `dueTimesheetSubmissionNotices` at offsets 0, 14, 28 and 42 days; only those due now are written.
+  - Nothing is written before `SecuritySwitchContext.hasRead` and the user's own pay record is settled (`ownPaySettled`).
+- [ ] Deferred leave notices: approvers (`holidayRequestRecipients`) are told only after the offline write is confirmed. A refusal notifies nobody.
+- [ ] Deep links (`P/Navigation/NotificationDeepLink.swift`):
+  - In-app taps use `pp_*` keys. Pushes use `pushPayloadFields` (`notificationId`, `type`, `relatedId`, `dayKey`, `catalogue`, `userId`, `organizationId`, `deepLinkUserId`, `deepLinkWeekStartMs`).
+  - A push's `userId` is the recipient: never route a person-specific screen to it without `deepLinkUserId`.
+  - A row from another org the user belongs to: `notificationOrganizationSwitch` → queue the switch → route after `organizationDidLoad`.
+  - The destination comes from the script, by account kind (`accountKindFromFlags`).
+  - No URL schemes or universal links are registered.
+- [ ] Badge = the unread inbox count, always. `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND=false`. Only set after the inbox has loaded this session, so it is never 0 then the count. Synced on background and on count changes. Cleared on sign-out.
+- [ ] `requiresPermission` broadcast filters: `hasAdminAccess`, `canBookWork`, `canViewOperatives`/`Managers`/`Projects`, `superAdminOrAdmin`, `operativeMode`.
+
+### 6. Integrations
+
+- [ ] `sendEmail` Cloud Function:
+  - POST `https://us-central1-{projectId}.cloudfunctions.net/sendEmail` with `Authorization: Bearer <ID token>` and an optional `X-Firebase-AppCheck` header. Timeout 20 s, or 90 s with attachments.
+  - Body: `{orgId, template, to[] (lowercased, de-duplicated), data, attachments?[{filename, content base64}], requestId?}`.
+  - Templates: `invite_setup`, `password_reset_link`, `timesheet_export` (only Firebase Storage links allowed), `leave_cancelled`, `material_request`.
+  - Limits: 80 files, 10 MB in total. A 409 with `inProgress` means still sending.
+  - Files: `Core/AppEmailClient.swift`, `Core/MaterialRequestEmailClient.swift`.
+- [ ] Account deletion:
+  - First re-authenticate locally with email and password.
+  - POST `{webBase}/api/account/delete` with Bearer token and `{confirmation:"DELETE", password, companyNames?}`. Timeout 20 s.
+  - Rewrite `www.projectplanner.us` to the bare host, and never follow redirects (a 308 drops the bearer).
+  - `info@projectplanner.us` cannot delete itself.
+  - On success, clear the remembered org and local persistence, then sign out. Error copy is in the file.
+  - Files: `Core/AccountDeletionClient.swift`, `P/AppBranding.swift`.
+- [ ] Insurance/accreditation share links: `/api/compliance/share-links` and `/revoke` with the ID token, no redirects, 7-day read-only links (`Core/OrgComplianceShareClient.swift`).
+- [ ] Bank holidays: Nager.Date `https://date.nager.at/api/v3/PublicHolidays/{year}/{countryCode}`, using the region from `BANK_HOLIDAY_REGIONS`. Cached per region and year as JSON in Application Support (`bank-holiday-cache-v4.json`, schema 4). Day keys are in the org time zone (`Core/BankHolidayService.swift`).
+- [ ] Geocoding: the platform geocoder. The address is tidied first (`UKPostcodeText.tidyAddress`), with an in-memory cache plus device storage `geocode_cache_{lowercased address}` = "lat,lon". Site-map postcodes are stored under `pp.siteMap.postcodes.v1`.
+- [ ] Calendar export (`Views/ScheduleCalendarExport.swift`): the week's bookings go to the system calendar (EventKit write), or to Google Calendar, Gmail or Outlook via their app schemes and web URLs.
+- [ ] WhatsApp: the message text and `wa.me` number come only from `materialWhatsAppRows`. The button is hidden unless the script exports it (`Core/MaterialWhatsAppRulebook.swift`).
+- [ ] PDF and Excel: PDFs are generated on the device (site audit, PAYE claim, overtime report, H&S, timesheets). `.xlsx` is built through a store-only zip writer (`Core/SimpleZipWriter.swift`, `VariationWorkbookBuilder.swift`, `WeeklyReportExportBuilder.swift`). Export text is escaped (`ExportTextEscaping`).
+- [ ] Uploads: `uploadAllowed`, `UPLOAD_ALLOWED_TYPES`, `photoPrepareRefusal`, `imageDimensionsFromHeader`. Photos are re-encoded (EXIF/GPS stripped, longest side 2560 px, about 2.5 MB) and objects are named with `storedFileObjectName`. Stored-file opening goes through `safeExternalUrl`, or a fresh Storage download URL for `gs://` and bare paths (`Core/StorageUploadPolicy.swift`, `Core/StoredFileLink.swift`).
+- [ ] File reports: `FirebaseBackend+FileReports.swift`, using the rulebook's surface code and `fileReportStoragePath`.
+- [ ] Client error reporting (`Core/ClientErrorReporter.swift`, §32):
+  - Writes `clientErrors/{id}` while signed in only. Contents: kind, code, file/function, route, build, a known-message key and the SHA-256 of the message — never the message text.
+  - At most 20 per person per UTC day (`clientErrorThrottle`/`NextSlot`), and the same error once per session.
+  - An uncaught exception is stored (`pp.clientErrors.pendingUncaught`) and sent after the next launch or sign-in. State key: `pp.clientErrors.state`.
+- [ ] Feedback (`Core/Feedback/FeedbackCenter.swift`):
+  - Seven shared wav files: success, sent, approved, resolved, removed, error, queued. Event→sound/haptic map lines 50–140. Volume 0.6; ambient audio (the silent switch mutes it); 0.4 s throttle.
+  - Plays only for the user's own successful, queued or refused action.
+  - Settings `pp.feedback.sounds` and `pp.feedback.haptics`, both on by default.
+  - The welcome chord is generated in code (D major 9).
+- [ ] Legal links: `https://www.projectplanner.us/privacy`, `/terms`, `/processors`. `appStoreId` is nil, so there is no store link yet.
+
+### 7. Settings stores (per device)
+
+- [ ] `AppSettings` (via `PersistenceService`, key `{uid}_{org}_{base}`): theme (light/dark/system, default light), colorScheme (blue/green/yellow/pink, default blue), `autoSync`, notifications (local mirror), `myScheduleOptions` (owned by the org document, never merged back), `lastSyncDate` (`Models/AppModels.swift` around line 1798).
+- [ ] Appearance is also stored under `appAppearanceMode` and applied to every window on change, but not during the first frame.
+- [ ] Layout per user: `homeQuickActionOrder.{uid}` (array) and `bottomBarMovableTabOrder.{uid}` (CSV). An "anonymous" layout migrates to the user on first use (`Core/LocalLayoutPreferences.swift`).
+- [ ] Other device-only keys:
+  - `appLock.*`, `pp.feedback.*`, `pp.clientErrors.*`, `pp.dataParity.v1.*`
+  - `offline_*`, `deferred_leave_notices_v1`, `pending_toolbox_signatures_v1`
+  - `warning_resolution_*_v1` (legacy), `warnings-live-cache-*`, warnings sort preference
+  - `tradeTypeInventory.v1`, `geocode_cache_*`, push token memory
+  - `NotificationService.*` dedup keys.
+
+  None of these are synced (Rulebook §15).
+
+### 8. Platform
+
+- [ ] Entitlements: `aps-environment` (development for Debug, production for Release) and App Attest environment (dev/prod). No app groups, iCloud, associated domains or keychain sharing.
+- [ ] Background modes: `remote-notification` only. A silent push is passed to FCM and the app reports `.newData`. There is no background fetch and no background tasks.
+- [ ] Privacy manifest: no tracking. Data collected and linked, for app functionality: Name, Email, Phone, Photos/Videos, UserID, Other user content. Required-reason APIs: UserDefaults (CA92.1) and FileTimestamp (C617.1). Mirror this in the Play Data safety form. It is asserted by `ReleaseReadinessTests.testThePrivacyManifestDeclaresTheRequiredReasonAPIs`.
+- [ ] Permission copy:
+  - Calendar (full and write-only): "add your scheduled work bookings…"
+  - Camera: profile photos, site audits, task attachments
+  - Photo library read and add
+  - Face ID: "Use Face ID to unlock Project Planner."
+  - Encryption: `ITSAppUsesNonExemptEncryption=NO`.
+- [ ] No widgets, app extensions or notification service extension. Two test targets plus UI tests.
+- [ ] App icon: one 1024 px "skyline" with dark and tinted appearances. Accent colour asset; AppLogo and ProjectPlannerText images. Launch screen generated (no splash covers Home on launch; a splash shows only during an org switch). The launch-shell rules are guarded by `scripts/verify-launch-shell.sh`.
+- [ ] Localisation: English only (en/Base, string catalogs on). The business calendar is `en_GB`, Monday first, in the org time zone (`organizationTimeZone(countryCode)`); the default country on org create is GB.
+- [ ] Accessibility: about 1,830 `accessibilityIdentifier`s (UI-test contract, e.g. `settings.rulesVersion`) and about 150 `accessibilityLabel`s. Dynamic Type is clamped in places (`HolidayView` `.xSmall…accessibility1`).
+- [ ] Minimum OS iOS 17.0; iPhone and iPad (iPad has all orientations; iPhone has no upside-down). Version 1.1, build 26. Bundle id `farnie.Project-Planner`. Firebase SDK products used: Auth, Core, Firestore, Storage, Messaging, AppCheck.
+
+### 9. Rulebook engine
+
+- [ ] The engine is `Canonical/canonical-business.js` (about 1.9 MB, generated by web `lib/canonical`), evaluated once lazily in a JavaScriptCore context guarded by a lock. The global is `ProjectPlannerCanonical` (`Canonical/CanonicalBusinessEngine.swift` lines 363–385).
+- [ ] sha256 checks run at build/test time, **not at runtime**:
+  - `canonical-manifest.json` holds `rulebookVersion` (1.117.1), `rulebookSha256`, `bundleSha256`, `crossPlatformContractSha256`, `dataParityFixtureSha256` and `exports[]`. `canonical-business.js.sha256` must equal `bundleSha256`.
+  - `RulebookParityTests` checks the script against the manifest and the sha file, the `rulebookStamp()` against the docs/RULEBOOK mirror, that every manifest export exists, and the contract and fixture shas.
+  - `scripts/sync-rulebook-from-web.sh` copies from `../project-planner-web` and verifies.
+  - `scripts/rulebook-guard.sh` is a Claude hook that blocks mismatches and new Swift logic that bypasses the engine.
+
+  Android should copy this exactly: the same files, a test-time sha check, and an optional runtime check.
+- [ ] Calling the engine: `callJSON(name, args)`, which is JSON in and JSON out. A thrown error or a failure to load returns nil. 21 pure timesheet functions are memoised (LRU of 64, keyed by SHA-256 of the sorted-key argument JSON). A Map-argument variant exists. Typed wrappers are in `Core/Rulebook+*.swift`.
+- [ ] Error handling:
+  - The exception handler swaps in a no-op handler while reading the error (this prevented a recursion crash), logs "Canonical business script error", and the evaluation returns nil.
+  - **Nil is never replaced with a hand-built answer.** Typical outcomes: forced update does not block; preference gates allow; reads fall back to the whole collection; saves are refused with "…could not be checked. Try again."; optional buttons are hidden (`isAvailable`); the timesheet-extras answer is "The rulebook did not answer. Try again."
+- [ ] Version label: Settings footer shows "Project Planner · v{CFBundleShortVersionString}", then `rulebookVersionLabel()` (shown to everyone, hidden if empty), then the job document counts line (`Views/SettingsView.swift` lines 95–113).
+- [ ] Constants read from the script include `LIVE_COLLECTIONS`, `OFFLINE_ACTIONS`, `CURRENCY_OPTIONS`, `PLATFORM_CONFIG_APP_PATH`, `IOS_SESSION_ORGANIZATION_STORAGE_KEY`, `SECURITY_SWITCHES` and `BANK_HOLIDAY_REGIONS`. Android needs its own storage-key decision; there is no ANDROID key in the script.
+
+### 10. Tests to mirror (`ProjectPlannerTests/`, about 250 files)
+
+- [ ] Shared parity fixtures (copy them byte-for-byte from web):
+  - `CanonicalParityFixture.json` + `CanonicalParityFixtureTests` (every case matches its expectation; only exported functions are named)
+  - `CrossPlatformContract.json` + `CrossPlatformContractTests` (readers and writers round-trip the iOS samples; bookings carry the job collection; membership round-trip)
+  - `DataParityFixture.json` + `DataParityFixtureTests` (ledger counts stored ids, two looks before a heal, heal stays in its org, panel switch, throttle).
+- [ ] Engine integrity: `RulebookParityTests`, `RulebookBypassGuardTests` (bypass counts never rise; deleted second calculators stay deleted), `RulebookSweepTests`, `OnePipelineWiringTests`.
+- [ ] Per-release rulebook suites `Rulebook1100…1990*Tests` (job access, permission levels, write discipline, task viewing, pay privacy, PAYE/overtime, offline delete, offline replace, not-synced, ghosts, duplicate names, annual leave, uploads, undo, pay marker). Each one asserts the iOS wiring of that release's rules.
+- [ ] Startup and session: `LaunchStartupPolicyTests`, `SessionOrganizationCanonicalTests`, `LegalPackGateTests`, `AppLockPolicyTests`, `AuthClaimsRefreshTests`, `SignInAuthErrorTests`, `AuthFormValidationTests`, `SignOutAndAddUserPermissionTests`, `SubscriptionHasAccessTests`, `ReleaseReadinessTests` (forced update, privacy manifest, sign-out queue warning, no price or web links), `AccountDeletionClientTests`.
+- [ ] Listeners and loading: `LiveListenerAttachPolicyTests`, `OrgLiveListenersTests`, `ProjectStoreLiveListTests`, `PayHistoryLiveListenerTests`, `ReaderYieldGuardTests`, `JobVisibilityParityTests`, `BookingSourceParityTests`, `MaterialsTimesheetsParityTests`.
+- [ ] Writes and offline: `RecordWritePlanTests`, `BookingEditSaveParityTests`, `LeaveWriteAckTests`, `OfflineOutboxReplayTests`, `OfflineOwnWritesTests`, `OfflineBookingTombstoneTests`, `BookingOutboxOverlayTests`, `OutboxRetryPolicyTests`, `OfflineBannerAndToolboxSignatureTests`, `MaterialRequestSendRetryTests`, `MaterialRequestEmailPayloadTests`, `StorageUploadPolicyTests`.
+- [ ] Notifications: `LocalNotificationBannerPolicyTests`, `NotificationInboxUnreadTests`, `NotificationPreferenceCanonicalTests`, `PushTokenDeviceMemoryTests`, `PushRegistrationStatusTests`, `QualificationReminderZoneTests`, `MaterialCutOffReminderPlanTests`, `ToolboxTalkAddedRecipientsTests`.
+- [ ] Domain logic: timesheets (about 10 suites), warnings (about 9, including speed and performance), annual leave, schedule grid and week, variations, site audits (draft store, media, PDF layout), PAYE/overtime layouts, `ClientErrorReporterTests`, `FeedbackCenterTests`, `WelcomeChordTests`, `ExportTextEscapingTests`, `UKPostcodeTextTests`.
+- [ ] Snapshot tests (`FixedSampleScreenSnapshotTests`, `__Snapshots__`, swift-snapshot-testing) and `DarkModeThemeTokenTests`.
+- [ ] UI tests (`ProjectPlannerUITests`): Auth, Home, Leave, Library, Navigation, People, Permissions, Projects, Schedule, Settings, SiteAudit, SmallWorks, Tasks, Timesheets, Variations, Warnings, a screenshot tour and role surfaces. They use `UITestingMode` launch arguments (auto-login role, `-keepAppLock`, `-showAppLockOffer`, skip network bootstrap).
+- [ ] `app-tests/`: Firestore and Storage security-rules tests against the emulator (`firestore.rules.test.mjs`, `storage.rules.test.mjs`, `tenant-boundary.test.mjs`) for `P/firestore.rules`. The README notes that no `storage.rules` is wired in `firebase.json`. These are platform-neutral and Android can reuse them.
