@@ -169,6 +169,17 @@ class AnnualLeaveDataTest {
         assertEquals(0, s.awayToday)
     }
 
+    /** Review fix: leave stored under a second account on the same email is that person's (iOS `sameEmailUserIds`). */
+    @Test fun theTeamCalendarFindsLeaveUnderASameEmailAccount() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + mapOf(
+            "users" to base.getValue("users") + doc("ollie2", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "assignedManagerUserIds" to listOf("mia")),
+            "holidayBookings" to base.getValue("holidayBookings") + leave("h-ollie2", "ollie2", "2026-12-29", "2026-12-29", "Approved"),
+        )
+        val s = state("mia", docs)
+        assertEquals(listOf("approvedFull"), s.teamDays.getValue("2026-12-29").map { it.kind })
+    }
+
     @Test fun awayTodayCountsApprovedLeaveToday() = runTest(timeout = 120.seconds) {
         val base = stored()
         val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-today", "ollie", "2026-12-08", "2026-12-08", "Approved"))

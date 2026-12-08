@@ -95,7 +95,7 @@ internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMont
                 if (ui.offline) item {
                     Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                 }
-                if (ui.page == LeavePage.Team) team(ui, onTeamMonth, teamDay) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
+                if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
                 item { Spacer(Modifier.padding(bottom = 28.dp)) }
             }
         }
@@ -234,12 +234,14 @@ private fun HeroStat(value: String, label: String, modifier: Modifier) {
 
 @Composable
 private fun TeamMonthNavigation(title: String, onMonth: (Int) -> Unit) {
+    val previousLabel = stringResource(R.string.leave_previous_month)
+    val nextLabel = stringResource(R.string.leave_next_month)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("‹", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
-            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Previous month" }.testTag("leave.teamMonth.previous"))
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = previousLabel }.testTag("leave.teamMonth.previous"))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("leave.teamMonth.title"))
         Text("›", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
-            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Next month" }.testTag("leave.teamMonth.next"))
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = nextLabel }.testTag("leave.teamMonth.next"))
     }
 }
 
@@ -328,12 +330,14 @@ private fun EmptyCard(text: String, tag: String) {
 
 @Composable
 private fun MonthNavigation(title: String, onMonth: (Int) -> Unit) {
+    val previousLabel = stringResource(R.string.leave_previous_month)
+    val nextLabel = stringResource(R.string.leave_next_month)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("‹", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
-            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Previous month" }.testTag("leave.month.previous"))
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = previousLabel }.testTag("leave.month.previous"))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("leave.month.title"))
         Text("›", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
-            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Next month" }.testTag("leave.month.next"))
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = nextLabel }.testTag("leave.month.next"))
     }
 }
 

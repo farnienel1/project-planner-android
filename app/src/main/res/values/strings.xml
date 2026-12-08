@@ -163,6 +163,8 @@
     <string name="leave_people_count">People</string>
     <string name="leave_team_calendar_title">Who is off, and when</string>
     <string name="leave_team_calendar_note">Initials show on each day, so a clash is obvious before you approve it. Tap a day to see who is off.</string>
+    <string name="leave_previous_month">Previous month</string>
+    <string name="leave_next_month">Next month</string>
     <string name="leave_team_day_none">No annual leave</string>
     <string name="leave_legend_many">Two or more on leave</string>
 </resources>
