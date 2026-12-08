@@ -1,0 +1,100 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// Site audits (RULEBOOK §1 readers, personal site audits), Health & Safety (§13) and the site map (§21). Web
+// `lib/canonical/operationsDocuments.ts`, `payeClaims.ts`, `healthSafety.ts`, `siteMap.ts`. iOS: the
+// `CanonicalBusinessEngine` wrappers of the same names (`Rulebook+OperationsDocuments.swift`, `Rulebook+PayeClaims.swift`,
+// `Rulebook+SiteMapLeave.swift`). Kotlin only passes inputs and returns answers.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
+
+// MARK: - Site audits
+
+/** `parseSiteAuditDocument(id, data, { timeZone })` over many documents. iOS: `parseSiteAuditDocument`. */
+suspend fun RulebookEngine.parseSiteAudits(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parseSiteAuditDocument", documents, listOf(zone(timeZone)))
+
+/** `PERSONAL_SITE_AUDITS_COLLECTION`. iOS: `payeClaimText("PERSONAL_SITE_AUDITS_COLLECTION")`. */
+suspend fun RulebookEngine.personalSiteAuditsCollection(): String? =
+    constant("PERSONAL_SITE_AUDITS_COLLECTION").valueOrNull().textOrNull()
+
+/** `PERSONAL_SITE_AUDIT_PRIVATE_NOTE`: "Only you can see your personal site audits." iOS: same constant. */
+suspend fun RulebookEngine.personalSiteAuditPrivateNote(): String? =
+    constant("PERSONAL_SITE_AUDIT_PRIVATE_NOTE").valueOrNull().textOrNull()
+
+/** `PERSONAL_SITE_AUDIT_SECTION_LABEL`: "Personal". iOS: same constant. */
+suspend fun RulebookEngine.personalSiteAuditSectionLabel(): String? =
+    constant("PERSONAL_SITE_AUDIT_SECTION_LABEL").valueOrNull().textOrNull()
+
+/** `parsePersonalSiteAuditDocument(id, data, { timeZone })` over many documents. iOS: same name. */
+suspend fun RulebookEngine.parsePersonalSiteAudits(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
+    readEach("parsePersonalSiteAuditDocument", documents, listOf(zone(timeZone)))
+
+/** `personalSiteAuditsFor(audits, viewerUserId)`: the owner's own audits, newest first. iOS: same name. */
+suspend fun RulebookEngine.personalSiteAuditsFor(audits: List<JsonObject>, viewerUserId: String): List<JsonObject>? =
+    call("personalSiteAuditsFor", args(JsonArray(audits), JsonPrimitive(viewerUserId))).valueOrNull().objects()
+
+/** `personalSiteAuditTitle(audit)` for many audits. iOS: same name. */
+suspend fun RulebookEngine.personalSiteAuditTitles(audits: List<JsonObject>): List<String>? {
+    if (audits.isEmpty()) return emptyList()
+    return batch(audits.map { RuleCall("personalSiteAuditTitle", args(it)) }).map { it.valueOrNull().textOrNull() ?: return null }
+}
+
+// MARK: - Health & Safety
+
+/** `healthSafetyDocumentIds(jobId, isSmallWorks)`: the job's `settings` documents, shared copy first. iOS: same name. */
+suspend fun RulebookEngine.healthSafetyDocumentIds(jobId: String, isSmallWorks: Boolean): List<String>? =
+    (call("healthSafetyDocumentIds", args(JsonPrimitive(jobId), JsonPrimitive(isSmallWorks))).valueOrNull() as? JsonArray)
+        ?.map { it.textOrNull() ?: return null }
+
+/** `mergeHealthSafetyRowCopies(primary, secondary)`: one row per id, the copy with a file kept. iOS: same name. */
+suspend fun RulebookEngine.mergeHealthSafetyRowCopies(primary: JsonArray, secondary: JsonArray): JsonArray? =
+    call("mergeHealthSafetyRowCopies", args(primary, secondary)).valueOrNull() as? JsonArray
+
+/** `HEALTH_SAFETY_ARRAY_FIELDS`: the row lists a job's H&S document holds. iOS: the same field list. */
+suspend fun RulebookEngine.healthSafetyArrayFields(): List<String>? =
+    (constant("HEALTH_SAFETY_ARRAY_FIELDS").valueOrNull() as? JsonArray)?.map { it.textOrNull() ?: return null }
+
+/** `parseHealthSafetyDocument(data, { projectId, timeZone })`. iOS: same name. */
+suspend fun RulebookEngine.parseHealthSafetyDocument(data: JsonObject, projectId: String, timeZone: String): JsonObject? =
+    call(
+        "parseHealthSafetyDocument",
+        args(data, JsonObject(mapOf("projectId" to JsonPrimitive(projectId), "timeZone" to JsonPrimitive(timeZone)))),
+    ).valueOrNull() as? JsonObject
+
+/** `healthSafetyIssueStatus(issue, signatures)` for many issues: `complete`, `scheduled` or `awaiting`. iOS: same name. */
+suspend fun RulebookEngine.healthSafetyIssueStatuses(issues: List<JsonObject>, signatures: List<JsonObject>): List<String>? {
+    if (issues.isEmpty()) return emptyList()
+    val all = JsonArray(signatures)
+    return batch(issues.map { RuleCall("healthSafetyIssueStatus", args(it, all)) }).map { it.valueOrNull().textOrNull() ?: return null }
+}
+
+// MARK: - Site map
+
+/**
+ * `siteMapPins({ jobs, bookings, managerSiteBookings, dayKey, timeZone, people })`: each live job with its booking and
+ * people counts on the organisation day. iOS: `CanonicalBusinessEngine.siteMapPins` (`OrgSitesMapView`).
+ */
+suspend fun RulebookEngine.siteMapPins(input: JsonObject): List<JsonObject>? =
+    call("siteMapPins", args(input)).valueOrNull().objects()
+
+// MARK: - Day texts
+
+/**
+ * `taskDateText(dayKey)` for many day keys: "11 Dec 2026" (blank for a key that is not one). The rulebook's plain
+ * day-key text; site audits and Health & Safety use it for their days. Null when any answer is missing.
+ */
+suspend fun RulebookEngine.dayKeyTextEach(dayKeys: List<String>): List<String>? {
+    if (dayKeys.isEmpty()) return emptyList()
+    return batch(dayKeys.map { RuleCall("taskDateText", args(JsonPrimitive(it))) }).map { it.valueOrNull().textOrNull() ?: return null }
+}

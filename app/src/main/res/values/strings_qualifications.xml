@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Qualifications (iOS QualificationsManagementView, QualificationLibraryBrowser, OperativeQualificationsEditorView). -->
+    <string name="qualifications_title">Qualifications</string>
+    <string name="qualifications_org_eyebrow">Organisation qualifications</string>
+    <string name="qualifications_template">template</string>
+    <string name="qualifications_templates">templates</string>
+    <string name="qualifications_search">Search qualifications</string>
+    <string name="qualifications_chip">%1$s · %2$d</string>
+    <string name="qualifications_empty_title">No Qualifications Added Yet</string>
+    <string name="qualifications_empty_detail">Add organisation qualification templates. Staff can then assign them on My Qualifications, with their own expiry dates and certificates.</string>
+    <string name="qualifications_no_match">No qualifications match that search.</string>
+    <string name="qualifications_none_in_list">No qualifications in this list.</string>
+    <string name="my_qualifications_title">My Qualifications</string>
+    <string name="my_qualifications_section">My qualifications</string>
+    <string name="my_qualifications_empty">You have not added any qualifications yet.</string>
+    <string name="my_qualifications_expires">Expires %1$s</string>
+    <string name="my_qualifications_no_expiry">No expiry</string>
+    <string name="my_qualifications_certificate">Certificate uploaded</string>
+    <string name="my_qualifications_no_certificate">No certificate uploaded</string>
+    <string name="my_qualifications_not_linked_title">Profile not linked</string>
+    <string name="my_qualifications_not_linked_detail">Could not find a staff profile for your account. Ask an admin to check your email matches your operative record.</string>
+</resources>

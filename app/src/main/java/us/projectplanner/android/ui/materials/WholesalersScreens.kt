@@ -1,0 +1,345 @@
+package us.projectplanner.android.ui.materials
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Inventory
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+
+/** iOS `WholesalersTheme` (light). */
+private object WholesalersColors {
+    val TradeInk = Color(0xFFB45309)
+    val AmberTint = Color(0xFFFDEEDB)
+    val GreenTint = Color(0xFFE1F7ED)
+    val BlueTint = Color(0xFFE6F0FC)
+}
+
+/** iOS `WholesalerFormatting.monogram`: the first letters of the first two words, else the first two letters. */
+internal fun monogram(name: String): String {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return "?"
+    val words = trimmed.split(" ").filter { it.isNotEmpty() }
+    return if (words.size >= 2) "${words[0].first()}${words[1].first()}".uppercase() else trimmed.take(2).uppercase()
+}
+
+@Composable
+private fun Monogram(name: String, size: Dp) {
+    Text(
+        monogram(name), color = Color.White, fontWeight = FontWeight.Black, fontSize = (size.value * 0.37f).sp, textAlign = TextAlign.Center,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.29f)).background(PPFamily.People.gradient).padding(top = size * 0.22f),
+    )
+}
+
+@Composable
+private fun PrimaryTag() {
+    Text(
+        stringResource(R.string.wholesalers_primary), fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = PPInk.Green,
+        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(WholesalersColors.GreenTint).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun contactsText(count: Int) =
+    if (count == 1) stringResource(R.string.wholesalers_contacts_one) else stringResource(R.string.wholesalers_contacts_many, count)
+
+// MARK: - List
+
+@Composable
+fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalersViewModel, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    WholesalersContent(ui, onBack, onWholesaler)
+}
+
+/** Read only: "+", "Add wholesaler", the editor and delete come with the write layer; search waits for P24. */
+@Composable
+internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
+    val list = (ui as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.wholesalers_title),
+        tag = "wholesalers",
+        onBack = onBack,
+        header = {
+            if (list != null) {
+                Spacer(Modifier.height(14.dp))
+                Text(stringResource(R.string.wholesalers_eyebrow), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
+                Spacer(Modifier.height(10.dp))
+                val contacts = list.sumOf { it.contacts.size }
+                Row {
+                    HeroStat("${list.size}", stringResource(if (list.size == 1) R.string.wholesalers_one else R.string.wholesalers_many), "wholesalers.count")
+                    Spacer(Modifier.width(24.dp))
+                    HeroStat("$contacts", stringResource(if (contacts == 1) R.string.wholesalers_contact_one else R.string.wholesalers_contact_many), "wholesalers.contacts")
+                }
+            }
+        },
+    ) {
+        stateItems(ui, "wholesalers") { rows ->
+            item { Spacer(Modifier.height(12.dp)) }
+            if (rows.isEmpty()) {
+                item {
+                    PPCard(tag = "wholesalers.empty") {
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconTile(Icons.Rounded.Apartment, Color.White, PPFamily.People.bottom, size = 52.dp)
+                            Spacer(Modifier.height(14.dp))
+                            Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                            Spacer(Modifier.height(6.dp))
+                            Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            } else {
+                items(rows, key = { it.id }) { w -> WholesalerCard(w) { onWholesaler(w.id) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroStat(value: String, label: String, tag: String) {
+    Column {
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag(tag))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
+    }
+}
+
+@Composable
+private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
+    PPCard(tag = "wholesalers.row.${w.id}", onClick = onClick) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+            Monogram(w.name, 48.dp)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                Text(w.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    w.trade?.let {
+                        Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = WholesalersColors.TradeInk, modifier = Modifier.clip(CircleShape).background(WholesalersColors.AmberTint).padding(horizontal = 10.dp, vertical = 3.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(contactsText(w.contacts.size), fontSize = 11.5.sp, color = PPInk.Ink3, modifier = Modifier.testTag("wholesalers.row.${w.id}.contacts"))
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+        }
+        if (w.contacts.isNotEmpty()) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                w.contacts.take(2).forEach { c ->
+                    Row(
+                        Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.SlateTint).padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            c.name.take(1).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                            modifier = Modifier.size(30.dp).clip(CircleShape).background(PPFamily.People.top).padding(top = 7.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(c.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                                if (c.primary) { Spacer(Modifier.width(6.dp)); PrimaryTag() }
+                            }
+                            Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink3, maxLines = 1)
+                        }
+                    }
+                }
+                if (w.contacts.size > 2) {
+                    Text(stringResource(R.string.wholesalers_more_contacts, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.BrandLight, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Detail
+
+@Composable
+fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalerViewModel, id: String, onBack: () -> Unit) {
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    WholesalerContent(ui, onBack)
+}
+
+/**
+ * iOS `WholesalerDetailView`, read only. Left out: the edit button (write), Total orders / Last order, Recent activity
+ * and the Quote & order history row (iOS matches sends to a wholesaler in Swift, P24), the city and the tidied address
+ * (Swift, P23/P24).
+ */
+@Composable
+internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit) {
+    val w = (ui as? PageState.Ready)?.value
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    PPPage(
+        title = stringResource(R.string.wholesaler_title),
+        tag = "wholesaler",
+        onBack = onBack,
+        header = {
+            if (w != null) {
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Monogram(w.name, 54.dp)
+                    Spacer(Modifier.width(13.dp))
+                    Column {
+                        Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
+                        Text(w.trade ?: stringResource(R.string.wholesaler_title), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                HeroStat("${w.contacts.size}", stringResource(R.string.wholesalers_contact_many), "wholesaler.contacts")
+            }
+        },
+    ) {
+        stateItems(ui, "wholesaler") { row ->
+            if (row == null) {
+                item { EmptyCard(stringResource(R.string.wholesaler_gone), "wholesaler.gone") }
+                return@stateItems
+            }
+            item { GroupTitle(stringResource(R.string.wholesaler_contacts_header, row.contacts.size)) }
+            item {
+                PPCard(tag = "wholesaler.contactList") {
+                    if (row.contacts.isEmpty()) {
+                        Text(stringResource(R.string.wholesaler_no_contacts), fontSize = 13.sp, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
+                    }
+                    row.contacts.forEachIndexed { i, c ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.contact.${c.id}"), verticalAlignment = Alignment.CenterVertically) {
+                            val family = PPFamily.entries[i % PPFamily.entries.size]
+                            Text(
+                                c.name.take(1).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                                modifier = Modifier.size(38.dp).clip(CircleShape).background(family.gradient).padding(top = 9.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(c.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                                    if (c.primary) { Spacer(Modifier.width(6.dp)); PrimaryTag() }
+                                }
+                                Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink3)
+                            }
+                            if (c.email.isNotEmpty()) {
+                                val label = stringResource(R.string.wholesaler_email, c.name)
+                                // Opens the phone's mail app (iOS `mailto:`); nothing is written or sent by this app. The address is
+                                // one URI part, never joined into a string. The rulebook has no address check to gate this on
+                                // (no `looksLikeEmail` export; known issue P27), so it shows for any stored address, as before.
+                                Icon(
+                                    Icons.Rounded.Email, contentDescription = null, tint = PPColor.BrandLight,
+                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.BrandLight.copy(alpha = 0.12f))
+                                        .clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
+                                        .semantics { contentDescription = label }.padding(7.dp).testTag("wholesaler.contact.${c.id}.email"),
+                                )
+                            }
+                        }
+                        if (i < row.contacts.lastIndex) RowDivider(66.dp)
+                    }
+                }
+            }
+            if (row.address != null || row.accountNumber != null) {
+                item { GroupTitle(stringResource(R.string.wholesaler_details)) }
+                item {
+                    PPCard(tag = "wholesaler.details") {
+                        row.address?.let { address ->
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.address"), verticalAlignment = Alignment.Top) {
+                                IconTile(Icons.Rounded.Place, PPColor.BrandLight, WholesalersColors.BlueTint)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(stringResource(R.string.wholesaler_address), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(address, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                                }
+                            }
+                        }
+                        row.accountNumber?.let { account ->
+                            if (row.address != null) RowDivider(62.dp)
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.account"), verticalAlignment = Alignment.Top) {
+                                IconTile(Icons.Rounded.Inventory, Color.White, PPFamily.System.bottom)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.wholesaler_account_number), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(account, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                                }
+                                val copy = stringResource(R.string.wholesaler_copy)
+                                Icon(
+                                    Icons.Rounded.ContentCopy, contentDescription = null, tint = PPInk.Ink3,
+                                    modifier = Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button) {
+                                        scope.launch { clipboard.setClipEntry(ClipEntry(sensitiveClip(copy, account))) }
+                                    }.semantics { contentDescription = copy }.padding(6.dp).testTag("wholesaler.account.copy"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A plain-text clip marked sensitive, so the system's copy preview hides it (an account number). API 33+ reads
+ * [ClipDescription.EXTRA_IS_SENSITIVE]; older releases read the same key by its literal name.
+ */
+internal fun sensitiveClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
+    description.extras = PersistableBundle().apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        else putBoolean("android.content.extra.IS_SENSITIVE", true)
+    }
+}

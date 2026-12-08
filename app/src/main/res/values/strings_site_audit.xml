@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Site audits (A53): the iPhone's wording (SiteAuditView, SiteAuditRevampViews, PersonalSiteAuditViews). -->
+<resources>
+    <string name="site_audit_hub_title">Site Audit</string>
+    <string name="site_audit_hub_subtitle">Capture site evidence, notes, and produce a polished shareable PDF.</string>
+    <string name="site_audit_browse">Browse</string>
+    <string name="site_audit_projects">Projects</string>
+    <string name="site_audit_projects_subtitle">Browse audits by project</string>
+    <string name="site_audit_small_works">Small works</string>
+    <string name="site_audit_small_works_subtitle">Browse audits by small works job</string>
+    <string name="site_audit_personal">Personal</string>
+    <string name="site_audit_personal_subtitle">Your own audits, not linked to a job — only you can see them</string>
+    <string name="site_audit_jobs_empty">No jobs to show.</string>
+    <string name="site_audits_title">Site audits</string>
+    <string name="site_audits_empty">No site audits</string>
+    <string name="site_audit_items_count">%1$d items</string>
+    <string name="site_audit_detail_title">Audit detail</string>
+    <string name="site_audit_summary">Summary</string>
+    <string name="site_audit_author">Author</string>
+    <string name="site_audit_custom_title">Title</string>
+    <string name="site_audit_date">Date</string>
+    <string name="site_audit_items">Items</string>
+    <string name="site_audit_untitled">Untitled</string>
+    <string name="site_audit_view_photo">View photo</string>
+    <string name="site_audit_not_found">This audit is no longer here.</string>
+    <string name="site_audit_personal_empty">No personal site audits yet.</string>
+    <string name="site_audit_photo_taken">Taken %1$s</string>
+</resources>
