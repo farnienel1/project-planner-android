@@ -30,3 +30,23 @@ suspend fun RulebookEngine.rosterUserIdAliases(users: List<JsonObject>): JsonObj
 suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String? =
     (call("addCalendarDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(days))).valueOrNull() as? JsonPrimitive)
         ?.takeIf { it.isString }?.content
+
+/**
+ * `dailyOverviewStandardHoursLabel({ policyOrState, dayKey, timeZone, loaded })`: the "Standard hrs" label and its hint
+ * under the working hours in effect on the day. iOS: `CanonicalBusinessEngine.dailyOverviewStandardHoursLabel`.
+ */
+suspend fun RulebookEngine.dailyOverviewStandardHoursLabel(input: JsonObject): JsonObject? =
+    call("dailyOverviewStandardHoursLabel", args(input)).valueOrNull() as? JsonObject
+
+/** `leaveHalfDayLabel(timeSlot, policy)`: "Full day", or "AM 07:30–11:45" under the policy's hours. */
+suspend fun RulebookEngine.leaveHalfDayLabel(timeSlot: String, policy: JsonElement): String? =
+    (call("leaveHalfDayLabel", args(JsonPrimitive(timeSlot), policy)).valueOrNull() as? JsonPrimitive)
+        ?.takeIf { it.isString }?.content
+
+/**
+ * `siteMapLeaveSummary({ records, dayKey, timeZone, nonWorkingDayKeys, roster, operatives }).people`: who is on leave on
+ * the day, each with the name the rulebook found and the leave record ids. iOS: `siteMapLeaveSummary`.
+ */
+suspend fun RulebookEngine.siteMapLeavePeople(input: JsonObject): List<JsonObject>? =
+    ((call("siteMapLeaveSummary", args(input)).valueOrNull() as? JsonObject)?.get("people") as? JsonArray)
+        ?.mapNotNull { it as? JsonObject }

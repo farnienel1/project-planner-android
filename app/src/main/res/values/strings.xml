@@ -7,7 +7,7 @@
     <string name="unsupported_title">This phone needs an update</string>
     <string name="unsupported_body">Project Planner needs a newer Android System WebView. Update it from the Play Store, then open Project Planner again.</string>
     <string name="unsupported_button">Open the Play Store</string>
-    <string name="home_placeholder">The Android app is being built. The Home dashboard arrives in a later update.</string>
+    <string name="home_placeholder">More of Home (metrics, quick actions, up next and the site map) arrives in later updates.</string>
     <string name="settings">Settings</string>
     <!-- Sign in: iOS AuthenticationView.swift -->
     <string name="brand_project">PROJECT</string>
@@ -68,4 +68,58 @@
     <string name="tab_annual_leave">Annual Leave</string>
     <string name="tab_more">More</string>
     <string name="coming_later">This part of the Android app arrives in a later update.</string>
+    <!-- Daily Overview (wording from iOS DailyOverviewView). -->
+    <string name="close">Close</string>
+    <string name="overview_title">Daily overview</string>
+    <string name="overview_today">Today</string>
+    <string name="overview_today_caps">TODAY</string>
+    <string name="overview_day_caps">DAY</string>
+    <string name="overview_previous_day">Previous day</string>
+    <string name="overview_next_day">Next day</string>
+    <string name="overview_loading">Loading the day…</string>
+    <string name="overview_today_at_a_glance">Today at a glance</string>
+    <string name="overview_day_at_a_glance">Day at a glance</string>
+    <string name="overview_unbooked_chip">%1$d unbooked</string>
+    <string name="overview_overtime">Overtime</string>
+    <string name="overview_where_team_is">WHERE THE TEAM IS</string>
+    <string name="overview_booked_unbooked">%1$d booked · %2$d unbooked</string>
+    <string name="overview_office">Office</string>
+    <string name="overview_wfh">WFH</string>
+    <string name="overview_on_site">On site</string>
+    <string name="overview_last_updated">Last updated</string>
+    <string name="overview_unbooked_title">Unbooked labour</string>
+    <string name="overview_leave_cover_title">Annual leave cover</string>
+    <string name="overview_annual_leave">Annual leave</string>
+    <string name="overview_no_leave">Nobody is on annual leave.</string>
+    <string name="overview_leave_unavailable">Annual leave for this day could not be worked out. Pull to refresh or try again shortly.</string>
+    <string name="overview_annual_leave_slot">On annual leave · %1$s</string>
+    <string name="overview_unknown_person">Unknown person</string>
+    <string name="overview_other">Other</string>
+    <string name="overview_site_survey">Site survey</string>
+    <string name="overview_by_project">By project</string>
+    <string name="overview_no_bookings">No bookings</string>
+    <string name="overview_small_works_caps">SMALL WORKS</string>
+    <string name="home_greeting">Hi, %1$s</string>
+    <string name="home_greeting_fallback">there</string>
+    <string name="home_open_overview">Open daily overview</string>
+    <plurals name="overview_people">
+        <item quantity="one">· %d person</item>
+        <item quantity="other">· %d people</item>
+    </plurals>
+    <plurals name="overview_jobs_active_label">
+        <item quantity="one">Job active</item>
+        <item quantity="other">Jobs active</item>
+    </plurals>
+    <plurals name="overview_unbooked_caption">
+        <item quantity="one">%d person with nothing booked</item>
+        <item quantity="other">%d people with nothing booked</item>
+    </plurals>
+    <plurals name="overview_leave_cover_caption">
+        <item quantity="one">%d person on leave needs cover</item>
+        <item quantity="other">%d people on leave need cover</item>
+    </plurals>
+    <plurals name="overview_people_caption">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
 </resources>

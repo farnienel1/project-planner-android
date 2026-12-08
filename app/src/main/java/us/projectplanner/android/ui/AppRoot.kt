@@ -121,7 +121,7 @@ private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
     SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
         MainTabs { tab ->
             when (tab) {
-                MainTab.Home -> HomeScreen(session)
+                MainTab.Home -> HomeScreen(session, hiltViewModel())
                 MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
                 MainTab.Projects, MainTab.SmallWorks, MainTab.AnnualLeave -> ComingLaterScreen(tab)
             }
