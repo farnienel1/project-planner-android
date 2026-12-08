@@ -1,0 +1,77 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Builds the JavaScript the engine evaluates, and reads its answer back. Plain Kotlin, so it is tested on the JVM.
+ *
+ * Each call is built like iOS `CanonicalBusinessEngine.callJSON`:
+ * `ProjectPlannerCanonical[name].apply(null, args)`, then `JSON.stringify(result === undefined ? null : result)`.
+ * Many calls go into one evaluation, so a screen crosses to the engine process once (about 0.2 ms a call instead of
+ * about 1.2 ms, measured in the Phase 2 spike).
+ */
+internal object JsCalls {
+    private const val MISSING = "missing"
+    private const val THREW = "threw"
+
+    /** One expression that evaluates to a JSON array with one element per call. */
+    fun batch(calls: List<RuleCall>): String = calls.joinToString(",", "JSON.stringify([", "])") { one(it) }
+
+    private fun one(call: RuleCall): String {
+        val name = JsonPrimitive(call.function).toString()
+        val args = call.args.toString()
+        // Own exports only: "toString" or "constructor" must not count as rulebook functions.
+        return "(function(){try{if(!Object.prototype.hasOwnProperty.call(ProjectPlannerCanonical,$name))" +
+            "return {$MISSING:true};var f=ProjectPlannerCanonical[$name];" +
+            "if(typeof f!=='function')return {$MISSING:true};" +
+            "var r=f.apply(null,$args);return JSON.stringify(r===undefined?null:r);}" +
+            "catch(e){return {$THREW:String(e&&e.message||e)}}})()"
+    }
+
+    /**
+     * Reads the evaluation's text. Each element is either the call's own JSON text (a string) or an object saying the
+     * function was missing or threw; both of those become [RuleAnswer.NoAnswer].
+     */
+    fun parseBatch(text: String, calls: List<RuleCall>): List<RuleAnswer> {
+        val items = runCatching { Json.parseToJsonElement(text).jsonArray }.getOrNull()
+        if (items == null || items.size != calls.size) {
+            return calls.map { RuleAnswer.NoAnswer("engine returned an unreadable answer") }
+        }
+        return items.mapIndexed { i, item ->
+            when (item) {
+                is JsonPrimitive if item.isString -> runCatching { RuleAnswer.Value(Json.parseToJsonElement(item.content)) }
+                    .getOrElse { RuleAnswer.NoAnswer("${calls[i].function} returned unreadable JSON") }
+                is JsonObject if item.containsKey(MISSING) ->
+                    RuleAnswer.NoAnswer("${calls[i].function} is not in the packed rulebook")
+                is JsonObject if item.containsKey(THREW) ->
+                    RuleAnswer.NoAnswer("${calls[i].function} threw: ${item[THREW]?.jsonPrimitive?.content}")
+                else -> RuleAnswer.NoAnswer("${calls[i].function} returned an unreadable answer")
+            }
+        }
+    }
+
+    /** The expression that loads the packed script and proves it defined the global. */
+    fun load(source: String): String = "$source\n;typeof ProjectPlannerCanonical"
+
+    fun memoKey(function: String, args: JsonArray): String = function + "\u0000" + args.toString()
+}
+
+/** A small least-recently-used cache for pure answers. Thread-safe. */
+internal class AnswerMemo(private val capacity: Int) {
+    private val map = object : LinkedHashMap<String, RuleAnswer.Value>(capacity, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RuleAnswer.Value>?) = size > capacity
+    }
+
+    @Synchronized fun get(key: String): RuleAnswer.Value? = map[key]
+
+    @Synchronized fun put(key: String, value: RuleAnswer.Value) {
+        map[key] = value
+    }
+
+    @Synchronized fun size(): Int = map.size
+}

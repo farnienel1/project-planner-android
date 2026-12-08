@@ -1,0 +1,77 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * What happens when the engine dies or hangs. Phase 2 found that an out-of-memory error can kill the whole sandbox
+ * process, so the engine must be able to reconnect the sandbox, not just make a new isolate. Each case ends with the
+ * engine answering again.
+ */
+@RunWith(AndroidJUnit4::class)
+class EngineRecoveryTest {
+    private val engine get() = TestEngine.engine
+    private val aucklandArgs = JsonArray(listOf(JsonPrimitive("2026-12-08T11:00:00Z"), JsonPrimitive("Pacific/Auckland")))
+    private val auckland = RuleAnswer.Value(JsonPrimitive("2026-12-09"))
+
+    @Test fun anOutOfMemoryDeathIsRecoveredAndTheCallStillAnswers() = runTest(timeout = 120.seconds) {
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+        val before = engine.recoveries
+        try {
+            engine.evaluateForTest("var a=[];while(true){a.push(new Array(1e6).fill(1))}", 60.seconds)
+        } catch (_: Exception) {
+            // expected: the isolate (or the whole sandbox) dies
+        }
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+        assertEquals("recovered once", before + 1, engine.recoveries)
+        assertNotEquals(RecoveryPath.NONE, engine.lastRecoveryPath)
+        assertTrue(engine.state.value is EngineState.Ready)
+    }
+
+    @Test fun aDeadSandboxIsReconnectedAndTheCallStillAnswers() = runTest(timeout = 120.seconds) {
+        val before = engine.recoveries
+        engine.killSandboxForTest()
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+        assertEquals("recovered once", before + 1, engine.recoveries)
+        assertEquals("the whole sandbox was rebuilt", RecoveryPath.NEW_SANDBOX, engine.lastRecoveryPath)
+        assertTrue(engine.state.value is EngineState.Ready)
+    }
+
+    @Test fun aCallThatHangsHasNoAnswerAndTheEngineIsRebuilt() = runTest(timeout = 120.seconds) {
+        // A test-only function that never returns. The rebuild reloads the real script, which removes it again.
+        engine.evaluateForTest("ProjectPlannerCanonical.hangForTest=function(){while(true){}};'ok'")
+        val before = engine.recoveries
+        engine.callTimeoutForTest = 500.milliseconds
+        try {
+            val answer = engine.call("hangForTest", JsonArray(emptyList()))
+            assertTrue("$answer", answer is RuleAnswer.NoAnswer && answer.reason.contains("took longer"))
+        } finally {
+            engine.callTimeoutForTest = null
+        }
+        assertEquals("rebuilt once, not retried", before + 1, engine.recoveries)
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+        assertTrue("the test function is gone", engine.call("hangForTest", JsonArray(emptyList())) is RuleAnswer.NoAnswer)
+    }
+
+    @Test fun aMissingFunctionInABatchHasNoAnswerAndTheOthersStillAnswer() = runTest {
+        val before = engine.recoveries
+        val answers = engine.batch(listOf(
+            RuleCall("dayKeyInOrganizationZone", aucklandArgs),
+            RuleCall("noSuchRulebookFunction", JsonArray(emptyList())),
+            RuleCall("toString", JsonArray(emptyList())),
+        ))
+        assertEquals(auckland, answers[0])
+        assertTrue("${answers[1]}", answers[1] is RuleAnswer.NoAnswer)
+        assertTrue("inherited names are not rulebook functions: ${answers[2]}", answers[2] is RuleAnswer.NoAnswer)
+        assertEquals("no restart for a missing function", before, engine.recoveries)
+    }
+}

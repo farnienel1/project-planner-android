@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Project Planner</string>
+    <string name="engine_starting">Loading the rules…</string>
+    <string name="engine_failed">Couldn\'t load the rules — try again</string>
+    <string name="try_again">Try again</string>
+    <string name="unsupported_title">This phone needs an update</string>
+    <string name="unsupported_body">Project Planner needs a newer Android System WebView. Update it from the Play Store, then open Project Planner again.</string>
+    <string name="unsupported_button">Open the Play Store</string>
+    <string name="home_placeholder">The Android app is being built. Home arrives in a later update.</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+</resources>
