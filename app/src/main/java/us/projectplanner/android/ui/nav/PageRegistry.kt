@@ -14,7 +14,19 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.help.HelpScreen
+import us.projectplanner.android.ui.help.HelpTopic
+import us.projectplanner.android.ui.help.HelpTopicScreen
+import us.projectplanner.android.ui.help.PrivacyTermsScreen
+import us.projectplanner.android.ui.help.PrivacyTermsViewModel
+import us.projectplanner.android.ui.notifications.MyNotificationsScreen
+import us.projectplanner.android.ui.notifications.NotificationsInboxScreen
+import us.projectplanner.android.ui.orgsettings.OrgSection
+import us.projectplanner.android.ui.orgsettings.OrgSettingsHubScreen
+import us.projectplanner.android.ui.orgsettings.OrgSettingsPageScreen
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
+import us.projectplanner.android.ui.profile.MyProfileScreen
+import us.projectplanner.android.ui.settings.AppearanceScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
@@ -32,6 +44,19 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { overview.open(session, shared); overview.goToToday() }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
+        Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(), onBack = nav::back)
+        Routes.APPEARANCE -> AppearanceScreen(hiltViewModel(), onBack = nav::back)
+        Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(), onBack = nav::back)
+        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(), onBack = nav::back)
+        Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
+        Routes.HELP_TOPIC -> HelpTopic.of(page.arg("id"))?.let { HelpTopicScreen(it, onBack = nav::back) } ?: NotBuiltYet(page)
+        Routes.PRIVACY_TERMS -> PrivacyTermsScreen(hiltViewModel<PrivacyTermsViewModel>().pack, onBack = nav::back)
+        Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(), onBack = nav::back) { route, args ->
+            nav.open(route, *args.toList().toTypedArray())
+        }
+        Routes.ORGANISATION_SETTINGS_PAGE -> OrgSection.of(page.arg("section"))?.let { section ->
+            OrgSettingsPageScreen(section, session, shared, hiltViewModel(), onBack = nav::back)
+        } ?: NotBuiltYet(page)
         else -> NotBuiltYet(page)
     }
 }
@@ -40,7 +65,7 @@ fun PageRegistry(page: Page, session: Session) {
 @Composable
 fun NotBuiltYet(page: Page) {
     val nav = LocalNavigator.current
-    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.route
+    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.arg("title") ?: page.route
     PPPage(title = title, tag = "page.${page.route}", onBack = nav::back) {
         item {
             Text(

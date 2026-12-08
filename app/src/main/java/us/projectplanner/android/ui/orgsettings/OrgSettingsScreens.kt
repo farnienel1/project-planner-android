@@ -1,0 +1,482 @@
+package us.projectplanner.android.ui.orgsettings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.AttachMoney
+import androidx.compose.material.icons.rounded.BeachAccess
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import us.projectplanner.android.R
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.OrganisationSettings
+import us.projectplanner.android.data.OrganisationSettingsData
+import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WeekendCoverView
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.FamilyMenuRow
+import us.projectplanner.android.ui.settings.ReadOnlySwitchRow
+import us.projectplanner.android.ui.settings.RemotePhoto
+import us.projectplanner.android.ui.settings.SettingsCard
+import us.projectplanner.android.ui.settings.SettingsFooter
+import us.projectplanner.android.ui.settings.ValueRow
+import us.projectplanner.android.ui.settings.accountData
+import us.projectplanner.android.ui.settings.asPageState
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+import java.text.DecimalFormat
+import java.time.LocalDate
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
+import javax.inject.Inject
+
+/** The pages the hub opens (route arg `section`). */
+enum class OrgSection(val id: String) {
+    Company("company"), Currency("currency"), Hours("hours"), Leave("leave"), Schedule("schedule"),
+    Warnings("warnings"), CutOff("cutOff"), PayRuns("payRuns");
+
+    companion object {
+        fun of(id: String?): OrgSection? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** Organisation settings, read only (A70–A76): [OrganisationSettingsData] over the live organisation document. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class OrgSettingsViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+    private val data = MutableStateFlow<OrganisationSettingsData?>(null)
+
+    val settings: StateFlow<AccountLoad<OrganisationSettings>> = data
+        .flatMapLatest { it?.state ?: flowOf(AccountLoad.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (data.value != null) return
+        val account = accountData(session, shared, config, viewModelScope)
+        data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
+    }
+}
+
+private val oneDecimal = DecimalFormat("0.#")
+
+private fun monthShort(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.SHORT, Locale.UK)
+
+private fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
+
+/** "11 Dec 2026" for a day key. Display only. */
+private fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${it.dayOfMonth} ${monthShort(it.monthValue)} ${it.year}" } }.getOrDefault(key)
+
+@Composable
+fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewModel: OrgSettingsViewModel, onBack: () -> Unit, onOpen: (String, Map<String, String>) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    OrgSettingsHubContent(settings, onBack, onOpen)
+}
+
+/**
+ * iOS `OrganisationSettingsHubView` for one state (tests). Left out (Swift-only, proposal P23): the owner line, the
+ * "Since" pill, the role counts under Roles & permissions, the schedule-options count. Left out until its own slice:
+ * the Compliance row.
+ */
+@Composable
+internal fun OrgSettingsHubContent(settings: AccountLoad<OrganisationSettings>, onBack: () -> Unit, onOpen: (String, Map<String, String>) -> Unit) {
+    var deleteInfo by rememberSaveable { mutableStateOf(false) }
+    val ready = (settings as? AccountLoad.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.org_title),
+        tag = "organisationSettingsHub",
+        onBack = onBack,
+        header = { ready?.let { OrgHero(it) } },
+    ) {
+        stateItems(settings.asPageState(), "organisationSettingsHub") { s ->
+            fun page(section: OrgSection) = onOpen(PAGE_ROUTE, mapOf("section" to section.id))
+            item { GroupTitle(stringResource(R.string.org_section_identity)) }
+            item {
+                SettingsCard {
+                    FamilyMenuRow(stringResource(R.string.org_company_details), Icons.Rounded.Apartment, PPFamily.Plan, "organisationSettingsHub.companyDetails", { page(OrgSection.Company) }, stringResource(R.string.org_company_details_subtitle))
+                    CardDivider(60.dp)
+                    FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.AttachMoney, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
+                }
+            }
+            item { GroupTitle(stringResource(R.string.org_section_defaults)) }
+            item {
+                SettingsCard {
+                    val h = s.hours
+                    FamilyMenuRow(
+                        stringResource(R.string.org_working_hours), Icons.Rounded.Schedule, PPFamily.Plan, "organisationSettingsHub.clockFill", { page(OrgSection.Hours) },
+                        stringResource(R.string.org_hours_subtitle, h.dayStart, h.dayEnd, oneDecimal.format(h.paidHours), oneDecimal.format(h.weekdayMultiplier)),
+                    )
+                    CardDivider(60.dp)
+                    val l = s.leave
+                    val days = oneDecimal.format(l.daysPerYear)
+                    FamilyMenuRow(
+                        stringResource(R.string.org_annual_leave), Icons.Rounded.BeachAccess, PPFamily.Sites, "organisationSettingsHub.beachUmbrellaFill", { page(OrgSection.Leave) },
+                        l.regionLabel?.let { stringResource(R.string.org_leave_subtitle_region, days, monthShort(l.startMonth), monthShort(l.endMonth), it) }
+                            ?: stringResource(R.string.org_leave_subtitle, days, monthShort(l.startMonth), monthShort(l.endMonth)),
+                    )
+                }
+            }
+            item { GroupTitle(stringResource(R.string.org_section_booking)) }
+            item {
+                SettingsCard {
+                    FamilyMenuRow(stringResource(R.string.org_schedule_options), Icons.Rounded.EventNote, PPFamily.Plan, "organisationSettingsHub.calendarBadgeClock", { page(OrgSection.Schedule) })
+                    CardDivider(60.dp)
+                    FamilyMenuRow(stringResource(R.string.org_warnings), Icons.Rounded.Warning, PPFamily.Alert, "organisationSettingsHub.exclamationmarkTriangleFill", { page(OrgSection.Warnings) }, stringResource(R.string.org_warnings_subtitle))
+                    CardDivider(60.dp)
+                    FamilyMenuRow(
+                        stringResource(R.string.org_material_cut_off), Icons.Rounded.NotificationsActive, PPFamily.Trade, "organisationSettingsHub.bellBadgeFill", { page(OrgSection.CutOff) },
+                        if (s.cutOff.on) stringResource(R.string.org_cut_off_daily, s.cutOff.time) else stringResource(R.string.org_cut_off_off),
+                    )
+                }
+            }
+            item { GroupTitle(stringResource(R.string.org_section_payment)) }
+            item {
+                SettingsCard {
+                    val p = s.payRuns
+                    FamilyMenuRow(
+                        stringResource(R.string.org_payment_runs), Icons.Rounded.Description, PPFamily.Plan, "organisationSettingsHub.docTextFill", { page(OrgSection.PayRuns) },
+                        if (p.runMode == "recurring_timeframe") stringResource(R.string.org_recurring_subtitle, p.recurringStart, p.recurringEnd)
+                        else p.rangeDays.joinToString(" · ") { (a, b) -> "$a-$b" },
+                    )
+                }
+            }
+            item { GroupTitle(stringResource(R.string.org_section_team)) }
+            item {
+                SettingsCard {
+                    FamilyMenuRow(stringResource(R.string.org_roles), Icons.Rounded.Groups, PPFamily.People, "organisationSettingsHub.person3Fill", { onOpen(MANAGE_USERS_ROUTE, emptyMap()) })
+                }
+            }
+            item { GroupTitle(stringResource(R.string.org_section_danger)) }
+            item {
+                SettingsCard(border = PPColor.DangerLight.copy(alpha = 0.35f)) {
+                    FamilyMenuRow(
+                        stringResource(R.string.org_delete), Icons.Rounded.Delete, PPFamily.Alert, "organisationSettingsHub.delete", { deleteInfo = true },
+                        stringResource(R.string.org_delete_subtitle), titleColor = PPColor.DangerLight,
+                    )
+                }
+            }
+        }
+    }
+    if (deleteInfo) {
+        AlertDialog(
+            onDismissRequest = { deleteInfo = false },
+            title = { Text(stringResource(R.string.org_delete)) },
+            text = { Text(stringResource(R.string.org_delete_message)) },
+            confirmButton = { TextButton(onClick = { deleteInfo = false }, modifier = Modifier.testTag("organisationSettingsHub.ok")) { Text(stringResource(R.string.org_ok)) } },
+        )
+    }
+}
+
+private const val PAGE_ROUTE = Routes.ORGANISATION_SETTINGS_PAGE
+private const val MANAGE_USERS_ROUTE = Routes.MANAGE_USERS
+
+@Composable
+private fun OrgHero(s: OrganisationSettings) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("organisationSettingsHub.hero"), verticalAlignment = Alignment.CenterVertically) {
+        val shape = RoundedCornerShape(17.dp)
+        val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+        RemotePhoto(s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp) {
+            Box(Modifier.size(60.dp).clip(shape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
+                Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(stringResource(R.string.org_country_company, s.countryTitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+        }
+    }
+}
+
+@Composable
+fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: SessionDataViewModel, viewModel: OrgSettingsViewModel, onBack: () -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    OrgSettingsPageContent(section, settings, onBack)
+}
+
+/** One of the hub's pages, read only (no Save bar: saving comes with the writes). */
+@Composable
+internal fun OrgSettingsPageContent(section: OrgSection, settings: AccountLoad<OrganisationSettings>, onBack: () -> Unit) {
+    val title = stringResource(
+        when (section) {
+            OrgSection.Company -> R.string.org_company_details
+            OrgSection.Currency -> R.string.org_currency
+            OrgSection.Hours -> R.string.org_working_hours
+            OrgSection.Leave -> R.string.org_annual_leave
+            OrgSection.Schedule -> R.string.org_schedule_options
+            OrgSection.Warnings -> R.string.org_warnings
+            OrgSection.CutOff -> R.string.org_material_cut_off
+            OrgSection.PayRuns -> R.string.org_payment_runs
+        },
+    )
+    val tag = "orgSettings.${section.id}"
+    PPPage(title = title, tag = tag, onBack = onBack, subtitle = if (section == OrgSection.Warnings) stringResource(R.string.org_warnings_header) else null) {
+        stateItems(settings.asPageState(), tag) { s ->
+            when (section) {
+                OrgSection.Company -> item {
+                    SettingsCard {
+                        ValueRow(stringResource(R.string.org_company_name), s.company.name, "$tag.name")
+                        CardDivider()
+                        ValueRow(stringResource(R.string.org_company_abbreviation), s.company.abbreviation, "$tag.abbreviation")
+                        CardDivider()
+                        ValueRow(stringResource(R.string.org_company_country), s.company.countryTitle, "$tag.country")
+                        CardDivider()
+                        ValueRow(stringResource(R.string.org_company_region), s.company.regionLabel, "$tag.region")
+                        CardDivider()
+                        ValueRow(stringResource(R.string.org_company_address), s.company.addressLines.joinToString("\n"), "$tag.address")
+                    }
+                }
+                OrgSection.Currency -> {
+                    item { GroupTitle(stringResource(R.string.org_currency_section)) }
+                    item { SettingsCard { ValueRow("${s.currency.symbol} ${s.currency.code} — ${s.currency.title}", "", "$tag.option") } }
+                    item { GroupTitle(stringResource(R.string.org_currency_preview)) }
+                    item {
+                        SettingsCard {
+                            ValueRow(stringResource(R.string.org_currency_symbol), s.currency.symbol, "$tag.symbol")
+                            CardDivider()
+                            ValueRow(stringResource(R.string.org_currency_code), s.currency.code, "$tag.code")
+                            CardDivider()
+                            ValueRow(stringResource(R.string.org_currency_example), s.currency.example, "$tag.example")
+                        }
+                    }
+                }
+                OrgSection.Hours -> {
+                    val h = s.hours
+                    h.scheduledFrom?.let { item { SettingsFooter(stringResource(R.string.org_hours_scheduled, dayLabel(it)), "$tag.scheduled") } }
+                    item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
+                    item {
+                        SettingsCard {
+                            ValueRow(stringResource(R.string.org_hours_day_starts), h.dayStart, "$tag.dayStarts")
+                            CardDivider()
+                            ValueRow(stringResource(R.string.org_hours_day_ends), h.dayEnd, "$tag.dayEnds")
+                            CardDivider()
+                            ValueRow(stringResource(R.string.org_hours_paid_day), "${oneDecimal.format(h.paidHours)}h", "$tag.paidHours")
+                            CardDivider()
+                            ValueRow(
+                                stringResource(R.string.org_hours_lunch),
+                                stringResource(if (h.breakPaid) R.string.org_hours_lunch_paid else R.string.org_hours_lunch_unpaid, h.breakMinutes),
+                                "$tag.lunch",
+                            )
+                            CardDivider()
+                            ValueRow(stringResource(R.string.org_hours_overtime), "×${oneDecimal.format(h.weekdayMultiplier)}", "$tag.overtime")
+                        }
+                    }
+                    item { SettingsFooter(h.paidDayLine, "$tag.paidDayLine") }
+                    item { SettingsFooter(h.dayRateNote) }
+                    item { GroupTitle(stringResource(R.string.org_hours_saturday)) }
+                    item { SettingsCard { Text(h.saturday, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp).testTag("$tag.saturday")) } }
+                    item { GroupTitle(stringResource(R.string.org_hours_sunday)) }
+                    item { SettingsCard { Text(h.sunday, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp).testTag("$tag.sunday")) } }
+                }
+                OrgSection.Leave -> {
+                    val l = s.leave
+                    item { SettingsFooter(stringResource(R.string.org_leave_applies)) }
+                    item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
+                    item { SettingsCard { ValueRow(stringResource(R.string.org_leave_days_per_year), stringResource(R.string.org_leave_days_value, oneDecimal.format(l.daysPerYear)), "$tag.days") } }
+                    item { GroupTitle(stringResource(R.string.org_leave_year)) }
+                    item {
+                        SettingsCard {
+                            ValueRow(stringResource(R.string.org_leave_year_value, monthLong(l.startMonth), monthLong(l.endMonth)), "", "$tag.year")
+                            CardDivider()
+                            ReadOnlySwitchRow(stringResource(R.string.org_leave_carry), l.carriesOver, "$tag.carry")
+                            if (l.carriesOver) {
+                                CardDivider()
+                                ValueRow(stringResource(R.string.org_leave_carry_max), l.maxCarryOverDays?.let { oneDecimal.format(it) } ?: stringResource(R.string.org_leave_no_limit), "$tag.carryMax")
+                            }
+                        }
+                    }
+                    item { GroupTitle(stringResource(R.string.org_leave_region)) }
+                    item { SettingsCard { ValueRow(stringResource(R.string.org_leave_region), l.regionLabel ?: stringResource(R.string.org_leave_region_none), "$tag.region") } }
+                }
+                OrgSection.Schedule -> {
+                    item { GroupTitle(stringResource(R.string.org_schedule_section)) }
+                    item {
+                        SettingsCard {
+                            s.scheduleLocations.forEachIndexed { index, location ->
+                                if (index > 0) CardDivider()
+                                ValueRow(location, "", "$tag.location.$index")
+                            }
+                        }
+                    }
+                }
+                OrgSection.Warnings -> {
+                    val w = s.warnings
+                    item { GroupTitle(stringResource(R.string.org_warnings_detection)) }
+                    item {
+                        SettingsCard {
+                            val mode = when (w.mode) {
+                                "invoicingPeriod" -> R.string.org_warnings_mode_invoicing
+                                "fullWeek" -> R.string.org_warnings_mode_week
+                                else -> R.string.org_warnings_mode_days
+                            }
+                            ValueRow(stringResource(mode), "", "$tag.mode")
+                            if (w.mode == "numberOfDays") {
+                                CardDivider()
+                                ValueRow(stringResource(R.string.org_warnings_days_ahead), w.days.toString(), "$tag.days")
+                            }
+                            if (w.mode == "invoicingPeriod") {
+                                CardDivider()
+                                ValueRow(stringResource(R.string.org_warnings_active_run), w.paymentRun ?: stringResource(R.string.org_pay_not_configured), "$tag.paymentRun")
+                            }
+                        }
+                    }
+                    item { SettingsCard { ValueRow(stringResource(R.string.org_warnings_excluded), w.excludedCount.toString(), "$tag.excluded") } }
+                    item { GroupTitle(stringResource(R.string.org_warnings_types)) }
+                    item {
+                        SettingsCard {
+                            ReadOnlySwitchRow(stringResource(R.string.org_warnings_clashes), w.detectClashes, "$tag.clashes")
+                            CardDivider()
+                            ReadOnlySwitchRow(stringResource(R.string.org_warnings_weekends), w.includeWeekends, "$tag.weekends")
+                            if (w.includeWeekends) {
+                                CardDivider()
+                                WeekendRow(stringResource(R.string.org_hours_saturday), w.saturday, "$tag.saturday")
+                                CardDivider()
+                                WeekendRow(stringResource(R.string.org_hours_sunday), w.sunday, "$tag.sunday")
+                            }
+                        }
+                    }
+                }
+                OrgSection.CutOff -> {
+                    val c = s.cutOff
+                    item { SettingsFooter(stringResource(R.string.org_cut_off_intro)) }
+                    item { SettingsCard { ReadOnlySwitchRow(stringResource(R.string.org_cut_off_toggle), c.on, "$tag.toggle", stringResource(R.string.org_cut_off_toggle_subtitle)) } }
+                    item { GroupTitle(stringResource(R.string.org_cut_off_section)) }
+                    item { SettingsCard { ValueRow(stringResource(R.string.org_cut_off_time), c.time, "$tag.time") } }
+                    item { SettingsFooter(if (c.on) stringResource(R.string.org_cut_off_footer_on, c.time) else stringResource(R.string.org_cut_off_footer_off)) }
+                    item {
+                        SettingsCard {
+                            ReadOnlySwitchRow(stringResource(R.string.org_cut_off_saturday), c.saturday, "$tag.saturday")
+                            CardDivider()
+                            ReadOnlySwitchRow(stringResource(R.string.org_cut_off_sunday), c.sunday, "$tag.sunday")
+                        }
+                    }
+                }
+                OrgSection.PayRuns -> {
+                    val p = s.payRuns
+                    item { GroupTitle(stringResource(R.string.org_pay_at_a_glance)) }
+                    item {
+                        SettingsCard {
+                            Text(
+                                p.current?.let { stringResource(R.string.org_pay_current, it) } ?: stringResource(R.string.org_pay_not_configured),
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                                modifier = Modifier.padding(16.dp).testTag("$tag.current"),
+                            )
+                        }
+                    }
+                    item { GroupTitle("1. " + stringResource(R.string.org_pay_how)) }
+                    item {
+                        SettingsCard {
+                            ValueRow(stringResource(if (p.runMode == "recurring_timeframe") R.string.org_pay_mode_recurring else R.string.org_pay_mode_ranges), "", "$tag.mode")
+                        }
+                    }
+                    item { GroupTitle("2. " + stringResource(R.string.org_pay_periods)) }
+                    item {
+                        SettingsCard {
+                            if (p.runMode == "recurring_timeframe") {
+                                ValueRow(stringResource(R.string.org_pay_start_day), p.recurringStart, "$tag.start")
+                                CardDivider()
+                                ValueRow(stringResource(R.string.org_pay_end_day), p.recurringEnd, "$tag.end")
+                            } else {
+                                p.ranges.forEachIndexed { index, range ->
+                                    if (index > 0) CardDivider()
+                                    ValueRow(stringResource(R.string.org_pay_run_n, index + 1), range, "$tag.run.$index")
+                                }
+                            }
+                        }
+                    }
+                    item { GroupTitle("3. " + stringResource(R.string.org_pay_day)) }
+                    item {
+                        SettingsCard {
+                            if (p.payDateMode == "specific_dates") {
+                                p.paymentDates.forEachIndexed { index, day ->
+                                    if (index > 0) CardDivider()
+                                    ValueRow(stringResource(R.string.org_pay_date_n, index + 1), day, "$tag.payDate.$index")
+                                }
+                            } else {
+                                ValueRow(stringResource(R.string.org_pay_every, p.recurringPayDay), "", "$tag.payDay")
+                            }
+                        }
+                    }
+                    item { GroupTitle("4. " + stringResource(R.string.org_pay_line_manager)) }
+                    item { SettingsCard { ValueRow(p.lineManagerReminder, "", "$tag.lineManager") } }
+                    item { GroupTitle("5. " + stringResource(R.string.org_pay_note)) }
+                    item { SettingsCard { Text(p.noteToUsers.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.note")) } }
+                    item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }
+                    item {
+                        SettingsCard {
+                            Text(p.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                            Text(
+                                p.paye ?: stringResource(R.string.org_pay_paye_none),
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                                modifier = Modifier.padding(16.dp).testTag("$tag.paye"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekendRow(day: String, cover: WeekendCoverView, tag: String) {
+    Column(Modifier.fillMaxWidth()) {
+        ReadOnlySwitchRow(day, cover.enabled, tag)
+        if (cover.enabled && cover.start != null && cover.end != null) {
+            ValueRow(stringResource(R.string.org_warnings_hours_to_cover), "${cover.start}–${cover.end}", "$tag.hours")
+        }
+    }
+}
