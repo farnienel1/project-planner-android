@@ -6,11 +6,11 @@ Read this first in every new chat. Update it before a chat gets long.
 
 ## Where things stand
 
-- **Phase 4a (project skeleton)** merged (PR #1). Rulebook mirror: **1.117.1**.
-- **Phase 4b (Firebase, sign-in, organisation, gates)** merged (PR #2). **4c-1 (customer terms gate)** merged (PR #3). **4c-2a (organisation data, no screen)** merged (PR #4): `OrganizationData` reads people, bookings, jobs and leave live, every query from the rulebook's read plans, every document through a rulebook reader.
-- **Phase 4c-3 (tab bar)**: branch `home-tabs`. The iPhone tab bar with only the tabs every person gets (Home, Projects, Small Works; Annual Leave and Settings under More). Projects, Small Works and Annual Leave say "arrives in a later update".
-- **Waiting on web:** P16 (Daily Overview builder into the rulebook; the owner chose "rulebook first") and P17 (which tabs a person gets). Briefs: `docs/reports/WEB_BRIEFS_P16_P17.md`. After each merges on web: a "Sync rulebook" PR here, then 4c-2b Daily Overview and the role tabs.
-- **Then stop** for the owner at the end of phase 4c.
+- **Phase 4a (project skeleton)** merged (PR #1). Rulebook mirror: **1.118.1** (PR #9).
+- **Phase 4b (Firebase, sign-in, organisation, gates)** merged (PR #2). **4c-1 (customer terms gate)** merged (PR #3). **4c-2a (organisation data, no screen)** merged (PR #4). Tab bar and per-session view models merged (PR #8).
+- **4c-2b Daily Overview:** contract test (PR #10), live data (PR #11), and the screen with Home's today card (branch `do-screen`). Home now has the navy greeting header; people with the `dailyOverview` permission (not in operative mode) see today at a glance and tap it for the full Daily Overview with a day picker. Read only: no Book labour yet.
+- **Waiting on web:** P17 (which tabs a person gets) is with the iOS chat. P18 (dayLabel without `Intl`, bank holiday region filter, `dateMs`, roster folding, `dailyOverviewMayPublish`, `formatOverviewHours`) is with the owner. Known issues #8, #9, #10 wait for P18.
+- **Next:** phase 5 read-only lists (Projects and Small Works, then Annual Leave), unless the owner says stop.
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## Things to know

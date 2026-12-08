@@ -54,6 +54,12 @@ import us.projectplanner.android.ui.theme.PPFamily
 fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val ui by viewModel.selected.collectAsStateWithLifecycle()
+    DailyOverviewContent(ui, onClose = onClose, onToday = viewModel::goToToday, onBack = { viewModel.shift(-1) }, onNext = { viewModel.shift(1) })
+}
+
+/** The screen for one state, with no live data (tests and previews). */
+@Composable
+internal fun DailyOverviewContent(ui: OverviewUi, onClose: () -> Unit, onToday: () -> Unit, onBack: () -> Unit, onNext: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -73,13 +79,13 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
                 NavyCircleButton(R.drawable.ic_close, stringResource(R.string.close), "dailyOverview.close", onClose)
                 Spacer(Modifier.weight(1f))
                 (ui as? OverviewUi.Ready)?.view?.takeUnless { it.isToday }?.let {
-                    TextButton(onClick = viewModel::goToToday, modifier = Modifier.testTag("dailyOverview.today")) {
+                    TextButton(onClick = onToday, modifier = Modifier.testTag("dailyOverview.today")) {
                         Text(stringResource(R.string.overview_today), color = Color.White)
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            DayNavigator(ui, onBack = { viewModel.shift(-1) }, onNext = { viewModel.shift(1) })
+            DayNavigator(ui, onBack = onBack, onNext = onNext)
             when (val state = ui) {
                 is OverviewUi.Ready -> GlanceCard(state.view, Modifier.padding(top = 18.dp))
                 else -> Unit
