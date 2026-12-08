@@ -85,8 +85,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
 | A59 | Qualifications (editor, organisation library, picker, My qualifications) | ⬜ | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
-| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | ⬜ (rule wrappers drafted on branch `leave-read`, not committed) | 2 read, 3 write | P18, P20 |
-| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | ⬜ | 2 read, 4 decide | P20 |
+| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
+| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. No hero, team calendar or decisions | 2 read, 4 decide | P20 |
 | A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
 | A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
@@ -130,7 +130,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P17 (existing) | Which tabs and pages each person gets | Shell, menus |
 | P18 (existing) | Bank holiday region filter, day label, roster folding | Daily Overview, leave |
 | P19 (existing) | Works card progress ring, days left / over, job-type colour and label, manager name, list search | Works lists |
-| P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team candidates incl. catalogue operatives, team calendar colours | Annual leave |
+| P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team calendar colours, `cancellationRequestedAt` in the leave reader (Android uses `catalogueOperativePaySubjects` for catalogue operatives on Team) | Annual leave |
 | P21 (new) | People lists: operative search ranking, roster badge choice and colours, delete-alert booking counts, email format check, `staffMaterialsAlwaysOn`, Managers / Operatives filters, duplicate qualification name check | Manage Users, Add / Edit user |
 | P22 (new) | Pay: Timesheets landing admin check, job-number and agreed-manager suggestions, 24-period look-back, rate change notes and the timesheet PDF's contents, export email size limits and retry | Timesheets |
 | P23 (new) | Organisation settings: role counts on the hub, UK postcode formatting, working-hours clamping (`sanitizePolicy`), the 30-minute cut-off options, weekend cover auto-fill, "days" text parsing | Settings |

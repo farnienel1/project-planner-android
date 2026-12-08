@@ -8,7 +8,8 @@
 | 4a | Project skeleton: Gradle, `app` + `core/rulebook`, `RulebookEngine`, parity tests, sync script at rulebook 1.117.1, CI, docs | Merged 8 Dec 2026 (PR #1) |
 | 4b | Firebase connection, sign-in, password reset, organisation choice, gates (forced update, deactivated, deleted, lapsed, no organisation), Home shows the organisation, Settings Sign Out | Merged 8 Dec 2026 (PR #2) |
 | 4c | Customer terms gate (PR #3), organisation data (PR #4), the tab bar (PR #8), Daily Overview: contract (PR #10), live data (PR #11), screen and Home today card | Merged 8 Dec 2026 except the screen (this PR) |
-| 5a | Read-only Projects and Small works lists (rulebook list rules, My list read) | This PR |
+| 5a | Read-only Projects and Small works lists (rulebook list rules, My list read) | Merged 8 Dec 2026 (PR #13) |
+| 5b | Read-only Annual leave (My leave calendar and records, Team list and waiting requests, all from the rulebook's leave rules) | This PR |
 | 5+ | Feature slices, one PR each, owner OK before the next | Not started |
 
 ## Built and tested in 4a

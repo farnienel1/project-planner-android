@@ -136,4 +136,25 @@
     <string name="works_loading">Finding jobs…</string>
     <string name="works_my_list_loading">Loading your list…</string>
     <string name="works_empty">Nothing here right now.</string>
+    <!-- Annual leave (iOS HolidayView), read only -->
+    <string name="leave_title">Annual leave</string>
+    <string name="leave_loading">Loading annual leave…</string>
+    <string name="leave_page_mine">My leave</string>
+    <string name="leave_page_team">Team</string>
+    <string name="leave_calendar_title">Calendar</string>
+    <string name="leave_legend_approved">Approved</string>
+    <string name="leave_legend_pending">Pending</string>
+    <string name="leave_legend_weekend">Weekend</string>
+    <string name="leave_read_only_note">Booking and changing leave on Android is coming. Use the iPhone or web app for now.</string>
+    <string name="leave_yours_title">Your leave</string>
+    <string name="leave_year">Leave year: %1$s</string>
+    <string name="leave_yours_empty">No leave booked yet.</string>
+    <string name="leave_days">%1$s days</string>
+    <string name="leave_status_pending">Pending approval</string>
+    <string name="leave_status_approved">Approved</string>
+    <string name="leave_status_rejected">Rejected</string>
+    <string name="leave_status_cancellation">Cancellation requested</string>
+    <string name="leave_waiting_title">Waiting for you</string>
+    <string name="leave_waiting_empty">Nothing is waiting for you. New leave requests and cancellation requests from your team will appear here.</string>
+    <string name="leave_people_title">Your team</string>
 </resources>

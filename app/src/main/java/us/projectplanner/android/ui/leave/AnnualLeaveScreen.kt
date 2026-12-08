@@ -1,0 +1,293 @@
+package us.projectplanner.android.ui.leave
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import java.text.DecimalFormat
+
+/** iOS `AnnualLeavePalette` (light). */
+private object LeavePalette {
+    val Ink = Color(0xFF0E1726)
+    val Ink2 = Color(0xFF46556B)
+    val Ink3 = Color(0xFF7A879B)
+    val Line = Color(0xFFE2E8F2)
+    val Approved = Color(0xFF0EA97C)
+    val ApprovedTint = Color(0xFFE1F7EF)
+    val Amber = Color(0xFFC98400)
+    val AmberTint = Color(0xFFFCF3DA)
+    val Red = Color(0xFFD93A3F)
+    val Weekend = Color(0xFFEDF1F6)
+}
+
+@Composable
+fun AnnualLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: AnnualLeaveViewModel) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    AnnualLeaveContent(ui, onPage = viewModel::show, onMonth = viewModel::moveMonth)
+}
+
+/** The screen for one state, with no live data (tests). */
+@Composable
+internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMonth: (Int) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
+        item { Header(ui, onPage) }
+        when (ui) {
+            LeaveUi.Loading -> item {
+                Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            LeaveUi.RulesUnavailable -> item {
+                Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
+            }
+            is LeaveUi.Ready -> {
+                if (ui.offline) item {
+                    Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
+                }
+                if (ui.page == LeavePage.Team) team(ui) else mine(ui, onMonth)
+                item { Spacer(Modifier.padding(bottom = 28.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
+    ) {
+        Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.title"))
+        val ready = ui as? LeaveUi.Ready ?: return@Column
+        if (!ready.teamVisible) return@Column
+        // iOS `leavePageTabs`: a capsule with My leave and Team, the waiting count on Team.
+        Row(
+            Modifier.padding(top = 16.dp).fillMaxWidth().clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PageTab(stringResource(R.string.leave_page_mine), LeavePage.Mine, ready.page, null, Modifier.weight(1f), onPage)
+            PageTab(stringResource(R.string.leave_page_team), LeavePage.Team, ready.page, ready.waitingCount, Modifier.weight(1f), onPage)
+        }
+    }
+}
+
+@Composable
+private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: Int?, modifier: Modifier, onPage: (LeavePage) -> Unit) {
+    val on = page == selected
+    Row(
+        modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent).clickable(role = Role.Tab) { onPage(page) }
+            .padding(vertical = 9.dp).testTag("leave.page.${page.name.lowercase()}"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.75f))
+        if (badge != null && badge > 0) {
+            Spacer(Modifier.width(6.dp))
+            Text("$badge", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = Color.White, modifier = Modifier.clip(CircleShape).background(LeavePalette.Amber).padding(horizontal = 6.dp, vertical = 2.dp).testTag("leave.page.${page.name.lowercase()}.badge"))
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit) {
+    item { SectionTitle(stringResource(R.string.leave_calendar_title)) }
+    item { MonthNavigation(ui.monthTitle, onMonth) }
+    item { Legend() }
+    item { Calendar(ui) }
+    item {
+        Text(stringResource(R.string.leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("leave.readOnly"))
+    }
+    item { SectionTitle(stringResource(R.string.leave_yours_title)) }
+    item {
+        Text(stringResource(R.string.leave_year, ui.yearTitle), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp).testTag("leave.year"))
+    }
+    if (ui.mine.isEmpty()) {
+        item { EmptyCard(stringResource(R.string.leave_yours_empty), "leave.mine.empty") }
+    } else {
+        items(ui.mine, key = { "mine." + it.id }) { LeaveCard(it, "leave.mine.${it.id}") }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready) {
+    item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
+    if (ui.waiting.isEmpty()) {
+        item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
+    } else {
+        items(ui.waiting, key = { "waiting." + it.id }) { LeaveCard(it, "leave.waiting.${it.id}") }
+    }
+    item { SectionTitle(stringResource(R.string.leave_people_title)) }
+    if (ui.people.isEmpty()) {
+        item { EmptyCard(ui.teamEmptyMessage, "leave.people.empty") }
+    } else {
+        items(ui.people, key = { "person." + it.id }) { person ->
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                    .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(14.dp).testTag("leave.person.${person.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
+            }
+        }
+    }
+}
+
+private fun initials(name: String): String =
+    name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun EmptyCard(text: String, tag: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = LeavePalette.Ink3,
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(18.dp).testTag(tag),
+    )
+}
+
+@Composable
+private fun MonthNavigation(title: String, onMonth: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("‹", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(-1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Previous month" }.testTag("leave.month.previous"))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("leave.month.title"))
+        Text("›", style = MaterialTheme.typography.headlineMedium, color = LeavePalette.Ink2,
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onMonth(1) }.padding(horizontal = 14.dp).semantics { contentDescription = "Next month" }.testTag("leave.month.next"))
+    }
+}
+
+@Composable
+private fun Legend() {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LegendItem(LeavePalette.Approved, stringResource(R.string.leave_legend_approved))
+        LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
+        LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))
+    }
+}
+
+@Composable
+private fun LegendItem(fill: Color, label: String, border: Color? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(fill).then(if (border != null) Modifier.border(1.5.dp, border, RoundedCornerShape(4.dp)) else Modifier))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2)
+    }
+}
+
+@Composable
+private fun Calendar(ui: LeaveUi.Ready) {
+    val weekdays = listOf("M", "T", "W", "T", "F", "S", "S")
+    val cells: List<LeaveDayCell?> = List(ui.leadingBlanks) { null } + ui.days
+    Column(Modifier.padding(horizontal = 12.dp).testTag("leave.calendar")) {
+        Row(Modifier.fillMaxWidth()) {
+            weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink3) }
+        }
+        cells.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                (0 until 7).forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) { week.getOrNull(i)?.let { DayCell(it) } } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCell(cell: LeaveDayCell) {
+    val shape = RoundedCornerShape(10.dp)
+    // The face for `leaveDayKind`'s answer (iOS `faceVisual`): drawing only, the kind is the rulebook's.
+    val (fill: Brush, text, border) = when (cell.kind) {
+        "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.Approved, LeavePalette.Approved)), Color.White, null)
+        "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
+        "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.Approved, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
+        "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to Color.White), LeavePalette.Amber, LeavePalette.Amber)
+        else -> Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else Color.White, if (cell.isWeekend) LeavePalette.Weekend else Color.White)), if (cell.isWeekend) LeavePalette.Ink3 else LeavePalette.Ink, null)
+    }
+    Box(
+        Modifier.fillMaxSize().clip(shape).background(fill)
+            .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, PPColor.Navy, shape) else Modifier)
+            .semantics { contentDescription = "${cell.dayKey} ${cell.kind}" }
+            .testTag("leave.day.${cell.dayKey}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = text)
+    }
+}
+
+private val dayCount = DecimalFormat("0.#")
+
+@Composable
+private fun LeaveCard(row: LeaveRow, tag: String) {
+    // iOS `HolidayRowView`: dates, the slot, the status in its colour.
+    val (label, colour) = when (row.status) {
+        "cancellation" -> R.string.leave_status_cancellation to LeavePalette.Amber
+        "pending" -> R.string.leave_status_pending to LeavePalette.Amber
+        "approved" -> R.string.leave_status_approved to LeavePalette.Approved
+        "rejected" -> R.string.leave_status_rejected to LeavePalette.Red
+        else -> null to LeavePalette.Ink3
+    }
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(Color.White)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(colour))
+        Column(Modifier.padding(14.dp)) {
+            row.name?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = LeavePalette.Ink) }
+            Text(row.dates, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
+            Text(
+                listOfNotNull(row.timeSlot.ifBlank { null }, row.days?.let { stringResource(R.string.leave_days, dayCount.format(it)) }).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3,
+            )
+            label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
+        }
+    }
+}
