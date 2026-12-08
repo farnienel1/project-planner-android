@@ -7,7 +7,7 @@
 | 3 | Architecture proposal | Approved 8 Dec 2026 (`docs/ANDROID_ARCHITECTURE.md`) |
 | 4a | Project skeleton: Gradle, `app` + `core/rulebook`, `RulebookEngine`, parity tests, sync script at rulebook 1.117.1, CI, docs | Merged 8 Dec 2026 (PR #1) |
 | 4b | Firebase connection, sign-in, password reset, organisation choice, gates (forced update, deactivated, deleted, lapsed, no organisation), Home shows the organisation, Settings Sign Out | Merged 8 Dec 2026 (PR #2) |
-| 4c | Customer terms gate (PR #3), organisation data (PR #4), the tab bar (4c-3); Daily Overview waits for P16 | 4c-1, 4c-2a merged 8 Dec 2026; 4c-3 this PR |
+| 4c | Customer terms gate (PR #3), organisation data (PR #4), the tab bar (PR #8), Daily Overview: contract (PR #10), live data (PR #11), screen and Home today card | Merged 8 Dec 2026 except the screen (this PR) |
 | 5+ | Feature slices, one PR each, owner OK before the next | Not started |
 
 ## Built and tested in 4a
