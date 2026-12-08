@@ -57,7 +57,10 @@ if [ "$FORCE_GITHUB" = 0 ] && [ -d "$WEB_REPO/lib/canonical" ]; then
     web_branch="$(git -C "$WEB_REPO" rev-parse --abbrev-ref HEAD)"
     SOURCE="$SOURCE @ $web_branch $(git -C "$WEB_REPO" rev-parse --short HEAD)"
     if [ "$web_branch" != "main" ]; then
-      echo "Warning: ../project-planner-web is on branch '$web_branch', not main. Use --github to take GitHub main instead." >&2
+      echo "Warning: $WEB_REPO is on branch '$web_branch', not main. Use --github to take GitHub main instead." >&2
+    fi
+    if [ -n "$(git -C "$WEB_REPO" status --porcelain -- lib/canonical docs/RULEBOOK.md)" ]; then
+      echo "Warning: $WEB_REPO has uncommitted changes to the rulebook. Use --github to take GitHub main instead." >&2
     fi
   fi
   for pair in "${FILES[@]}"; do

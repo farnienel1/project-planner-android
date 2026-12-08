@@ -56,7 +56,11 @@ fun UnsupportedPhoneScreen() {
             try {
                 context.startActivity(market)
             } catch (e: ActivityNotFoundException) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=$WEBVIEW_PACKAGE".toUri()))
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=$WEBVIEW_PACKAGE".toUri()))
+                } catch (e: ActivityNotFoundException) {
+                    // No Play Store and no browser: the message on screen still says what to do.
+                }
             }
         }) { Text(stringResource(R.string.unsupported_button)) }
     }

@@ -14,7 +14,7 @@
 |---|---|---|
 | 1 | Native **Kotlin + Jetpack Compose (Material 3)**. Not Flutter or React Native, and **not Kotlin Multiplatform**: the rules are already shared as one JavaScript file | [Recommended], master prompt §3 |
 | 2 | App id **`us.projectplanner.android`** | [Owner] |
-| 3 | **minSdk 29 (Android 10)**, targetSdk 36, compileSdk 36. Android 8 failed the engine test, and Android 8 and 9 no longer get WebView updates | [Owner] (delegated), Phase 2 addendum |
+| 3 | **minSdk 29 (Android 10)**, targetSdk 36, compileSdk 37.2 (see §16). Android 8 failed the engine test, and Android 8 and 9 no longer get WebView updates | [Owner] (delegated), Phase 2 addendum |
 | 4 | Rule engine = **JavaScriptSandbox** (`androidx.javascriptengine`) running the packed `canonical-business.js` | [Certain] Phase 2 |
 | 5 | Maps = **OpenStreetMap tiles**, no Google key, no location permission | [Owner] |
 | 6 | No Crashlytics; errors go through `clientErrors` (needs P8) | [Owner] |
@@ -197,8 +197,8 @@ project-planner-android/
   - Each sync is its own PR, "Sync rulebook x.y.z".
 - **CI jobs**, named to match the other repos:
   - `build-and-test`: assemble, Lint, detekt, JVM tests;
-  - `rulebook-parity`: emulator instrumented tests on API 29 and the latest API;
-  - `mirror-intact`: sha checks;
+  - `rulebook-parity`: emulator instrumented tests on API 36 (see §16 for why not API 29);
+  - `mirror-intact`: sha checks, and a byte-for-byte comparison with the web commit that published the pack;
   - `web-drift`: daily, "am I behind web?";
   - `gitleaks`;
   - `pr-body`: the checker copied from iOS, with an **Android** row in the factor table.

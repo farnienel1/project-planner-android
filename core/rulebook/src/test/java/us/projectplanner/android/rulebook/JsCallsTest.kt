@@ -20,6 +20,7 @@ class JsCallsTest {
         val code = JsCalls.batch(calls.take(1))
         assertTrue(code.startsWith("JSON.stringify(["))
         assertTrue(code.contains("ProjectPlannerCanonical[\"dayKeyInOrganizationZone\"]"))
+        assertTrue("own exports only", code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"dayKeyInOrganizationZone\")"))
         assertTrue(code.contains("f.apply(null,[\"2026-12-08T11:00:00Z\",\"Pacific/Auckland\"])"))
         assertTrue(code.contains("JSON.stringify(r===undefined?null:r)"))
     }

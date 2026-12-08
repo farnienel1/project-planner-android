@@ -6,7 +6,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-pattern='ZoneId\.systemDefault|TimeZone\.getDefault|ZoneOffset\.systemDefault|Clock\.systemDefaultZone|LocalDate\.now\(\)|LocalDateTime\.now\(\)|ZonedDateTime\.now\(\)'
+pattern='ZoneId\.systemDefault|TimeZone\.getDefault|TimeZone\.currentSystemDefault|ZoneOffset\.systemDefault|Clock\.systemDefaultZone|Calendar\.getInstance|GregorianCalendar\(|SimpleDateFormat|DateFormat\.(getDateFormat|getTimeFormat|getMediumDateFormat|getLongDateFormat|getDateInstance|getTimeInstance|getDateTimeInstance|format)|DateUtils\.formatDateTime|(LocalDate|LocalDateTime|LocalTime|ZonedDateTime|OffsetDateTime|OffsetTime|YearMonth|Year|MonthDay)\.now\(\)|todayIn\('
 hits="$(grep -rnE "$pattern" --include='*.kt' --include='*.java' . \
   | grep -E '/src/main/' | grep -v 'device-zone-ok:' || true)"
 if [ -n "$hits" ]; then

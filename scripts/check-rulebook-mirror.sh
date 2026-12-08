@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# mirror-intact: the mirrored rulebook pack agrees with itself. No network. Fails if any mirrored file was edited
-# by hand (scripts/sync-rulebook-from-web.sh is the only writer).
+# mirror-intact, part 1: the mirrored rulebook pack agrees with itself. No network. This alone can't catch a hand
+# edit that was re-hashed into the .sha256 file and the manifest; scripts/check-mirror-matches-web.mjs (part 2)
+# compares every file with what web published. scripts/sync-rulebook-from-web.sh is the only writer.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

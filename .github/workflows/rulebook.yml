@@ -2,7 +2,8 @@ name: Rulebook
 
 # Android half of the one-rulebook check. docs/RULEBOOK.md, core/rulebook/src/main/assets/canonical/* and the
 # test fixtures are mirrors of project-planner-web (scripts/sync-rulebook-from-web.sh). This fails when the mirror
-# was edited by hand, when the parity tests fail on an emulator, and (daily) when web has published a different pack.
+# disagrees with itself or differs by one byte from what web published, when the parity tests fail on an emulator,
+# and (daily) when web has published a newer pack.
 
 on:
   pull_request:
@@ -28,8 +29,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
       - name: Mirrored pack matches its manifest
         run: bash scripts/check-rulebook-mirror.sh
+      - name: Mirror is byte for byte what web published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-mirror-matches-web.mjs
 
   rulebook-parity:
     # The real engine needs a real WebView, so these run on an emulator (KVM on the Linux runner).

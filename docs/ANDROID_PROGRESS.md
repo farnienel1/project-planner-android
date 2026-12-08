@@ -11,10 +11,10 @@
 
 ## Built and tested in 4a
 
-- `RulebookEngine` / `SandboxRulebookEngine`: pack checked before loading, one long-lived isolate, batched calls, a 64-entry memo for pure answers, per-call timeout, reconnect-reload-retry-once after a death, "no answer" instead of a guess.
+- `RulebookEngine` / `SandboxRulebookEngine`: pack checked before loading, one long-lived isolate, batched calls, a 64-entry memo for pure answers, per-call timeout, rebuild-reload-retry-once after a death (in its own scope, so a cancelled screen never leaves it half-built), "no answer" instead of a guess. The engine's time limits never surface as cancellations.
 - Screens: rules loading, "Couldn't load the rules — try again", "This phone needs an update" (WebView), Home placeholder, Settings with "Rules 1.117.1" from `rulebookVersionLabel`.
 - Theme colours from iOS `PPTheme.swift`, light and dark.
-- Tests: 15 JVM tests and 10 emulator tests, all passing on the Pixel 8 emulator (API 37, WebView 145).
+- Tests: 15 JVM tests and 12 emulator tests, all passing on the Pixel 8 emulator (API 37, WebView 145).
 
 ## Web proposals
 

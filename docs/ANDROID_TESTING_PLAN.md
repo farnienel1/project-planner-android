@@ -13,7 +13,8 @@ The full plan is `docs/ANDROID_ARCHITECTURE.md` §12. This file says what exists
 | Every parity fixture case (482 at 1.117.1), in batches of 50 | `CanonicalParityFixtureTest` (iOS: `CanonicalParityFixtureTests`) | Emulator | `rulebook-parity` |
 | Every contract sample reads as expected; every builder sample equals its writer | `CrossPlatformContractTest` (iOS: `CrossPlatformContractTests`) | Emulator | `rulebook-parity` |
 | 421 time-zone and ICU probes equal Node's answers from the same script; 13 equal hand-checked answers | `TimeZoneTest` | Emulator | `rulebook-parity` |
-| An out-of-memory death is recovered and the call still answers; a missing function doesn't restart the engine | `EngineRecoveryTest` | Emulator | `rulebook-parity` |
+| An out-of-memory death and a dead sandbox are both recovered and the call still answers; a hanging call has no answer and the engine is rebuilt; a missing or inherited name (`toString`) has no answer and doesn't restart the engine | `EngineRecoveryTest` | Emulator | `rulebook-parity` |
+| The mirror is byte for byte what web published (finds the web commit with the same `bundleSha256`); the time-zone probes and hand-checked answers equal `make-tz-probes.mjs` | `scripts/check-mirror-matches-web.mjs` | Node + network | `mirror-intact` |
 | App code never reads the phone's time zone | `scripts/check-no-device-zone.sh` | Mac / Linux | `build-and-test` |
 | PR body has the 4-factor table and the other sections | `scripts/check-pr-body.test.mjs` | Node | `pr-body` |
 

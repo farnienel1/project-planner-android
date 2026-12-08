@@ -9,7 +9,8 @@ import java.io.File
 
 /**
  * The mirrored pack in this repo agrees with itself, including `docs/RULEBOOK.md`, which the app doesn't ship.
- * Same checks as scripts/check-rulebook-mirror.sh (CI job `mirror-intact`), run with the unit tests too.
+ * Same checks as scripts/check-rulebook-mirror.sh, run with the unit tests too. Self-consistency only: the CI job
+ * `mirror-intact` also compares every file with what web published (scripts/check-mirror-matches-web.mjs).
  */
 class MirrorIntactTest {
     private val module = File(".").absoluteFile
