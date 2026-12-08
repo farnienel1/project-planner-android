@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Site map (A44): the iPhone's wording (OrgSitesMapView info card). -->
+<resources>
+    <string name="site_map_title">Site Map</string>
+    <string name="site_map_list_note">The map view comes in a later update. These are the jobs the map holds for this day.</string>
+    <string name="site_map_project">Project</string>
+    <string name="site_map_small_works">Small works</string>
+    <string name="site_map_previous">Previous</string>
+    <string name="site_map_next">Next</string>
+    <string name="site_map_job_number">Job Number</string>
+    <string name="site_map_job_name">Job Name</string>
+    <string name="site_map_client">Client</string>
+    <string name="site_map_manager">Manager</string>
+    <string name="site_map_address">Address</string>
+    <string name="site_map_na">N/A</string>
+    <string name="site_map_on_site">On site</string>
+    <string name="site_map_empty">No jobs to show.</string>
+    <string name="site_map_status_active">Active</string>
+    <string name="site_map_status_upcoming">Upcoming</string>
+    <string name="site_map_status_completed">Completed</string>
+    <string name="site_map_status_inactive">Inactive</string>
+</resources>

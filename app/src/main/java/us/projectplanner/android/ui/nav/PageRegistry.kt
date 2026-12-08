@@ -40,10 +40,28 @@ import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.materials.CatalogueItemScreen
+import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
+import us.projectplanner.android.ui.materials.JobMaterialsScreen
+import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
+import us.projectplanner.android.ui.materials.WholesalerScreen
+import us.projectplanner.android.ui.materials.WholesalersScreen
+import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
+import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
 import us.projectplanner.android.ui.schedule.JobSchedulingScreen
 import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.site.HealthSafetyScreen
+import us.projectplanner.android.ui.site.JobSiteAuditsScreen
+import us.projectplanner.android.ui.site.PersonalSiteAuditScreen
+import us.projectplanner.android.ui.site.PersonalSiteAuditsScreen
+import us.projectplanner.android.ui.site.SiteAuditDetailScreen
+import us.projectplanner.android.ui.site.SiteAuditHubScreen
+import us.projectplanner.android.ui.site.SiteAuditJobsScreen
+import us.projectplanner.android.ui.site.SiteMapScreen
+import us.projectplanner.android.ui.site.VariationDetailScreen
+import us.projectplanner.android.ui.site.VariationsListScreen
 import us.projectplanner.android.ui.warnings.WarningsScreen
 
 /**
@@ -62,6 +80,65 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { overview.open(session, shared) }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
+        Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
+            VariationsListScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { variation ->
+                nav.open(Routes.VARIATION, "id" to variation, "job" to id, "kind" to kind)
+            }
+        } ?: NotBuiltYet(page)
+        Routes.VARIATION -> {
+            val id = page.arg("id")
+            val job = jobArgs(page, "job")
+            if (id == null || job == null) NotBuiltYet(page)
+            else VariationDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
+        }
+        Routes.SITE_AUDIT -> SiteAuditHubScreen(
+            onBack = nav::back,
+            onBrowse = { kind -> nav.open(Routes.SITE_AUDIT_JOBS, "kind" to kind) },
+            onPersonal = { nav.open(Routes.PERSONAL_SITE_AUDITS) },
+        )
+        Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
+            SiteAuditJobsScreen(hiltViewModel(key = page.encode()), session, shared, kind, onBack = nav::back) { id ->
+                nav.open(Routes.JOB_SITE_AUDITS, "id" to id, "kind" to kind)
+            }
+        } ?: NotBuiltYet(page)
+        Routes.JOB_SITE_AUDITS -> jobArgs(page)?.let { (id, kind) ->
+            JobSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { audit ->
+                nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind)
+            }
+        } ?: NotBuiltYet(page)
+        Routes.SITE_AUDIT_DETAIL -> {
+            val id = page.arg("id")
+            val job = jobArgs(page, "job")
+            if (id == null || job == null) NotBuiltYet(page)
+            else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
+        }
+        Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back) { id ->
+            nav.open(Routes.PERSONAL_SITE_AUDIT, "id" to id)
+        }
+        Routes.PERSONAL_SITE_AUDIT -> page.arg("id")?.let { id ->
+            PersonalSiteAuditScreen(hiltViewModel(key = page.encode()), session, shared, id, onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.JOB_HEALTH_SAFETY -> jobArgs(page)?.let { (id, kind) ->
+            HealthSafetyScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.SITE_MAP -> SiteMapScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back)
+        Routes.JOB_MATERIALS -> JobMaterialsScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
+            onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
+        )
+        Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onItem = { nav.open(Routes.MATERIAL_CATALOGUE_ITEM, "id" to it) },
+        )
+        Routes.MATERIAL_CATALOGUE_ITEM -> CatalogueItemScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.WHOLESALERS -> WholesalersScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
+        )
+        Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
         Routes.JOB_SCHEDULING -> {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
@@ -94,6 +171,10 @@ fun PageRegistry(page: Page, session: Session) {
                         JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind)
                         JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
                         JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
+                        JobTile.Variations -> nav.open(Routes.JOB_VARIATIONS, "id" to id, "kind" to kind)
+                        JobTile.SiteAudit -> nav.open(Routes.JOB_SITE_AUDITS, "id" to id, "kind" to kind)
+                        JobTile.HealthSafety -> nav.open(Routes.JOB_HEALTH_SAFETY, "id" to id, "kind" to kind)
+                        JobTile.Materials -> nav.open(Routes.JOB_MATERIALS, "id" to id, "kind" to kind)
                         else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
                     }
                 },
@@ -130,6 +211,16 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.LEAVE_REPORT -> LeaveReportScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         else -> NotBuiltYet(page)
     }
+}
+
+/** The job collections a page can read; a missing or unknown kind never falls back to one of them. */
+private val JOB_KINDS = setOf("projects", "smallWorks")
+
+/** The job id (from [idArg]) and a known `kind`, or null when either is missing or the kind is unknown. */
+private fun jobArgs(page: Page, idArg: String = "id"): Pair<String, String>? {
+    val id = page.arg(idArg) ?: return null
+    val kind = page.arg("kind")?.takeIf { it in JOB_KINDS } ?: return null
+    return id to kind
 }
 
 /** A page whose Android screen is not built yet: its title and a line saying so, never a blank. */

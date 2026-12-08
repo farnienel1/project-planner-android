@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Variations (A52): the iPhone's wording (VariationsListView, VariationDetailView, VariationStatus). -->
+<resources>
+    <string name="variations_title">Variations</string>
+    <string name="variations_subtitle">Variations add up on a project, so capturing the materials and labour is key.</string>
+    <string name="variations_stat_count">Variations</string>
+    <string name="variations_stat_hours">Hours logged</string>
+    <string name="variations_stat_cost">Cost</string>
+    <string name="variations_filter_all">All %1$d</string>
+    <string name="variations_filter_open">Open %1$d</string>
+    <string name="variations_filter_submitted">Submitted %1$d</string>
+    <string name="variations_filter_closed">Closed %1$d</string>
+    <string name="variations_status_open">Open</string>
+    <string name="variations_status_submitted">Submitted</string>
+    <string name="variations_status_closed">Closed</string>
+    <string name="variations_definition_open">Any variations that have not been submitted, and are still required or have been carried out.</string>
+    <string name="variations_definition_submitted">Any variations that have been submitted by the QS to the client.</string>
+    <string name="variations_definition_closed">Any variations that are no longer required.</string>
+    <string name="variations_empty">No variations</string>
+    <string name="variations_untitled">Untitled variation</string>
+    <string name="variations_from_tracker">From tracker</string>
+    <string name="variations_was">was %1$s</string>
+    <string name="variations_hrs_chip">%1$s hrs</string>
+    <string name="variations_materials_chip">%1$d materials</string>
+    <string name="variations_raised_by">Raised by %1$s · %2$s</string>
+    <string name="variations_not_allowed">Variations are for admins and managers.</string>
+    <string name="variation_title">Variation</string>
+    <string name="variation_not_found">Variation not found</string>
+    <string name="variation_stat_hours">Hours</string>
+    <string name="variation_stat_materials">Materials</string>
+    <string name="variation_stat_evidence">Evidence</string>
+    <string name="variation_status">Status</string>
+    <string name="variation_labour">Labour · %1$s hrs</string>
+    <string name="variation_no_labour">No labour logged</string>
+    <string name="variation_materials">Materials</string>
+    <string name="variation_no_materials">No materials</string>
+    <string name="variation_costs">Costs · %1$s</string>
+    <string name="variation_evidence">Evidence</string>
+    <string name="variation_no_evidence">Please upload any supporting evidence here</string>
+    <string name="variation_file_unavailable">This file can\'t be opened.</string>
+    <string name="variation_history">History</string>
+    <string name="variation_history_raised">Raised by %1$s on %2$s</string>
+    <string name="variation_history_status">%1$s by %2$s on %3$s</string>
+    <string name="variation_removed_by">Removed by %1$s</string>
+    <string name="variation_removed_by_on">Removed by %1$s on %2$s</string>
+</resources>

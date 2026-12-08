@@ -74,6 +74,30 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** A job's Variations (`JobTile.Variations`): args `id` (job document id) and `kind` (`projects` / `smallWorks`). */
+    const val JOB_VARIATIONS = "jobVariations"
+    /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */
+    const val VARIATION = "variation"
+    /** A job's Site audits (`JobTile.SiteAudit`): args `id` and `kind`. */
+    const val JOB_SITE_AUDITS = "jobSiteAudits"
+    /** One submitted site audit: args `id` (audit id), `job` and `kind`. */
+    const val SITE_AUDIT_DETAIL = "siteAuditDetail"
+    /** The Site audit hub's job browser: arg `kind`. */
+    const val SITE_AUDIT_JOBS = "siteAuditJobs"
+    /** The person's own site audits. */
+    const val PERSONAL_SITE_AUDITS = "personalSiteAudits"
+    /** One personal site audit: arg `id`. */
+    const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
+    /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
+    const val JOB_HEALTH_SAFETY = "jobHealthSafety"
+    /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */
+    const val JOB_MATERIALS = "jobMaterials"
+    /** A job's Quote & order history: args `id` and `kind`, as [JOB_MATERIALS]. */
+    const val JOB_MATERIAL_HISTORY = "jobMaterialHistory"
+    /** One material catalogue item: arg `id` (catalogue document id). */
+    const val MATERIAL_CATALOGUE_ITEM = "materialCatalogueItem"
+    /** One wholesaler: arg `id` (wholesalers document id). */
+    const val WHOLESALER = "wholesaler"
     /** Settings pages (iOS `SettingsView` rows). */
     const val MY_PROFILE = "myProfile"
     const val APPEARANCE = "appearance"
