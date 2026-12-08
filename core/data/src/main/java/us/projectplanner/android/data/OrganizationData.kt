@@ -24,6 +24,7 @@ import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.jobQueryPlan
 import us.projectplanner.android.rulebook.leaveQueryPlan
@@ -106,6 +107,8 @@ class OrganizationData(
     platformConfig: Flow<JsonObject?>,
     neededDayKeys: Flow<List<String>>,
     private val scope: CoroutineScope,
+    /** The clock for "today" (tests pass a fixed one). */
+    nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val org = session.organizationId
     private val zone = session.timeZone
@@ -197,15 +200,24 @@ class OrganizationData(
 
     // MARK: Where the booking download starts (iOS noteScheduleNeedsDate)
 
+    /** The organisation's today, moving on at its midnight (never the phone's zone). */
+    private val today: Flow<String?> = organizationMidnights(engine, zone, nowMs)
+        .map { now -> engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) }
+        .distinctUntilChanged()
+
     /**
-     * `bookingLoadStart` over the days the screens need. An empty list is skipped: the download never starts unbounded
-     * by accident (iOS always starts from a day; the whole history is a separate, explicit request, not built yet).
+     * `bookingLoadStart` over the days the screens need, and always today: a list (Projects, Small works) opened before
+     * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
+     * the download never starts unbounded by accident (the whole history is a separate, explicit request).
      */
     val downloadStart: Flow<DownloadStart> = flow {
         var loadedFrom: String? = null
         var started = false
         emit(DownloadStart.Loading)
-        neededDayKeys.filter { it.isNotEmpty() }.collect { needed ->
+        combine(neededDayKeys, today) { needed, today -> (needed + listOfNotNull(today)).distinct().sorted() }
+            .distinctUntilChanged()
+            .filter { it.isNotEmpty() }
+            .collect { needed ->
             val start = engine.bookingLoadStart(loadedFrom, needed)
             if (start == null) {
                 if (!started) emit(DownloadStart.RulesUnavailable)

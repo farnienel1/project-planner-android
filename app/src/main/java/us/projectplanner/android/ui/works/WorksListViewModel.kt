@@ -114,8 +114,8 @@ class WorksListViewModel @Inject constructor() : ViewModel() {
         WorksListState.Loading -> WorksUi.Loading
         WorksListState.RulesUnavailable -> WorksUi.RulesUnavailable
         is WorksListState.Ready -> {
-            val hasMine = state.defaultTab == "mine"
-            val tab = (chosen ?: state.defaultTab).takeUnless { it == "mine" && !hasMine } ?: "all"
+            val hasMine = state.hasMine
+            val tab = (chosen ?: state.defaultTab).takeUnless { it == "mine" && !hasMine } ?: state.defaultTab
             val jobs: List<JsonObject>? = when (tab) {
                 "mine" -> state.mine
                 "all" -> state.visible

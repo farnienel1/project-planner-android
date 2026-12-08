@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.defaultWorksListTab
+import us.projectplanner.android.rulebook.hasMyWorksList
 import us.projectplanner.android.rulebook.jobWorkStatus
 import us.projectplanner.android.rulebook.myWorksEmptyTitle
 import us.projectplanner.android.rulebook.myWorksList
@@ -46,6 +48,8 @@ sealed interface WorksListState {
         val statuses: Map<String, String>,
         /** `defaultWorksListTab`: `mine` when the person has My Projects / My Small works, else `active`. */
         val defaultTab: String,
+        /** `hasMyWorksList`. */
+        val hasMine: Boolean,
         /** `myWorksList`; null while the saved list has not come from the server (never shown as empty then). */
         val mine: List<JsonObject>?,
         val myTabLabel: String,
@@ -74,21 +78,56 @@ class WorksListData(
     private val kind: String,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
+    /** How long the My list waits for the server before showing the pre-fill (iOS `serverWaitSeconds`). */
+    picksWaitMs: Long = 5_000,
 ) {
-    /** The person's saved My lists (`myWorksPicksPath`), live; `Live.RulesUnavailable` when the rulebook gave no path. */
-    private val picks: Flow<Live> = flow { emit(engine.myWorksPicksPath(session.organizationId, session.uid)) }
-        .flatMapLatest { path ->
-            if (path.isNullOrBlank()) flowOf(Live.RulesUnavailable)
-            else listener.listenDocument(path).mapLatest { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
+    /**
+     * The person's saved My lists (`myWorksPicksPath`), live, only for people with a My list (`hasMyWorksList`; iOS
+     * listens to nothing otherwise). `fromCache` stays false once the server has answered, even if a later read fails
+     * (iOS `confirmedByServer`). No My list: an empty answer. No rulebook answer: `Live.RulesUnavailable`.
+     */
+    private val picks: Flow<Live?> = org.viewer
+        .mapLatest { viewer ->
+            when (viewer) {
+                is ViewerState.Ready -> engine.hasMyWorksList(viewer.viewer.viewer)?.let { PicksNeed.Of(it) } ?: PicksNeed.NoAnswer
+                ViewerState.RulesUnavailable -> PicksNeed.NoAnswer
+                ViewerState.Loading -> PicksNeed.Waiting
+            }
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { need ->
+            when (need) {
+                PicksNeed.Waiting -> flowOf(null)
+                PicksNeed.NoAnswer -> flowOf(Live.RulesUnavailable)
+                is PicksNeed.Of -> if (!need.hasList) flowOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0)) else flow {
+                    val path = engine.myWorksPicksPath(session.organizationId, session.uid)
+                    if (path.isNullOrBlank()) {
+                        emit(Live.RulesUnavailable)
+                        return@flow
+                    }
+                    var served = false
+                    listener.listenDocument(path).collect { rows ->
+                        if (!rows.fromCache) served = true
+                        emit(Live.Rows(rows.documents.map { it.data }, fromCache = !served, failedSources = rows.failedSources))
+                    }
+                }
+            }
         }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    /** False, then true after [picksWaitMs]: the My list then shows the rulebook's pre-fill (iOS `serverWaitSeconds` = 5). */
+    private val picksWaited: Flow<Boolean> = flow {
+        emit(false)
+        delay(picksWaitMs)
+        emit(true)
+    }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val list: Flow<WorksListState> = combine(
-        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, midnight),
+        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, midnight, picksWaited),
     ) { it.toList() }
         .mapLatest { build(it) }
         .distinctUntilChanged()
@@ -98,6 +137,7 @@ class WorksListData(
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 7).map { it as Live? }
         val now = DailyOverviewInput.iso(values[7] as Long)
+        val waited = values[8] as Boolean
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return WorksListState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return WorksListState.Loading
         val rows = lists.map { it as Live.Rows }
@@ -126,11 +166,13 @@ class WorksListData(
             id to (engine.jobWorkStatus(job, now, zone) ?: return WorksListState.RulesUnavailable)
         }
         val defaultTab = engine.defaultWorksListTab(who) ?: return WorksListState.RulesUnavailable
+        val hasMine = engine.hasMyWorksList(who) ?: return WorksListState.RulesUnavailable
         val label = engine.myWorksTabLabel(kind) ?: return WorksListState.RulesUnavailable
         val empty = engine.myWorksEmptyTitle(kind) ?: return WorksListState.RulesUnavailable
-        // Never saved, or saved: known once the server answered. Still from the phone's cache with nothing: unknown.
-        val picksKnown = !(picksDoc.fromCache && picksDoc.items.isEmpty())
-        val mine = if (!picksKnown) null else {
+        // Known once the server answered, a cached copy exists, or five seconds passed (iOS `pickerReady`): then a
+        // missing document is "never saved" and the rulebook's pre-fill shows. Before that: unknown, never empty.
+        val picksKnown = !picksDoc.fromCache || picksDoc.items.isNotEmpty() || waited
+        val mine = if (!hasMine) emptyList() else if (!picksKnown) null else {
             val parsed = engine.parseMyWorksPicks(picksDoc.items.firstOrNull()) ?: return WorksListState.RulesUnavailable
             engine.myWorksList(jobs.items, parsed, who, context, kind) ?: return WorksListState.RulesUnavailable
         }
@@ -144,6 +186,7 @@ class WorksListData(
             },
             statuses = statuses,
             defaultTab = defaultTab,
+            hasMine = hasMine,
             mine = mine,
             myTabLabel = label,
             myEmptyTitle = empty,
@@ -152,4 +195,10 @@ class WorksListData(
             failedSources = rows.sumOf { it.failedSources },
         )
     }
+}
+
+private sealed interface PicksNeed {
+    data object Waiting : PicksNeed
+    data object NoAnswer : PicksNeed
+    data class Of(val hasList: Boolean) : PicksNeed
 }

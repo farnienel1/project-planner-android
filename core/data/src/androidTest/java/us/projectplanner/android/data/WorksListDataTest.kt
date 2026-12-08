@@ -74,12 +74,20 @@ class WorksListDataTest {
         return Session("admin-uid", "boss@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
     }
 
-    private suspend fun list(kind: String, docs: Map<String, List<StoredDocument>> = stored, picksFromCache: Boolean = false): WorksListState.Ready {
+    private suspend fun list(
+        kind: String,
+        docs: Map<String, List<StoredDocument>> = stored,
+        picksFromCache: Boolean = false,
+        picksWaitMs: Long = 60_000,
+        neededDays: List<String> = emptyList(),
+    ): WorksListState.Ready {
         val listener = Listener(docs, picksFromCache)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
         val session = adminSession()
-        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-08")), scope)
-        val data = WorksListData(engine, org, listener, session, kind, scope, nowMs = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() })
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        // No screen asks for a day by default: the list must still load (bookings start from today).
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(neededDays), scope, nowMs = now)
+        val data = WorksListData(engine, org, listener, session, kind, scope, nowMs = now, picksWaitMs = picksWaitMs)
         val state = data.list.first { it !is WorksListState.Loading }
         assertTrue("got $state", state is WorksListState.Ready)
         return state as WorksListState.Ready
@@ -116,5 +124,43 @@ class WorksListDataTest {
 
     @Test fun myListIsUnknownWhileOnlyTheCacheAnswered() = runTest(timeout = 120.seconds) {
         assertNull(list("projects", picksFromCache = true).mine)
+    }
+
+    /** iOS `serverWaitSeconds`: offline with nothing cached, the pre-fill shows after the wait instead of spinning. */
+    @Test fun myListShowsThePrefillAfterTheWait() = runTest(timeout = 120.seconds) {
+        val listener = Listener(stored, picksFromCache = true)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val session = adminSession()
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val data = WorksListData(engine, org, listener, session, "projects", scope, nowMs = now, picksWaitMs = 300)
+        val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(30_000) { data.list.first { it is WorksListState.Ready && it.mine != null } }
+        } as WorksListState.Ready
+        assertEquals(listOf("p-now"), ids(state.mine))
+    }
+
+    /** An operative has no My list and sees the jobs of their own bookings (`visibleJobs`), with no picks read. */
+    @Test fun anOperativeSeesTheirBookedJobs() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "users" to stored.getValue("users") + doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative"),
+            "bookings" to listOf(doc("b1", "operativeId" to "op-uid", "projectId" to "p-later", "date" to day("2026-12-08T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")),
+        )
+        val raw = docs.getValue("users").last().data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive("op-uid"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session("op-uid", "op@example.test", "orgA", "Acme Build", zone, "operative", person, raw)
+        val listener = Listener(docs)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val state = WorksListData(engine, org, listener, session, "projects", scope, nowMs = now).list.first { it !is WorksListState.Loading }
+        assertTrue("got $state", state is WorksListState.Ready)
+        state as WorksListState.Ready
+        assertEquals(listOf("p-later"), ids(state.visible))
+        assertEquals(false, state.hasMine)
+        assertEquals("active", state.defaultTab)
+        assertEquals(emptyList<JsonObject>(), state.mine)
     }
 }

@@ -58,3 +58,7 @@ suspend fun RulebookEngine.parseMyWorksPicks(data: JsonObject?): JsonObject? =
 /** `myWorksList(jobs, picks, viewer, context, kind)`: the person's My list, in list order. */
 suspend fun RulebookEngine.myWorksList(jobs: List<JsonObject>, picks: JsonObject, viewer: JsonObject, context: JsonObject, kind: String): List<JsonObject>? =
     call("myWorksList", args(JsonArray(jobs), picks, viewer, context, JsonPrimitive(kind))).valueOrNull().objects()
+
+/** `hasMyWorksList(viewer)`: admins, super admins and managers outside operative mode get My Projects / My Small works. */
+suspend fun RulebookEngine.hasMyWorksList(viewer: JsonObject): Boolean? =
+    (call("hasMyWorksList", args(viewer)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
