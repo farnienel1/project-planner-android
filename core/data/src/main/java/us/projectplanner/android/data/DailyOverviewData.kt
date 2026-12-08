@@ -33,6 +33,10 @@ sealed interface DailyOverviewState {
         val holidays: List<JsonObject>,
         val users: List<JsonObject>,
         val operatives: List<JsonObject>,
+        /** The region's bank holiday day keys passed to `dailyOverviewDay` (the day's calendar year). */
+        val bankHolidayDayKeys: List<String>,
+        /** False when the bank holidays could not be loaded: the day was built without them and the screen says so. */
+        val bankHolidaysLoaded: Boolean,
         /** Not every source has answered from the server yet. */
         val fromCache: Boolean,
         /** Sources that failed and are retrying: the offline "Last updated" state. */
@@ -51,8 +55,9 @@ sealed interface DailyOverviewState {
  * Known issue #10: web folds same-email `users` documents (`dedupeUsersByEmail`, the roster's `admin` / `listed` marks)
  * before `rosterPeople`; the readers do not give those marks, so Android passes every document (proposal P18).
  *
- * @param bankHolidayDayKeys the region's bank holidays. Known issue #9: until the rulebook shares the region filter
- *   (proposal P18) Android passes none, so a bank holiday inside multi-day leave still counts as a leave day.
+ * @param bankHolidays the organisation region's bank holidays (`bankHolidaysForRegion`, RULEBOOK 1.121.0), passed as
+ *   `settings.bankHolidayDayKeys` (known issue #9). When they cannot be loaded the day is built without them and
+ *   [DailyOverviewState.Ready.bankHolidaysLoaded] is false.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DailyOverviewData(
@@ -60,7 +65,7 @@ class DailyOverviewData(
     private val org: OrganizationData,
     listener: PlannedListener,
     private val session: Session,
-    private val bankHolidayDayKeys: Flow<List<String>>,
+    private val bankHolidays: BankHolidays,
     scope: CoroutineScope,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -76,7 +81,7 @@ class DailyOverviewData(
     fun day(dayKey: String): Flow<DailyOverviewState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.subcontractors, org.jobs,
-            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, bankHolidayDayKeys, midnight,
+            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, midnight,
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
@@ -86,9 +91,7 @@ class DailyOverviewData(
     private suspend fun build(dayKey: String, values: List<Any?>): DailyOverviewState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 10).map { it as Live? }
-        @Suppress("UNCHECKED_CAST")
-        val bankHolidays = values[10] as List<String>
-        val now = values[11] as Long
+        val now = values[10] as Long
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return DailyOverviewState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return DailyOverviewState.Loading
         val rows = lists.map { it as Live.Rows }
@@ -111,6 +114,9 @@ class DailyOverviewData(
             "now" to JsonPrimitive(DailyOverviewInput.iso(now)),
         ))) ?: return DailyOverviewState.RulesUnavailable
         val aliases = engine.rosterUserIdAliases(users.items) ?: return DailyOverviewState.RulesUnavailable
+        // The region's bank holidays of the day's calendar year (only the day shown is asked about).
+        val year = dayKey.take(4).toIntOrNull() ?: return DailyOverviewState.RulesUnavailable
+        val holidays = bankHolidays.load(orgData, listOf(year)) as? BankHolidayLoad.Ready ?: return DailyOverviewState.RulesUnavailable
 
         val input = DailyOverviewInput.build(
             dayKey = dayKey,
@@ -126,7 +132,7 @@ class DailyOverviewData(
             subcontractorBookings = subcontractorBookings.items,
             subcontractors = subcontractors.items,
             settings = settings,
-            bankHolidayDayKeys = bankHolidays,
+            bankHolidayDayKeys = holidays.dayKeys,
             viewer = viewer.viewer.viewer,
             enforcedReads = viewer.viewer.enforcedReads,
         )
@@ -138,6 +144,8 @@ class DailyOverviewData(
             holidays = leave.items,
             users = users.items,
             operatives = operatives.items,
+            bankHolidayDayKeys = holidays.dayKeys,
+            bankHolidaysLoaded = holidays.complete,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )

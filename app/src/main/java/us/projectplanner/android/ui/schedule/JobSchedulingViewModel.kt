@@ -64,6 +64,8 @@ sealed interface JobSchedulingUi {
         val subcontractors: List<GridRowUi>,
         val legend: List<String>,
         val offline: Boolean,
+        /** The bank holidays could not be loaded: the leave marks were worked out without them (a small notice). */
+        val holidaysMissing: Boolean = false,
     ) : JobSchedulingUi
 }
 
@@ -124,7 +126,7 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
                 gate.value = Gate.Locked
                 return@launch
             }
-            data.value = JobScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
+            data.value = JobScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope), shared.bankHolidays)
             need = { days -> shared.need("jobScheduling", days) }
             askUntilAnswered({ gate.value = Gate.Unanswered }) {
                 engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { show(it); true }
@@ -163,6 +165,7 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
             subcontractors = state.subcontractors.map(::row),
             legend = state.legend,
             offline = state.failedSources > 0,
+            holidaysMissing = !state.bankHolidaysLoaded,
         )
     }
 

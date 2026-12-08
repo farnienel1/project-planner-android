@@ -128,11 +128,16 @@ class DailyOverviewDataTest {
         return Session("admin-uid", "boss@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
     }
 
-    private fun overview(session: Session, docs: Map<String, List<StoredDocument>>, cachedEmpty: Set<String> = emptySet()): DailyOverviewData {
+    private fun overview(
+        session: Session,
+        docs: Map<String, List<StoredDocument>>,
+        cachedEmpty: Set<String> = emptySet(),
+        nager: NagerDateSource = FakeNagerDate(),
+    ): DailyOverviewData {
         val listener = Listener(docs, cachedEmpty)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", "2026-12-08", "2026-12-09")), scope)
-        return DailyOverviewData(engine, org, listener, session, flowOf(emptyList()), scope, nowMs = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() })
+        return DailyOverviewData(engine, org, listener, session, BankHolidays(engine, nager), scope, nowMs = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() })
     }
 
     @Test fun anAdminsTuesdayComesFromTheStoredDocuments() = runTest(timeout = 120.seconds) {
@@ -145,6 +150,44 @@ class DailyOverviewDataTest {
         assertEquals(listOf("job-1"), cards.map { it.text("jobId") })
         assertEquals(listOf("b1"), cards.single().getValue("bookingIds").jsonArray.map { it.jsonPrimitive.content })
         assertEquals("Ollie Op", cards.single().getValue("people").jsonArray.single().jsonObject.text("name"))
+    }
+
+    // Known issue #9: Ollie is on leave Monday 7 to Wednesday 9 December; Tuesday 8 December is made a bank holiday.
+    private val leaveOverTuesday = stored + ("holidayBookings" to listOf(
+        doc("h1", "userId" to "op-uid", "status" to "Approved", "timeSlot" to "FULL DAY",
+            "startDate" to Timestamp(Instant.parse("2026-12-06T23:00:00Z").epochSecond, 0),
+            "endDate" to Timestamp(Instant.parse("2026-12-08T23:00:00Z").epochSecond, 0)),
+    ))
+    private val tuesdayHoliday = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-08", "Test Day", country = null)))
+
+    private suspend fun ready(docs: Map<String, List<StoredDocument>>, nager: NagerDateSource, dayKey: String = "2026-12-08"): DailyOverviewState.Ready {
+        val state = overview(adminSession(), docs, nager = nager).day(dayKey).first { it !is DailyOverviewState.Loading }
+        assertTrue("got $state", state is DailyOverviewState.Ready)
+        return state as DailyOverviewState.Ready
+    }
+
+    @Test fun aBankHolidayInsideLeaveIsNotALeaveDay() = runTest(timeout = 120.seconds) {
+        val holiday = ready(leaveOverTuesday, tuesdayHoliday)
+        assertEquals(listOf("2026-12-08"), holiday.bankHolidayDayKeys)
+        assertTrue(holiday.bankHolidaysLoaded)
+        assertEquals(emptyList<String>(), holiday.day["holidayIds"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty())
+        // Control: Wednesday is still a leave day.
+        val wednesday = ready(leaveOverTuesday, tuesdayHoliday, "2026-12-09")
+        assertEquals(listOf("h1"), wednesday.day["holidayIds"]?.jsonArray?.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun nobodyIsUnbookedOnABankHoliday() = runTest(timeout = 120.seconds) {
+        val plain = ready(stored, FakeNagerDate(emptyList()))
+        assertTrue("Bo is unbooked on a working day", plain.day["unbookedNames"]?.jsonArray.orEmpty().isNotEmpty())
+        val holiday = ready(stored, tuesdayHoliday)
+        assertEquals(0, holiday.day["unbookedNames"]?.jsonArray?.size ?: 0)
+    }
+
+    @Test fun withoutTheBankHolidaysTheDayStillShows() = runTest(timeout = 120.seconds) {
+        val state = ready(leaveOverTuesday, FakeNagerDate(failing = true))
+        assertEquals(false, state.bankHolidaysLoaded)
+        assertEquals(emptyList<String>(), state.bankHolidayDayKeys)
+        assertEquals(listOf("h1"), state.day["holidayIds"]?.jsonArray?.map { it.jsonPrimitive.content })
     }
 
     /** Everything [flow] says in [millis]: a test that something never arrives. */

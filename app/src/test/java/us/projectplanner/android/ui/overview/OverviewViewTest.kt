@@ -29,7 +29,7 @@ class OverviewViewTest {
               "bookedText":"16h booked","people":[{"id":"b1","name":"Ollie Op","initials":"OO","subtitle":"07:30–16:00",
               "pillText":"8h","kind":"labour"}]}]}""",
         ).jsonObject
-        val state = DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), fromCache = false, failedSources = 1)
+        val state = DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidaysLoaded = false, fromCache = false, failedSources = 1)
         val label = Json.parseToJsonElement("""{"label":"Standard hrs","hint":null}""").jsonObject
         val view = OverviewView.from(state, label, leave = null)
 
@@ -43,5 +43,6 @@ class OverviewViewTest {
         assertEquals("OO", view.jobs.single().people.single().initials)
         assertNull("no leave answer stays 'could not be worked out', never an empty list", view.leave)
         assertTrue("a failing source shows Last updated", view.offline)
+        assertTrue("bank holidays that did not load show a notice", view.holidaysMissing)
     }
 }

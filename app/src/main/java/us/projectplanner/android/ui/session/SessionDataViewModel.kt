@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.BankHolidays
+import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlatformConfigRepository
@@ -32,7 +34,15 @@ class SessionDataViewModel @Inject constructor(
     val engine: RulebookEngine,
     val listener: PlannedListener,
     private val config: PlatformConfigRepository,
+    nagerDate: NagerDateSource,
 ) : ViewModel() {
+    /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
+    val bankHolidays = BankHolidays(engine, nagerDate)
+
+    /** `platformConfig/app` at the rulebook's path (`PLATFORM_CONFIG_APP_PATH`), for the security switches. */
+    val platformConfig: Flow<JsonObject?> = flow { emit(engine.platformConfigAppPath()) }
+        .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
+
     private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     private var opened: Pair<String, OrganizationData>? = null
 
@@ -40,8 +50,6 @@ class SessionDataViewModel @Inject constructor(
     fun organization(session: Session): OrganizationData {
         val key = "${session.uid}/${session.organizationId}"
         opened?.takeIf { it.first == key }?.let { return it.second }
-        val platformConfig: Flow<JsonObject?> = flow { emit(engine.platformConfigAppPath()) }
-            .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
         // Every screen's needed days together: the bookings download covers them all (`bookingLoadStart`).
         val neededDays = requests.map { all -> all.values.flatten().distinct().sorted() }.distinctUntilChanged()
         val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)

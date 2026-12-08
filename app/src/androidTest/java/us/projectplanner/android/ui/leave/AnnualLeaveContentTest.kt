@@ -103,4 +103,43 @@ class AnnualLeaveContentTest {
         show(LeaveUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
+
+    // MARK: Bank holidays and the balance (known issues #9 and #15)
+
+    private val hero = BalanceHero(
+        yearLabel = "Jan 2026 – Dec 2026", hasAllowance = true, headline = "19.5", over = false, taken = "5", pending = "0.5",
+        allowance = "25", carried = null, adjusted = null, notes = emptyList(),
+    )
+
+    @Test fun myLeaveShowsTheBalance() {
+        show(ready().copy(balance = BalanceUi.Shown(hero)))
+        rule.onNodeWithTag("leave.balance").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance.headline").assertTextEquals("19.5")
+        rule.onNodeWithText("days left").assertIsDisplayed()
+        rule.onNodeWithText("Jan 2026 – Dec 2026").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance.allowance").assertIsDisplayed()
+    }
+
+    @Test fun anAdjustedBalanceHasNoAllowanceTile() {
+        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"))))
+        rule.onNodeWithTag("leave.balance.allowance").assertDoesNotExist()
+        rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
+    }
+
+    @Test fun withoutTheBankHolidaysTheBalanceIsANotice() {
+        show(ready().copy(balance = BalanceUi.HolidaysMissing, holidaysMissing = true))
+        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("leave.balance.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithTag("leave.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
+    }
+
+    @Test fun aBankHolidayIsMarkedOnTheCalendar() {
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        show(ready().copy(days = withHoliday))
+        scrollTo("leave.day.2026-12-25")
+        rule.onNodeWithTag("leave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("leave.day.2026-12-24.bankHoliday", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Bank holiday").assertIsDisplayed()
+    }
 }

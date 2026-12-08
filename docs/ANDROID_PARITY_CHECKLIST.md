@@ -85,8 +85,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
 | A59 | Qualifications (editor, organisation library, picker, My qualifications) | ⬜ | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
-| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
-| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
+| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: balance hero (`annualLeaveBalance`, `annualLeaveBalanceNotes`, `annualLeaveAdjustmentLabel`; hidden with a notice without bank holidays or adjustments; no ring, no Allowance tile when adjusted), calendar (`leaveDayKind`) with bank holidays (`bankHolidaysForRegion`), my records with days and status, leave year. No adjustments card, no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P20 |
+| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary and bank holidays. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
 | A63 | Person leave calendar, adjustments, half-day editor | ⬜ | 4 | P20 |
 | A64 | Annual leave report, entitlement editor | ⬜ | 6 | |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
@@ -128,7 +128,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P12 (existing) | Sign-in form messages | Login |
 | P14 / P16 (existing) | Daily Overview texts, counts, sort orders; who may book labour | Daily Overview |
 | P17 (existing) | Which tabs and pages each person gets | Shell, menus |
-| P18 (existing) | Bank holiday region filter, day label, roster folding | Daily Overview, leave |
+| P18 (existing) | ~~Bank holiday region filter~~ (in 1.121.0, used by Android), ~~day label~~ (1.122.2), roster folding | Daily Overview, leave |
 | P19 (existing) | Works card progress ring, days left / over, job-type colour and label, manager name, list search | Works lists |
 | P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team calendar colours, `cancellationRequestedAt` in the leave reader (Android uses `catalogueOperativePaySubjects` for catalogue operatives on Team) | Annual leave |
 | P21 (new) | People lists: operative search ranking, roster badge choice and colours, delete-alert booking counts, email format check, `staffMaterialsAlwaysOn`, Managers / Operatives filters, duplicate qualification name check | Manage Users, Add / Edit user |
@@ -1765,7 +1765,7 @@ Gate: `canOpenJobScheduling`. Writes are gated by `ScheduleGridTapGate.canWriteB
     - Seven `SchedulingV2BookingCell`s, each with kind, leave band and dayLabel, from `scheduleDayCell` / `jobScheduleLeaveMarks`.
   - Subcontractor section only when somebody is booked (`ScheduleWeekGrid.showsSubcontractorSection`, `subcontractorScheduleCell`).
   - `SchedulingV2Legend` at the bottom.
-- [ ] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`).
+- [x] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`). (Android: the grid waits for them; if they can't be loaded the marks are drawn without them, with a notice.)
 - [ ] **Cell tap** (lines 1654-1705)
   - More than one booking on the day opens a chooser sheet:
     - Detents medium and large. Title: name plus the full date.
@@ -3312,11 +3312,11 @@ Opened from: the bottom tab (back button posts `goBackToPreviousTab`), or as a s
 - [ ] Navy title "Annual leave".
 - [ ] Tabs "My leave" / "Team", only when `annualLeaveTeamTabVisible`. Team tab shows an amber badge with the count.
 - [ ] My leave tab:
-  - [ ] Adjustments read error (red) replaces the balance.
+  - [x] Adjustments read error (red) replaces the balance.
   - [ ] Otherwise `AnnualLeaveBalanceHero` (pending caption "Yours awaiting") and `AnnualLeaveAdjustmentsCard` (`showAuthor: false`).
   - [ ] "Book time off": request copy vs self-book copy, from `AnnualLeaveSelfBookPolicy.canSelfBookAnnualLeave` / `usesAnnualLeaveRequestFlow`.
   - [ ] No-line-manager notice: `AnnualLeaveApproval.showsNoLineManagerNotice`.
-  - [ ] Month navigator. Legend, with a bank holiday load-error note.
+  - [x] Month navigator. Legend, with a bank holiday load-error note.
   - [ ] Month grid, Monday first.
 - [ ] Day cell tap behaviour:
   - [ ] Weekend or bank holiday: tooltip sheet (height 220).
@@ -3459,15 +3459,15 @@ Opened from: Settings hub, "Annual leave" (admins). Inline title "Annual leave",
   - [ ] Selected: blue shadow.
   - [ ] Half day: diagonal split gradient.
   - [ ] Pending: amber tint plus amber stroke.
-  - [ ] Bank holiday: violet tint plus a 5pt dot.
+  - [x] Bank holiday: violet tint plus a 5pt dot.
   - [ ] Today: ink3 stroke, 2.5pt.
   - [ ] Initials inside the cell.
 - [ ] `AnnualLeaveBalanceHero`:
-  - [ ] Pink gradient card, radius 26, year capsule.
-  - [ ] Big number: days left, "day over", or days taken.
+  - [x] Pink gradient card, radius 26, year capsule.
+  - [x] Big number: days left, "day over", or days taken.
   - [ ] 86pt white ring.
-  - [ ] Tiles Taken / pending / Allowance.
-  - [ ] Carry-over line, adjustment label, `annualLeaveBalanceNotes`.
+  - [x] Tiles Taken / pending / Allowance (Android leaves Allowance out when the year has adjustments: iOS adds them in Swift).
+  - [x] Carry-over line, adjustment label, `annualLeaveBalanceNotes`.
 - [ ] Also: `FlowDayChips`, `notifyAnnualLeavePeerManagers`, `AnnualLeaveBankHolidayNote`.
 
 #### Leave chrome and decorations (`HolidayChrome.swift`, `AnnualLeaveCalendarDayDecorations.swift`, `AnnualLeaveUsageHeroView.swift`)
@@ -4574,7 +4574,7 @@ Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Pay
   - On success, clear the remembered org and local persistence, then sign out. Error copy is in the file.
   - Files: `Core/AccountDeletionClient.swift`, `P/AppBranding.swift`.
 - [ ] Insurance/accreditation share links: `/api/compliance/share-links` and `/revoke` with the ID token, no redirects, 7-day read-only links (`Core/OrgComplianceShareClient.swift`).
-- [ ] Bank holidays: Nager.Date `https://date.nager.at/api/v3/PublicHolidays/{year}/{countryCode}`, using the region from `BANK_HOLIDAY_REGIONS`. Cached per region and year as JSON in Application Support (`bank-holiday-cache-v4.json`, schema 4). Day keys are in the org time zone (`Core/BankHolidayService.swift`).
+- [x] Bank holidays: Nager.Date `https://date.nager.at/api/v3/PublicHolidays/{year}/{countryCode}`, using the region from `BANK_HOLIDAY_REGIONS`. (Android: `HttpNagerDateSource`, country from `bankHolidayNagerCountry`, rows filtered by `bankHolidaysForRegion`; saved per country and year in the app's cache folder.) Cached per region and year as JSON in Application Support (`bank-holiday-cache-v4.json`, schema 4). Day keys are in the org time zone (`Core/BankHolidayService.swift`).
 - [ ] Geocoding: the platform geocoder. The address is tidied first (`UKPostcodeText.tidyAddress`), with an in-memory cache plus device storage `geocode_cache_{lowercased address}` = "lat,lon". Site-map postcodes are stored under `pp.siteMap.postcodes.v1`.
 - [ ] Calendar export (`Views/ScheduleCalendarExport.swift`): the week's bookings go to the system calendar (EventKit write), or to Google Calendar, Gmail or Outlook via their app schemes and web URLs.
 - [ ] WhatsApp: the message text and `wa.me` number come only from `materialWhatsAppRows`. The button is hidden unless the script exports it (`Core/MaterialWhatsAppRulebook.swift`).

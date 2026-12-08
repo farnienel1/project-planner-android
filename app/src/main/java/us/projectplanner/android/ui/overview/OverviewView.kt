@@ -39,6 +39,8 @@ data class OverviewView(
     val empty: Boolean,
     val fromCache: Boolean,
     val offline: Boolean,
+    /** The region's bank holidays could not be loaded: the day was worked out without them (a small notice). */
+    val holidaysMissing: Boolean = false,
 ) {
     companion object {
         fun from(state: DailyOverviewState.Ready, label: JsonObject, leave: List<LeaveRow>?): OverviewView {
@@ -68,6 +70,7 @@ data class OverviewView(
                 empty = d.bool("empty"),
                 fromCache = state.fromCache,
                 offline = state.failedSources > 0,
+                holidaysMissing = !state.bankHolidaysLoaded,
             )
         }
     }

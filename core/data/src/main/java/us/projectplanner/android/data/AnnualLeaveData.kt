@@ -2,17 +2,37 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
+import us.projectplanner.android.rulebook.annualLeaveBalance
+import us.projectplanner.android.rulebook.annualLeaveBalanceNotes
+import us.projectplanner.android.rulebook.annualLeaveBankHolidayRange
+import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
+import us.projectplanner.android.rulebook.constant
+import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
+import us.projectplanner.android.rulebook.parsePayProfileDocument
+import us.projectplanner.android.rulebook.parseUserWithLeaveDefaults
+import us.projectplanner.android.rulebook.payProfilePath
+import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.valueOrNull
 import java.time.LocalDate
 import java.time.YearMonth
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -38,6 +58,21 @@ data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: 
 
 /** One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days). */
 data class LeaveRecordRow(val record: JsonObject, val days: Double)
+
+/** The person's own balance (iOS `AnnualLeaveBalanceHero`), or why it is not shown. Never a guessed figure. */
+sealed interface LeaveBalance {
+    /**
+     * [balance] is `annualLeaveBalance`'s answer as given, [notes] `annualLeaveBalanceNotes`', [adjustmentLabel]
+     * `annualLeaveAdjustmentLabel(adjustmentDays)` when this leave year has adjustments.
+     */
+    data class Shown(val balance: JsonObject, val notes: JsonObject, val adjustmentLabel: String?) : LeaveBalance
+
+    /** The bank holidays did not load: the days taken can't be counted, so no balance (and a notice). */
+    data object HolidaysMissing : LeaveBalance
+
+    /** The adjustments read was refused or failed (iOS `AnnualLeaveAdjustmentsModel.readError`). */
+    data object AdjustmentsFailed : LeaveBalance
+}
 
 /** The Annual leave screen, read only. */
 sealed interface AnnualLeaveState {
@@ -73,6 +108,12 @@ sealed interface AnnualLeaveState {
         val awayToday: Int,
         /** The roster the screen names people from. */
         val users: List<JsonObject>,
+        /** The person's own balance for the leave year containing today. */
+        val balance: LeaveBalance,
+        /** The region's bank holidays in the years asked for (day key → name), for the calendars. */
+        val bankHolidays: Map<String, String>,
+        /** False when some bank holidays did not load (the calendars show none for those years, with a notice). */
+        val bankHolidaysLoaded: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : AnnualLeaveState
@@ -83,20 +124,96 @@ sealed interface AnnualLeaveState {
  * iOS: `HolidayView` through `CanonicalBusinessEngine.leaveDayAnswer`, `leaveRecordsForAccount`, `annualLeaveTeamPeople`,
  * `annualLeaveTeamTabVisible`, `annualLeaveTeamEmptyMessage` and `leaveDecisionQueue`. Kotlin decides nothing.
  *
- * Not here yet: balances (`annualLeaveBalance` needs the region's bank holidays, proposal P18, known issue #9, so
- * [bankHolidayDayKeys] is empty for now); booking, deciding and cancelling (writes, wave 3); iOS's "Upcoming leave" and
- * "Your requests" filters, which are written in Swift (proposal P20), so Android lists every record with its status.
+ * The balance (known issue #15) is `annualLeaveBalance` over the person's records, with the region's bank holidays
+ * ([bankHolidays], `bankHolidaysForRegion`) as non-working days for the years `annualLeaveBankHolidayRange` names, the
+ * employment type from the pay record (`annualLeaveEmploymentInput`, iOS `AnnualLeaveEmploymentModel`) and this
+ * person's adjustments (`parseAnnualLeaveAdjustmentDocument`, iOS `AnnualLeaveAdjustmentsModel`).
+ *
+ * Not here yet: booking, deciding and cancelling (writes, wave 3); iOS's "Upcoming leave" and "Your requests" filters,
+ * which are written in Swift (proposal P20), so Android lists every record with its status.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnnualLeaveData(
     private val engine: RulebookEngine,
     private val org: OrganizationData,
-    listener: PlannedListener,
+    private val listener: PlannedListener,
     private val session: Session,
-    private val bankHolidayDayKeys: Flow<List<String>>,
+    private val bankHolidays: BankHolidays,
+    /** `platformConfig/app` (null when missing), for the `privatePay` switch. */
+    platformConfig: Flow<JsonObject?>,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
 ) {
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+    /** The switches, or null (read as off) once 5 s pass without them: iOS `AnnualLeaveEmploymentModel.waitForSwitches`. */
+    private val switches: Flow<JsonObject?> = channelFlow {
+        val timer = launch { delay(5_000); send(null) }
+        platformConfig.collect { timer.cancel(); send(it) }
+    }.distinctUntilChanged()
+
+    /**
+     * The person's pay record for the balance's employment type (iOS `AnnualLeaveEmploymentModel`): nothing while
+     * `privatePay` is off (the users document holds it); while it is on, `payProfiles/{id}` for their id, then their former
+     * ids, the first that exists.
+     */
+    private val payRecord: Flow<PayRecord> = switches
+        .mapLatest { engine.securitySwitchOn(it, session.organizationId, "privatePay") }
+        .distinctUntilChanged()
+        .flatMapLatest { privatePay ->
+            when (privatePay) {
+                null -> flowOf(PayRecord.RulesUnavailable)
+                false -> flowOf(PayRecord.Off)
+                true -> {
+                    val former = (session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
+                    val paths = (listOf(session.uid) + former).distinct().map { engine.payProfilePath(session.organizationId, it) }
+                    if (paths.any { it == null }) flowOf(PayRecord.RulesUnavailable)
+                    else combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }.mapLatest(::payRecordOf)
+                }
+            }
+        }
+        .shareIn(scope, sharing, 1)
+
+    private suspend fun payRecordOf(reads: List<PlannedRows>): PayRecord {
+        // Still waiting for a path the server has not answered (no document yet, not failed).
+        if (reads.any { it.failedSources == 0 && it.fromCache && it.documents.isEmpty() }) return PayRecord.Loading
+        val stored = reads.firstNotNullOfOrNull { it.documents.firstOrNull() }
+        val profile = stored?.let { engine.parsePayProfileDocument(it.id, it.data) ?: return PayRecord.RulesUnavailable }
+        return PayRecord.On(profile, read = reads.any { it.failedSources == 0 })
+    }
+
+    private sealed interface PayRecord {
+        data object Loading : PayRecord
+        data object RulesUnavailable : PayRecord
+        data object Off : PayRecord
+        /** [profile]: `parsePayProfileDocument`'s answer, null when none exists; [read] false when every read failed. */
+        data class On(val profile: JsonObject?, val read: Boolean) : PayRecord
+    }
+
+    /**
+     * The person's adjustments: one `userId ==` query per id they go by (iOS `listenAnnualLeaveAdjustments`, so one refused
+     * id never hides the others), read by `parseAnnualLeaveAdjustmentDocument`. The ids are the viewer's (`personIdSet`).
+     */
+    private val adjustments: Flow<Adjustments?> = org.viewer
+        .map { (it as? ViewerState.Ready)?.viewer?.viewer?.get("ids") as? JsonArray }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids == null) return@flatMapLatest flowOf(null)
+            val collection = (engine.constant("ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION").valueOrNull() as? JsonPrimitive)?.content
+                ?: return@flatMapLatest flowOf(Adjustments.RulesUnavailable)
+            val queries = ids.mapNotNull { (it as? JsonPrimitive)?.content }.map { PlannedQuery.Where(collection, "userId", "==", listOf(it)) }
+            listener.listen(session.organizationId, queries).mapLatest { rows ->
+                val parsed = engine.parseAnnualLeaveAdjustments(rows.documents) ?: return@mapLatest Adjustments.RulesUnavailable
+                Adjustments.Rows(parsed, failed = rows.failedSources > 0)
+            }
+        }
+        .shareIn(scope, sharing, 1)
+
+    private sealed interface Adjustments {
+        data object RulesUnavailable : Adjustments
+        data class Rows(val rows: List<JsonObject>, val failed: Boolean) : Adjustments
+    }
+
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
         .mapLatest { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
@@ -111,7 +228,7 @@ class AnnualLeaveData(
     /** The screen, with the month [monthOffset] months from the organisation's today answered by `leaveDayKind`. */
     fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState> {
         val sources: List<Flow<Any?>> = listOf(
-            org.viewer, organizationDocument, org.users, org.operatives, org.leave, bankHolidayDayKeys, midnight,
+            org.viewer, organizationDocument, org.users, org.operatives, org.leave, payRecord, adjustments, midnight,
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(monthOffset, teamMonthOffset, values) }
@@ -121,11 +238,13 @@ class AnnualLeaveData(
     private suspend fun build(monthOffset: Int, teamMonthOffset: Int, values: List<Any?>): AnnualLeaveState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 5).map { it as Live? }
-        @Suppress("UNCHECKED_CAST")
-        val nonWorking = values[5] as List<String>
-        val now = values[6] as Long
+        val pay = values[5] as PayRecord
+        val adjustments = values[6] as Adjustments?
+        val now = values[7] as Long
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return AnnualLeaveState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || lists.any { it == null }) return AnnualLeaveState.Loading
+        if (pay is PayRecord.RulesUnavailable || adjustments is Adjustments.RulesUnavailable) return AnnualLeaveState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || lists.any { it == null } || pay is PayRecord.Loading || adjustments == null) return AnnualLeaveState.Loading
+        adjustments as Adjustments.Rows
         val (orgDoc, users, operatives, leave) = lists.map { it as Live.Rows }
         // A missing or refused organisation document gives the defaults, as iOS's `?? .default` (never a spinner).
         val orgData = orgDoc.items.firstOrNull()
@@ -139,6 +258,50 @@ class AnnualLeaveData(
         val year = engine.leaveYearBounds(defaults["startMonth"] ?: JsonNull, defaults["endMonth"] ?: JsonNull, today) ?: return unavailable
         val yearStart = year.text("startDayKey") ?: return unavailable
         val yearEnd = year.text("endDayKey") ?: return unavailable
+        val month = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(monthOffset.toLong()) }.getOrNull() ?: return unavailable
+        val teamMonth = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(teamMonthOffset.toLong()) }.getOrNull() ?: return unavailable
+
+        // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
+        // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
+        val person = engine.parseUserWithLeaveDefaults(session.uid, session.userDocument, zone, defaultsData) ?: return unavailable
+        val storedEmployment = JsonObject(listOfNotNull(
+            "employmentType" to (person["employmentType"] ?: JsonNull),
+            "employmentTypeTransitionFrom" to (person["employmentTypeTransitionFrom"] ?: JsonNull),
+            "employmentTypeEffectiveAt" to (person["employmentTypeEffectiveAtMs"] ?: JsonNull),
+        ).filter { it.second != JsonNull }.toMap())
+        val employment: JsonElement = when (pay) {
+            PayRecord.Off -> storedEmployment
+            is PayRecord.On -> (engine.annualLeaveEmploymentInput(JsonObject(mapOf(
+                "person" to storedEmployment,
+                "payProfile" to (pay.profile ?: JsonNull),
+                "privatePay" to JsonPrimitive(true),
+                "payProfileRead" to JsonPrimitive(pay.read),
+            ))) ?: return unavailable).value ?: JsonNull
+            else -> return unavailable
+        }
+        val balanceBase = mapOf(
+            "annualLeaveEnabled" to person["annualLeaveEnabled"],
+            "daysPerYear" to person["annualLeaveDaysPerYear"],
+            "startMonth" to person["annualLeaveYearStartMonth"],
+            "endMonth" to person["annualLeaveYearEndMonth"],
+            "orgDaysPerYear" to defaults["daysPerYear"],
+            "orgStartMonth" to defaults["startMonth"],
+            "orgEndMonth" to defaults["endMonth"],
+            "carriesOver" to person["annualLeaveCarriesOver"],
+            "yearAllowance" to person["annualLeaveYearAllowance"],
+            "yearAllowanceKey" to person["annualLeaveYearAllowanceKey"],
+            "employmentStartDayKey" to person["employmentStartDayKey"],
+            "maxCarryOverDays" to defaults["maxCarryOverDays"],
+            "employment" to employment,
+            "onDayKey" to JsonPrimitive(today),
+            "timeZone" to JsonPrimitive(zone),
+        ).filterValues { it != null && it != JsonNull }.mapValues { it.value!! }
+
+        // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`) and the months shown.
+        val range = engine.annualLeaveBankHolidayRange(JsonObject(balanceBase)) ?: return unavailable
+        val rangeYears = (range["years"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: return unavailable } ?: return unavailable
+        val holidays = bankHolidays.load(orgData, rangeYears + month.year + teamMonth.year) as? BankHolidayLoad.Ready ?: return unavailable
+        val nonWorking = holidays.dayKeys
 
         // The account as `OrganizationData` builds it for the booking download (iOS `myBookings(account:operatives:)`).
         val read = viewer.viewer
@@ -159,7 +322,6 @@ class AnnualLeaveData(
             LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable)
         }
         // The month's days: calendar counting on the organisation's day key, no zone involved.
-        val month = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(monthOffset.toLong()) }.getOrNull() ?: return unavailable
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
 
@@ -197,7 +359,6 @@ class AnnualLeaveData(
 
         // The Team calendar, as iOS `teamLeave(on:)` / `teamAway(on:)`: each listed person's records under every id they
         // go by (`leaveRecordsForAccount`), then `leaveDayKind` for each day. Only people with records are asked.
-        val teamMonth = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(teamMonthOffset.toLong()) }.getOrNull() ?: return unavailable
         val teamDayKeys = (1..teamMonth.lengthOfMonth()).map { teamMonth.atDay(it).toString() }
         // Every id a person goes by: their former ids and same-email accounts (`rosterPeople`), as iOS `myBookings` passes.
         val sameEmailById = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
@@ -233,6 +394,28 @@ class AnnualLeaveData(
         val todayOff = byDay.getValue(today)
         val awayToday = todayOff.count { it.kind == "approvedFull" || it.kind == "approvedHalf" }
 
+        // The balance (known issue #15): never shown without the bank holidays or the adjustments (iOS review r306 #9).
+        val balance = when {
+            !holidays.complete -> LeaveBalance.HolidaysMissing
+            adjustments.failed -> LeaveBalance.AdjustmentsFailed
+            else -> {
+                val bookings = mineRecords.map { record ->
+                    JsonObject(listOf("startDayKey", "endDayKey", "timeSlot", "status").mapNotNull { key -> record[key]?.let { key to it } }.toMap())
+                }
+                val adjustmentRows = adjustments.rows.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }
+                val answer = engine.annualLeaveBalance(JsonObject(balanceBase + mapOf(
+                    "bookings" to JsonArray(bookings),
+                    "nonWorkingDayKeys" to JsonArray(nonWorking.map(::JsonPrimitive)),
+                    "adjustments" to JsonArray(adjustmentRows),
+                ))) ?: return unavailable
+                // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true).
+                val notes = engine.annualLeaveBalanceNotes(answer, showsEmploymentType = true) ?: return unavailable
+                val adjusted = answer["adjustmentDays"]?.takeIf { (it as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { d -> d != 0.0 } == true }
+                val label = adjusted?.let { engine.annualLeaveAdjustmentLabel(it) ?: return unavailable }
+                LeaveBalance.Shown(answer, notes, label)
+            }
+        }
+
         val rows = listOf(orgDoc, users, operatives, leave)
         return AnnualLeaveState.Ready(
             todayKey = today,
@@ -249,6 +432,9 @@ class AnnualLeaveData(
             teamDays = teamDays,
             awayToday = awayToday,
             users = users.items + cataloguePeople,
+            balance = balance,
+            bankHolidays = holidays.holidays.associate { it.dayKey to it.name },
+            bankHolidaysLoaded = holidays.complete,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )

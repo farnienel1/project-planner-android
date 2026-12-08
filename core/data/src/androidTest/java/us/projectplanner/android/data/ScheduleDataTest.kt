@@ -115,7 +115,7 @@ class ScheduleDataTest {
     }
 
     @Test fun theJobGridHasOneRowPerPerson() = runTest(timeout = 120.seconds) {
-        val state = JobScheduleData(engine, sources("ada")).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        val state = JobScheduleData(engine, sources("ada"), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
         assertTrue("got $state", state is JobScheduleState.Ready)
         val ready = state as JobScheduleState.Ready
         assertEquals(week, ready.dayKeys)
@@ -127,8 +127,24 @@ class ScheduleDataTest {
         assertTrue(ready.legend.isNotEmpty())
     }
 
+    /** Known issue #9: a bank holiday inside leave is no leave mark on the job grid (`jobScheduleLeaveMarks`). */
+    @Test fun theJobGridLeavesBankHolidaysOutOfLeave() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("holidayBookings" to listOf(
+            doc("h1", "userId" to "ollie", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-11"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        ))
+        fun onLeave(state: JobScheduleState, dayKey: String) = (state as JobScheduleState.Ready).people.single().cells.first { it.dayKey == dayKey }.leave != null
+        val holiday = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-10", "Test Day")))
+        val withHoliday = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, holiday)).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        assertTrue((withHoliday as JobScheduleState.Ready).bankHolidaysLoaded)
+        assertEquals(false, onLeave(withHoliday, "2026-12-10"))
+        assertEquals(true, onLeave(withHoliday, "2026-12-11"))
+        val failed = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate(failing = true))).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        assertEquals(false, (failed as JobScheduleState.Ready).bankHolidaysLoaded)
+        assertEquals(true, onLeave(failed, "2026-12-10"))
+    }
+
     @Test fun aJobNobodyCanReadIsNotFound() = runTest(timeout = 120.seconds) {
-        assertEquals(JobScheduleState.NotFound, JobScheduleData(engine, sources("ada")).week("job-9", "2026-12-08").first { it !is JobScheduleState.Loading })
+        assertEquals(JobScheduleState.NotFound, JobScheduleData(engine, sources("ada"), BankHolidays(engine, FakeNagerDate())).week("job-9", "2026-12-08").first { it !is JobScheduleState.Loading })
     }
 
     @Test fun twoJobsOnOneDayAreAClash() = runTest(timeout = 120.seconds) {
@@ -186,7 +202,7 @@ class ScheduleDataTest {
     @Test fun noOrganisationDocumentIsNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
         val failed = sources("ollie", failing = setOf("organization"))
         assertEquals(MyScheduleState.RulesUnavailable, MyScheduleData(engine, failed).week("2026-12-08").first { it !is MyScheduleState.Loading })
-        assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization"))).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
+        assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization")), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
         assertEquals(WarningsState.RulesUnavailable, WarningsData(engine, sources("ada", failing = setOf("organization"))).clashes("oldest").first { it !is WarningsState.Loading })
     }
 

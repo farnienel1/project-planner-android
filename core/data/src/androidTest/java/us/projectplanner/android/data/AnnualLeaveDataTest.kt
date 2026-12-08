@@ -61,7 +61,12 @@ class AnnualLeaveDataTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun state(uid: String, docs: Map<String, List<StoredDocument>> = stored(), monthOffset: Int = 0): AnnualLeaveState.Ready {
+    private suspend fun state(
+        uid: String,
+        docs: Map<String, List<StoredDocument>> = stored(),
+        monthOffset: Int = 0,
+        nager: NagerDateSource = FakeNagerDate(),
+    ): AnnualLeaveState.Ready {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -73,7 +78,7 @@ class AnnualLeaveDataTest {
         // The leave switch on for this organisation, so an operative's own leave is read (`operativeOwnLeaveEnabled`).
         val config = MutableStateFlow<JsonObject?>(FirestoreJson.document(mapOf("operativeOwnLeaveOrganizationIds" to listOf("orgA"))))
         val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope, nowMs = now)
-        val data = AnnualLeaveData(engine, org, listener, session, flowOf(emptyList()), scope, nowMs = now)
+        val data = AnnualLeaveData(engine, org, listener, session, BankHolidays(engine, nager), config, scope, nowMs = now)
         val result = data.state(monthOffset).first { it !is AnnualLeaveState.Loading }
         assertTrue("got $result", result is AnnualLeaveState.Ready)
         return result as AnnualLeaveState.Ready
@@ -191,5 +196,76 @@ class AnnualLeaveDataTest {
         assertEquals(true, s.teamVisible)
         assertEquals(listOf("mia", "ollie"), s.teamPeople.map { it.text("id") })
         assertEquals("Nobody else is in the company yet. People you add appear here once they have signed in.", s.teamEmptyMessage)
+    }
+
+    // MARK: Bank holidays and the balance (known issues #9 and #15)
+
+    /** Ollie, PAYE, with Christmas leave from Thursday 24 to Tuesday 29 December (two bank holidays inside it). */
+    private fun christmas(org: StoredDocument = doc("orgA", "name" to "Acme Build", "countryCode" to "GB")): Map<String, List<StoredDocument>> {
+        val base = stored(org)
+        return base + mapOf(
+            "users" to base.getValue("users").map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("employmentType" to JsonPrimitive("paye")))) else it },
+            "holidayBookings" to base.getValue("holidayBookings") + leave("h-xmas", "ollie", "2026-12-24", "2026-12-29", "Approved"),
+        )
+    }
+
+    @Test fun bankHolidaysAreNotLeaveDays() = runTest(timeout = 120.seconds) {
+        val s = state("ollie", christmas())
+        assertEquals(2.0, s.mine.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+        assertEquals("approvedFull", kind(s, "2026-12-24"))
+        assertEquals("none", kind(s, "2026-12-25"))
+        assertEquals("Christmas Day", s.bankHolidays["2026-12-25"])
+        // England & Wales by default: Scotland's own day is not one.
+        assertEquals(null, s.bankHolidays["2026-11-30"])
+        assertTrue(s.bankHolidaysLoaded)
+    }
+
+    @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {
+        val nager = FakeNagerDate()
+        val s = state("ollie", christmas(), nager = nager)
+        val shown = s.balance as LeaveBalance.Shown
+        fun n(key: String) = (shown.balance[key] as JsonPrimitive).content.toDouble()
+        assertEquals(true, (shown.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
+        // 3 days (11–15 Dec) + 2 days (24–29 Dec, Christmas and Boxing Day left out) taken; half a day waiting.
+        assertEquals(5.0, n("allowanceTaken"))
+        assertEquals(0.5, n("allowancePending"))
+        assertEquals(19.5, n("remaining"))
+        assertEquals(null, shown.adjustmentLabel)
+        // The country asked for is the rulebook's (GB), for the years the balance and the month need.
+        assertTrue(nager.asked.all { it.second == "GB" })
+        assertTrue(nager.asked.any { it.first == 2026 })
+    }
+
+    @Test fun anAdjustmentIsInTheBalance() = runTest(timeout = 120.seconds) {
+        val docs = christmas() + ("annualLeaveAdjustments" to listOf(
+            doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada"),
+        ))
+        val shown = state("ollie", docs).balance as LeaveBalance.Shown
+        // 25 + 2 adjusted − 5 taken − 0.5 waiting.
+        assertEquals(21.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0)
+        assertEquals("+2 days", shown.adjustmentLabel)
+    }
+
+    @Test fun withoutTheBankHolidaysTheBalanceIsHidden() = runTest(timeout = 120.seconds) {
+        val s = state("ollie", christmas(), nager = FakeNagerDate(failing = true))
+        assertEquals(LeaveBalance.HolidaysMissing, s.balance)
+        assertEquals(false, s.bankHolidaysLoaded)
+        assertTrue(s.bankHolidays.isEmpty())
+        // The page still shows the leave, worked out without them.
+        assertEquals(4.0, s.mine.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+    }
+
+    @Test fun theRegionDecidesWhichDaysAreHolidays() = runTest(timeout = 120.seconds) {
+        val scotland = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "bankHolidayRegionId" to "GB-SCT")
+        val s = state("ollie", christmas(scotland))
+        assertEquals("Saint Andrew's Day", s.bankHolidays["2026-11-30"])
+        assertEquals(null, s.bankHolidays["2026-08-31"])
+        assertEquals("Christmas Day", s.bankHolidays["2026-12-25"])
+    }
+
+    @Test fun theTeamCalendarKnowsTheBankHolidays() = runTest(timeout = 120.seconds) {
+        val s = state("mia", christmas())
+        assertEquals(emptyList<TeamDayEntry>(), s.teamDays.getValue("2026-12-25"))
+        assertEquals(listOf("approvedFull"), s.teamDays.getValue("2026-12-29").map { it.kind })
     }
 }
