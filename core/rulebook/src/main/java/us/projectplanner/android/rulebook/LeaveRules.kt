@@ -70,3 +70,24 @@ suspend fun RulebookEngine.catalogueOperativeSubjects(operatives: List<JsonObjec
 /** `rosterPeople(users).people`: the roster's people with their same-email ids (`sameEmailUserIds`). */
 suspend fun RulebookEngine.rosterPeopleRows(users: List<JsonObject>): List<JsonObject>? =
     ((call("rosterPeople", args(JsonArray(users))).valueOrNull() as? JsonObject)?.get("people")).objects()
+
+/**
+ * [leaveRecordsForAccount] for many accounts in one trip to the engine (the Team calendar: iOS `teamLeaveRecords`).
+ * Null if any answer is missing.
+ */
+suspend fun RulebookEngine.leaveRecordsForAccounts(records: List<JsonObject>, accounts: List<JsonObject>, operatives: List<JsonObject>): List<List<JsonObject>>? {
+    if (accounts.isEmpty()) return emptyList()
+    val recordsJson = JsonArray(records)
+    val operativesJson = JsonArray(operatives)
+    return batch(accounts.map { RuleCall("leaveRecordsForAccount", args(recordsJson, it, operativesJson)) })
+        .map { answer -> answer.valueOrNull().objects() ?: return null }
+}
+
+/** [leaveDayKind] for many (records, day) pairs in one trip to the engine. Null if any answer is missing. */
+suspend fun RulebookEngine.leaveDayKinds(asks: List<Pair<List<JsonObject>, String>>, timeZone: String, nonWorkingDayKeys: List<String>): List<JsonObject>? {
+    if (asks.isEmpty()) return emptyList()
+    val zone = JsonPrimitive(timeZone)
+    val nonWorking = strings(nonWorkingDayKeys)
+    return batch(asks.map { (records, day) -> RuleCall("leaveDayKind", args(JsonArray(records), JsonPrimitive(day), zone, nonWorking)) })
+        .map { answer -> answer.valueOrNull() as? JsonObject ?: return null }
+}
