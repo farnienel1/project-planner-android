@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -45,7 +47,7 @@ class VariationsContentTest {
     @Test fun theListShowsTheRulebooksTotalsAndCards() {
         val opened = mutableListOf<String>()
         rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = { opened += it }) }
-        rule.onNodeWithText("Variations").assertIsDisplayed()
+        rule.onAllNodesWithText("Variations").onFirst().assertIsDisplayed()
         rule.onNodeWithText("P1 · High Street").assertIsDisplayed()
         rule.onNodeWithText("£600.00").assertIsDisplayed()
         rule.onNodeWithText("All 2").assertIsDisplayed()

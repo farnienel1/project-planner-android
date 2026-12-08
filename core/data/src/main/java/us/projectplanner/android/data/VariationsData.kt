@@ -314,9 +314,8 @@ class VariationsData(
 }
 
 /**
- * The "q × cost" line under a cost line. `variationLineTotal` counts a missing or zero quantity as 1, so then only the
- * cost is shown (never "0 × £50" beside a £50 total). Known gap (proposal P28): the rulebook has no `variationLineText`;
- * until it does, this only joins the stored quantity and the rulebook's money text.
+ * The "q × cost" line under a cost line: the reader's quantity (it already counts a missing or zero quantity as 1, as
+ * `variationLineTotal` does) and the rulebook's money text. The no-quantity branch is only a guard.
  */
 internal fun eachText(quantity: Double?, cost: String): String =
     if (quantity == null || quantity == 0.0) cost else "${sitePlainNumber(quantity)} × $cost"

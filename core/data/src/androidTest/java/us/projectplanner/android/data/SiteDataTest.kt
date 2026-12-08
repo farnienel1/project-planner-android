@@ -162,14 +162,14 @@ class SiteDataTest {
         assertEquals("P1", state.value.job.jobNumber)
     }
 
-    /** `variationLineTotal` counts a missing or zero quantity as 1, so the line shows only the cost, never "0 × …". */
-    @Test fun aCostLineWithNoQuantityShowsJustTheCost() = runTest(timeout = 120.seconds) {
+    /** The reader already counts a missing or zero quantity as 1, as `variationLineTotal` does, so the text matches the total. */
+    @Test fun aCostLineWithNoQuantityCountsAsOne() = runTest(timeout = 120.seconds) {
         val w = world(mapOf("variations" to listOf(
             doc("q1", "parentId" to "p-now", "voNumber" to "VO-001", "sequence" to 1, "status" to "open", "heading" to "Skips",
                 "customLines" to listOf(mapOf("name" to "Skip", "cost" to 150), mapOf("name" to "Van", "quantity" to 0, "cost" to 80))),
         )))
         val lines = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page).variations.single().costLines
-        assertEquals(listOf("£150.00", "£80.00"), lines.map { it.each })
+        assertEquals(listOf("1 × £150.00", "1 × £80.00"), lines.map { it.each })
         assertEquals(listOf("£150.00", "£80.00"), lines.map { it.total })
     }
 
