@@ -57,7 +57,7 @@ private fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
 
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
     DeadlinesUi.Loading -> PageState.Loading
-    DeadlinesUi.RulesUnavailable -> PageState.RulesUnavailable
+    DeadlinesUi.RulesUnavailable, DeadlinesUi.NotFound, DeadlinesUi.NotForOperativesYet -> PageState.RulesUnavailable
     is DeadlinesUi.Ready -> PageState.Ready(this, offline)
 }
 
@@ -95,6 +95,11 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onTab: (Strin
             }
         },
     ) {
+        if (ui == DeadlinesUi.NotFound || ui == DeadlinesUi.NotForOperativesYet) {
+            val text = if (ui == DeadlinesUi.NotFound) R.string.deadlines_job_not_found else R.string.deadlines_operative_not_yet
+            item { EmptyCard(stringResource(text), "deadlines.notShown") }
+            return@PPPage
+        }
         stateItems(ui.pageState(), "deadlines") { list ->
             if (list.groups.isEmpty()) {
                 item {

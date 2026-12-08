@@ -34,8 +34,8 @@ class DeadlinesContentTest {
         rule.setContent { DeadlinesContent(ready(), onBack = {}, onTab = { events += "tab:$it" }, onOpen = { events += "open:$it" }) }
         rule.onNodeWithTag("deadlines.summary").assertTextEquals("0 of 1 complete · 0 on time · Next: 1st fix, Thu 10 Dec")
         rule.onNodeWithText("THIS WEEK").assertIsDisplayed()
-        rule.onNodeWithTag("deadlines.row.d1.due").assertTextEquals("Due in 2 days · Thu 10 Dec 2026")
-        rule.onNodeWithTag("deadlines.row.d1.status").assertTextEquals("Behind pace")
+        rule.onNodeWithTag("deadlines.row.d1.due", useUnmergedTree = true).assertTextEquals("Due in 2 days · Thu 10 Dec 2026")
+        rule.onNodeWithTag("deadlines.row.d1.status", useUnmergedTree = true).assertTextEquals("Behind pace")
         rule.onNodeWithTag("deadlines.tab.overdue").performClick()
         rule.onNodeWithTag("deadlines.row.d1").performClick()
         assertEquals(listOf("tab:overdue", "open:d1"), events)
@@ -55,8 +55,19 @@ class DeadlinesContentTest {
         rule.onNodeWithText("Al Op").assertIsDisplayed()
     }
 
-    @Test fun anOperativeGetsNoRules() {
+    @Test fun noRulesSaysSo() {
         rule.setContent { DeadlinesContent(DeadlinesUi.RulesUnavailable, {}, {}, {}) }
         rule.onNodeWithTag("deadlines.rulesUnavailable").assertIsDisplayed()
+    }
+
+    @Test fun anOperativeIsToldDeadlinesAreNotOnAndroidYet() {
+        rule.setContent { DeadlinesContent(DeadlinesUi.NotForOperativesYet, {}, {}, {}) }
+        rule.onNodeWithText("Your deadlines aren't on Android yet. Use the iPhone or web app for now.").assertIsDisplayed()
+        rule.onNodeWithTag("deadlines.rulesUnavailable").assertDoesNotExist()
+    }
+
+    @Test fun aMissingJobSaysNotFound() {
+        rule.setContent { DeadlinesContent(DeadlinesUi.NotFound, {}, {}, {}) }
+        rule.onNodeWithTag("deadlines.notShown").assertIsDisplayed()
     }
 }

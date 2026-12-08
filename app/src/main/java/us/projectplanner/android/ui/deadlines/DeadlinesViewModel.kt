@@ -83,6 +83,8 @@ data class DeadlineCardUi(
 sealed interface DeadlinesUi {
     data object Loading : DeadlinesUi
     data object RulesUnavailable : DeadlinesUi
+    data object NotFound : DeadlinesUi
+    data object NotForOperativesYet : DeadlinesUi
     data class Ready(
         val smallWorks: Boolean,
         /** "name · ref" under the title. */
@@ -122,7 +124,9 @@ class DeadlinesViewModel @Inject constructor() : ViewModel() {
     companion object {
         internal fun present(state: DeadlinesState, chosen: String?): DeadlinesUi = when (state) {
             DeadlinesState.Loading -> DeadlinesUi.Loading
-            DeadlinesState.RulesUnavailable, DeadlinesState.NotFound -> DeadlinesUi.RulesUnavailable
+            DeadlinesState.RulesUnavailable -> DeadlinesUi.RulesUnavailable
+            DeadlinesState.NotFound -> DeadlinesUi.NotFound
+            DeadlinesState.NotForOperativesYet -> DeadlinesUi.NotForOperativesYet
             is DeadlinesState.Ready -> {
                 val tab = chosen?.takeIf { key -> state.tabs.any { it.first == key } } ?: state.tabs.firstOrNull()?.first.orEmpty()
                 val cards = state.rows.map { DeadlineCardUi.from(it) }

@@ -63,11 +63,11 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A36 | Payrun snapshot | ⬜ | 5 | |
 | A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 lists without search, ring, deadline tag, type colours | 2 | P19 |
 | A38 | My works picker (⚙ My list) | ⬜ | 3 | |
-| A39 | Job detail root (navy hero, Manage tiles with badges, Details, Location) | ⬜ | 2 | |
+| A39 | Job detail root (navy hero, Manage tiles with badges, Details, Location) | 🟡 read only: hero, Manage tiles (`jobTileBadges`, `canScheduleOperatives`, `canCreateJob`, `canSeeVariations`), Details, Location as text. No progress (P19), no edit, no map | 2 | |
 | A40 | Create project, Create small works, Edit job, Assigned managers editor, map pin picker | ⬜ | 6 | |
 | A41 | Hide job from operatives (View), Active users | ⬜ | 6 | |
-| A42 | Tasks (job page, hub, new / edit / complete / detail, filters) | ⬜ | 4 | |
-| A43 | Deadlines (list, timeline, detail, reschedule, edit, attach audit) | ⬜ | 4 | |
+| A42 | Tasks (job page, hub, new / edit / complete / detail, filters) | 🟡 read only: hub, a job's Tasks with pills, task page (TaskRulebook functions). No new / edit / complete, no search or filter sheets (Swift-only) | 4 | |
+| A43 | Deadlines (list, timeline, detail, reschedule, edit, attach audit) | 🟡 read only: list with tabs and groups, detail (`deadlineDisplay`). Staff only (known issue #17). No timeline, no writes | 4 | |
 | A44 | Site map (OSM, info card, unplaced jobs) | ⬜ | 7 | |
 | A45 | Clients (list, detail, new, edit), Job types | ⬜ | 6 | |
 | A46 | Subcontractors (list, firm, editors, documents) | ⬜ | 6 | |

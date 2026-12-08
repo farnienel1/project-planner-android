@@ -105,4 +105,6 @@
     <string name="deadline_scope">Scope</string>
     <string name="deadline_critical">On the critical path</string>
     <string name="deadline_not_found">This deadline is no longer available.</string>
+    <string name="deadlines_job_not_found">This job couldn\'t be found. It may have been deleted, or you may no longer have access.</string>
+    <string name="deadlines_operative_not_yet">Your deadlines aren\'t on Android yet. Use the iPhone or web app for now.</string>
 </resources>

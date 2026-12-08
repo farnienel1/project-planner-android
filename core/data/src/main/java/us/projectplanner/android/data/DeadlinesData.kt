@@ -39,6 +39,8 @@ sealed interface DeadlinesState {
     data object Loading : DeadlinesState
     data object RulesUnavailable : DeadlinesState
     data object NotFound : DeadlinesState
+    /** An operative's deadlines: iOS filters them in Swift and the rulebook has no rule yet (known issue). */
+    data object NotForOperativesYet : DeadlinesState
 
     data class Ready(
         val job: JsonObject,
@@ -104,7 +106,7 @@ class DeadlinesData(
         if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || doc == null) return no
         if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return DeadlinesState.Loading
         // Known issue: iOS filters an operative's deadlines in Swift; the rulebook has no rule for it yet.
-        if (operativeMode(viewer.viewer.viewer)) return no
+        if (operativeMode(viewer.viewer.viewer)) return DeadlinesState.NotForOperativesYet
         val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == collection } ?: return DeadlinesState.NotFound
         val (documentId, rows) = doc
         val zone = session.timeZone

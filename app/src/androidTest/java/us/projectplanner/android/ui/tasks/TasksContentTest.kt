@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +39,7 @@ class TasksContentTest {
         }
         rule.onNodeWithTag("tasks.stat.active").assertIsDisplayed()
         rule.onNodeWithText("Active · 3").assertIsDisplayed()
-        rule.onNodeWithTag("tasks.row.t-late.due").assertTextEquals("7 days overdue")
+        rule.onNodeWithTag("tasks.row.t-late.due", useUnmergedTree = true).assertTextEquals("7 days overdue")
         rule.onNodeWithText("P-104 · High Street").assertIsDisplayed()
         rule.onNodeWithTag("tasks.scope.mine").performClick()
         rule.onNodeWithTag("tasks.tab.overdue").performClick()
@@ -87,8 +88,8 @@ class TasksContentTest {
         rule.onNodeWithText("Bo Boss · 20 Nov").assertIsDisplayed()
         rule.onNodeWithText("Mo Manager, Al Op").assertIsDisplayed()
         rule.onNodeWithTag("task.removedNote").assertIsDisplayed()
-        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist"))
-        rule.onNodeWithText("CHECKLIST · 1 of 2 done").assertIsDisplayed()
+        rule.onNodeWithTag("task.page").performScrollToNode(hasText("CHECKLIST · 1 OF 2 DONE"))
+        rule.onNodeWithText("CHECKLIST · 1 OF 2 DONE").assertIsDisplayed()
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
         rule.onNodeWithText("spec.pdf").assertIsDisplayed()
     }
