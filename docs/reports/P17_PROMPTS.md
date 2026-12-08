@@ -12,11 +12,11 @@ Task: move "which tabs/pages a person gets" into the shared rulebook (proposal P
 WHY
 Which pages a person can open (Operatives, Managers, Wholesalers, Sub Contractors, Help) is decided in web APP code (lib/permissions.ts, lib/navigation/dashboardNavigation.ts, lib/navigation/menuPermissions.ts) and separately in iOS Swift (UserStore.swift, ContentView.swift). It is not in lib/canonical, so Android cannot show those tabs without a third copy, which the owner forbids. Goal: ONE rulebook function all three apps call.
 
-THE TWO APPS DISAGREE TODAY. Root cause: web's "operative" is permissionLevelOf(user) === 'operative'; iOS's isOperativeMode is the raw permissions.operativeMode flag or role == .operative (admins never).
+THE TWO APPS DISAGREE TODAY. Root cause: web's "operative" is permissionLevelOf(user) === 'operative'; iOS's isOperativeMode is the raw permissions.operativeMode flag or role == .operative (admins never). So every "not operative" row below can differ, including Help.
 | Page | Web | iOS |
-| Operatives | not operative level; super admin, else isStaffAccount and the operatives toggle | not operative mode; super admin, else canManageOperatives |
-| Managers | permissionLevelOf is admin | isRosterAdmin (Swift) |
-| Wholesalers | super admin, else not operative level, staff and wholesalersOrderHistory | same idea but from the RAW stored flags, not effectivePermissions |
+| Operatives | not operative level; super admin, else isStaffAccount and the operatives toggle | not operative mode; super admin, else rulebook canManageOperatives |
+| Managers | permissionLevelOf is admin | isRosterAdmin (Swift; may or may not match permissionLevelOf) |
+| Wholesalers | super admin, else not operative level, staff and wholesalersOrderHistory | super admin, else not operative mode, staff by the RAW stored permissions.manager / adminAccess / role (not effectivePermissions) and wholesalersOrderHistory |
 | Sub Contractors | canManageSubcontractors unless operative level; also shown while the profile loads and when there is no user | same, but only appears when Wholesalers does |
 | Help | not operative level | not operative mode |
 | Home, Projects, Small Works, Annual Leave, Settings | everyone | everyone |
@@ -28,8 +28,8 @@ RULES FOR THIS JOB
 
 STEPS
 1. Lock today's web behaviour FIRST. Add tests recording which pages web shows today for: admin; super admin; manager with each toggle on and off (operatives, wholesalersOrderHistory, subcontractors); operative; a legacy user with no permission level; a user whose stored flags differ from effectivePermissions; profile still loading; no user. Commit them on their own, green.
-2. STOP and ask the owner, in plain English, one question per disagreement in the table above, with what each choice means for real people. Recommend the rule built from the rulebook's own building blocks (permissionLevelOf, effectivePermissions), which is web's behaviour, and say that iOS would change for the people in the differing rows. Ask also whether Sub Contractors should stay hidden until the profile has loaded. Do not continue until the owner answers.
-3. Add ONE export to lib/canonical, e.g. navigationPages(userDocument, { profileLoading }), plain JSON in and out, returning the page keys in the iPhone's order: home, projects, smallWorks, operatives, annualLeave, managers, wholesalers, subContractors, settings, help. Build it only from permissionLevelOf, isStaffAccount, effectivePermissions, isSuperAdminAccount, canManageOperatives and canManageSubcontractors, plus the owner's answers.
+2. STOP and ask the owner, in plain English, one question per disagreement in the table above, with what each choice means for real people. Give the Android chat's suggestion (follow the rulebook's own building blocks, permissionLevelOf and effectivePermissions, which is web's behaviour; iOS would then change for the people in the differing rows) as a suggestion only: each row is the owner's product choice. Ask also whether Sub Contractors should stay hidden until the profile has loaded. Do not continue until the owner answers.
+3. Add ONE export to lib/canonical, e.g. navigationPages(userDocument, { profileLoading }), plain JSON in and out, returning the page keys in the iPhone's order: home, projects, smallWorks, operatives, annualLeave, managers, wholesalers, subContractors, settings, help. Build it from the rulebook's existing functions (such as permissionLevelOf, isStaffAccount, effectivePermissions, isSuperAdminAccount, canManageOperatives and canManageSubcontractors) and the owner's answers. No new copy of any of them.
 4. Make lib/permissions.ts page checks, lib/navigation/dashboardNavigation.ts and lib/navigation/menuPermissions.ts call it, so web cannot drift. Route guards must use the same answer as the menu.
 5. Prove it: the step-1 tests pass, changed ONLY where the owner approved a change (say which); all existing tests, typecheck, lint and build green; in the browser, sign in as an admin, a manager and an operative in the test organisation and list the menu each sees.
 6. Add the step-1 cases as fixtures in cross-platform-contract.json. Add the export to the canonical manifest, bump the rulebook minor version, rebuild the packed canonical-business.js and its .sha256, and record the rule in docs/RULEBOOK.md.
