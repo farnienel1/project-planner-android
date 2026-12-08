@@ -32,3 +32,38 @@ suspend fun RulebookEngine.canOpenNavigationPage(user: JsonObject?, page: String
 
 /** `NAVIGATION_PAGE_KEYS`: every page key, in the iPhone's order. */
 suspend fun RulebookEngine.navigationPageKeys(): List<String>? = constant("NAVIGATION_PAGE_KEYS").valueOrNull().strings()
+
+/**
+ * `isOrganizationSuperAdmin(viewer, org)` (RULEBOOK 1.28.0 §8, §16): the open organisation's creator
+ * (`org.creatorUserId`), or a profile of that organisation flagged `isSuperAdmin`. iOS:
+ * `CanonicalBusinessEngine.isOrganizationSuperAdmin(viewerId:viewerIsSuperAdmin:viewerOrganizationId:organizationId:creatorUserId:)`
+ * (`Rulebook+PermissionLevels.swift`), passed to the rules as the user's `organizationSuperAdmin`. Built the same way:
+ * viewer `{ id, isSuperAdmin, organizationId? }`, org `{ id, creatorUserId? }` (blank ids left out). Null without an answer.
+ */
+suspend fun RulebookEngine.isOrganizationSuperAdmin(
+    viewerId: String,
+    viewerIsSuperAdmin: Boolean,
+    viewerOrganizationId: String?,
+    organizationId: String,
+    creatorUserId: String?,
+): Boolean? {
+    val viewer = buildMap<String, JsonElement> {
+        put("id", JsonPrimitive(viewerId))
+        put("isSuperAdmin", JsonPrimitive(viewerIsSuperAdmin))
+        if (!viewerOrganizationId.isNullOrEmpty()) put("organizationId", JsonPrimitive(viewerOrganizationId))
+    }
+    val org = buildMap<String, JsonElement> {
+        put("id", JsonPrimitive(organizationId))
+        if (!creatorUserId.isNullOrEmpty()) put("creatorUserId", JsonPrimitive(creatorUserId))
+    }
+    return (call("isOrganizationSuperAdmin", args(JsonObject(viewer), JsonObject(org))).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+}
+
+/**
+ * The users document as the page rules read it with the open organisation's answer added, as iOS
+ * `CanonicalBusinessEngine.permissionSubject(…, organizationSuperAdmin:)` passes it: [user] plus
+ * `organizationSuperAdmin` = [organizationSuperAdmin] (the [isOrganizationSuperAdmin] answer).
+ */
+fun withOrganizationSuperAdmin(user: JsonObject, organizationSuperAdmin: Boolean): JsonObject =
+    JsonObject(user + ("organizationSuperAdmin" to JsonPrimitive(organizationSuperAdmin)))

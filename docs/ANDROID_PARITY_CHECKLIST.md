@@ -136,6 +136,8 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P23 (new) | Organisation settings: role counts on the hub, UK postcode formatting, working-hours clamping (`sanitizePolicy`), the 30-minute cut-off options, weekend cover auto-fill, "days" text parsing | Settings |
 | P24 (new) | Home task-limit banner (≥500 tasks), home metrics catalogue and default, quick-action registry gates and default orders; Warnings missing-hours text (`formatMissingHours`); Wholesalers search and stats | Home, Warnings, Wholesalers |
 | P25 (new) | Android's own remembered-organisation key (the script has `IOS_SESSION_ORGANIZATION_STORAGE_KEY` and a web key, none for Android). `minimumAndroidBuild` stays P1 | Start-up |
+| P29 (new) | A list-level `worksCards(jobs, now, timeZone, roster)`: today each card's `jobManagerDisplayName` call carries the whole roster (known issue #27) | Works lists |
+| P30 (new, web only) | Web's menu (`dashboardNavigation.ts` `getDashboardNav`) asks `navigationPages` with `organizationSuperAdmin` from `isOrganizationSuperAdmin`, as iOS and Android do, so the organisation's creator gets the same pages (known issue #26) | Web menu |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 

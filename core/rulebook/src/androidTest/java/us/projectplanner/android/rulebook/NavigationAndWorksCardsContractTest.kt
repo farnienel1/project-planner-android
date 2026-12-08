@@ -97,4 +97,40 @@ class NavigationAndWorksCardsContractTest {
         }
         assertEquals(emptyList<WorksCard>(), engine.worksCards(emptyList(), "2026-12-08T10:00:00Z", "Europe/London", roster))
     }
+
+    /** The menu's user: the stored document plus `isOrganizationSuperAdmin`'s answer (iOS `permissionSubject`). */
+    private suspend fun creatorUser(stored: Map<String, JsonElement>): JsonObject {
+        val superAdmin = engine.isOrganizationSuperAdmin(
+            viewerId = "creator-1",
+            viewerIsSuperAdmin = false,
+            viewerOrganizationId = "org-1",
+            organizationId = "org-1",
+            creatorUserId = "creator-1",
+        )
+        assertEquals(true, superAdmin)
+        return withOrganizationSuperAdmin(JsonObject(stored), superAdmin!!)
+    }
+
+    @Test fun theOrganisationsCreatorIsItsSuperAdmin() = runTest {
+        // The creator, with no stored flag; someone else, with no flag; a flagged profile of another organisation.
+        assertEquals(true, engine.isOrganizationSuperAdmin("u1", false, null, "org-1", "u1"))
+        assertEquals(false, engine.isOrganizationSuperAdmin("u2", false, "org-1", "org-1", "u1"))
+        assertEquals(false, engine.isOrganizationSuperAdmin("u2", true, "org-2", "org-1", "u1"))
+        assertEquals(true, engine.isOrganizationSuperAdmin("u2", true, "organizations/org-1", "org-1", null))
+    }
+
+    @Test fun aCreatorWhoIsAManagerGetsOperatives() = runTest {
+        val user = creatorUser(mapOf("role" to JsonPrimitive("manager")))
+        assertTrue("operatives" in engine.navigationPages(user)!!)
+        // Without the answer the same document does not.
+        assertTrue("operatives" !in engine.navigationPages(JsonObject(mapOf("role" to JsonPrimitive("manager"))))!!)
+    }
+
+    @Test fun aCreatorWithNoRoleGetsOperativesAndWholesalers() = runTest {
+        val pages = engine.navigationPages(creatorUser(emptyMap()))!!
+        assertTrue("operatives" in pages)
+        assertTrue("wholesalers" in pages)
+        val stored = engine.navigationPages(JsonObject(emptyMap()))!!
+        assertTrue("operatives" !in stored && "wholesalers" !in stored)
+    }
 }

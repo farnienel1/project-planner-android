@@ -77,11 +77,25 @@ data class WorksCard(
     val manager: String,
 )
 
-private val CARD_CALLS = listOf("jobWorkStatus", "worksCardProgress", "worksCardDeadline", "jobTypeDisplay", "jobManagerDisplayName")
+/** The per-job calls that take only the job (small): asked [READ_EACH_PER_TRIP] calls to a trip. */
+private val CARD_CALLS = listOf("jobWorkStatus", "worksCardProgress", "worksCardDeadline", "jobTypeDisplay")
 
 /**
- * Every card of a list in as few trips as the engine allows (`jobWorkStatus`, `worksCardProgress`, `worksCardDeadline`,
- * `jobTypeDisplay`, `jobManagerDisplayName` for each job), in [jobs] order. Null if any answer is missing.
+ * The most script source one trip of `jobManagerDisplayName` calls may hold. Every call carries the whole roster
+ * (there is no list-level export yet: known issue #12, proposal P29), so the roster's size sets how many jobs go per trip.
+ */
+const val MANAGER_NAMES_BYTES_PER_TRIP = 1_000_000
+
+/** How many `jobManagerDisplayName` calls go in one trip for a roster of [rosterChars] characters (at least one). */
+fun managerNamesPerTrip(rosterChars: Int): Int =
+    (MANAGER_NAMES_BYTES_PER_TRIP / rosterChars.coerceAtLeast(1)).coerceIn(1, READ_EACH_PER_TRIP)
+
+/**
+ * Every card of a list (`jobWorkStatus`, `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay` and
+ * `jobManagerDisplayName` for each job), in [jobs] order. Null if any answer is missing.
+ *
+ * The four job-only calls go [READ_EACH_PER_TRIP] to a trip. The manager names go in their own trips, as many as keep
+ * roster × calls under [MANAGER_NAMES_BYTES_PER_TRIP] ([managerNamesPerTrip]).
  */
 suspend fun RulebookEngine.worksCards(jobs: List<JsonObject>, nowIso: String, timeZone: String, roster: JsonObject): List<WorksCard>? {
     if (jobs.isEmpty()) return emptyList()
@@ -94,12 +108,15 @@ suspend fun RulebookEngine.worksCards(jobs: List<JsonObject>, nowIso: String, ti
                 RuleCall("worksCardProgress", args(job, now, zone)),
                 RuleCall("worksCardDeadline", args(job, now, zone)),
                 RuleCall("jobTypeDisplay", args(job)),
-                RuleCall("jobManagerDisplayName", args(job, roster)),
             )
         })
     }
     if (answers.size != jobs.size * CARD_CALLS.size) return null
-    return answers.chunked(CARD_CALLS.size).map { one ->
+    val managers = jobs.chunked(managerNamesPerTrip(roster.toString().length)).flatMap { part ->
+        batch(part.map { job -> RuleCall("jobManagerDisplayName", args(job, roster)) })
+    }
+    if (managers.size != jobs.size) return null
+    return answers.chunked(CARD_CALLS.size).mapIndexed { index, one ->
         val deadline = one[2].valueOrNull() as? JsonObject ?: return null
         val type = one[3].valueOrNull() as? JsonObject ?: return null
         WorksCard(
@@ -109,7 +126,7 @@ suspend fun RulebookEngine.worksCards(jobs: List<JsonObject>, nowIso: String, ti
             deadlineTone = deadline["tone"].asText() ?: return null,
             typeLabel = type["label"].asText() ?: return null,
             typeSwatch = type["swatch"].asText() ?: return null,
-            manager = one[4].valueOrNull().asText() ?: return null,
+            manager = managers[index].valueOrNull().asText() ?: return null,
         )
     }
 }

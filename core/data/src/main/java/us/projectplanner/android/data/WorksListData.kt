@@ -142,8 +142,27 @@ class WorksListData(
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
+    /**
+     * The roster's people exactly as the manager names read them (`roster.users` is these rows, whole): a new list only
+     * when that JSON or its server state changes. [OrganizationData.users] already drops re-reads that parse the same.
+     */
+    private val rosterUsers: Flow<Live?> = org.users.distinctUntilChanged()
+
+    /** The last list's cards and the inputs they were asked with (jobs, now, roster), reused while those are equal. */
+    @Volatile private var cardsCache: Pair<Triple<List<JsonObject>, String, JsonObject>, Map<String, WorksCard>>? = null
+
+    /** `worksCards` for [jobs] by id, asked again only when the jobs, the moment or the roster JSON changed. */
+    private suspend fun cardsFor(jobs: List<JsonObject>, now: String, zone: String, roster: JsonObject): Map<String, WorksCard>? {
+        val key = Triple(jobs, now, roster)
+        cardsCache?.takeIf { it.first == key }?.let { return it.second }
+        val list = engine.worksCards(jobs, now, zone, roster) ?: return null
+        val cards = jobs.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(list).toMap()
+        cardsCache = key to cards
+        return cards
+    }
+
     val list: Flow<WorksListState> = combine(
-        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, org.users, midnight, picksWaited),
+        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, rosterUsers, midnight, picksWaited),
     ) { it.toList() }
         .mapLatest { build(it) }
         .distinctUntilChanged()
@@ -193,8 +212,7 @@ class WorksListData(
         // Every card the list can show (the tabs are parts of `visible`; the My list may hold others), in one batch.
         val carded = (visible + mine.orEmpty()).distinctBy { (it["id"] as? JsonPrimitive)?.content.orEmpty() }
         val roster = jobManagerRoster(managers.items, users.items, session.organizationId)
-        val cardList = engine.worksCards(carded, now, zone, roster) ?: return WorksListState.RulesUnavailable
-        val cards = carded.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(cardList).toMap()
+        val cards = cardsFor(carded, now, zone, roster) ?: return WorksListState.RulesUnavailable
         val role = who["role"] as? JsonObject
         val operativeMode = (role?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
         return WorksListState.Ready(
