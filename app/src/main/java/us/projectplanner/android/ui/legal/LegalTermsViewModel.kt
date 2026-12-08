@@ -1,0 +1,70 @@
+package us.projectplanner.android.ui.legal
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.data.Session
+import javax.inject.Inject
+
+data class LegalTermsUi(
+    val userId: String? = null,
+    val accepted: Set<String> = emptySet(),
+    val authorisedToBind: Boolean = false,
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
+/** iOS `PolicyAcceptanceView` + `PolicyAcceptanceDraft`: the ticks survive a rebuild, and clear for another person. */
+@HiltViewModel
+class LegalTermsViewModel @Inject constructor(
+    val pack: LegalPack,
+    private val writer: LegalPackWriter,
+) : ViewModel() {
+    private val _ui = MutableStateFlow(LegalTermsUi())
+    val ui: StateFlow<LegalTermsUi> = _ui.asStateFlow()
+
+    fun keepFor(userId: String) {
+        if (_ui.value.userId != userId) _ui.value = LegalTermsUi(userId = userId)
+    }
+
+    fun accept(documentId: String) = _ui.update { it.copy(accepted = it.accepted + documentId) }
+
+    fun setAuthorised(value: Boolean) = _ui.update { it.copy(authorisedToBind = value) }
+
+    fun dismissError() = _ui.update { it.copy(error = null) }
+
+    fun canWelcome(isSuperAdmin: Boolean): Boolean {
+        val ui = _ui.value
+        return pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
+    }
+
+    /** One partial update of `users/{uid}`; then [onSaved] opens the session again, which now finds the terms accepted. */
+    fun welcome(session: Session, isSuperAdmin: Boolean, onSaved: () -> Unit) {
+        if (!canWelcome(isSuperAdmin)) return
+        _ui.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            val result = writer.accept(
+                userId = session.uid,
+                email = session.email,
+                organizationName = session.organizationName,
+                version = pack.version,
+                authorisedToBind = isSuperAdmin && _ui.value.authorisedToBind,
+            )
+            when (result) {
+                LegalPackWriter.Result.Saved -> {
+                    _ui.update { it.copy(saving = false) }
+                    onSaved()
+                }
+                LegalPackWriter.Result.RulesUnavailable ->
+                    _ui.update { it.copy(saving = false, error = "Couldn't load the rules — try again") }
+                is LegalPackWriter.Result.Failed -> _ui.update { it.copy(saving = false, error = result.message) }
+            }
+        }
+    }
+}

@@ -9,6 +9,7 @@ import us.projectplanner.android.rulebook.chooseSessionOrganization
 import us.projectplanner.android.rulebook.companyCountryCode
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.isVerifiedPlatformOwner
+import us.projectplanner.android.rulebook.legalPackNeedsAcceptance
 import us.projectplanner.android.rulebook.orgAccessProbeFromReads
 import us.projectplanner.android.rulebook.organizationDeletedMessage
 import us.projectplanner.android.rulebook.organizationDeletionState
@@ -63,6 +64,12 @@ sealed interface SessionGate {
      */
     data object OrganizationNotFound : SessionGate
 
+    /**
+     * `legalPackNeedsAcceptance` (iOS `PolicyAcceptanceView`): the customer terms must be accepted before anything of
+     * the organisation is shown. [isSuperAdmin] adds the "authorised to accept for the organisation" tick.
+     */
+    data class LegalTerms(val session: Session, val isSuperAdmin: Boolean) : SessionGate
+
     data class Open(val session: Session) : SessionGate
 }
 
@@ -74,7 +81,8 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
- *  5. the gates: deactivated, deleted (`organizationDeletionState`), lapsed (`subscriptionAccess`), no organisation.
+ *  5. the gates: deactivated, deleted (`organizationDeletionState`), lapsed (`subscriptionAccess`), no organisation,
+ *     then the customer terms (`legalPackNeedsAcceptance`).
  *
  * Every decision is a rulebook answer. A missing answer is [SessionGate.RulesUnavailable], never a guess.
  */
@@ -82,6 +90,8 @@ class SessionRepository(
     private val engine: RulebookEngine,
     private val reader: DocumentReader,
     private val store: SessionStore,
+    /** The legal pack version this app carries (`customer-legal-pack.json`, taken from web). */
+    private val legalPackVersion: String,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private class NoAnswer : Exception()
@@ -166,17 +176,22 @@ class SessionRepository(
         ).orNoAnswer()
         if (access != "open") return SessionGate.SubscriptionLapsed(engine.subscriptionLapsedMessage().orNoAnswer())
 
-        return SessionGate.Open(
-            Session(
-                uid = uid,
-                email = user.email,
-                organizationId = organizationId,
-                organizationName = name,
-                timeZone = timeZone,
-                permissionLevel = level,
-                user = person,
-            ),
+        val session = Session(
+            uid = uid,
+            email = user.email,
+            organizationId = organizationId,
+            organizationName = name,
+            timeZone = timeZone,
+            permissionLevel = level,
+            user = person,
         )
+        val needsTerms = engine.legalPackNeedsAcceptance(
+            policyAccepted = person.flag("policyAccepted"),
+            acceptedVersion = person.text("legalPackVersion"),
+            currentVersion = legalPackVersion,
+        ).orNoAnswer()
+        if (needsTerms) return SessionGate.LegalTerms(session, isSuperAdmin = person.flag("isSuperAdmin") == true)
+        return SessionGate.Open(session)
     }
 
     /** iOS `probeSessionOrganizationAccess`: 2.5-second server reads; a failed read is never proof of "denied". */

@@ -54,8 +54,8 @@ class SignInViewModel @Inject constructor(
                 AuthResult.Offline -> offlineMessage()
                 is AuthResult.Failed -> result.message
             }
-            // On success the session screen takes over; the password is not kept.
-            _ui.update { it.copy(busy = false, error = error, password = if (error == null) "" else it.password) }
+            // On success the session screen takes over and the form starts empty next time, as iOS's view does.
+            _ui.update { if (error == null) SignInUi() else it.copy(busy = false, error = error) }
         }
     }
 

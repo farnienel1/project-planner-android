@@ -12,6 +12,8 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FirestoreDocumentReader
+import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
@@ -31,8 +33,18 @@ object DataModule {
     fun provideSessionStore(@ApplicationContext context: Context): SessionStore = SessionStore(context)
 
     @Provides @Singleton
-    fun provideSessionRepository(engine: RulebookEngine, reader: DocumentReader, store: SessionStore): SessionRepository =
-        SessionRepository(engine, reader, store)
+    fun provideSessionRepository(
+        engine: RulebookEngine,
+        reader: DocumentReader,
+        store: SessionStore,
+        legalPack: LegalPack,
+    ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version)
+
+    @Provides @Singleton
+    fun provideLegalPack(@ApplicationContext context: Context): LegalPack = LegalPack.load(context)
+
+    @Provides @Singleton
+    fun provideLegalPackWriter(engine: RulebookEngine): LegalPackWriter = LegalPackWriter(engine, Firebase.firestore)
 
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)

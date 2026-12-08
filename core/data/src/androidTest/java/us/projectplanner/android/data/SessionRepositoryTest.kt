@@ -31,7 +31,7 @@ class SessionRepositoryTest {
         override suspend fun serverOnly(path: String) = docs[path] ?: DocumentRead.Missing
     }
     private val now = 1_796_000_000_000L // 1 Dec 2026
-    private val repo by lazy { SessionRepository(engine, reader, store) { now } }
+    private val repo by lazy { SessionRepository(engine, reader, store, legalPackVersion = "1.1") { now } }
     private val alice = SignedInUser("alice-uid", "alice@example.test", emailVerified = true)
 
     private fun found(vararg pairs: Pair<String, Any?>) = DocumentRead.Found(mapOf(*pairs), fromCache = false)
@@ -46,8 +46,10 @@ class SessionRepositoryTest {
         store.setOwner("")
     }
 
+    private val accepted = arrayOf("policyAccepted" to true, "legalPackVersion" to "1.1")
+
     @Test fun theDocumentOrganisationOpensInItsOwnZoneAndIsNotRemembered() = runTest(timeout = 60.seconds) {
-        docs["users/alice-uid"] = found("organizationId" to "orgA", "displayName" to "Alice", "role" to "admin")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "displayName" to "Alice", "role" to "admin", *accepted)
         org("orgA", "Acme Build")
         val gate = repo.open(alice) as SessionGate.Open
         assertEquals("orgA", gate.session.organizationId)
@@ -85,7 +87,7 @@ class SessionRepositoryTest {
     }
 
     @Test fun pastDueWithinGraceStaysOpen() = runTest(timeout = 60.seconds) {
-        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", *accepted)
         val twoDaysAgo = Timestamp((now / 1000) - 2 * 86_400, 0)
         org("orgA", "Acme Build", "billing" to mapOf("status" to "past_due", "lastPaymentFailedAt" to twoDaysAgo))
         assertTrue(repo.open(alice) is SessionGate.Open)
@@ -105,7 +107,7 @@ class SessionRepositoryTest {
     @Test fun aRememberedOrganisationThatDeniesFallsBackToTheDocument() = runTest(timeout = 60.seconds) {
         store.setOwner("alice-uid")
         store.rememberOrganization("orgB")
-        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", *accepted)
         org("orgA", "Acme Build")
         docs["organizations/orgB"] = found("name" to "Other Co", "members" to mapOf("someone-else" to "admin"))
         val gate = repo.open(alice) as SessionGate.Open
@@ -115,7 +117,7 @@ class SessionRepositoryTest {
     @Test fun anotherPersonsRememberedOrganisationIsForgotten() = runTest(timeout = 60.seconds) {
         store.setOwner("bob-uid")
         store.rememberOrganization("orgB")
-        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", *accepted)
         org("orgA", "Acme Build")
         org("orgB", "Bob's Co")
         val gate = repo.open(alice) as SessionGate.Open
@@ -141,6 +143,16 @@ class SessionRepositoryTest {
     @Test fun theStoredKeyIsTheRulebooksIosKey() = runTest(timeout = 60.seconds) {
         val answer = engine.constant("IOS_SESSION_ORGANIZATION_STORAGE_KEY") as RuleAnswer.Value
         assertEquals(JsonPrimitive(SessionStore.ORGANIZATION_KEY), answer.json)
+    }
+
+    @Test fun theTermsComeLastAndAgainForANewVersion() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "isSuperAdmin" to true)
+        org("orgA", "Acme Build")
+        val never = repo.open(alice) as SessionGate.LegalTerms
+        assertTrue("a super admin also confirms authority", never.isSuperAdmin)
+        assertEquals("Acme Build", never.session.organizationName)
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "policyAccepted" to true, "legalPackVersion" to "1.0")
+        assertTrue("an older pack is asked again", repo.open(alice) is SessionGate.LegalTerms)
     }
 
     @Test fun anUnreadableAccountIsNotGuessed() = runTest(timeout = 60.seconds) {
