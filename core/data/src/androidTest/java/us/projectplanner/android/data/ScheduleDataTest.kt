@@ -1,0 +1,162 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * My Schedule, the job grid, Warnings (clashes) and the Weekly report ranges from stored documents, through the
+ * readers and the rulebook, as the app runs them. Today is Tuesday 8 December 2026 in London. Ollie (operative) is
+ * booked on two jobs on Tuesday (a clash); Mia (manager) is in the office on Wednesday; Ada is the admin.
+ */
+@RunWith(AndroidJUnit4::class)
+class ScheduleDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
+    private fun day(key: String) = Timestamp(Instant.parse("${key}T00:00:00Z").epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+
+    private val stored = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+        "users" to listOf(
+            doc("ada", "organizationId" to "orgA", "email" to "ada@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true),
+            doc("mia", "organizationId" to "orgA", "email" to "mia@example.test", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true),
+            doc("ollie", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true, "assignedManagerUserIds" to listOf("mia")),
+        ),
+        "operatives" to emptyList(),
+        "managers" to emptyList(),
+        "subcontractors" to emptyList(),
+        "bookings" to listOf(
+            doc("b1", "operativeId" to "ollie", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            doc("b2", "operativeId" to "ollie", "projectId" to "job-2", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            doc("b3", "operativeId" to "ollie", "projectId" to "job-1", "date" to day("2026-12-10"), "status" to "Cancelled", "timeSlot" to "FULL DAY"),
+        ),
+        "managerSiteBookings" to listOf(
+            doc("m1", "userId" to "mia", "date" to day("2026-12-09"), "locationType" to "office", "timeSlot" to "FULL DAY"),
+        ),
+        "subcontractorBookings" to emptyList(),
+        "projects" to listOf(doc("job-1", "jobNumber" to "C1", "siteName" to "One"), doc("job-2", "jobNumber" to "C2", "siteName" to "Two")),
+        "smallWorks" to emptyList(),
+        "holidayBookings" to emptyList(),
+        "warningResolutions" to emptyList(),
+        "acceptedBookingClashes" to emptyList(),
+    )
+
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+    }
+
+    private suspend fun sources(uid: String, docs: Map<String, List<StoredDocument>> = stored): ScheduleSources {
+        val raw = docs.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
+        val listener = Listener(docs)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val days = listOf("2026-12-06") + week + (14..31).map { "2026-12-%02d".format(it) }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(days), scope, nowMs = now)
+        return ScheduleSources(engine, org, listener, session, scope, now)
+    }
+
+    @Test fun anOperativesWeekIsTheirOwnBookings() = runTest(timeout = 120.seconds) {
+        val state = MyScheduleData(engine, sources("ollie")).week("2026-12-08").first { it !is MyScheduleState.Loading }
+        assertTrue("got $state", state is MyScheduleState.Ready)
+        val ready = state as MyScheduleState.Ready
+        assertEquals("2026-12-08", ready.todayKey)
+        assertEquals("2026-12-07" to "2026-12-13", ready.weekStartKey to ready.weekEndKey)
+        assertEquals(week, ready.days.map { it.dayKey })
+        val tuesday = ready.days.first { it.dayKey == "2026-12-08" }
+        assertTrue(tuesday.isToday)
+        assertEquals(setOf("b1", "b2"), tuesday.onSite.map { it.booking.text("id") }.toSet())
+        // A cancelled booking takes no day (`bookingOccupiesDay`).
+        assertTrue(ready.days.first { it.dayKey == "2026-12-10" }.onSite.isEmpty())
+        // Mia's office day is not Ollie's.
+        assertTrue(ready.days.all { it.attendance.isEmpty() })
+        // Every booking has the rulebook's hours text and a place.
+        assertTrue(tuesday.onSite.all { it.hoursLabel.isNotBlank() && !ready.places[it.booking.text("id")].isNullOrBlank() })
+    }
+
+    @Test fun aManagersOfficeDayIsTheirAttendance() = runTest(timeout = 120.seconds) {
+        val state = MyScheduleData(engine, sources("mia")).week("2026-12-09").first { it !is MyScheduleState.Loading }
+        val ready = state as MyScheduleState.Ready
+        val wednesday = ready.days.first { it.dayKey == "2026-12-09" }
+        assertEquals(listOf("m1"), wednesday.attendance.map { it.booking.text("id") })
+        assertEquals("Office", ready.places["m1"])
+    }
+
+    @Test fun theJobGridHasOneRowPerPerson() = runTest(timeout = 120.seconds) {
+        val state = JobScheduleData(engine, sources("ada")).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        assertTrue("got $state", state is JobScheduleState.Ready)
+        val ready = state as JobScheduleState.Ready
+        assertEquals(week, ready.dayKeys)
+        val row = ready.people.single()
+        assertEquals("Ollie Op", row.name)
+        assertNotNull(row.cells.first { it.dayKey == "2026-12-08" }.cell)
+        // The cancelled Thursday booking is not on the grid.
+        assertEquals(null, row.cells.first { it.dayKey == "2026-12-10" }.cell)
+        assertTrue(ready.legend.isNotEmpty())
+    }
+
+    @Test fun aJobNobodyCanReadIsNotFound() = runTest(timeout = 120.seconds) {
+        assertEquals(JobScheduleState.NotFound, JobScheduleData(engine, sources("ada")).week("job-9", "2026-12-08").first { it !is JobScheduleState.Loading })
+    }
+
+    @Test fun twoJobsOnOneDayAreAClash() = runTest(timeout = 120.seconds) {
+        val state = WarningsData(engine, sources("ada")).clashes("oldest").first { it !is WarningsState.Loading }
+        assertTrue("got $state", state is WarningsState.Ready)
+        val card = (state as WarningsState.Ready).active.single()
+        assertEquals("2026-12-08", card.dayKey)
+        assertEquals("Ollie Op", card.personName)
+        assertEquals(setOf("b1", "b2"), card.bookings.map { it.id }.toSet())
+        assertTrue(state.approved.isEmpty())
+    }
+
+    @Test fun anApprovedClashMovesToApproved() = runTest(timeout = 120.seconds) {
+        val first = (WarningsData(engine, sources("ada")).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready).active.single()
+        // The pair's stored key is the rulebook's (`clashResolutionKey`), as the approve button writes it on iOS.
+        val pairKey = ((engine.call("clashResolutionKey", JsonArray(listOf(JsonObject(mapOf(
+            "bookingAId" to JsonPrimitive("b1"), "bookingBId" to JsonPrimitive("b2"),
+        ))))) as RuleAnswer.Value).json as JsonPrimitive).content
+        val docs = stored + ("warningResolutions" to listOf(doc("r1", "resolutionKey" to pairKey, "status" to "approved")))
+        val state = WarningsData(engine, sources("ada", docs)).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready
+        assertTrue("got $state", state.active.isEmpty())
+        assertEquals(listOf(first.key), state.approved.map { it.key })
+    }
+
+    @Test fun theReportRangesAreTheOrganisationsWeeks() = runTest(timeout = 120.seconds) {
+        val state = WeeklyReportData(engine, sources("ada")).ranges().first { it !is WeeklyReportState.Loading }
+        assertTrue("got $state", state is WeeklyReportState.Ready)
+        val ready = state as WeeklyReportState.Ready
+        assertEquals("2026-12-07" to "2026-12-13", ready.thisWeek.startDayKey to ready.thisWeek.endDayKey)
+        assertEquals("2026-11-30" to "2026-12-06", ready.lastWeek.startDayKey to ready.lastWeek.endDayKey)
+        assertTrue(ready.thisWeek.text.isNotBlank())
+        assertTrue(ready.invoicingPeriod.startDayKey <= "2026-12-08" && ready.invoicingPeriod.endDayKey >= "2026-12-08")
+    }
+}

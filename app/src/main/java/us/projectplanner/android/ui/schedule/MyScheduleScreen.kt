@@ -1,0 +1,326 @@
+package us.projectplanner.android.ui.schedule
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+
+@Composable
+fun MyScheduleScreen(session: Session, shared: SessionDataViewModel, viewModel: MyScheduleViewModel, onClose: () -> Unit, onOpenWarnings: () -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    MyScheduleContent(ui, onClose = onClose, onShift = viewModel::shift, onSelect = viewModel::select, onOpenWarnings = onOpenWarnings)
+}
+
+/** The screen for one state, with no live data (tests). */
+@Composable
+internal fun MyScheduleContent(
+    ui: MyScheduleUi,
+    onClose: () -> Unit,
+    onShift: (Int) -> Unit,
+    onSelect: (String) -> Unit,
+    onOpenWarnings: () -> Unit,
+) {
+    var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
+    val state: PageState<MyScheduleUi.Ready> = when (ui) {
+        MyScheduleUi.Loading -> PageState.Loading
+        MyScheduleUi.RulesUnavailable -> PageState.RulesUnavailable
+        MyScheduleUi.Locked -> PageState.Ready(MyScheduleUi.Ready(false, "", "", "", "", emptyList(), false))
+        is MyScheduleUi.Ready -> PageState.Ready(ui, ui.offline)
+    }
+    PPPage(
+        title = stringResource(R.string.schedule_title),
+        tag = "schedule",
+        onBack = onClose,
+        header = {
+            when {
+                ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
+                ui is MyScheduleUi.Ready -> {
+                    DayNavigator(ui, onShift)
+                    WeekStrip(ui, onSelect)
+                }
+            }
+        },
+    ) {
+        if (ui is MyScheduleUi.Locked) {
+            item {
+                PPCard(tag = "schedule.locked") {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                    }
+                }
+            }
+            return@PPPage
+        }
+        stateItems(state, "schedule") { ready ->
+            if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready) { marker = it }
+        }
+    }
+    marker?.let { m ->
+        AlertDialog(
+            onDismissRequest = { marker = null },
+            modifier = Modifier.testTag("schedule.marker.sheet"),
+            icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) },
+            title = { Text(m.title) },
+            text = { Text(m.message) },
+            confirmButton = {
+                m.actionLabel?.let { label ->
+                    TextButton(onClick = { marker = null; onOpenWarnings() }, modifier = Modifier.testTag("schedule.marker.action")) { Text(label) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { marker = null }, modifier = Modifier.testTag("schedule.marker.close")) { Text(stringResource(R.string.schedule_close)) }
+            },
+        )
+    }
+}
+
+// MARK: Manager view
+
+@Composable
+private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit) {
+    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.schedule_previous_day), "schedule.previous") { onShift(-1) }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(
+                stringResource(if (ui.selectedKey == ui.todayKey) R.string.schedule_today_caption else R.string.schedule_day_caption),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
+            )
+            Text(ScheduleFormat.dayTitle(ui.selectedKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("schedule.day"))
+        }
+        RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_day), "schedule.next") { onShift(1) }
+    }
+}
+
+/** 48 × 64 tiles: weekday, day number, an amber dot for leave and a glow dot for bookings (iOS `dayButton`). */
+@Composable
+private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
+    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        for (day in ui.days) {
+            val on = day.dayKey == ui.selectedKey
+            Column(
+                Modifier.width(44.dp).height(64.dp).clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill)
+                    .border(if (on) 2.dp else 0.5.dp, if (on) PPColor.Glow else PPColor.OnNavyStroke, RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Tab) { onSelect(day.dayKey) }.testTag("schedule.strip.${day.dayKey}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(ScheduleFormat.weekday(day.dayKey), style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavySecondary)
+                Text(ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (day.leaveSlot != null) Dot(PPColor.WarningAmber, "schedule.strip.${day.dayKey}.leave")
+                    if (day.hasBookings) Dot(PPColor.Glow, "schedule.strip.${day.dayKey}.booked")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Dot(colour: Color, tag: String) = Box(Modifier.padding(top = 3.dp).size(6.dp).clip(CircleShape).background(colour).testTag(tag))
+
+private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, onMarker: (ClashMarkerUi) -> Unit) {
+    val day = ui.selected ?: return
+    if (day.leaveSlot != null) {
+        item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
+        item { LeaveRow(day) }
+    }
+    item { SectionTitle(stringResource(R.string.schedule_bookings_section)) }
+    if (!day.hasBookings) {
+        item { EmptyCard(stringResource(R.string.schedule_no_bookings_day), "schedule.empty") }
+    } else {
+        for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker) }
+    }
+    if (day.onSite.isNotEmpty()) {
+        item { SectionTitle(stringResource(R.string.schedule_projects_section)) }
+        for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker) }
+    }
+}
+
+@Composable
+private fun LeaveRow(day: ScheduleDayUi) {
+    PPCard(tag = "schedule.leave.${day.dayKey}") {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.WbSunny, Color.White, PPFamily.Trade.bottom)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
+                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
+            )
+            Text(day.leaveSlot.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        }
+    }
+}
+
+// MARK: Operative week
+
+@Composable
+private fun WeekNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit) {
+    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.schedule_previous_week), "schedule.previousWeek") { onShift(-7) }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(stringResource(if (ui.isThisWeek) R.string.schedule_this_week else R.string.schedule_week), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
+            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
+        }
+        RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_week), "schedule.nextWeek") { onShift(7) }
+    }
+}
+
+private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (ClashMarkerUi) -> Unit) {
+    for (day in ui.days) {
+        item(key = "day-${day.dayKey}") {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp).testTag("schedule.dayBlock.${day.dayKey}"), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(ScheduleFormat.dayTitle(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                if (day.isToday) {
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(stringResource(R.string.schedule_today), PPInk.Blue, PPInk.BlueTint)
+                }
+            }
+        }
+        if (day.leaveSlot != null) item(key = "leave-${day.dayKey}") {
+            PPCard(tag = "schedule.leave.${day.dayKey}") {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(Icons.Rounded.WbSunny, Color.White, PPFamily.Trade.bottom)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        stringResource(if (day.leavePending) R.string.schedule_pending_leave_label else R.string.schedule_leave_label, day.leaveSlot),
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                    )
+                }
+            }
+        }
+        if (!day.hasBookings && day.leaveSlot == null) {
+            item(key = "none-${day.dayKey}") { EmptyCard(stringResource(R.string.schedule_no_bookings), "schedule.none.${day.dayKey}") }
+        }
+        if (day.attendance.isNotEmpty()) {
+            item(key = "cap-a-${day.dayKey}") { Caption(stringResource(R.string.schedule_your_attendance)) }
+            for (b in day.attendance) item(key = "a-${day.dayKey}-${b.id}") { BookingRow(b, onMarker) }
+        }
+        if (day.onSite.isNotEmpty()) {
+            item(key = "cap-o-${day.dayKey}") { Caption(stringResource(R.string.schedule_on_site)) }
+            for (b in day.onSite) item(key = "o-${day.dayKey}-${b.id}") { BookingRow(b, onMarker) }
+        }
+    }
+}
+
+@Composable
+private fun Caption(text: String) =
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
+
+// MARK: Shared rows
+
+/** iOS `MyScheduleBookingStripeRow`, read only: icon by location, place, times and hours, OT chip, clash marker. */
+@Composable
+internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit) {
+    val (icon, family) = iconFor(b.kind)
+    PPCard(tag = "schedule.booking.${b.id}") {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, Color.White, family.bottom)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                b.overtime?.let {
+                    Text(
+                        stringResource(R.string.schedule_ot_chip, it),
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPFamily.Trade.bottom,
+                        modifier = Modifier.padding(top = 4.dp).clip(CircleShape).background(PPFamily.Trade.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag("schedule.booking.${b.id}.ot"),
+                    )
+                }
+            }
+            b.marker?.let { m ->
+                val label = stringResource(R.string.schedule_clash_marker)
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).clickable(role = Role.Button) { onMarker(m) }
+                        .semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.marker"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) }
+            }
+        }
+    }
+}
+
+private fun iconFor(kind: String): Pair<ImageVector, PPFamily> = when (kind) {
+    "office" -> Icons.Rounded.Business to PPFamily.Plan
+    "working_from_home" -> Icons.Rounded.Home to PPFamily.People
+    "site_survey" -> Icons.Rounded.Place to PPFamily.Trade
+    "project", "labour" -> Icons.Rounded.Construction to PPFamily.Sites
+    "small_work" -> Icons.Rounded.Build to PPFamily.Sites
+    else -> Icons.Rounded.Place to PPFamily.System
+}
+
+@Composable
+internal fun RoundArrow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = Color.White) }
+}

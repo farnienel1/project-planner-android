@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- My Schedule, the job's scheduling page, Warnings and the Weekly report launch (iPhone wording). -->
+<resources>
+    <!-- My Schedule (iOS MyScheduleView) -->
+    <string name="schedule_title">My Schedule</string>
+    <string name="schedule_locked">Office and site attendance booking is only available to administrators and managers.</string>
+    <string name="schedule_today_caption">Today · Tap to pick a day</string>
+    <string name="schedule_day_caption">Tap to pick a day</string>
+    <string name="schedule_previous_day">Previous day</string>
+    <string name="schedule_next_day">Next day</string>
+    <string name="schedule_previous_week">Previous week</string>
+    <string name="schedule_next_week">Next week</string>
+    <string name="schedule_this_week">This week</string>
+    <string name="schedule_week">Week</string>
+    <string name="schedule_annual_leave_section">Annual leave</string>
+    <string name="schedule_annual_leave">Annual Leave</string>
+    <string name="schedule_pending_annual_leave">Pending Annual Leave</string>
+    <string name="schedule_leave_label">Annual Leave - %1$s</string>
+    <string name="schedule_pending_leave_label">Pending Annual Leave - %1$s</string>
+    <string name="schedule_bookings_section">Bookings</string>
+    <string name="schedule_no_bookings_day">No bookings for this day.</string>
+    <string name="schedule_no_bookings">No bookings</string>
+    <string name="schedule_projects_section">Project / small works</string>
+    <string name="schedule_your_attendance">Your attendance</string>
+    <string name="schedule_on_site">On-site bookings</string>
+    <string name="schedule_today">Today</string>
+    <string name="schedule_booking_subtitle">%1$s – %2$s · %3$s</string>
+    <string name="schedule_ot_chip">OT %1$s</string>
+    <string name="schedule_clash_marker">Booking clash</string>
+    <string name="schedule_close">Close</string>
+
+    <!-- Job scheduling page (iOS ProjectDetailView scheduling grid) -->
+    <string name="jobgrid_title">Scheduling</string>
+    <string name="jobgrid_small_works">SMALL WORKS</string>
+    <string name="jobgrid_week_of">Week of</string>
+    <string name="jobgrid_people">OPERATIVES &amp; MANAGERS</string>
+    <string name="jobgrid_subcontractors">SUBCONTRACTORS</string>
+    <string name="jobgrid_empty">No operatives or managers booked this week</string>
+    <string name="jobgrid_not_found">This job isn\'t available.</string>
+    <string name="jobgrid_locked_title">You can\'t open scheduling</string>
+    <string name="jobgrid_locked">Scheduling is for admins and managers. Your own bookings are on My Schedule.</string>
+    <string name="jobgrid_unresolved">unresolved</string>
+    <string name="jobgrid_leave_requested">AL? = leave requested</string>
+
+    <!-- Warnings (iOS WarningsDetailView) -->
+    <string name="warnings_title">Warnings</string>
+    <string name="warnings_loading">Scanning for warnings…</string>
+    <string name="warnings_active_issues">Active issues</string>
+    <string name="warnings_empty">No active warnings</string>
+    <string name="warnings_filter_all">All · %1$d</string>
+    <string name="warnings_filter_clashes">Clashes · %1$d</string>
+    <string name="warnings_sort_oldest">Oldest</string>
+    <string name="warnings_sort_newest">Newest</string>
+    <string name="warnings_clash_title">Booking clash</string>
+    <string name="warnings_clash_lede">%1$s is booked in %2$d places on %3$s. Approve if it\'s intentional and it\'ll be noted on the weekly report.</string>
+    <string name="warnings_booking_row">%1$s–%2$s · %3$s</string>
+    <string name="warnings_approved_section">Approved clashes</string>
+    <string name="warnings_approved_caption">Noted on the weekly report. Un-approve to list a clash as a warning again.</string>
+    <string name="warnings_approved_row">%1$s · %2$s</string>
+
+    <!-- Weekly report launch (iOS WeeklyReportView) -->
+    <string name="report_title">Weekly Report</string>
+    <string name="report_quick_select">QUICK SELECT</string>
+    <string name="report_this_week">This Week</string>
+    <string name="report_last_week">Last Week</string>
+    <string name="report_invoicing_period">Current invoicing period</string>
+    <string name="report_custom">Custom range</string>
+    <string name="report_start">Start</string>
+    <string name="report_end">End</string>
+    <string name="report_invoicing_card">INVOICING PERIOD</string>
+    <string name="report_current_invoicing">CURRENT INVOICING PERIOD</string>
+    <string name="report_invoicing_hint">Tap to use this range · configured in Settings → Invoicing.</string>
+    <string name="report_generate">Generate Report</string>
+    <string name="report_generate_later">Generating the Excel and PDF files comes in a later Android update.</string>
+    <string name="report_ok">OK</string>
+    <string name="report_cancel">Cancel</string>
+</resources>

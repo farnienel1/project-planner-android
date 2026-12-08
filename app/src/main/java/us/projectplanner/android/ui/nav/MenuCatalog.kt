@@ -59,6 +59,8 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
+    const val JOB_SCHEDULING = "jobScheduling"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
 }

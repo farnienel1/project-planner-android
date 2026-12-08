@@ -1,0 +1,330 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.bookingOccupiesDay
+import us.projectplanner.android.rulebook.canViewStaffWarnings
+import us.projectplanner.android.rulebook.clashManagerIds
+import us.projectplanner.android.rulebook.clashScanDays
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.leaveDayKind
+import us.projectplanner.android.rulebook.leaveHalfDayLabel
+import us.projectplanner.android.rulebook.leaveRecordsForAccount
+import us.projectplanner.android.rulebook.myScheduleClashMarkers
+import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.parseInvoicing
+import us.projectplanner.android.rulebook.parseWarningDetection
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.warningScopeFor
+
+/** The person's leave on one day: `leaveDayKind`'s record and its slot (`leaveHalfDayLabel`). */
+data class ScheduleLeave(val record: JsonObject, val pending: Boolean, val slotLabel: String)
+
+/** One day of My Schedule. */
+data class ScheduleDay(
+    val dayKey: String,
+    val isToday: Boolean,
+    val leave: ScheduleLeave?,
+    /** Manager schedule bookings (`managerSiteBookings`): "Bookings" / "Your attendance". */
+    val attendance: List<PricedBooking>,
+    /** The person's own labour bookings (`bookings`): "Project / small works" / "On-site bookings". */
+    val onSite: List<PricedBooking>,
+)
+
+sealed interface MyScheduleState {
+    data object Loading : MyScheduleState
+    data object RulesUnavailable : MyScheduleState
+    data class Ready(
+        val todayKey: String,
+        /** `organizationWeekDayKeys`: Monday to Sunday holding the day asked for. */
+        val weekStartKey: String,
+        val weekEndKey: String,
+        val days: List<ScheduleDay>,
+        /** `myScheduleClashMarkers` by booking id. */
+        val markers: Map<String, JsonObject>,
+        /** The jobs and the place each booking is at ("P-104 Acme House", "Office"), by booking id. Display only. */
+        val places: Map<String, String>,
+        val fromCache: Boolean,
+        val failedSources: Int,
+    ) : MyScheduleState
+}
+
+/**
+ * My Schedule, read only (RULEBOOK §6, §10): the signed-in person's own bookings and leave for a week. iOS:
+ * `MyScheduleView` (`ManagerScheduleContentView`, `OperativeScheduleContentView`).
+ *
+ * Whose bookings: labour bookings filed under one of the account's booking ids (`bookingIdsForAccount`, iOS
+ * `WorkAccess.signedInOperativeIds`), and manager schedule bookings under one of its ids (`personIdSet`, iOS
+ * `signedInAccountIds`), compared with `normalizeDocumentId`. Cancelled labour bookings are left out
+ * (`bookingOccupiesDay`). Hours: `payrollHoursResult` under the working hours in effect that day
+ * (`dailyOverviewSettings`), with `bookingHoursLabel` and `payrollMultipliedHours`. Leave: `leaveRecordsForAccount`
+ * and `leaveDayKind`. Clash markers: `myScheduleClashMarkers` with the Warnings inputs.
+ *
+ * Not here (Swift-only on iPhone, so left out for a web proposal): the day's total hours and the week's "days booked"
+ * count (iOS sums the bookings in Swift, `mergedDaySegments`), the timeline bar.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MyScheduleData(
+    private val engine: RulebookEngine,
+    private val sources: ScheduleSources,
+) {
+    private val org = sources.org
+    private val session = sources.session
+    private val zone get() = sources.zone
+
+    /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
+    fun week(dayKey: String): Flow<MyScheduleState> {
+        val inputs: List<Flow<Any?>> = listOf(
+            org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
+            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight,
+        )
+        return combine(inputs) { it.toList() }
+            .mapLatest { values -> build(dayKey, values) }
+            .distinctUntilChanged()
+    }
+
+    private suspend fun build(dayKey: String, values: List<Any?>): MyScheduleState {
+        val viewer = values[0] as ViewerState
+        val lists = values.subList(1, 9).map { it as Live? }
+        val decisions = values[9] as DecisionsState
+        val now = values[10] as Long
+        val unavailable = MyScheduleState.RulesUnavailable
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || decisions is DecisionsState.RulesUnavailable) return unavailable
+        if (viewer !is ViewerState.Ready) return MyScheduleState.Loading
+        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return MyScheduleState.Loading
+        val (orgDoc, users, operatives, bookings, managerBookings, leave, jobs) = Seven(rows)
+        val managers = rows[7]
+        val orgData = orgDoc.items.firstOrNull() ?: return MyScheduleState.Loading
+        val read = viewer.viewer
+
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        val week = engine.organizationWeek(dayKey, zone) ?: return unavailable
+        val weekStart = week.text("startDayKey") ?: return unavailable
+        val weekEnd = week.text("endDayKey") ?: return unavailable
+        val dayKeys = (week["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
+        // The day before too: an overnight booking runs into Monday morning (iOS passes the day before, review 11 Nov).
+        val dayBefore = engine.addCalendarDayKeys(weekStart, -1) ?: return unavailable
+        val settings = sources.settings(orgData, listOf(dayBefore) + dayKeys, now) ?: return unavailable
+
+        // Mine: labour bookings under my booking ids, manager schedule bookings under my ids.
+        val viewerIds = (read.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
+        val labour = sources.onDays(bookings.items, dayBefore, weekEnd) ?: return unavailable
+        val mineLabour = labour.filter { row ->
+            val occupies = engine.bookingOccupiesDay(row["status"]) ?: return unavailable
+            occupies && (sources.idIn(row.text("operativeId"), read.ownBookingIds) ?: return unavailable)
+        }
+        val schedule = sources.onDays(managerBookings.items, dayBefore, weekEnd) ?: return unavailable
+        val mineSchedule = schedule.filter { row -> sources.idIn(row.text("userId"), viewerIds) ?: return unavailable }
+
+        fun policyOn(key: String) = settings.getValue(key)["payrollPolicy"] ?: JsonNull
+        val pricedLabour = mineLabour.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return unavailable }
+        val pricedSchedule = mineSchedule.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return unavailable }
+
+        // Where each booking is (display only): the job's number and site name, or the location's name.
+        val places = HashMap<String, String>()
+        for (b in mineLabour) {
+            val jobId = sources.jobIdOf(b, "bookings") ?: return unavailable
+            val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
+            places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: PROJECT_BOOKING
+        }
+        for (b in mineSchedule) {
+            val jobId = sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable
+            val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
+            places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: locationLabel(b)
+        }
+
+        // Leave: my records (`leaveRecordsForAccount`), the day's kind and record (`leaveDayKind`).
+        val account = JsonObject(mapOf(
+            "id" to JsonPrimitive(session.uid),
+            "email" to (read.email?.let(::JsonPrimitive) ?: JsonNull),
+            "formerIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
+            "aliasIds" to JsonArray(viewerIds.map(::JsonPrimitive)),
+        ))
+        val operativeRows = operatives.items.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
+        val myLeave = engine.leaveRecordsForAccount(leave.items, account, operativeRows) ?: return unavailable
+
+        val days = dayKeys.map { key ->
+            // Known issue #9: no bank holidays yet, so none are passed as non-working days.
+            val kind = engine.leaveDayKind(myLeave, key, zone, emptyList()) ?: return unavailable
+            val record = kind.text("recordId")?.let { id -> myLeave.firstOrNull { it.text("id") == id } }
+            val scheduleLeave = record?.let {
+                val slot = engine.leaveHalfDayLabel(it.text("timeSlot").orEmpty(), policyOn(key)) ?: return unavailable
+                ScheduleLeave(it, pending = kind.text("kind")?.startsWith("pending") == true, slotLabel = slot)
+            }
+            ScheduleDay(
+                dayKey = key,
+                isToday = key == today,
+                leave = scheduleLeave,
+                attendance = pricedSchedule.filter { it.dayKey == key },
+                onSite = pricedLabour.filter { it.dayKey == key },
+            )
+        }
+
+        val markers = markers(orgData, settings.getValue(weekStart), mineLabour, mineSchedule, places, users.items, operatives.items, jobs.items, managers.items, decisions, read, viewerIds, now)
+            ?: return unavailable
+        return MyScheduleState.Ready(
+            todayKey = today,
+            weekStartKey = weekStart,
+            weekEndKey = weekEnd,
+            days = days,
+            markers = markers,
+            places = places,
+            fromCache = rows.any { it.fromCache },
+            failedSources = rows.sumOf { it.failedSources },
+        )
+    }
+
+    /**
+     * `myScheduleClashMarkers` exactly as iOS `myScheduleClashMarkerMap` asks it: the person's bookings, the roster and
+     * catalogue, `clashManagerIds`, the working-hours state, the approvals (none while not loaded), the Warnings clash
+     * days for today (`clashScanDays`), whether the viewer may open Warnings (`canViewStaffWarnings`) and their scope
+     * (`warningScopeFor`).
+     */
+    private suspend fun markers(
+        orgData: JsonObject,
+        weekSettings: JsonObject,
+        labour: List<JsonObject>,
+        schedule: List<JsonObject>,
+        places: Map<String, String>,
+        users: List<JsonObject>,
+        operatives: List<JsonObject>,
+        jobs: List<JsonObject>,
+        managers: List<JsonObject>,
+        decisions: DecisionsState,
+        read: ReadViewer,
+        viewerIds: List<String>,
+        now: Long,
+    ): Map<String, JsonObject>? {
+        if (labour.size + schedule.size < 2) return emptyMap()
+        val people = sources.people(users, operatives) ?: return null
+        val managerIds = engine.clashManagerIds(users) ?: return null
+        val role = read.viewer["role"] as? JsonObject ?: return null
+        val canOpen = engine.canViewStaffWarnings(role) ?: return null
+        val scope = engine.warningScopeFor(scopeInputFor(read, users, people, jobs, managers)) ?: return null
+        val bookedDayKeys = (labour + schedule).mapNotNull { it.text("dayKey") }.distinct().sorted()
+        val scan = scanDays(orgData, bookedDayKeys, now) ?: return null
+        val input = JsonObject(mapOf(
+            "operativeBookings" to JsonArray(labour.map { b ->
+                JsonObject(mapOf(
+                    "id" to (b["id"] ?: JsonNull),
+                    "operativeId" to (b["operativeId"] ?: JsonNull),
+                    "dayKey" to (b["dayKey"] ?: JsonNull),
+                    "timeSlot" to (b["timeSlot"] ?: JsonNull),
+                    "workStartTime" to (b["workStartTime"] ?: JsonNull),
+                    "workEndTime" to (b["workEndTime"] ?: JsonNull),
+                    "status" to (b["status"] ?: JsonNull),
+                    "placeLabel" to JsonPrimitive(places[b.text("id")].orEmpty()),
+                    "projectId" to (b["projectId"] ?: JsonNull),
+                ))
+            }),
+            "managerBookings" to JsonArray(schedule.map { b ->
+                val jobId = sources.jobIdOf(b, "managerSiteBookings") ?: return null
+                JsonObject(mapOf(
+                    "id" to (b["id"] ?: JsonNull),
+                    "userId" to (b["userId"] ?: JsonNull),
+                    "dayKey" to (b["dayKey"] ?: JsonNull),
+                    "timeSlot" to (b["timeSlot"] ?: JsonNull),
+                    "workStartTime" to (b["workStartTime"] ?: JsonNull),
+                    "workEndTime" to (b["workEndTime"] ?: JsonNull),
+                    "placeLabel" to JsonPrimitive(places[b.text("id")].orEmpty()),
+                    "jobId" to (jobId.value?.let(::JsonPrimitive) ?: JsonNull),
+                ))
+            }),
+            "people" to people,
+            "managerIds" to JsonArray(managerIds.map(::JsonPrimitive)),
+            "day" to (weekSettings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: weekSettings["payrollPolicy"] ?: JsonNull),
+            "decisions" to ((decisions as? DecisionsState.Ready)?.decisions ?: JsonNull),
+            "scanDayKeys" to (scan["dayKeys"] ?: JsonArray(emptyList())),
+            "canOpenWarnings" to JsonPrimitive(canOpen),
+            "scope" to scope,
+            "viewerIds" to JsonArray((viewerIds + read.ownBookingIds).distinct().map(::JsonPrimitive)),
+            "viewerEmail" to (read.email?.let(::JsonPrimitive) ?: JsonNull),
+        ))
+        val markers = engine.myScheduleClashMarkers(input) ?: return null
+        return markers.associateBy { it.text("bookingId").orEmpty() }
+    }
+
+    /** `clashScanDays` for today (iOS `warningScanWindow(...).clashDayKeys`). */
+    private suspend fun scanDays(orgData: JsonObject, bookedDayKeys: List<String>, now: Long): JsonObject? =
+        clashScanDaysFor(engine, orgData, bookedDayKeys, now, zone)
+
+    private class Seven(rows: List<Live.Rows>) {
+        val a = rows[0]; val b = rows[1]; val c = rows[2]; val d = rows[3]; val e = rows[4]; val f = rows[5]; val g = rows[6]
+        operator fun component1() = a
+        operator fun component2() = b
+        operator fun component3() = c
+        operator fun component4() = d
+        operator fun component5() = e
+        operator fun component6() = f
+        operator fun component7() = g
+    }
+
+    companion object {
+        const val PROJECT_BOOKING = "Project booking"
+
+        /** "P-104 Acme House" (iOS `"\(jobNumber) \(siteName)"`). Display only. */
+        fun jobLabel(job: JsonObject): String = listOfNotNull(job.text("jobNumber"), job.text("siteName")).filter { it.isNotBlank() }.joinToString(" ")
+
+        /** iOS `locationNameString`: the location's display name. Display only. */
+        fun locationLabel(booking: JsonObject): String = when (booking.text("locationType")) {
+            "office" -> "Office"
+            "working_from_home" -> "Working From Home"
+            "site_survey" -> "Site Survey"
+            "custom" -> booking.text("customLocationName")?.trim()?.ifEmpty { null } ?: "Custom"
+            else -> "Site"
+        }
+    }
+}
+
+/**
+ * `warningScopeFor`'s input for the signed-in viewer, as iOS `WarningScopeSupport.scope` passes it: the jobs with their
+ * manager fields, the `managers` rows, the roster, the accounts (former and same-email ids together, as iOS sends
+ * `formerIds`), the catalogue and the `enforcedReads` switch.
+ */
+internal fun scopeInputFor(read: ReadViewer, users: List<JsonObject>, people: JsonObject, jobs: List<JsonObject>, managers: List<JsonObject>) =
+    JsonObject(mapOf(
+        "viewer" to read.viewer,
+        "jobs" to JsonArray(jobs),
+        "managers" to JsonArray(managers),
+        "roster" to JsonArray(users),
+        "people" to JsonArray(((people["accounts"] as? JsonArray) ?: JsonArray(emptyList())).map { account ->
+            account as JsonObject
+            val former = (account["formerIds"] as? JsonArray).orEmpty() + (account["aliasIds"] as? JsonArray).orEmpty()
+            JsonObject(mapOf("id" to (account["id"] ?: JsonNull), "email" to (account["email"] ?: JsonNull), "formerIds" to JsonArray(former)))
+        }),
+        "operatives" to (people["operatives"] ?: JsonArray(emptyList())),
+        "enforced" to JsonPrimitive(read.enforcedReads),
+    ))
+
+/**
+ * `clashScanDays` for the organisation's settings today (iOS `CanonicalBusinessEngine.warningScanWindow`): the warning
+ * detection (`parseWarningDetection`) and invoicing (`parseInvoicing`) settings from the organisation document.
+ *
+ * The rulebook's `resolveWarningDetectionRaw` (top-level `warningDetection`, else `settings.warningDetection`) is not
+ * exported; the lookahead fields read here come from the top-level map when there is one, as that function does.
+ */
+internal suspend fun clashScanDaysFor(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? {
+    val raw = (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
+    val detection = engine.parseWarningDetection(raw) ?: return null
+    val invoicing = engine.parseInvoicing(orgData["invoicing"] as? JsonObject) ?: return null
+    return engine.clashScanDays(JsonObject(buildMap {
+        put("referenceIso", JsonPrimitive(DailyOverviewInput.iso(now)))
+        put("timeZone", JsonPrimitive(zone))
+        put("clashLookaheadMode", detection["clashLookaheadMode"] ?: JsonNull)
+        put("clashLookaheadDays", detection["clashLookaheadDays"] ?: JsonNull)
+        put("paymentRunMode", invoicing["paymentRunMode"] ?: JsonNull)
+        put("ranges", invoicing["paymentRunDateRanges"] ?: JsonArray(emptyList()))
+        put("recurringRunStartDay", invoicing["recurringRunStartDay"] ?: JsonNull)
+        put("recurringRunEndDay", invoicing["recurringRunEndDay"] ?: JsonNull)
+        if (bookedDayKeys != null) put("bookedDayKeys", JsonArray(bookedDayKeys.map(::JsonPrimitive)))
+    }))
+}

@@ -1,0 +1,225 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+// My Schedule, the job's week grid, Warnings (clashes) and the Weekly report launch (RULEBOOK §2, §5, §6, §7, §10, §17,
+// §21). Each wrapper names the iOS `CanonicalBusinessEngine` wrapper it mirrors. Kotlin only passes inputs and returns
+// answers. A null return means the engine had no answer: the screen says "Couldn't load the rules — try again".
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.asStrings(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/**
+ * A rule's answer that may itself be "nothing" (JSON null): [value] null is the rulebook saying none, as opposed to the
+ * wrapper returning null, which is no answer at all.
+ */
+data class Maybe<out T>(val value: T?)
+
+// MARK: - Who may open what (§2, §7, §11)
+
+/** `canScheduleOperatives(user)`: admins and managers. iOS: `UserStore.canOpenJobScheduling` → `canScheduleOperatives`. */
+suspend fun RulebookEngine.canScheduleOperatives(userDocument: JsonObject): Boolean? =
+    call("canScheduleOperatives", args(userDocument)).valueOrNull().asBool()
+
+/** `canViewStaffWarnings(role)`: every admin and manager. [role] is `taskViewerRole`'s answer. iOS: `canViewStaffWarnings`. */
+suspend fun RulebookEngine.canViewStaffWarnings(role: JsonObject): Boolean? =
+    call("canViewStaffWarnings", args(role)).valueOrNull().asBool()
+
+/** `canOpenWeeklyReport(user)`: admins and super admins only. iOS: `CanonicalBusinessEngine.canOpenWeeklyReport`. */
+suspend fun RulebookEngine.canOpenWeeklyReport(userDocument: JsonObject): Boolean? =
+    call("canOpenWeeklyReport", args(userDocument)).valueOrNull().asBool()
+
+// MARK: - Days and weeks (§1)
+
+/** `organizationWeekDayKeys(dayKey, timeZone)`: `{ startDayKey, endDayKey, dayKeys }`, Monday to Sunday. */
+suspend fun RulebookEngine.organizationWeek(dayKey: String, timeZone: String): JsonObject? =
+    call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject
+
+/** `formatClockMinutes(minutes)`: "07:30". */
+suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =
+    call("formatClockMinutes", args(JsonPrimitive(minutes)), memo = true).valueOrNull().asText()
+
+/** `normalizeDocumentId(id)`: an id as the rulebook compares it. */
+suspend fun RulebookEngine.normalizeDocumentId(id: String): String? =
+    call("normalizeDocumentId", args(JsonPrimitive(id)), memo = true).valueOrNull().asText()
+
+/** `bookingOccupiesDay(status)`: false for a cancelled booking. iOS: `CanonicalBusinessEngine.bookingOccupiesDay`. */
+suspend fun RulebookEngine.bookingOccupiesDay(status: JsonElement?): Boolean? =
+    call("bookingOccupiesDay", args(status ?: JsonNull), memo = true).valueOrNull().asBool()
+
+/**
+ * `dayKeyInOrganizationZone` for many instants in one trip (each booking's organisation day). Null when any had no
+ * answer. iOS: `CanonicalBusinessEngine.dayKeyInOrganizationZone`.
+ */
+suspend fun RulebookEngine.dayKeysInOrganizationZone(isoInstants: List<String>, timeZone: String): List<String?>? {
+    if (isoInstants.isEmpty()) return emptyList()
+    val answers = isoInstants.chunked(READ_EACH_PER_TRIP).flatMap { part ->
+        batch(part.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
+    }
+    return answers.map { answer -> (answer as? RuleAnswer.Value ?: return null).json.asText() }
+}
+
+// MARK: - Hours (§6, §8, §10)
+
+/**
+ * `payrollHoursResult({ booking, dayKey, policy, timeZone })`: the booking's paid hours under [policy] (the working
+ * hours in effect on [dayKey]). iOS: `CanonicalBusinessEngine.payrollHoursResult` (`PayrollHoursEngine`).
+ */
+suspend fun RulebookEngine.payrollHoursResult(booking: JsonObject, dayKey: String, policy: JsonElement, timeZone: String): JsonObject? =
+    call(
+        "payrollHoursResult",
+        args(JsonObject(mapOf("booking" to booking, "dayKey" to JsonPrimitive(dayKey), "policy" to policy, "timeZone" to JsonPrimitive(timeZone)))),
+        memo = true,
+    ).valueOrNull() as? JsonObject
+
+/** `bookingHoursLabel(result)`: `{ hours, label }`, e.g. "13.25h (8h + 3.5h × 1.5)". iOS: `PayrollHoursResult.paidHoursLabel`. */
+suspend fun RulebookEngine.bookingHoursLabel(result: JsonObject): JsonObject? =
+    call("bookingHoursLabel", args(result), memo = true).valueOrNull() as? JsonObject
+
+/** `payrollMultipliedHours(result)`: the overtime figures and `text`, or none. iOS: `PayrollHoursResult.multipliedHours`. */
+suspend fun RulebookEngine.payrollMultipliedHours(result: JsonObject): Maybe<JsonObject>? {
+    val value = call("payrollMultipliedHours", args(result), memo = true).valueOrNull() ?: return null
+    return if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
+}
+
+/** `slotInterval(booking, standardDay)`: `{ start, end }` minutes of the booking's times. iOS: `CanonicalBusinessEngine.slotInterval`. */
+suspend fun RulebookEngine.slotInterval(booking: JsonObject, standardDay: JsonElement): JsonObject? =
+    call("slotInterval", args(booking, standardDay), memo = true).valueOrNull() as? JsonObject
+
+// MARK: - Clashes and warnings (§5, §10, §17)
+
+/** `clashManagerIds(roster)`: the roster ids whose days are manager clashes. iOS: `RulebookRosterLists.clashManagerIds`. */
+suspend fun RulebookEngine.clashManagerIds(roster: List<JsonObject>): List<String>? =
+    call("clashManagerIds", args(JsonArray(roster))).valueOrNull().asStrings()
+
+/** `myScheduleClashMarkers(input)`: the marker per booking of the viewer's own. iOS: `CanonicalBusinessEngine.myScheduleClashMarkers`. */
+suspend fun RulebookEngine.myScheduleClashMarkers(input: JsonObject): List<JsonObject>? =
+    call("myScheduleClashMarkers", args(input)).valueOrNull().objects()
+
+/** `operativeClashGroups(input)`. iOS: `CanonicalBusinessEngine.operativeClashGroups`. */
+suspend fun RulebookEngine.operativeClashGroups(input: JsonObject): List<JsonObject>? =
+    call("operativeClashGroups", args(input)).valueOrNull().objects()
+
+/** `managerClashGroups(input)`. iOS: `CanonicalBusinessEngine.managerClashGroups`. */
+suspend fun RulebookEngine.managerClashGroups(input: JsonObject): List<JsonObject>? =
+    call("managerClashGroups", args(input)).valueOrNull().objects()
+
+/** `warningScopeFor(input)`: which warnings the viewer sees. iOS: `WarningScopeSupport.scope` → `warningScopeFor`. */
+suspend fun RulebookEngine.warningScopeFor(input: JsonObject): JsonObject? =
+    call("warningScopeFor", args(input)).valueOrNull() as? JsonObject
+
+/** `isWarningRowInScope(scope, row)`. iOS: `CanonicalBusinessEngine.isWarningRowInScope`. */
+suspend fun RulebookEngine.isWarningRowInScope(scope: JsonObject, row: JsonObject): Boolean? =
+    call("isWarningRowInScope", args(scope, row)).valueOrNull().asBool()
+
+/**
+ * `warningResolutionRecords(docs, timeZone)`: `{ id, resolutionKey, status }` of each `warningResolutions` document
+ * (`parseWarningResolutionDocument`). iOS: `WarningResolutionStore` through `parseWarningResolutionDocument`.
+ */
+suspend fun RulebookEngine.warningResolutionRecords(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? {
+    val docs = JsonArray(documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    return call("warningResolutionRecords", args(docs, JsonPrimitive(timeZone))).valueOrNull().objects()
+}
+
+/** `resolvedWarningKeys(records)`: approved and dismissed keys. iOS: `CanonicalBusinessEngine.resolvedWarningKeys`. */
+suspend fun RulebookEngine.resolvedWarningKeys(records: List<JsonObject>): List<String>? =
+    call("resolvedWarningKeys", args(JsonArray(records))).valueOrNull().asStrings()
+
+/** `approvedWarningKeys(records)`: approved keys only. iOS: `CanonicalBusinessEngine.approvedWarningKeys`. */
+suspend fun RulebookEngine.approvedWarningKeys(records: List<JsonObject>): List<String>? =
+    call("approvedWarningKeys", args(JsonArray(records))).valueOrNull().asStrings()
+
+/** `isClashGroupApproved(group, decisions)`. iOS: `CanonicalBusinessEngine.isClashGroupApproved`. */
+suspend fun RulebookEngine.isClashGroupApproved(group: JsonObject, decisions: JsonObject): Boolean? =
+    call("isClashGroupApproved", args(group, decisions)).valueOrNull().asBool()
+
+/** `isWarningActive(row, decisions)`. iOS: `CanonicalBusinessEngine.isWarningActive`. */
+suspend fun RulebookEngine.isWarningActive(row: JsonObject, decisions: JsonObject): Boolean? =
+    call("isWarningActive", args(row, decisions)).valueOrNull().asBool()
+
+/** `isClashApproved(row, decisions)`. iOS: `CanonicalBusinessEngine.isClashApproved`. */
+suspend fun RulebookEngine.isClashApproved(row: JsonObject, decisions: JsonObject): Boolean? =
+    call("isClashApproved", args(row, decisions)).valueOrNull().asBool()
+
+/** `parseWarningDetection(raw)`: the organisation's warning settings. iOS: `OrganizationSettings.warningDetection`. */
+suspend fun RulebookEngine.parseWarningDetection(raw: JsonObject?): JsonObject? =
+    call("parseWarningDetection", args(raw ?: JsonNull)).valueOrNull() as? JsonObject
+
+/** `parseInvoicing(raw)`: the organisation's invoicing settings. iOS: `OrganizationSettings.invoicing`. */
+suspend fun RulebookEngine.parseInvoicing(raw: JsonObject?): JsonObject? =
+    call("parseInvoicing", args(raw ?: JsonNull)).valueOrNull() as? JsonObject
+
+/** `clashScanDays(input)`: `{ startDayKey, endDayKey, dayKeys, fallbackReason? }`. iOS: `CanonicalBusinessEngine.clashScanDays`. */
+suspend fun RulebookEngine.clashScanDays(input: JsonObject): JsonObject? =
+    call("clashScanDays", args(input)).valueOrNull() as? JsonObject
+
+/** `warningLookaheadFallbackNotice(reason)`: the banner when 7 days were scanned instead, or none. */
+suspend fun RulebookEngine.warningLookaheadFallbackNotice(reason: String): Maybe<String>? {
+    val value = call("warningLookaheadFallbackNotice", args(JsonPrimitive(reason))).valueOrNull() ?: return null
+    return if (value is JsonNull) Maybe(null) else Maybe(value.asText() ?: return null)
+}
+
+/** `sortWarningsByDate(rows, direction)`: rows by `dayKey`, oldest or newest first. iOS: `CanonicalBusinessEngine.sortWarningsByDate`. */
+suspend fun RulebookEngine.sortWarningsByDate(rows: List<JsonObject>, direction: String): List<JsonObject>? =
+    call("sortWarningsByDate", args(JsonArray(rows), JsonPrimitive(direction))).valueOrNull().objects()
+
+// MARK: - The job's week grid (§21)
+
+/** `scheduleCellHours(result)`: `{ paidHours, overtimeHours }`. iOS: `CanonicalBusinessEngine.scheduleCellHours`. */
+suspend fun RulebookEngine.scheduleCellHours(result: JsonObject): JsonObject? =
+    call("scheduleCellHours", args(result), memo = true).valueOrNull() as? JsonObject
+
+/** `scheduleDayCell({ bookings, onLeave })`: a person-day tile, or none. iOS: `CanonicalBusinessEngine.scheduleDayCell`. */
+suspend fun RulebookEngine.scheduleDayCell(input: JsonObject): Maybe<JsonObject>? {
+    val value = call("scheduleDayCell", args(input)).valueOrNull() ?: return null
+    return if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
+}
+
+/** `subcontractorScheduleCell({ bookings, day, dayKey })`. iOS: `CanonicalBusinessEngine.subcontractorScheduleCell`. */
+suspend fun RulebookEngine.subcontractorScheduleCell(input: JsonObject): Maybe<JsonObject>? {
+    val value = call("subcontractorScheduleCell", args(input)).valueOrNull() ?: return null
+    return if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
+}
+
+/** `jobScheduleLeaveMarks(input)`: per person key, a mark per day key. iOS: `CanonicalBusinessEngine.jobScheduleLeaveMarks`. */
+suspend fun RulebookEngine.jobScheduleLeaveMarks(input: JsonObject): List<JsonObject>? =
+    call("jobScheduleLeaveMarks", args(input)).valueOrNull().objects()
+
+/** `scheduleRowPerson(personId, people)`: who a grid row is. iOS: `CanonicalBusinessEngine.scheduleRowPerson`. */
+suspend fun RulebookEngine.scheduleRowPerson(personId: String, people: JsonObject): JsonObject? =
+    call("scheduleRowPerson", args(JsonPrimitive(personId), people)).valueOrNull() as? JsonObject
+
+/** `bookingJobId(booking)`: the job a booking is on, or none. iOS: `bookingJobId` (`JobAccessContext`). */
+suspend fun RulebookEngine.bookingJobId(booking: JsonObject): Maybe<String>? {
+    val value = call("bookingJobId", args(booking)).valueOrNull() ?: return null
+    return if (value is JsonNull) Maybe(null) else Maybe(value.asText() ?: return null)
+}
+
+// MARK: - Weekly report (§7)
+
+/** `invoicingPeriod(input)`: `{ startDayKey, endDayKey }` of the payment run holding the reference. iOS: `invoicingPeriod`. */
+suspend fun RulebookEngine.invoicingPeriod(input: JsonObject): JsonObject? =
+    call("invoicingPeriod", args(input)).valueOrNull() as? JsonObject
+
+/** `weeklyReportDatesText(start, end)`: "1–7 Dec". iOS: `CanonicalBusinessEngine.weeklyReportDatesText`. */
+suspend fun RulebookEngine.weeklyReportDatesText(startDayKey: String, endDayKey: String): String? =
+    call("weeklyReportDatesText", args(JsonPrimitive(startDayKey), JsonPrimitive(endDayKey)), memo = true).valueOrNull().asText()
+
+/** An exported list of strings (`JOB_SCHEDULE_LEGEND`). */
+suspend fun RulebookEngine.constantStrings(name: String): List<String>? = constant(name).valueOrNull().asStrings()
+
+/** An exported string (`LEAVE_COVER_WARNING_TITLE`). */
+suspend fun RulebookEngine.constantText(name: String): String? = constant(name).valueOrNull().asText()

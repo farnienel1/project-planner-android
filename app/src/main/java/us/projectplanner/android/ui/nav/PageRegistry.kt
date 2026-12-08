@@ -16,7 +16,11 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.report.WeeklyReportScreen
+import us.projectplanner.android.ui.schedule.JobSchedulingScreen
+import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.warnings.WarningsScreen
 
 /**
  * Draws a pushed [Page]. Each feature adds one branch here and keeps its screen in its own package, with its own
@@ -32,6 +36,10 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { overview.open(session, shared); overview.goToToday() }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
+        Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
+        Routes.JOB_SCHEDULING -> JobSchedulingScreen(session, shared, hiltViewModel(), jobId = page.arg("id").orEmpty(), kind = page.arg("kind"), onClose = nav::back)
+        Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
         else -> NotBuiltYet(page)
     }
 }

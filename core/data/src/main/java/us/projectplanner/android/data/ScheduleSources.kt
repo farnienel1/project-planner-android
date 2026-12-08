@@ -1,0 +1,235 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.approvedWarningKeys
+import us.projectplanner.android.rulebook.bookingHoursLabel
+import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.dailyOverviewSettings
+import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
+import us.projectplanner.android.rulebook.formatClockMinutes
+import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.payrollHoursResult
+import us.projectplanner.android.rulebook.payrollMultipliedHours
+import us.projectplanner.android.rulebook.resolvedWarningKeys
+import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.slotInterval
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.warningResolutionRecords
+
+/** The clash approvals (`warningResolutions` and `acceptedBookingClashes`) as the rulebook's `WarningDecisions`. */
+sealed interface DecisionsState {
+    /** A listener has not answered, or was refused: nothing reads as approved (iOS `clashMarkerDecisions()` nil). */
+    data object NotLoaded : DecisionsState
+    data object RulesUnavailable : DecisionsState
+
+    /**
+     * `{ resolvedKeys, approvedKeys, acceptedClashes }`: `resolvedWarningKeys` and `approvedWarningKeys` over
+     * `warningResolutionRecords`, and the accepted pairs as stored (`isClashAccepted` reads them whole).
+     */
+    data class Ready(val decisions: JsonObject) : DecisionsState
+}
+
+/** One booking priced for a row: `payrollHoursResult` and what the screens show from it. */
+data class PricedBooking(
+    /** The reader's row, with `dayKey` added (`dayKeyInOrganizationZone` of its `dateMs`). */
+    val booking: JsonObject,
+    val dayKey: String,
+    /** `payrollHoursResult`. */
+    val result: JsonObject,
+    /** `bookingHoursLabel(result).label`. */
+    val hoursLabel: String,
+    /** `payrollMultipliedHours(result)`, or null when no hours are at a multiplier. */
+    val overtime: JsonObject?,
+    /** "07:30" / "16:00": the stored custom times, else `slotInterval` under the day's working hours. */
+    val start: String,
+    val end: String,
+)
+
+/**
+ * What My Schedule, the job's week grid and Warnings share: the organisation document, the clash approvals, each
+ * booking's organisation day and its hours, and the people the rulebook resolves bookings to. Every answer is the
+ * rulebook's; this class only gathers inputs. iOS: the stores (`BookingStore`, `ManagerScheduleStore`,
+ * `WarningResolutionStore`) and `PayrollHoursEngine`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScheduleSources(
+    private val engine: RulebookEngine,
+    val org: OrganizationData,
+    listener: PlannedListener,
+    val session: Session,
+    scope: CoroutineScope,
+    val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+    val zone: String get() = session.timeZone
+
+    val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
+        .distinctUntilChanged()
+        .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
+        .shareIn(scope, sharing, 1)
+
+    /** The organisation's today and each midnight after it (never the phone's zone). */
+    val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
+
+    /**
+     * iOS `WarningResolutionStore`: both collections read whole, live. Until both have answered (or when one is
+     * refused) nothing is approved, so a clash never reads grey on a guess.
+     */
+    val decisions: Flow<DecisionsState> = combine(
+        listener.listen(session.organizationId, listOf(PlannedQuery.All("warningResolutions"))),
+        listener.listen(session.organizationId, listOf(PlannedQuery.All("acceptedBookingClashes"))),
+    ) { resolutions, accepted ->
+        if (resolutions.failedSources > 0 || accepted.failedSources > 0) return@combine DecisionsState.NotLoaded
+        val records = engine.warningResolutionRecords(resolutions.documents, zone) ?: return@combine DecisionsState.RulesUnavailable
+        val resolved = engine.resolvedWarningKeys(records) ?: return@combine DecisionsState.RulesUnavailable
+        val approved = engine.approvedWarningKeys(records) ?: return@combine DecisionsState.RulesUnavailable
+        // `acceptedBookingClashes/{clashPairKey}` with `bookingAId` / `bookingBId`: the rulebook's `isClashAccepted`
+        // reads the row whole (its id, or its two ids), so the stored fields go in as they are, with the document id.
+        val acceptedRows = accepted.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        DecisionsState.Ready(JsonObject(mapOf(
+            "resolvedKeys" to JsonArray(resolved.map(::JsonPrimitive)),
+            "approvedKeys" to JsonArray(approved.map(::JsonPrimitive)),
+            "acceptedClashes" to JsonArray(acceptedRows),
+        )))
+    }.onStart { emit(DecisionsState.NotLoaded) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    /**
+     * The working hours in effect on each day (`dailyOverviewSettings(...).payrollPolicy`) and the organisation's
+     * working-hours state (`payrollPolicyState`, which the clash rules read per booking day). Null when the engine had
+     * no answer, or (the rulebook's own answer) the organisation document is not loaded.
+     */
+    suspend fun settings(orgData: JsonObject, dayKeys: List<String>, now: Long): Map<String, JsonObject>? =
+        dayKeys.distinct().associateWith { key ->
+            engine.dailyOverviewSettings(JsonObject(mapOf(
+                "organizationId" to JsonPrimitive(session.organizationId),
+                "liveOrganizationId" to JsonPrimitive(session.organizationId),
+                "data" to orgData,
+                "dayKey" to JsonPrimitive(key),
+                "timeZone" to JsonPrimitive(zone),
+                "now" to JsonPrimitive(DailyOverviewInput.iso(now)),
+            ))) ?: return null
+        }
+
+    /**
+     * The rows whose stored instant falls on one of the organisation days [firstDayKey]…[lastDayKey], each with its
+     * `dayKey`. The instant bounds are the rulebook's (`organizationDayStartMs`); the day is `dayKeyInOrganizationZone`.
+     */
+    suspend fun onDays(rows: List<JsonObject>, firstDayKey: String, lastDayKey: String): List<JsonObject>? {
+        val fromMs = engine.organizationDayStartMs(firstDayKey, zone) ?: return null
+        val after = engine.addCalendarDayKeys(lastDayKey, 1) ?: return null
+        val toMs = engine.organizationDayStartMs(after, zone) ?: return null
+        val inRange = rows.filter { row ->
+            val dayKey = row.text("dayKey")
+            if (dayKey != null) dayKey in firstDayKey..lastDayKey else dateMs(row)?.let { it in fromMs until toMs } == true
+        }
+        val missing = inRange.filter { it.text("dayKey") == null }
+        val keys = engine.dayKeysInOrganizationZone(missing.map { DailyOverviewInput.iso(dateMs(it)!!) }, zone) ?: return null
+        val byRow = missing.zip(keys).toMap()
+        return inRange.mapNotNull { row ->
+            val key = row.text("dayKey") ?: byRow[row] ?: return null
+            if (key < firstDayKey || key > lastDayKey) null else JsonObject(row + ("dayKey" to JsonPrimitive(key)))
+        }
+    }
+
+    /** True when [a] and [b] name the same document (`normalizeDocumentId` on both). Null when the engine had no answer. */
+    suspend fun sameId(a: String?, b: String?): Boolean? {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val left = engine.normalizeDocumentId(a) ?: return null
+        val right = engine.normalizeDocumentId(b) ?: return null
+        return left.isNotEmpty() && left == right
+    }
+
+    /** True when [id] is one of [ids] (`normalizeDocumentId`). */
+    suspend fun idIn(id: String?, ids: Collection<String>): Boolean? {
+        for (candidate in ids) if (sameId(id, candidate) ?: return null) return true
+        return false
+    }
+
+    /** `bookingJobId` of a labour (`bookings`) or manager schedule (`managerSiteBookings`) row. */
+    suspend fun jobIdOf(booking: JsonObject, collection: String): Maybe<String>? =
+        engine.bookingJobId(JsonObject(booking + ("collection" to JsonPrimitive(collection))))
+
+    /**
+     * The booking priced under [policy] (the working hours on its day): `payrollHoursResult`, `bookingHoursLabel`,
+     * `payrollMultipliedHours`, and its times (`slotInterval`, `formatClockMinutes`). iOS: `PayrollHoursEngine`,
+     * `managerBookingClockSubtitle`, `managerBookingOtChipText`.
+     */
+    suspend fun price(booking: JsonObject, dayKey: String, policy: JsonElement): PricedBooking? {
+        val input = JsonObject(buildMap {
+            put("timeSlot", booking["timeSlot"] ?: JsonNull)
+            put("isBreakRemoved", booking["isBreakRemoved"] ?: JsonPrimitive(false))
+            booking["workStartTime"]?.takeUnless { it is JsonNull }?.let { put("workStartTime", it) }
+            booking["workEndTime"]?.takeUnless { it is JsonNull }?.let { put("workEndTime", it) }
+            booking["otMultiplierOverride"]?.takeUnless { it is JsonNull }?.let { put("otMultiplierOverride", it) }
+        })
+        val result = engine.payrollHoursResult(input, dayKey, policy, zone) ?: return null
+        val label = engine.bookingHoursLabel(result)?.text("label") ?: return null
+        val overtime = engine.payrollMultipliedHours(result) ?: return null
+        val storedStart = booking.text("workStartTime")?.trim()?.ifEmpty { null }
+        val storedEnd = booking.text("workEndTime")?.trim()?.ifEmpty { null }
+        val (start, end) = if (storedStart != null && storedEnd != null) {
+            storedStart to storedEnd
+        } else {
+            val interval = engine.slotInterval(input, policy) ?: return null
+            val s = (interval["start"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return null
+            val e = (interval["end"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return null
+            (engine.formatClockMinutes(s) ?: return null) to (engine.formatClockMinutes(e) ?: return null)
+        }
+        return PricedBooking(booking, dayKey, result, label, overtime.value, start, end)
+    }
+
+    /**
+     * The roster and catalogue as the clash and person rules take them (`BookingPersonInput`): accounts with their
+     * former and same-email ids (`rosterPeople`), and the `operatives` rows (id, email). iOS: `myScheduleClashMarkerMap`
+     * `people`, `ScheduleLeaveMarksInput.roster`.
+     */
+    suspend fun people(users: List<JsonObject>, operatives: List<JsonObject>, managers: List<JsonObject> = emptyList()): JsonObject? {
+        val roster = engine.rosterPeopleRows(users) ?: return null
+        return JsonObject(mapOf(
+            "accounts" to JsonArray(roster.map { user ->
+                JsonObject(mapOf(
+                    "id" to (user["id"] ?: JsonNull),
+                    "email" to (user.text("emailKey")?.let(::JsonPrimitive) ?: user["email"] ?: JsonNull),
+                    "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
+                    "aliasIds" to (user["sameEmailUserIds"] ?: JsonArray(emptyList())),
+                ))
+            }),
+            "operatives" to JsonArray(operatives.map { idAndEmail(it) }),
+            "managers" to JsonArray(managers.map { idAndEmail(it) }),
+        ))
+    }
+
+    private fun idAndEmail(row: JsonObject) = JsonObject(mapOf(
+        "id" to (row["id"] ?: JsonNull),
+        "email" to (row.text("emailKey")?.let(::JsonPrimitive) ?: row["email"] ?: JsonNull),
+    ))
+
+    companion object {
+        /** The reader's stored instant (`dateMs`, UTC milliseconds). */
+        fun dateMs(row: JsonObject): Long? = (row["dateMs"] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() }
+
+        /** A list's rows when every list has answered, else Loading / RulesUnavailable (for `combine` builders). */
+        fun ready(vararg lists: Live?): List<Live.Rows>? = if (lists.any { it !is Live.Rows }) null else lists.map { it as Live.Rows }
+    }
+}
