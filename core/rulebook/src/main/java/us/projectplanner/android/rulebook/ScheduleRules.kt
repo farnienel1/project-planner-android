@@ -30,9 +30,7 @@ data class Maybe<out T>(val value: T?)
 
 // MARK: - Who may open what (§2, §7, §11)
 
-/** `canScheduleOperatives(user)`: admins and managers. iOS: `UserStore.canOpenJobScheduling` → `canScheduleOperatives`. */
-suspend fun RulebookEngine.canScheduleOperatives(userDocument: JsonObject): Boolean? =
-    call("canScheduleOperatives", args(userDocument)).valueOrNull().asBool()
+// `canScheduleOperatives` is in JobDetailRules.kt.
 
 /** `canViewStaffWarnings(role)`: every admin and manager. [role] is `taskViewerRole`'s answer. iOS: `canViewStaffWarnings`. */
 suspend fun RulebookEngine.canViewStaffWarnings(role: JsonObject): Boolean? =
