@@ -70,6 +70,12 @@ private object LeavePalette {
     val Weekend = Color(0xFFEDF1F6)
     /** iOS `AnnualLeavePalette.manyAway`: two or more on leave. */
     val ManyAway = Color(0xFF2563C9)
+    /** iOS `AnnualLeavePalette.violet` / `violetTint`: bank holidays. */
+    val Violet = Color(0xFF7A5BF0)
+    val VioletTint = Color(0xFFEEEAFE)
+    /** iOS `AnnualLeavePalette.leave` (the balance hero) and `redTint` (a balance over). */
+    val Leave = Color(0xFFE0457E)
+    val RedTint = Color(0xFFFBE8E7)
 }
 
 @Composable
@@ -148,9 +154,23 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit) {
+    when (val balance = ui.balance) {
+        is BalanceUi.Shown -> item { BalanceHeroCard(balance.hero) }
+        BalanceUi.HolidaysMissing -> item { Notice(stringResource(R.string.holidays_balance_hidden), "leave.balance.holidaysMissing") }
+        BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "leave.balance.adjustmentsFailed") }
+        BalanceUi.PayRecordUnavailable -> item { Notice(stringResource(R.string.leave_balance_pay_unavailable), "leave.balance.payUnavailable") }
+        BalanceUi.RulesUnavailable -> item { Notice(stringResource(R.string.engine_failed), "leave.balance.rulesUnavailable") }
+        BalanceUi.Loading -> item {
+            Box(Modifier.fillMaxWidth().padding(16.dp).testTag("leave.balance.loading"), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = LeavePalette.Leave)
+            }
+        }
+        null -> Unit
+    }
     item { SectionTitle(stringResource(R.string.leave_calendar_title)) }
     item { MonthNavigation(ui.monthTitle, onMonth) }
     item { Legend() }
+    if (ui.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_loaded), "leave.holidaysMissing") }
     item { LeaveCalendar(ui.leadingBlanks, ui.days) }
     item {
         Text(stringResource(R.string.leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("leave.readOnly"))
@@ -209,6 +229,49 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
             }
         }
+    }
+}
+
+@Composable
+private fun Notice(text: String, tag: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
+}
+
+/** iOS `AnnualLeaveBalanceHero`: the leave year, days left (or taken), taken / awaiting / allowance, and the notes. */
+@Composable
+private fun BalanceHeroCard(hero: BalanceHero) {
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(LeavePalette.Leave, LeavePalette.Leave.copy(alpha = 0.82f)))).padding(18.dp).testTag("leave.balance"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
+            modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 11.dp, vertical = 4.dp).testTag("leave.balance.year"),
+        )
+        Column {
+            Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("leave.balance.headline"))
+            Text(
+                stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BalanceTile(hero.taken, stringResource(R.string.leave_balance_taken), "leave.balance.taken", Modifier.weight(1f))
+            BalanceTile(hero.pending, stringResource(R.string.leave_balance_awaiting), "leave.balance.pending", Modifier.weight(1f))
+            hero.allowance?.let { BalanceTile(it, stringResource(R.string.leave_balance_allowance), "leave.balance.allowance", Modifier.weight(1f)) }
+        }
+        hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f)) }
+        hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.testTag("leave.balance.adjusted")) }
+        hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f)) }
+    }
+}
+
+@Composable
+private fun BalanceTile(value: String, label: String, tag: String, modifier: Modifier) {
+    Column(modifier.height(72.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.17f)).padding(10.dp).testTag(tag)) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
     }
 }
 
@@ -278,6 +341,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         cell.off.size >= 2 -> LeavePalette.ManyAway to Color.White
         cell.off.size == 1 && cell.off.first().pending -> LeavePalette.AmberTint to LeavePalette.Amber
         cell.off.size == 1 -> LeavePalette.Approved to Color.White
+        cell.bankHoliday != null -> LeavePalette.VioletTint to LeavePalette.Violet
         cell.isWeekend -> LeavePalette.Weekend to LeavePalette.Ink3
         else -> Color.White to LeavePalette.Ink
     }
@@ -357,6 +421,7 @@ internal fun Legend() {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LegendItem(LeavePalette.Approved, stringResource(R.string.leave_legend_approved))
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
+        LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))
         LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))
     }
 }
@@ -396,16 +461,22 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
         "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.Approved, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
         "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to Color.White), LeavePalette.Amber, LeavePalette.Amber)
-        else -> Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else Color.White, if (cell.isWeekend) LeavePalette.Weekend else Color.White)), if (cell.isWeekend) LeavePalette.Ink3 else LeavePalette.Ink, null)
+        // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
+        else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
+        else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else Color.White, if (cell.isWeekend) LeavePalette.Weekend else Color.White)), if (cell.isWeekend) LeavePalette.Ink3 else LeavePalette.Ink, null)
     }
+    val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
     Box(
         Modifier.fillMaxSize().clip(shape).background(fill)
             .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, PPColor.Navy, shape) else Modifier)
-            .semantics { contentDescription = "${cell.dayKey} ${cell.kind}" }
+            .semantics { contentDescription = listOfNotNull(cell.dayKey, cell.kind, holidayLabel).joinToString(" ") }
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
         Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = text)
+        if (cell.bankHoliday != null && cell.kind == "none") {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("$tag.day.${cell.dayKey}.bankHoliday"))
+        }
     }
 }
 

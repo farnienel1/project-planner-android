@@ -111,6 +111,9 @@ internal fun JobSchedulingContent(ui: JobSchedulingUi, onClose: () -> Unit, onSh
                     for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey) }
                 }
                 item { Legend(r.legend) }
+                if (r.holidaysMissing) item {
+                    Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
+                }
             }
         }
     }
