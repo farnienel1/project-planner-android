@@ -12,10 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import kotlinx.serialization.Serializable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
@@ -37,10 +33,9 @@ import us.projectplanner.android.ui.startup.EngineFailedScreen
 import us.projectplanner.android.ui.startup.StartingScreen
 import us.projectplanner.android.ui.startup.StartupViewModel
 import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
-
-@Serializable data object HomeRoute
-
-@Serializable data object SettingsRoute
+import us.projectplanner.android.ui.tabs.ComingLaterScreen
+import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.tabs.MainTabs
 
 /**
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
@@ -118,9 +113,11 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
 
 @Composable
 private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
-    val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = HomeRoute) {
-        composable<HomeRoute> { HomeScreen(session, onOpenSettings = { nav.navigate(SettingsRoute) }) }
-        composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }, onSignOut = onSignOut) }
+    MainTabs { tab ->
+        when (tab) {
+            MainTab.Home -> HomeScreen(session)
+            MainTab.Settings -> SettingsScreen(onSignOut = onSignOut)
+            MainTab.Projects, MainTab.SmallWorks, MainTab.AnnualLeave -> ComingLaterScreen(tab)
+        }
     }
 }

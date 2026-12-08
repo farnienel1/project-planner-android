@@ -7,9 +7,8 @@
     <string name="unsupported_title">This phone needs an update</string>
     <string name="unsupported_body">Project Planner needs a newer Android System WebView. Update it from the Play Store, then open Project Planner again.</string>
     <string name="unsupported_button">Open the Play Store</string>
-    <string name="home_placeholder">The Android app is being built. Home arrives in a later update.</string>
+    <string name="home_placeholder">The Android app is being built. The Home dashboard arrives in a later update.</string>
     <string name="settings">Settings</string>
-    <string name="back">Back</string>
     <!-- Sign in: iOS AuthenticationView.swift -->
     <string name="brand_project">PROJECT</string>
     <string name="brand_planner">PLANNER</string>
@@ -62,4 +61,11 @@
     <string name="legal_agreement">Agreement</string>
     <string name="legal_accepted">Accepted</string>
     <string name="ok">OK</string>
+    <!-- Tab bar: iOS ContentView.swift TabButtonConfig titles -->
+    <string name="tab_home">Home</string>
+    <string name="tab_projects">Projects</string>
+    <string name="tab_small_works">Small Works</string>
+    <string name="tab_annual_leave">Annual Leave</string>
+    <string name="tab_more">More</string>
+    <string name="coming_later">This part of the Android app arrives in a later update.</string>
 </resources>
