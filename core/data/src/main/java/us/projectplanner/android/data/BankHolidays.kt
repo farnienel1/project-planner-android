@@ -1,0 +1,231 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.bankHolidayNagerCountry
+import us.projectplanner.android.rulebook.bankHolidaysForRegion
+import us.projectplanner.android.rulebook.parseCompanyDetails
+import us.projectplanner.android.rulebook.text
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
+
+/** One bank holiday, as `bankHolidaysForRegion` gives it. */
+data class BankHoliday(val dayKey: String, val name: String)
+
+/** Where some years' bank holidays stand. */
+enum class HolidayStatus {
+    /** At least one year has not answered yet. */
+    Loading,
+
+    /** Every year loaded. */
+    Loaded,
+
+    /** Every year answered, and at least one could not be loaded (no connection and nothing saved, or no data). */
+    Missing,
+}
+
+/**
+ * The organisation region's bank holidays, year by year as they arrive. Plumbing only: which days are holidays is the
+ * rulebook's (`bankHolidaysForRegion`).
+ */
+data class BankHolidayYears(
+    /** The engine had no answer (the region, its country or the filter): "Couldn't load the rules — try again". */
+    val rulesUnavailable: Boolean = false,
+    /** The years that loaded, with the region's holidays. */
+    val loaded: Map<Int, List<BankHoliday>> = emptyMap(),
+    /** The years that could not be loaded. */
+    val missing: Set<Int> = emptySet(),
+) {
+    /** Where [years] stand. Only the years asked about count, so a month browsed elsewhere never hides anything here. */
+    fun status(years: Collection<Int>): HolidayStatus = when {
+        years.any { it !in loaded && it !in missing } -> HolidayStatus.Loading
+        years.all { it in loaded } -> HolidayStatus.Loaded
+        else -> HolidayStatus.Missing
+    }
+
+    /** Every loaded holiday, in day order. */
+    val holidays: List<BankHoliday> get() = loaded.toSortedMap().values.flatten()
+
+    val dayKeys: List<String> get() = holidays.map { it.dayKey }
+}
+
+/**
+ * Raw Nager.Date `PublicHolidays/{year}/{country}` rows (the JSON array as published), or null when they could not be
+ * had. Plumbing only: which rows count is the rulebook's (`bankHolidaysForRegion`).
+ */
+fun interface NagerDateSource {
+    suspend fun publicHolidays(year: Int, country: String): JsonArray?
+}
+
+/**
+ * Nager.Date over HTTPS, as iOS `BankHolidayService.fetchYear` (no key, no sign-in). Each country and year is kept in
+ * memory for the app's life and in [cacheDir] for offline use, as iOS keeps its file cache: a saved copy is used while
+ * it is under [maxAgeMs] old, refreshed after that, and still used when the refresh fails.
+ *
+ * One fetch and write at a time per country and year (a lock each); the file is written to a temporary file and moved
+ * into place, so a reader never sees half a file. A failed fetch is not tried again for [retryAfterMs]; a country
+ * Nager.Date has no data for (404 or 204) is remembered apart and asked again after [noDataRetryMs] (known issue #29).
+ */
+class HttpNagerDateSource(
+    private val cacheDir: File?,
+    private val baseUrl: String = "https://date.nager.at/api/v3/PublicHolidays",
+    private val maxAgeMs: Long = 30L * 24 * 60 * 60 * 1000,
+    private val retryAfterMs: Long = 60_000L,
+    private val noDataRetryMs: Long = 24L * 60 * 60 * 1000,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) : NagerDateSource {
+    private val memory = ConcurrentHashMap<String, JsonArray>()
+    private val failures = ConcurrentHashMap<String, Long>()
+    private val noData = ConcurrentHashMap<String, Long>()
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    override suspend fun publicHolidays(year: Int, country: String): JsonArray? {
+        val key = "$country-$year"
+        memory[key]?.let { return it }
+        return locks.getOrPut(key) { Mutex() }.withLock {
+            // Another caller may have fetched it while this one waited for the lock.
+            memory[key] ?: withContext(Dispatchers.IO) { loadLocked(key, year, country) }
+        }
+    }
+
+    private fun loadLocked(key: String, year: Int, country: String): JsonArray? {
+        val file = cacheDir?.let { File(it, "bank-holidays/$key.json") }
+        val saved = file?.takeIf { it.isFile }?.let { f -> runCatching { f.lastModified() to parse(f.readText()) }.getOrNull() }
+        val savedRows = saved?.second
+        if (savedRows != null && nowMs() - saved.first < maxAgeMs) return savedRows.also { memory[key] = it }
+        val now = nowMs()
+        val waiting = noData[key]?.let { now - it < noDataRetryMs } == true || failures[key]?.let { now - it < retryAfterMs } == true
+        if (!waiting) {
+            when (val fetched = runCatching { fetch(year, country) }.getOrElse { Fetch.Failed }) {
+                is Fetch.Rows -> {
+                    failures.remove(key)
+                    noData.remove(key)
+                    memory[key] = fetched.rows
+                    file?.let { write(it, fetched.rows.toString()) }
+                    return fetched.rows
+                }
+                Fetch.NoData -> noData[key] = now
+                Fetch.Failed -> failures[key] = now
+            }
+        }
+        return savedRows?.also { memory[key] = it }
+    }
+
+    /** Written beside the target and moved over it in one step. */
+    private fun write(target: File, text: String) {
+        runCatching {
+            val dir = target.parentFile ?: return
+            dir.mkdirs()
+            val temp = File.createTempFile(target.name, ".tmp", dir)
+            try {
+                temp.writeText(text)
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    private sealed interface Fetch {
+        data class Rows(val rows: JsonArray) : Fetch
+        data object NoData : Fetch
+        data object Failed : Fetch
+    }
+
+    private fun fetch(year: Int, country: String): Fetch {
+        val connection = URL("$baseUrl/$year/$country").openConnection() as HttpURLConnection
+        return try {
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Accept", "application/json")
+            when (connection.responseCode) {
+                HttpURLConnection.HTTP_NOT_FOUND, HttpURLConnection.HTTP_NO_CONTENT -> Fetch.NoData
+                in 200..299 -> parse(connection.inputStream.bufferedReader().use { it.readText() })?.let(Fetch::Rows) ?: Fetch.Failed
+                else -> Fetch.Failed
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parse(text: String): JsonArray? = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+}
+
+/**
+ * The organisation's bank holidays (RULEBOOK §4.1 "Which days are bank holidays"). The region is the organisation
+ * document's (`parseCompanyDetails(...).bankHolidayRegionId`: the stored region, else the country's default); the
+ * country asked for is `bankHolidayNagerCountry(region)`; the rows that count are `bankHolidaysForRegion(rows, region)`.
+ * iOS: `BankHolidayService` with `resolvedBankHolidayRegion`. Kotlin decides nothing about which days are holidays.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BankHolidays(private val engine: RulebookEngine, private val source: NagerDateSource) {
+    private data class Region(val region: String, val country: String)
+
+    private suspend fun regionOf(organization: JsonObject?): Region? {
+        val details = engine.parseCompanyDetails(organization ?: JsonObject(emptyMap())) ?: return null
+        val region = details.text("bankHolidayRegionId") ?: return null
+        return Region(region, engine.bankHolidayNagerCountry(region) ?: return null)
+    }
+
+    /**
+     * The holidays of every year [years] has asked for, for [organization]'s region (the stored organisation document;
+     * null when there is none). Starts at once with nothing known, then each year as it answers, so a screen never
+     * waits on Nager.Date: it shows what it has and says what is still loading or missing.
+     */
+    fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>): Flow<BankHolidayYears> = channelFlow {
+        send(BankHolidayYears())
+        organization.distinctUntilChanged()
+            .mapLatest { regionOf(it) }
+            .distinctUntilChanged()
+            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, years) }
+            .collect { send(it) }
+    }.distinctUntilChanged()
+
+    private fun yearsOf(region: Region, years: Flow<Set<Int>>): Flow<BankHolidayYears> = channelFlow {
+        val lock = Mutex()
+        var state = BankHolidayYears()
+        val asking = mutableSetOf<Int>()
+        send(state)
+        years.collect { wanted ->
+            for (year in wanted) {
+                // A loaded year is kept; a missing one is asked again when the years asked for change.
+                if (!lock.withLock { year !in state.loaded && asking.add(year) }) continue
+                launch {
+                    val rows = source.publicHolidays(year, region.country)
+                    val holidays = rows?.let { r ->
+                        engine.bankHolidaysForRegion(r, region.region)?.let { list ->
+                            list.map { BankHoliday(it.text("dayKey") ?: return@let null, it.text("name").orEmpty()) }
+                        }
+                    }
+                    lock.withLock {
+                        asking -= year
+                        state = when {
+                            rows == null -> state.copy(missing = state.missing + year)
+                            holidays == null -> state.copy(rulesUnavailable = true)
+                            else -> state.copy(loaded = state.loaded + (year to holidays), missing = state.missing - year)
+                        }
+                        send(state)
+                    }
+                }
+            }
+        }
+    }
+}

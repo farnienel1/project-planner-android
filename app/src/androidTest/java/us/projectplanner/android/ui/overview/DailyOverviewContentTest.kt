@@ -83,6 +83,17 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.lastUpdated").assertIsDisplayed()
     }
 
+    /** Known issue #9: when the bank holidays could not be loaded the day still shows, with a notice. */
+    @Test fun missingBankHolidaysSaySo() {
+        show(OverviewUi.Ready(view().copy(holidaysMissing = true)))
+        rule.onNodeWithTag("dailyOverview.holidaysMissing").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun loadedBankHolidaysShowNoNotice() {
+        show(OverviewUi.Ready(view()))
+        rule.onNodeWithTag("dailyOverview.holidaysMissing").assertDoesNotExist()
+    }
+
     @Test fun noRulesSaysSoAndGuessesNothing() {
         show(OverviewUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()

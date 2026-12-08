@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bank holidays (Nager.Date through the rulebook's region filter). -->
+    <string name="holidays_not_loaded">Bank holidays could not be loaded, so they are not shown. Check your connection and try again.</string>
+    <string name="holidays_balance_hidden">Bank holidays could not be loaded, so your balance is not shown. Check your connection and try again.</string>
+    <string name="holidays_adjustments_failed">Could not load the leave adjustments, so the balance is not shown. Try again.</string>
+    <string name="leave_balance_pay_unavailable">Your pay record could not be loaded, so your balance is not shown. Check your connection and try again.</string>
+    <string name="leave_legend_bank_holiday">Bank holiday</string>
+    <string name="leave_balance_days_left">days left</string>
+    <string name="leave_balance_day_over">day over</string>
+    <string name="leave_balance_days_taken">Days taken this leave year</string>
+    <string name="leave_balance_taken">Taken</string>
+    <string name="leave_balance_awaiting">Yours awaiting</string>
+    <string name="leave_balance_allowance">Allowance</string>
+    <string name="leave_balance_carried">Includes %1$s carried forward</string>
+    <string name="leave_balance_adjusted">Includes %1$s adjusted this leave year</string>
+    <string name="leave_bank_holiday_day">%1$s, bank holiday</string>
+</resources>
