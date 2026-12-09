@@ -3,9 +3,7 @@
 
     <!-- No permissions of our own. Firebase adds INTERNET and ACCESS_NETWORK_STATE through its libraries.
          Each feature slice adds only what it needs, with the reason in its PR. -->
-    <!-- Wave 1 slice 2: the offline banner reads the connection itself (AndroidConnectivity). Firebase already
-         merges this permission; declared here because the app now uses it directly. -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- ACCESS_NETWORK_STATE comes from core/data's manifest (AndroidConnectivity, wave 1 slice 2). -->
 
     <application
         android:name=".ProjectPlannerApp"
