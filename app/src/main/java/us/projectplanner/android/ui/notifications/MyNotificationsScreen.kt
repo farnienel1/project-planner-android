@@ -118,7 +118,8 @@ class MyNotificationsViewModel @Inject constructor(
                     OwnSave.RulesUnavailable -> next.copy(rulesUnavailable = true)
                     is OwnSave.OnlineOnly -> next.copy(alert = result.message)
                     is OwnSave.Failed -> next.copy(alert = result.message)
-                    is OwnSave.Invalid -> next.copy(alert = result.code)
+                    // A rulebook reason code has no wording here: the alert says only "not saved".
+                    is OwnSave.Invalid -> next.copy(alert = "")
                 }
             } finally {
                 val done = next

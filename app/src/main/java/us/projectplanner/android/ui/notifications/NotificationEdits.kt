@@ -27,14 +27,17 @@ data class NotificationsEdit(
 
     /** A tap: a switch put back to its stored (or queued) value leaves the draft. */
     fun flipped(row: NotificationToggle, on: Boolean): NotificationsEdit {
-        val base = queued[row.key] ?: row.on
-        val next = if (on == base) draft - row.key else draft + (row.key to on)
+        val next = if (on == shownBase(row)) draft - row.key else draft + (row.key to on)
         return copy(draft = next, alert = null, rulesUnavailable = false, pendingLabel = null, savedOffline = false)
     }
 
-    /** The switches to write: only those shown on the page whose value differs from what is stored. */
+    /**
+     * The switches to write: only those shown on the page whose draft differs from what the switch started from (a
+     * queued value, else the stored one), as [dirty] decides. A switch put back to the stored value over a queued one
+     * is written, so the queued value is not replayed over it (the queue merges; the later value wins).
+     */
     fun changes(rows: List<NotificationToggle>): Map<String, Boolean> =
-        rows.mapNotNull { row -> draft[row.key]?.takeIf { it != row.on }?.let { row.key to it } }.toMap()
+        rows.mapNotNull { row -> draft[row.key]?.takeIf { it != shownBase(row) }?.let { row.key to it } }.toMap()
 
     fun dirty(rows: List<NotificationToggle>): Boolean = rows.any { row -> draft[row.key]?.let { it != shownBase(row) } == true }
 

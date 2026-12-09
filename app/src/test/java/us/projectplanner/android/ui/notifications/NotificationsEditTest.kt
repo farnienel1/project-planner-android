@@ -36,6 +36,17 @@ class NotificationsEditTest {
         assertTrue(edit.settled(stored).queued.isEmpty())
     }
 
+    @Test fun flippingBackToTheStoredValueOverAQueuedOneIsWritten() {
+        // Stored off, queued on (offline, not sent yet), switched off again: off is written, or on is replayed.
+        val edit = NotificationsEdit(queued = mapOf("bookedOntoJob" to true)).flipped(booked, false)
+        assertFalse(edit.shown(booked))
+        assertTrue(edit.dirty(rows))
+        assertEquals(mapOf("bookedOntoJob" to false), edit.changes(rows))
+        val again = edit.flipped(booked, true)
+        assertFalse(again.dirty(rows))
+        assertTrue(again.changes(rows).isEmpty())
+    }
+
     @Test fun aFlipClearsTheLastSaveNotes() {
         val edit = NotificationsEdit(alert = "No", rulesUnavailable = true, pendingLabel = "Pending sync", savedOffline = true)
         val next = edit.flipped(booked, true)

@@ -253,7 +253,7 @@ class WorksListViewModel @Inject constructor(
                 OwnSave.RulesUnavailable -> PickerNote.RulesUnavailable
                 is OwnSave.OnlineOnly -> PickerNote.Failed(result.message)
                 is OwnSave.Failed -> PickerNote.Failed(result.message)
-                is OwnSave.Invalid -> PickerNote.Failed(result.code)
+                is OwnSave.Invalid -> PickerNote.Refused(result.code)
             }
         }
     }
@@ -365,4 +365,7 @@ sealed interface PickerNote {
 
     /** "Could not save your list. …" with Firestore's or the rulebook's reason. */
     data class Failed(val message: String) : PickerNote
+
+    /** "Could not save your list.": the rulebook refused it with a reason code; [code] is kept for tests, never shown. */
+    data class Refused(val code: String) : PickerNote
 }

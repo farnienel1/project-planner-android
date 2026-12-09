@@ -46,6 +46,24 @@ class ProfileEditTest {
         assertFalse(edit.dirty(p))
     }
 
+    @Test fun aQueuedMobileIsTheBaseSoPuttingBackTheStoredNumberIsAChange() {
+        // Stored A, queued B (offline, not sent yet), the person types A again: a save is needed, or B is replayed.
+        val p = profile(mobile = "0700")
+        val edit = ProfileEdit(mobile = "0700", queued = QueuedValues(mobile = "0711"))
+        assertEquals("0711", edit.savedMobile(p))
+        assertTrue(edit.mobileDirty(p))
+        assertTrue(edit.dirty(p))
+        assertFalse(ProfileEdit(mobile = "0711", queued = QueuedValues(mobile = "0711")).mobileDirty(p))
+    }
+
+    @Test fun theUnmaskedBillingValuesNeverPrint() {
+        val printed = profile(vat = "GB123", utr = "98765").toString()
+        assertFalse(printed.contains("GB123"))
+        assertFalse(printed.contains("98765"))
+        assertTrue(printed.contains("vatSaved=***"))
+        assertTrue(printed.contains("utrSaved=***"))
+    }
+
     @Test fun typingIsCutAtTheRulebooksMaximumAndUndoesARemove() {
         val edit = ProfileEdit(maxLength = 5)
         assertEquals(SensitiveDraft(typed = "12345"), edit.typed(SensitiveDraft(removed = true), "1234567"))

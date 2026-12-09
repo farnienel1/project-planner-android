@@ -79,20 +79,30 @@ class OwnAccountWriter(
      * (`profile.own_fields`).
      *
      * The copy onto the person's own Operatives row (iOS `UserStore.linkedRowCopy`, web `syncLinkedOperative`) is not
-     * made: its "operative mode only" check and the `userEmails` claims it reads are app code on iOS and web, with no
-     * rulebook function (proposal P60, known issue #47).
+     * made yet. The rulebook has the functions (`linkedRosterRowFor`, `linkedRosterRowProfileFields`); what Android
+     * lacks is Map arguments in the [RulebookEngine] bridge (iOS passes `emailClaims` as a JS Map), a read of the
+     * `userEmails` claims, and wrappers for those two functions. Planned as a follow-up slice (known issue #47).
      *
      * @param storedUser the live `users/{uid}` document as stored (the builder's `before`).
+     * @param queuedMobile the number this page queued offline and not yet in [storedUser], or null. When there is one,
+     *   it is the builder's `before` and the new value is queued too (the queue merges it; the later value wins), so a
+     *   number put back to the stored one is still written and the queued one is never replayed over it.
      */
-    suspend fun saveMobileNumber(session: Session, storedUser: JsonObject, mobileNumber: String): OwnSave {
+    suspend fun saveMobileNumber(session: Session, storedUser: JsonObject, mobileNumber: String, queuedMobile: String? = null): OwnSave {
         // Text-field tidying only, as iOS and web trim the field before saving.
         val next = mobileNumber.trim()
+        val before = queuedMobile?.trim()?.let { queued ->
+            JsonObject(if (queued.isEmpty()) storedUser - MOBILE_NUMBER else storedUser + (MOBILE_NUMBER to JsonPrimitive(queued)))
+        } ?: storedUser
         val answer = engine.userProfileWriteFields(
-            storedUser,
-            JsonObject(mapOf("mobileNumber" to if (next.isEmpty()) JsonNull else JsonPrimitive(next))),
+            before,
+            JsonObject(mapOf(MOBILE_NUMBER to if (next.isEmpty()) JsonNull else JsonPrimitive(next))),
         ) ?: return OwnSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(answer) ?: return OwnSave.RulesUnavailable
         if (write.isEmpty) return OwnSave.NothingToSave
+        if (queuedMobile != null) {
+            return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true))
+        }
         return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true)
     }
 
@@ -147,11 +157,13 @@ class OwnAccountWriter(
      * `myWorksPicksWriteFields(kind, ids)` set-merged into `myWorksPicksPath(orgId, uid)` with `updatedAt` as the server
      * time and **no write metadata** (web `firestore.rules` `worksListPicks/{uid}`: only `projects`, `smallWorks` and
      * `updatedAt == request.time`). Never queued: the rulebook has no offline action for it, so the page offers it
-     * online only (proposal P59); online, a slow server leaves it to Firestore's own queue (Pending sync), as iOS.
+     * online only (proposal P59) and, offline, this returns [OwnSave.OnlineOnly] with nothing written; online, a slow
+     * server leaves it to Firestore's own queue (Pending sync), as iOS.
      */
     suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>): OwnSave {
         val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
         val fields = engine.myWorksPicksWriteFields(kind, ids) ?: return OwnSave.RulesUnavailable
+        if (!online.value) return onlineOnly()
         return outcome(
             writer.setMerge(
                 path = path,
@@ -193,10 +205,13 @@ class OwnAccountWriter(
         return when (outbox.enqueue(entry)) {
             OutboxStore.EnqueueResult.Queued -> OwnSave.Queued
             OutboxStore.EnqueueResult.RulesUnavailable -> OwnSave.RulesUnavailable
-            OutboxStore.EnqueueResult.OnlineOnly ->
-                engine.offlineOnlineOnlyMessage()?.let { OwnSave.OnlineOnly(it) } ?: OwnSave.RulesUnavailable
+            OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly()
         }
     }
+
+    /** Offline and online only: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`; nothing was written. */
+    private suspend fun onlineOnly(): OwnSave =
+        engine.offlineOnlineOnlyMessage()?.let { OwnSave.OnlineOnly(it) } ?: OwnSave.RulesUnavailable
 
     private fun outcome(result: WriteResult): OwnSave = when (result) {
         WriteResult.Saved -> OwnSave.Saved
@@ -226,6 +241,8 @@ class OwnAccountWriter(
 
         /** The server-time field iOS and web add to the tax ids and My list documents (the rules ask for it). */
         const val UPDATED_AT = "updatedAt"
+
+        private const val MOBILE_NUMBER = "mobileNumber"
 
         private const val NOT_SENT = "This change couldn't be sent."
     }

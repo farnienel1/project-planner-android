@@ -197,6 +197,7 @@ internal fun WorksListContent(
                             is PickerNote.PendingSync -> said.label
                             PickerNote.RulesUnavailable -> stringResource(R.string.engine_failed)
                             is PickerNote.Failed -> stringResource(R.string.works_picker_not_saved, said.message)
+                            is PickerNote.Refused -> stringResource(R.string.works_picker_not_saved_plain)
                         }
                         Text(
                             text,

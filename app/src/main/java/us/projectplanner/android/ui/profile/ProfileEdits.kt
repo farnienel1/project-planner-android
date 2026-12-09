@@ -50,6 +50,12 @@ sealed interface ProfileNote {
 
     /** Not saved; [message] is Firestore's or the rulebook's. */
     data class Failed(val message: String) : ProfileNote
+
+    /**
+     * The rulebook refused the values with a reason code (`missing_user`, …) that has no wording here: the page says
+     * only "Could not save …". [code] is kept for tests, never shown.
+     */
+    data class Refused(val code: String) : ProfileNote
 }
 
 /** My Profile's editors: the drafts, what was queued, and the notes. */

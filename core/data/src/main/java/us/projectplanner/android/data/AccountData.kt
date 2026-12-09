@@ -112,7 +112,19 @@ data class MyProfile(
     val utrSaved: String = "",
     /** The live `users/{uid}` document as stored: the `before` of `userProfileWriteFields` when the mobile is saved. */
     val storedUser: JsonObject = JsonObject(emptyMap()),
-)
+) {
+    /** The unmasked billing values never reach a log: [vatSaved] and [utrSaved] print as `***`. */
+    override fun toString(): String =
+        "MyProfile(displayName=$displayName, email=$email, mobile=$mobile, photoUrl=$photoUrl, " +
+            "organizationName=$organizationName, rateBasis=$rateBasis, rate=$rate, employment=$employment, " +
+            "qualifications=$qualifications, billingVisible=$billingVisible, vat=$vat, utr=$utr, " +
+            "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, " +
+            "storedUser=$storedUser)"
+
+    private companion object {
+        const val MASKED = "***"
+    }
+}
 
 /** One notification toggle, shown with its current value (iOS `SettingsNotificationsHubView`). */
 data class NotificationToggle(val key: String, val label: String, val description: String, val on: Boolean)

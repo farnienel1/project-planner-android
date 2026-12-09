@@ -10,8 +10,10 @@
     <string name="profile_mobile_hint">Add your mobile number</string>
     <string name="profile_mobile_saved">Mobile number saved.</string>
     <string name="profile_mobile_not_saved">Could not save your mobile number: %1$s</string>
+    <string name="profile_mobile_not_saved_plain">Could not save your mobile number.</string>
     <string name="profile_billing_saved">Billing details saved.</string>
     <string name="profile_billing_not_saved">Could not save billing details: %1$s</string>
+    <string name="profile_billing_not_saved_plain">Could not save billing details.</string>
     <string name="profile_billing_too_long">UTR and VAT number can be up to %1$d characters each.</string>
     <string name="profile_vat_hint">VAT number (if registered)</string>
     <string name="profile_utr_hint">UTR number</string>
@@ -53,4 +55,5 @@
     <string name="works_picker_cancel">Cancel</string>
     <string name="works_picker_save">Save</string>
     <string name="works_picker_not_saved">Could not save your list. %1$s</string>
+    <string name="works_picker_not_saved_plain">Could not save your list.</string>
 </resources>

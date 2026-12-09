@@ -106,6 +106,23 @@ class OwnAccountWriterTest {
         assertFalse(p.replacesDocument)
     }
 
+    @Test fun puttingBackTheStoredNumberOverAQueuedOneWritesItThroughTheQueue() = runTest {
+        // Stored A, queued B (not sent yet), saved as A: A is written (not NothingToSave), queued so it merges over B.
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        assertEquals(OwnSave.Queued, writer().saveMobileNumber(session, stored, "0700", queuedMobile = "0711"))
+        assertTrue(sink.written.isEmpty())
+        val p = store.entries.value.single().partial()
+        assertEquals("users/u1", p.documentPath)
+        assertEquals(mapOf("mobileNumber" to JsonPrimitive("0700")), p.set)
+        assertTrue(p.withMetadata)
+    }
+
+    @Test fun aQueuedNumberSavedAgainWritesNothing() = runTest {
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        assertEquals(OwnSave.NothingToSave, writer().saveMobileNumber(session, stored, "0711", queuedMobile = "0711"))
+        assertTrue(store.entries.value.isEmpty())
+    }
+
     @Test fun notificationSwitchesWriteOnlyTheChangedDottedFields() = runTest {
         assertEquals(OwnSave.Saved, writer().saveNotificationToggles(session, mapOf("bookedOntoJob" to true)))
         val (path, fields) = sink.written.single()
@@ -153,8 +170,12 @@ class OwnAccountWriterTest {
 
     @Test fun myListIsNeverQueued() = runTest {
         online.value = false
-        writer().saveMyWorksPicks(session, "projects", listOf("j1"))
+        assertEquals(
+            OwnSave.OnlineOnly("You're offline. This needs the internet."),
+            writer().saveMyWorksPicks(session, "projects", listOf("j1")),
+        )
         assertTrue(store.entries.value.isEmpty())
+        assertTrue(sink.sets.isEmpty())
     }
 
     @Test fun withoutABuilderAnswerNothingIsWritten() = runTest {

@@ -146,7 +146,7 @@ class MyProfileViewModel @Inject constructor(
             try {
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
-                    val result = writer.saveMobileNumber(s, p.storedUser, next)
+                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile)
                     mobileNote = note(e, result)
                     if (result.kept()) {
                         mobileDraft = null
@@ -196,7 +196,7 @@ class MyProfileViewModel @Inject constructor(
         is OwnSave.Failed -> ProfileNote.Failed(result.message)
         is OwnSave.Invalid -> if (result.code == TOO_LONG) {
             engine.sensitiveValueMax()?.let { ProfileNote.TooLong(it) } ?: ProfileNote.RulesUnavailable
-        } else ProfileNote.Failed(result.code)
+        } else ProfileNote.Refused(result.code)
     }
 
     private companion object {
@@ -467,6 +467,11 @@ private fun NoteLine(note: ProfileNote, mobile: Boolean, tag: String) {
         ProfileNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         is ProfileNote.Failed -> SaveNoteLine(
             stringResource(if (mobile) R.string.profile_mobile_not_saved else R.string.profile_billing_not_saved, note.message),
+            ok = false,
+            tag = tag,
+        )
+        is ProfileNote.Refused -> SaveNoteLine(
+            stringResource(if (mobile) R.string.profile_mobile_not_saved_plain else R.string.profile_billing_not_saved_plain),
             ok = false,
             tag = tag,
         )
