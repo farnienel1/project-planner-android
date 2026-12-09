@@ -1,6 +1,11 @@
 package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -83,6 +88,29 @@ class UnsavedLeaveContentTest {
     @Test fun myProfileWithNothingChangedLeavesAtOnce() {
         rule.setContent { MyProfileContent(AccountLoad.Ready(profile()), onBack = { left++ }) }
         rule.onNodeWithTag("settingsProfileDetail.back").performClick()
+        assertEquals(1, left)
+    }
+
+    @Test fun theAlertDoesNotComeBackAfterThePageBecameCleanWhileItWasOpen() {
+        val dirty = mutableStateOf(true)
+        rule.setContent {
+            UnsavedLeaveGuard(dirty = dirty.value, onLeave = { left++ }) { back ->
+                TextButton(onClick = back, modifier = Modifier.testTag("guard.back")) { Text("Back") }
+            }
+        }
+        rule.onNodeWithTag("guard.back").performClick()
+        rule.onNodeWithTag("settingsUnsavedLeave.alert").assertIsDisplayed()
+        // A save finishes while the alert is open: the page is clean, so the alert goes.
+        rule.runOnIdle { dirty.value = false }
+        rule.onNodeWithTag("settingsUnsavedLeave.alert").assertDoesNotExist()
+        // The next keystroke makes it dirty again: no alert until Back is pressed.
+        rule.runOnIdle { dirty.value = true }
+        rule.waitForIdle()
+        rule.onNodeWithTag("settingsUnsavedLeave.alert").assertDoesNotExist()
+        assertEquals(0, left)
+        rule.onNodeWithTag("guard.back").performClick()
+        rule.onNodeWithTag("settingsUnsavedLeave.alert").assertIsDisplayed()
+        rule.onNodeWithTag("settingsUnsavedLeave.continue").performClick()
         assertEquals(1, left)
     }
 }

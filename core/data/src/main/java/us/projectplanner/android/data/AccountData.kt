@@ -114,7 +114,8 @@ data class MyProfile(
     val storedUser: JsonObject = JsonObject(emptyMap()),
     /**
      * What the copy of a saved mobile number onto the person's own Operatives row reads ([LinkedRowCopier]); null
-     * while the organisation's users have not been read (then no copy is made, and the page says why).
+     * when the rulebook could not parse the organisation's users (a Ready profile has always read them): then no copy
+     * is made, and the page says the rules could not be read.
      */
     val linkedRow: LinkedRowInputs? = null,
 ) {
@@ -319,8 +320,9 @@ class AccountData(
         val orgName = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
 
         // The linked Operatives row copy's inputs (iOS `UserStore.linkedRowCopy`): the parsed person, the parsed roster
-        // and rows, and `privatePay` as iOS passes it (`SecuritySwitchContext.privatePay || !hasRead`: on until
-        // `platformConfig/app` is known, so no pay key is written before then).
+        // and rows, and `privatePay` as iOS passes it (`SecuritySwitchContext.privatePay || !hasRead`). `cfg == null`
+        // covers both `platformConfig/app` not read yet and the document missing: either way privacy stays on, so no
+        // pay key is written.
         val privatePay = cfg == null || (engine.securitySwitchOn(cfg, session.organizationId, "privatePay") ?: return unavailable)
         val linkedRow = (roster as? Live.Rows)?.let { LinkedRowInputs(profile = user, roster = it.items, rows = operatives.items, privatePay = privatePay) }
         return AccountLoad.Ready(

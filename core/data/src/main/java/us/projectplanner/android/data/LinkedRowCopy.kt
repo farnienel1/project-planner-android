@@ -203,6 +203,9 @@ class LinkedRowCopier(
             WriteResult.PendingSync -> LinkedRowCopyResult.PendingSync(rowId)
             WriteResult.NothingToWrite -> LinkedRowCopyResult.NothingToWrite(rowId)
             WriteResult.RulesUnavailable -> LinkedRowCopyResult.RulesUnavailable
+            // The row was deleted between the read and the write (`editOfMissingDocumentIsRefused`). Kept as Failed,
+            // not RowGone: iOS `linkedRowCopy` returns `.rowGone` only when the read finds no row; a write that throws
+            // for a missing row lands in its `catch` as `.failed(...)`, so the page says the copy failed there too.
             is WriteResult.Refused -> LinkedRowCopyResult.Failed(result.message)
             is WriteResult.Failed -> LinkedRowCopyResult.Failed(result.message)
             // A trigger the rulebook refuses is a programming mistake; nothing was written.

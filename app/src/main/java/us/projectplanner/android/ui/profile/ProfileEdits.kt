@@ -99,6 +99,12 @@ data class ProfileEdit(
 
     fun dirty(p: MyProfile): Boolean = mobileDirty(p) || billingDirty(p)
 
+    /**
+     * iOS `ProfileLeaveGuard.onLeave` (Continue on "Unsaved changes"): the drafts and the notes go; what was queued
+     * offline (a real pending write), a save in flight and [maxLength] stay.
+     */
+    fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null)
+
     /** Typing in a billing field, cut at [maxLength] as iOS cuts it; typing something undoes a Remove. */
     fun typed(current: SensitiveDraft, text: String): SensitiveDraft {
         val cut = maxLength?.let { if (text.length > it) text.take(it) else text } ?: text

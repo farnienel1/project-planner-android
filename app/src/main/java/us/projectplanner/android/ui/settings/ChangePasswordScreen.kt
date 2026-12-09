@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -102,6 +103,32 @@ class ChangePasswordViewModel @Inject constructor(
         }
     }
 
+    private var visit: String? = null
+
+    /** Bumped by [discard]: a change that ends after it neither shows its note nor closes the page. */
+    private var discards = 0
+
+    /**
+     * The page was entered for [visit] (a token the page keeps with `rememberSaveable`, forgotten when it closes). The
+     * view model outlives the page, so a new visit starts with an empty form and [close] off, even when the last one
+     * was left by system back or by a tab switch; rotation keeps the visit and what was typed.
+     */
+    fun enter(visit: String) {
+        if (this.visit == visit) return
+        if (this.visit != null) discard()
+        this.visit = visit
+    }
+
+    /**
+     * Leaving the page (Continue on "Unsaved changes", a clean Back, or the close after a change): the form goes back
+     * to its first state, so typed passwords do not stay in memory, and [close] is reset so the page can open again.
+     */
+    fun discard() {
+        discards++
+        formState.value = PasswordForm()
+        closeState.value = false
+    }
+
     fun currentChanged(text: String) = formState.update { it.copy(current = text, problem = null, failure = null, changed = false) }
 
     fun newChanged(text: String) = formState.update { it.copy(new = text, problem = null, failure = null, changed = false) }
@@ -125,12 +152,16 @@ class ChangePasswordViewModel @Inject constructor(
 
     private suspend fun send(engine: RulebookEngine, start: PasswordForm) {
         formState.update { it.copy(saving = true, problem = null, failure = null) }
+        val generation = discards
         val result = auth.changePassword(start.current, start.new)
+        // The person left while this was sending: the form is already empty, and nothing more is shown.
+        if (generation != discards) return
         when (result) {
             PasswordChangeResult.Changed -> {
+                // The typed passwords are cleared at once; only "Password changed successfully" stays.
                 formState.value = PasswordForm(changed = true)
                 delay(CLOSE_AFTER_MS)
-                closeState.value = true
+                if (generation == discards) closeState.value = true
             }
             PasswordChangeResult.Offline -> formState.update {
                 it.copy(saving = false, failure = engine.offlineOnlineOnlyMessage())
@@ -155,13 +186,20 @@ data class PasswordActions(
 
 @Composable
 fun ChangePasswordScreen(session: Session, shared: SessionDataViewModel, viewModel: ChangePasswordViewModel, title: String, onBack: () -> Unit) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val form by viewModel.form.collectAsStateWithLifecycle()
     val blocked by viewModel.blocked.collectAsStateWithLifecycle()
     val close by viewModel.close.collectAsStateWithLifecycle()
-    LaunchedEffect(close) { if (close) onBack() }
+    // Every way out through the page empties the form and resets `close` (the view model outlives the page).
+    val leave = {
+        viewModel.discard()
+        onBack()
+    }
+    LaunchedEffect(close) { if (close) leave() }
     ChangePasswordContent(
-        title, form, blocked, onBack,
+        title, form, blocked, leave,
         PasswordActions(viewModel::currentChanged, viewModel::newChanged, viewModel::confirmChanged, viewModel::save),
     )
 }

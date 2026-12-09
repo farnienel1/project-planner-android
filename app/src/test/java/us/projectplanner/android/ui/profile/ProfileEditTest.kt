@@ -86,4 +86,23 @@ class ProfileEditTest {
             LinkedRowCopyResult.PendingSync("r"),
         ).forEach { assertNull(it.toString(), it.rowCopyNote()) }
     }
+
+    @Test fun discardingDropsTheDraftsAndNotesButKeepsWhatWasQueued() {
+        val p = profile()
+        val queued = QueuedValues(mobile = "0711")
+        val edit = ProfileEdit(
+            mobile = "0799", vat = SensitiveDraft(typed = "GB9"), utr = SensitiveDraft(removed = true), queued = queued,
+            mobileNote = ProfileNote.Saved, billingNote = ProfileNote.SavedOffline, maxLength = 20,
+        )
+        assertTrue(edit.dirty(p))
+        val left = edit.discarded()
+        assertFalse(left.dirty(p))
+        assertNull(left.mobile)
+        assertEquals(SensitiveDraft(), left.vat)
+        assertEquals(SensitiveDraft(), left.utr)
+        assertNull(left.mobileNote)
+        assertNull(left.billingNote)
+        assertEquals(queued, left.queued)
+        assertEquals(20, left.maxLength)
+    }
 }

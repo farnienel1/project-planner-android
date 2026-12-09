@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,6 +120,28 @@ class MyProfileViewModel @Inject constructor(
         }
     }
 
+    private var visit: String? = null
+
+    /** Bumped by [discard]: a save that ends after it keeps what it queued but brings back no draft and no note. */
+    private var discards = 0
+
+    /**
+     * The page was entered for [visit] (a token the page keeps with `rememberSaveable`, forgotten when it closes). The
+     * view model outlives the page, so a new visit starts clean even when the last one was left by system back or by a
+     * tab switch, which do not pass through the page's Back; rotation keeps the visit and its drafts.
+     */
+    fun enter(visit: String) {
+        if (this.visit == visit) return
+        if (this.visit != null) discard()
+        this.visit = visit
+    }
+
+    /** iOS `ProfileLeaveGuard.onLeave`: Continue on "Unsaved changes" throws the drafts and notes away. */
+    fun discard() {
+        discards++
+        editState.update { it.discarded() }
+    }
+
     fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
 
     fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = null) }
@@ -140,6 +163,7 @@ class MyProfileViewModel @Inject constructor(
         val start = editState.value
         if (start.saving || !start.dirty(p)) return
         editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
+        val generation = discards
         viewModelScope.launch {
             var mobileDraft = start.mobile
             var vat = start.vat
@@ -156,6 +180,9 @@ class MyProfileViewModel @Inject constructor(
                     // person's own Operatives row (`UserStore.linkedRowCopy`). Never undoes the save; a failed copy
                     // replaces "Mobile number saved." with iOS's "Saved. Updating your Operatives record failed: …".
                     if (result == OwnSave.Saved) {
+                        // A Ready profile has always read the organisation's users (`AccountData.profile` waits for
+                        // them), so `linkedRow` is null only when the rulebook could not parse them: no copy is made and
+                        // the line says the rules could not be read. "No row of theirs" is the copier's own outcome.
                         val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next) } ?: LinkedRowCopyResult.RulesUnavailable
                         copy.rowCopyNote()?.let { mobileNote = it }
                     }
@@ -189,7 +216,12 @@ class MyProfileViewModel @Inject constructor(
                 val q = queued
                 val mn = mobileNote
                 val bn = billingNote
-                editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
+                if (generation != discards) {
+                    // The person left with Continue while this was saving: keep only what was queued.
+                    editState.update { it.copy(saving = false, queued = q) }
+                } else {
+                    editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
+                }
             }
         }
     }
@@ -234,11 +266,14 @@ fun MyProfileScreen(
     onBack: () -> Unit,
     onSettings: (() -> Unit)? = null,
 ) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
+    // iOS `ProfileLeaveGuard.onLeave`: Continue on "Unsaved changes" (and a clean Back) throws the drafts away first.
     MyProfileContent(
-        profile, onBack, onSettings, edit,
+        profile, { viewModel.discard(); onBack() }, onSettings, edit,
         ProfileActions(
             onMobile = viewModel::mobileChanged,
             onVat = viewModel::vatChanged,
