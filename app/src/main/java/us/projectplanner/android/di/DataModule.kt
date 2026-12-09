@@ -27,6 +27,8 @@ import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.offline.OfflineSyncResultStore
+import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
@@ -111,14 +113,35 @@ object DataModule {
     fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine): OutboxStore =
         OutboxStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-outbox.json")))
 
+    /** Refused booking changes kept for "Not synced" (RULEBOOK §2 1.86.0): on this phone only, never Firestore. */
     @Provides @Singleton
-    fun provideOutboxReplayer(store: OutboxStore, writer: FirestoreWriter, engine: RulebookEngine): OutboxReplayer =
-        OutboxReplayer(store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun provideOfflineSyncResultStore(@ApplicationContext context: Context, engine: RulebookEngine): OfflineSyncResultStore =
+        OfflineSyncResultStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-sync-results.json")))
+
+    @Provides @Singleton
+    fun provideOutboxReplayer(
+        @ApplicationContext context: Context,
+        store: OutboxStore,
+        writer: FirestoreWriter,
+        engine: RulebookEngine,
+        results: OfflineSyncResultStore,
+    ): OutboxReplayer = OutboxReplayer(
+        store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        results = results,
+        notifier = AndroidSyncResultNotifier(context),
+    )
 
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton
-    fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer, connectivity: Connectivity): OfflineSyncControl =
-        OfflineSyncControl(store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun provideOfflineSyncControl(
+        store: OutboxStore,
+        replayer: OutboxReplayer,
+        connectivity: Connectivity,
+        results: OfflineSyncResultStore,
+    ): OfflineSyncControl = OfflineSyncControl(
+        store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        results = results,
+    )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
     @Provides @Singleton

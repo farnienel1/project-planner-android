@@ -20,15 +20,34 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.data.offline.OfflineSyncResultRecord
 import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.OfflineSyncResultRow
+import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
+import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import javax.inject.Inject
 
-/** One queued change as the sync list shows it. */
-data class QueuedChange(val id: String, val actionId: String, val lastError: String?, val stuck: Boolean)
+/**
+ * One queued change as the sync list shows it. [operation] and [collection] name a booking change (iOS
+ * `displayTitle` by operation) and say which can be undone ([undoable]).
+ */
+data class QueuedChange(
+    val id: String,
+    val actionId: String,
+    val lastError: String?,
+    val stuck: Boolean,
+    val operation: String = OutboxOperation.PARTIAL_UPDATE,
+    val collection: String? = null,
+) {
+    /** iOS: "Undo delete" on a queued booking delete, "Undo replace" on a queued Replace (RULEBOOK §2). */
+    val undoable: Boolean
+        get() = operation == OutboxOperation.BOOKING_DELETE || operation == OutboxOperation.BOOKING_REPLACE
+}
 
 /** What the offline banner and the sync list show (iOS `OfflineStatusBanner`, `OfflineSyncQueueSheet`). */
 data class OfflineSyncUi(
@@ -36,6 +55,12 @@ data class OfflineSyncUi(
     val syncing: Boolean = false,
     val changes: List<QueuedChange> = emptyList(),
     val refused: List<RefusedReplay> = emptyList(),
+    /** The signed-in account's "Not synced" records (iOS sync list "Not synced (N)"). */
+    val notSyncedCount: Int = 0,
+    /** The rulebook's page title (`OFFLINE_SYNC_RESULT_TITLE`); null until it answers, and then no row shows. */
+    val notSyncedTitle: String? = null,
+    /** The red banner's text (`OFFLINE_SYNC_RESULT_BANNER`) while it shows; null when it does not. */
+    val notSyncedBanner: String? = null,
 ) {
     /** Every queued change (iOS `OfflineOutboxStore.pendingCount`, `entries.count`). */
     val pendingCount: Int get() = changes.size
@@ -47,18 +72,87 @@ data class OfflineSyncUi(
     val showsBanner: Boolean get() = !online || syncing || pendingCount > 0 || failedCount > 0
 }
 
+/** The signed-in account and its organisation's zone, for "Not synced". */
+private data class NotSyncedAccount(val uid: String, val timeZone: String)
+
+/** The "Not synced" page (iOS `NotSyncedView`): rows and words are the rulebook's. */
+sealed interface NotSyncedUi {
+    data object Loading : NotSyncedUi
+
+    /** "Couldn't load the rules — try again". */
+    data object NoRules : NotSyncedUi
+
+    data class Ready(val texts: OfflineSyncResultTexts, val rows: List<OfflineSyncResultRow>) : NotSyncedUi
+}
+
 @HiltViewModel
 class OfflineSyncViewModel @Inject constructor(
     connectivity: Connectivity,
     private val control: OfflineSyncControl,
     private val auth: AuthRepository,
-    engine: RulebookEngine,
+    private val engine: RulebookEngine,
+    private val opener: NotSyncedOpener,
 ) : ViewModel() {
-    val ui: StateFlow<OfflineSyncUi> = combine(
+    private val account = MutableStateFlow<NotSyncedAccount?>(null)
+
+    /** The page's words, asked each time the engine is ready; null without an answer (nothing is guessed). */
+    private val texts: StateFlow<OfflineSyncResultTexts?> = engine.state.filterIsInstance<EngineState.Ready>()
+        .map { engine.offlineSyncResultTexts() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val queue = combine(
         connectivity.isOnline, control.syncing, control.entries, control.refused,
     ) { online, syncing, entries, refused ->
         OfflineSyncUi(online, syncing, entries.map(::row), refused)
+    }
+
+    val ui: StateFlow<OfflineSyncUi> = combine(
+        queue, control.notSynced, control.showsNotSyncedBanner, account, texts,
+    ) { base, records, banner, who, words ->
+        val mine = if (who == null) emptyList() else control.visibleNotSynced(records, who.uid)
+        base.copy(
+            notSyncedCount = mine.size,
+            notSyncedTitle = words?.title,
+            notSyncedBanner = words?.banner?.takeIf { banner && mine.isNotEmpty() },
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, OfflineSyncUi())
+
+    /** A tap on the notification, the red banner or the sync list's row asked to open "Not synced". */
+    val notSyncedOpen: StateFlow<Boolean> = opener.requested
+
+    /** The page's rows from `offlineSyncResultRows`, for the signed-in account in its organisation's zone. */
+    val notSynced: StateFlow<NotSyncedUi> = combine(control.notSynced, account, texts, engine.state) { records, who, words, _ ->
+        // The engine's state is heard too, so rows that had no answer are asked again after "Try again".
+        notSyncedPage(records, who, words)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, NotSyncedUi.Loading)
+
+    private suspend fun notSyncedPage(
+        records: List<OfflineSyncResultRecord>,
+        who: NotSyncedAccount?,
+        words: OfflineSyncResultTexts?,
+    ): NotSyncedUi {
+        if (who == null) return NotSyncedUi.Loading
+        val rows = control.notSyncedRows(records, who.uid, who.timeZone)
+        return if (words == null || rows == null) NotSyncedUi.NoRules else NotSyncedUi.Ready(words, rows)
+    }
+
+    /** The signed-in screens opened for [uid] in an organisation whose zone is [timeZone]. */
+    fun showAccount(uid: String, timeZone: String) {
+        account.value = NotSyncedAccount(uid, timeZone)
+    }
+
+    fun openNotSynced() = opener.request()
+
+    /** The page opened (iOS `onAppear`: `markSeen`, the banner goes). */
+    fun notSyncedShown() = control.notSyncedSeen()
+
+    fun closeNotSynced() = opener.opened()
+
+    /** "Got it". */
+    fun dismissNotSynced(id: String) = control.dismissNotSynced(id)
+
+    /** "Undo delete" / "Undo replace". */
+    fun undo(id: String) = control.undo(id)
 
     /**
      * The rulebook's "Pending sync" (`OFFLINE_PENDING_SYNC_LABEL`), asked each time the engine is ready (so a restart
@@ -68,8 +162,21 @@ class OfflineSyncViewModel @Inject constructor(
         .map { engine.offlinePendingSyncLabel() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private fun row(entry: OutboxEntry) =
-        QueuedChange(entry.id, entry.actionId, entry.lastError?.ifBlank { null }, control.reachedAttemptLimit(entry))
+    private fun row(entry: OutboxEntry) = QueuedChange(
+        entry.id, entry.actionId, entry.lastError?.ifBlank { null }, control.reachedAttemptLimit(entry),
+        operation = entry.operation,
+        collection = bookingCollection(entry),
+    )
+
+    /** The booking collection a booking item names (`collection`, or the new booking's for a Replace). */
+    private fun bookingCollection(entry: OutboxEntry): String? {
+        val payload = when (entry.operation) {
+            OutboxOperation.BOOKING_SAVE, OutboxOperation.BOOKING_DELETE -> entry.payload
+            OutboxOperation.BOOKING_REPLACE -> entry.payload["booking"] as? kotlinx.serialization.json.JsonObject
+            else -> null
+        }
+        return (payload?.get("collection") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+    }
 
     fun retryNow() {
         viewModelScope.launch { control.retryNow(auth.user.first()?.uid) }

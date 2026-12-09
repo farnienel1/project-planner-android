@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,13 +31,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxReplayer
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.theme.PPColor
 
 /**
  * "Changes to sync", the sync list (iOS `OfflineSyncQueueSheet`): online or offline, each queued change with
- * "Pending sync", its last error, and Retry / Discard once it stopped trying. "Retry now" starts a pass. Bookings'
- * Undo delete / Undo replace and the "Not synced" row come with bookings in wave 3.
+ * "Pending sync", its last error, and Retry / Discard once it stopped trying. "Retry now" starts a pass. A queued
+ * booking delete or Replace offers Undo delete / Undo replace (RULEBOOK §2), and "Not synced (N)" opens the refused
+ * changes (RULEBOOK §2 1.86.0).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +51,8 @@ fun SyncQueueSheet(
     onRetry: (String) -> Unit,
     onDiscard: (String) -> Unit,
     onDismiss: () -> Unit,
+    onUndo: (String) -> Unit = {},
+    onOpenNotSynced: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("offlineSyncQueue")) {
         // The sheet already keeps clear of the navigation bar.
@@ -81,6 +87,21 @@ fun SyncQueueSheet(
                         // iOS shows a spinner beside it while a pass sends.
                         if (ui.syncing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
+                    // iOS: the "Not synced" row, above the waiting changes, while the account has refused ones.
+                    val notSyncedTitle = ui.notSyncedTitle
+                    if (ui.notSyncedCount > 0 && notSyncedTitle != null) {
+                        TextButton(
+                            onClick = onOpenNotSynced,
+                            modifier = Modifier.fillMaxWidth().testTag("offlineSyncQueue.notSynced"),
+                        ) {
+                            Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                stringResource(R.string.sync_queue_not_synced, notSyncedTitle, ui.notSyncedCount),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                     if (ui.changes.isEmpty()) {
                         Text(
                             stringResource(R.string.sync_queue_empty),
@@ -98,7 +119,7 @@ fun SyncQueueSheet(
                     }
                 }
                 items(ui.changes, key = { it.id }) { change ->
-                    QueuedChangeRow(change, pendingSyncLabel, ui.syncing, onRetry, onDiscard)
+                    QueuedChangeRow(change, pendingSyncLabel, ui.syncing, onRetry, onDiscard, onUndo)
                 }
             }
         }
@@ -112,11 +133,12 @@ private fun QueuedChangeRow(
     syncing: Boolean,
     onRetry: (String) -> Unit,
     onDiscard: (String) -> Unit,
+    onUndo: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("offlineSyncQueue.row.${change.id}")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(changeTitle(change.actionId)),
+                stringResource(changeTitle(change)),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -127,6 +149,14 @@ private fun QueuedChangeRow(
         }
         change.lastError?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (change.undoable) {
+            val isDelete = change.operation == OutboxOperation.BOOKING_DELETE
+            TextButton(
+                onClick = { onUndo(change.id) },
+                enabled = !syncing,
+                modifier = Modifier.testTag(if (isDelete) "offlineSyncQueue.undoDelete" else "offlineSyncQueue.undoReplace"),
+            ) { Text(stringResource(if (isDelete) R.string.sync_queue_undo_delete else R.string.sync_queue_undo_replace)) }
         }
         if (change.stuck) {
             Text(
@@ -168,7 +198,22 @@ fun PendingSyncBadge(label: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** iOS `OfflineOutboxEntry.displayTitle` (Swift strings, proposal P38), by the rulebook's offline action id. */
+/**
+ * iOS `OfflineOutboxEntry.displayTitle` (Swift strings, proposal P38): a booking item by its operation and collection,
+ * anything else by the rulebook's offline action id.
+ */
+private fun changeTitle(change: QueuedChange): Int {
+    val schedule = change.collection == BookingCollection.MANAGER_SCHEDULE
+    return when (change.operation) {
+        OutboxOperation.BOOKING_SAVE ->
+            if (schedule) R.string.sync_change_schedule_booking else R.string.sync_change_labour_booking
+        OutboxOperation.BOOKING_DELETE ->
+            if (schedule) R.string.sync_change_delete_schedule_booking else R.string.sync_change_delete_labour_booking
+        OutboxOperation.BOOKING_REPLACE -> R.string.sync_change_replace_booking
+        else -> changeTitle(change.actionId)
+    }
+}
+
 private fun changeTitle(actionId: String): Int = when (actionId) {
     "profile.own_fields" -> R.string.sync_change_profile
     "notifications.own_toggles" -> R.string.sync_change_notifications

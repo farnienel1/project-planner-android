@@ -55,6 +55,7 @@ import us.projectplanner.android.ui.push.PushTapRouting
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
+import us.projectplanner.android.ui.offline.NotSyncedHost
 import us.projectplanner.android.ui.nav.MenuViewModel
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.PageRegistry
@@ -221,6 +222,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
         val menu by menuModel.state.collectAsStateWithLifecycle()
         val syncUi by sync.ui.collectAsStateWithLifecycle()
         val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
+        // "Not synced" shows this account's records, its days in the organisation's zone.
+        LaunchedEffect(session.uid, session.timeZone) { sync.showAccount(session.uid, session.timeZone) }
         OfflineFrame(
             ui = syncUi,
             pendingSyncLabel = pendingSyncLabel,
@@ -228,6 +231,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             onRetry = sync::retry,
             onDiscard = sync::discard,
             onAcknowledge = sync::acknowledge,
+            onUndo = sync::undo,
+            onOpenNotSynced = sync::openNotSynced,
         ) {
             PageHost(
                 selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
@@ -243,7 +248,10 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                     }
                 },
                 page = { page -> PageRegistry(page, session) },
-                always = { PushTapRouting(session) },
+                always = {
+                    PushTapRouting(session)
+                    NotSyncedHost(sync)
+                },
             )
             NotificationPermissionPrompt()
         }

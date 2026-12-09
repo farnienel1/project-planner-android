@@ -121,6 +121,16 @@
     <string name="sync_change_notifications">My notifications</string>
     <string name="sync_change_annual_leave">Annual leave request</string>
     <string name="sync_change_other">Change</string>
+    <!-- iOS OfflineOutboxEntry.displayTitle and OfflineSyncQueueSheet / NotSyncedView buttons (Swift strings, P38). -->
+    <string name="sync_change_labour_booking">Labour booking</string>
+    <string name="sync_change_delete_labour_booking">Delete labour booking</string>
+    <string name="sync_change_schedule_booking">Schedule booking</string>
+    <string name="sync_change_delete_schedule_booking">Delete schedule booking</string>
+    <string name="sync_change_replace_booking">Replace booking</string>
+    <string name="sync_queue_undo_delete">Undo delete</string>
+    <string name="sync_queue_undo_replace">Undo replace</string>
+    <string name="sync_queue_not_synced">%1$s (%2$d)</string>
+    <string name="not_synced_done">Done</string>
     <string name="sync_refused_title">Change not saved</string>
     <string name="sync_refused_fallback">This change couldn\'t be sent.</string>
     <!-- iOS SignOutConfirmation (Swift strings, proposal P38). -->

@@ -64,6 +64,47 @@ internal class FakeSink : WriteSink {
         answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
     }
     override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code
+
+    /** The documents a transaction reads, as rulebook JSON. A committed set stores [JsonObject] of its text values. */
+    val docs = mutableMapOf<String, JsonObject>()
+    /** Each committed transaction's writes: `set` with its fields, or `delete` with null. */
+    val committed = mutableListOf<List<Pair<String, Map<String, Any?>?>>>()
+    /** Server refusals for the next transactions, in order (null: it commits). */
+    val transactionErrors = ArrayDeque<Throwable?>()
+    var transactionRuns = 0
+    /** Runs before each transaction with its number (1 for the first): another device's change in between. */
+    var beforeTransaction: ((Int) -> Unit)? = null
+    override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+        transactionRuns++
+        beforeTransaction?.invoke(transactionRuns)
+        val staged = mutableListOf<Pair<String, Map<String, Any?>?>>()
+        var wrote = false
+        val scope = object : TransactionScope {
+            override fun read(path: String): JsonObject? {
+                check(!wrote) { "a read after a write" }
+                return docs[path]
+            }
+            override fun set(path: String, fields: Map<String, Any?>) { wrote = true; staged += path to fields }
+            override fun delete(path: String) { wrote = true; staged += path to null }
+        }
+        try {
+            body(scope)
+        } catch (e: Exception) {
+            onComplete(e)
+            return
+        }
+        val error = transactionErrors.removeFirstOrNull()
+        if (error != null) {
+            onComplete(error)
+            return
+        }
+        for ((path, fields) in staged) {
+            if (fields == null) docs.remove(path)
+            else docs[path] = JsonObject(fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
+        }
+        committed += staged.toList()
+        onComplete(null)
+    }
 }
 
 internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(

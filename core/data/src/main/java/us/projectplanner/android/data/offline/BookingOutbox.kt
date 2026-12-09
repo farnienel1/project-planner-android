@@ -1,0 +1,122 @@
+package us.projectplanner.android.data.offline
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/*
+ * The payloads of queued booking and leave changes (RULEBOOK §2 "Allowed offline", "Offline delete", "Offline
+ * Replace"). The twins of iOS `OfflineSaveBookingPayload`, `OfflineDeleteBookingPayload`, `OfflineReplacedBooking`,
+ * `OfflineReplaceBookingPayload` (Core/OfflineOutboxStore.swift). Plain data: the fields are the rulebook builders'
+ * answers and the rulebook's fingerprints, kept as they were when the person made the change.
+ */
+
+/**
+ * A booking as the "Not synced" page shows it (`OfflineSyncBooking` of `offlineSyncResultRows`): display only, filled
+ * by the screen that queued the change. [place] is that screen's label for the job or place. iOS
+ * `OfflineSyncSummaryBooking`.
+ */
+@Serializable
+data class SyncSummaryBooking(
+    val dayKey: String? = null,
+    val place: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val timeSlot: String? = null,
+) {
+    /** As `offlineSyncResultRows` reads it: absent parts are left out. */
+    fun json(): JsonObject {
+        val out = LinkedHashMap<String, JsonElement>()
+        dayKey?.let { out["dayKey"] = JsonPrimitive(it) }
+        place?.let { out["place"] = JsonPrimitive(it) }
+        startTime?.let { out["startTime"] = JsonPrimitive(it) }
+        endTime?.let { out["endTime"] = JsonPrimitive(it) }
+        timeSlot?.let { out["timeSlot"] = JsonPrimitive(it) }
+        return JsonObject(out)
+    }
+}
+
+/**
+ * A queued booking create or edit ([OutboxOperation.BOOKING_SAVE]).
+ *
+ * @property collection `bookings` or `managerSiteBookings`.
+ * @property documentId the stored document id (a create's new id, made by the screen that queued it).
+ * @property isCreate true for a new booking: replayed as a plain create, never a merge (and refused until web P51,
+ *   [us.projectplanner.android.data.write.CreateGuard]); false for an edit, replayed as a partial update.
+ * @property set a create's whole document, or an edit's changed fields (`bookingUpdateWriteFields` `set`).
+ * @property remove an edit's removed fields (`bookingUpdateWriteFields` `remove`).
+ * @property timeZone the organisation's IANA zone when the change was made (the zone [baselineFingerprint] was taken in).
+ * @property baselineFingerprint an edit's `bookingDeleteFingerprint` of the booking as last synced, before this edit;
+ *   a later delete or Replace of the booking keeps it (RULEBOOK §2: "never the unsynced edit").
+ * @property previous an edit's copy of the booking as last synced (rulebook JSON), for the overtime reopen notice the
+ *   replay sends once edits are built (slice 3; iOS `previousBooking`).
+ * @property summary the booking after the change, for "Not synced".
+ */
+@Serializable
+data class BookingSavePayload(
+    val collection: String,
+    val documentId: String,
+    val isCreate: Boolean,
+    val set: JsonObject,
+    val remove: List<String> = emptyList(),
+    val serverTimeFields: List<String> = emptyList(),
+    val timeZone: String,
+    val baselineFingerprint: String? = null,
+    val previous: JsonObject? = null,
+    val summary: SyncSummaryBooking? = null,
+)
+
+/**
+ * A queued booking delete with its tombstone ([OutboxOperation.BOOKING_DELETE]). Only `bookings` and
+ * `managerSiteBookings` are ever queued (`bookingDeleteOfflineAction`).
+ *
+ * @property fingerprint `bookingDeleteFingerprint` of the booking as last synced from the server, taken in [timeZone].
+ * @property summary the booking as it was, for "Not synced".
+ */
+@Serializable
+data class BookingDeletePayload(
+    val collection: String,
+    val documentId: String,
+    val fingerprint: String,
+    val timeZone: String,
+    val summary: SyncSummaryBooking? = null,
+)
+
+/**
+ * One booking a queued Replace removes (iOS `OfflineReplacedBooking`).
+ *
+ * @property fingerprint `bookingDeleteFingerprint` as last synced from the server (a queued edit's baseline).
+ * @property createdOffline its own create was still queued when Replace was chosen: it is never sent
+ *   (`offlineReplaceReplayDecision` target `dropLocal`).
+ * @property taken the queued create or edit of this booking that the Replace took out of the queue; it goes back in
+ *   the queue if the Replace is undone, discarded or refused, so nothing the person did offline is lost.
+ */
+@Serializable
+data class ReplacedBookingPayload(
+    val collection: String,
+    val documentId: String,
+    val fingerprint: String,
+    val createdOffline: Boolean = false,
+    val taken: OutboxEntry? = null,
+    val summary: SyncSummaryBooking? = null,
+)
+
+/**
+ * A Replace chosen offline ([OutboxOperation.BOOKING_REPLACE]): the new booking (a create) and each replaced
+ * booking's delete with its tombstone, replayed as one transaction through `offlineReplaceReplayDecision`.
+ */
+@Serializable
+data class BookingReplacePayload(
+    val booking: BookingSavePayload,
+    val replaced: List<ReplacedBookingPayload>,
+)
+
+/** A new document queued whole ([OutboxOperation.LEAVE_CREATE]): a leave request. Waits for web P51. */
+@Serializable
+data class DocumentCreatePayload(
+    val documentPath: String,
+    val set: JsonObject,
+    val withMetadata: Boolean = true,
+    val serverTimeFields: List<String> = emptyList(),
+)
