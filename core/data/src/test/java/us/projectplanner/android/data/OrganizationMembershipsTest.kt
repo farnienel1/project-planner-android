@@ -58,14 +58,68 @@ class OrganizationMembershipsTest {
     private var remembered: String? = null
     private fun list(engine: CannedEngine = CannedEngine(rules)) = OrganizationMemberships(engine, reader, queries, { remembered }) { 0L }
 
-    @Test fun everyCompanyOnceTheOpenOneFirstThenByName() = runTest {
-        val rows = (list().load("u1", "orgA", "Zed Build") as MembershipList.Ready).rows
+    @Test fun everyCompanyOnce() = runTest {
+        val result = list().load("u1", "orgA", "Zed Build") as MembershipList.Ready
+        assertEquals("all three reads answered", true, result.complete)
+        val rows = result.rows
         assertEquals(listOf("orgA", "orgB", "orgC"), rows.map { it.id })
         assertEquals(listOf("Zed Build", "Acme", "Organisation"), rows.map { it.name })
         // A blank `members` entry is not a listing: orgB comes from the creator query, as admin.
         assertEquals(listOf("admin", "admin", "manager"), rows.map { it.role })
         assertEquals(listOf(true, false, true), rows.map { it.subscriptionHasAccess })
         assertEquals("only the home company opens on Android", listOf(true, false, false), rows.map { it.opensOnAndroid })
+    }
+
+    @Test fun rowsKeepTheRulebooksOrder() = runTest {
+        // iOS sorts the open company first, then by name, in Swift; that order waits on the rulebook (P47), so Android
+        // shows `sessionMembershipIds`' order (here the stand-in's: discovered first, as found).
+        listed = QueryRead.Found(listOf(
+            "orgB" to mapOf("name" to "Acme", "members" to mapOf("u1" to "member")),
+            "orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin")),
+        ))
+        val rows = (list().load("u1", "orgA", "Zed Build") as MembershipList.Ready).rows
+        assertEquals(listOf("orgB", "orgA", "orgC"), rows.map { it.id })
+        assertEquals(listOf(false, true, false), rows.map { it.isOpen })
+    }
+
+    @Test fun aFailedReadMarksTheListIncomplete() = runTest {
+        created = QueryRead.Failed(IllegalStateException("took longer than 8s"))
+        val result = list().load("u1", "orgA", "Zed Build") as MembershipList.Ready
+        assertEquals(false, result.complete)
+        assertEquals(MembershipIds(result.rows.map { it.id }, complete = false), list().membershipIds(session()))
+    }
+
+    @Test fun theThreeReadsRunTogether() = runTest {
+        // Each read waits until all three have started: run one after another, this would never finish.
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var count = 0
+        suspend fun read(result: QueryRead): QueryRead {
+            if (++count == 3) started.complete(Unit)
+            started.await()
+            return result
+        }
+        val (l, c, m) = Triple(listed, created, memberships)
+        val parallel = object : MembershipQueries {
+            override suspend fun listedIn(uid: String) = read(l)
+            override suspend fun createdBy(uid: String) = read(c)
+            override suspend fun memberships(uid: String) = read(m)
+        }
+        val result = OrganizationMemberships(CannedEngine(rules), reader, parallel, { remembered }) { 0L }
+            .load("u1", "orgA", "Zed Build") as MembershipList.Ready
+        assertEquals(listOf("orgA", "orgB", "orgC"), result.rows.map { it.id })
+    }
+
+    @Test fun aGateOffersASwitchOnlyToACompanyAndroidCanOpen() = runTest {
+        val source = list()
+        val all = source.load("u1", "orgB", null) as MembershipList.Ready
+        // On orgB's gate: orgA is the home company, so it can be opened.
+        assertEquals(true, source.hasAnotherToOpen(all, "orgB"))
+        // On orgA's gate: orgB and orgC are other companies, which Android can't open yet (P46).
+        assertEquals(false, source.hasAnotherToOpen(all, "ORGA"))
+        // An unreadable account leaves opening undecided: such a row still counts (the switch check decides).
+        docs["users/u1"] = DocumentRead.Failed(IllegalStateException("offline"))
+        val undecided = source.load("u1", "orgA", null) as MembershipList.Ready
+        assertEquals(true, source.hasAnotherToOpen(undecided, "orgA"))
     }
 
     @Test fun aFailedScanKeepsTheCompaniesThePhoneKnows() = runTest {
@@ -86,9 +140,26 @@ class OrganizationMembershipsTest {
 
     @Test fun theKnownCompaniesPaintWithoutTheScan() = runTest {
         remembered = "orgA"
-        val rows = (list().known("u1", "orgA", "Zed Build") as MembershipList.Ready).rows
-        assertEquals(listOf("orgA"), rows.map { it.id })
-        assertEquals("Zed Build", rows.single().name)
+        val known = list().known("u1", "orgA", "Zed Build") as MembershipList.Ready
+        assertEquals(listOf("orgA"), known.rows.map { it.id })
+        assertEquals("Zed Build", known.rows.single().name)
+        assertEquals("nothing was scanned", false, known.complete)
+    }
+
+    private fun session() = Session(
+        uid = "u1",
+        email = null,
+        organizationId = "orgA",
+        organizationName = "Zed Build",
+        timeZone = "Europe/London",
+        permissionLevel = "admin",
+        user = JsonObject(emptyMap()),
+        userDocument = JsonObject(emptyMap()),
+    )
+
+    @Test fun theKnownCompaniesWithoutARulebookAnswerAreNoList() = runTest {
+        // No fall back to the companies already known: without `sessionMembershipIds` there is no answer.
+        assertEquals(MembershipList.RulesUnavailable, list(CannedEngine(rules - "sessionMembershipIds")).known("u1", "orgA", "Zed Build"))
     }
 
     @Test fun withoutARulebookAnswerThereIsNoList() = runTest {

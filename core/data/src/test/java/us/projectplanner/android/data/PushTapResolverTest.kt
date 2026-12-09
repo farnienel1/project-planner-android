@@ -52,8 +52,10 @@ class PushTapResolverTest {
 
     /** The person's companies (iOS `fetchOrganizationsForCurrentUser`); null: no rulebook answer. */
     private var companies: List<String>? = listOf("org1", "org2")
+    /** False: one of the three company reads failed, so a company may be missing from [companies]. */
+    private var complete = true
     private var listReads = 0
-    private val memberships = MembershipIdSource { listReads++; companies }
+    private val memberships = MembershipIdSource { listReads++; companies?.let { MembershipIds(it, complete) } }
 
     private fun resolver(engine: CannedEngine = CannedEngine(rules)) = PushTapResolver(engine, memberships)
 
@@ -98,6 +100,24 @@ class PushTapResolverTest {
         assertEquals(0, listReads)
         resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org2"), session)
         assertEquals(1, listReads)
+    }
+
+    @Test fun aPushFromAnUnlistedCompanyOpensHomeOnlyWhileTheListIsIncomplete() = runTest {
+        // org9 may be one of the person's companies that a failed read left out: never route its page in org1.
+        complete = false
+        assertEquals(
+            PushTapResolver.Outcome.Route(null),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org9"), session),
+        )
+        // A listed company still switches, and the open company's own notice still routes to its page.
+        assertEquals(
+            PushTapResolver.Outcome.OtherCompany("org2"),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org2"), session),
+        )
+        assertEquals(
+            PushTapResolver.Outcome.Route(JsonObject(mapOf("kind" to JsonPrimitive("annualLeave")))),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to " ORG1 "), session),
+        )
     }
 
     @Test fun withoutACompanyListNothingIsRouted() = runTest {

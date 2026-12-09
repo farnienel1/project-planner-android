@@ -57,25 +57,37 @@ class PushTapInbox @Inject constructor() {
         if (raw.isNotEmpty()) pending.value = raw
     }
 
+    /** A tap kept across a switch, and the account ([uid]) whose switch it started. */
+    private data class AfterSwitch(val uid: String, val raw: Map<String, String>)
+
     /**
      * A tap from another of the person's companies, kept while the app switches to it (iOS
-     * `NotificationDeepLink.pendingAfterOrganizationSwitch`). Routed once, by the next session that opens.
+     * `NotificationDeepLink.pendingAfterOrganizationSwitch`). Routed once, by the next session that opens, and only if
+     * that session is the same account's.
      */
-    private val afterSwitch = MutableStateFlow<Map<String, String>?>(null)
+    private val afterSwitch = MutableStateFlow<AfterSwitch?>(null)
 
     /** Nobody is signed in: a tap waiting now is dropped, never routed for whoever signs in next (iOS routes no tap without a user). */
     fun drop() {
         pending.value = null
+        dropAfterSwitch()
+    }
+
+    /** Signed out: the tap kept across a switch belonged to that account and is never routed for the next one. */
+    fun dropAfterSwitch() {
         afterSwitch.value = null
     }
 
-    /** Keeps [raw] to route after the switch it started. */
-    fun routeAfterSwitch(raw: Map<String, String>) {
-        afterSwitch.value = raw
+    /** Keeps [raw] to route after the switch [uid] started. */
+    fun routeAfterSwitch(uid: String, raw: Map<String, String>) {
+        afterSwitch.value = AfterSwitch(uid, raw)
     }
 
-    /** The tap kept for after a switch, once (iOS `routePendingNotificationTapIfReady`). */
-    fun takeAfterSwitch(): Map<String, String>? = afterSwitch.getAndUpdate { null }
+    /**
+     * The tap kept for after a switch, once (iOS `routePendingNotificationTapIfReady`), if [uid] is the account that
+     * started the switch. Taken either way: another account's tap is dropped, never routed.
+     */
+    fun takeAfterSwitch(uid: String): Map<String, String>? = afterSwitch.getAndUpdate { null }?.takeIf { it.uid == uid }?.raw
 
     /** Takes [raw] off the inbox, unless a newer tap has replaced it. */
     fun taken(raw: Map<String, String>) {
@@ -100,7 +112,7 @@ class PushTapViewModel @Inject constructor(
     fun routes(session: Session): Flow<PushRoute> = flow {
         // A tap kept across a switch is tried once here. If this session is still not its company, it is dropped, so a
         // switch that lands elsewhere never loops.
-        inbox.takeAfterSwitch()?.let { raw ->
+        inbox.takeAfterSwitch(session.uid)?.let { raw ->
             val outcome = resolver.resolve(raw, session)
             (outcome as? PushTapResolver.Outcome.Route)?.let { emit(PushRoute(pushTarget(it.destination))) }
         }
@@ -112,9 +124,9 @@ class PushTapViewModel @Inject constructor(
                 is PushTapResolver.Outcome.Route -> PushRoute(pushTarget(outcome.destination))
                 is PushTapResolver.Outcome.OtherCompany -> {
                     // Kept before the switch starts (it ends this session); dropped again if the switch is refused.
-                    inbox.routeAfterSwitch(raw)
+                    inbox.routeAfterSwitch(session.uid, raw)
                     val check = switcher.request(session.uid, outcome.organizationId)
-                    if (check !is SessionRepository.SwitchCheck.Allowed) inbox.takeAfterSwitch()
+                    if (check !is SessionRepository.SwitchCheck.Allowed) inbox.dropAfterSwitch()
                     null
                 }
                 else -> null

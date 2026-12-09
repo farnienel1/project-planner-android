@@ -18,6 +18,7 @@ import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
 import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.ui.push.PushTapInbox
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -38,10 +39,19 @@ class SessionViewModel @Inject constructor(
     private val sessions: SessionRepository,
     private val offlineSync: OfflineSyncControl,
     private val switcher: OrganizationSwitcher,
+    private val pushTaps: PushTapInbox,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
     private var lastTarget: SwitchTarget? = null
+
+    /**
+     * The switch a session has already opened for. From then on it is no longer passed as the explicit choice: the
+     * rulebook's `chooseSessionOrganization` has remembered it (`persistOrganizationId`), so a later "Try again" or the
+     * terms being accepted opens as any other launch would. Kept here rather than clearing [OrganizationSwitcher.target],
+     * which would reopen the session once more.
+     */
+    private var settled: SwitchTarget? = null
 
     /**
      * Started at once and kept while the app runs (not stopped in the background): the gates are worked out on
@@ -56,16 +66,21 @@ class SessionViewModel @Inject constructor(
                 if (user == null) {
                     // Any sign-out, ours or Firebase's (iOS does this in its auth listener).
                     if (previous != null) sessions.afterSignOut()
+                    // A tap kept across a switch belonged to the account that signed out.
+                    pushTaps.dropAfterSwitch()
+                    settled = null
                     // After the rulebook's sign-out step: clearing restarts this flow, which must not cut it short.
                     switcher.clear()
                     emit(SessionUi.SignedOut)
                 } else {
-                    // A switch belongs to the person who asked for it.
-                    val explicit = target?.takeIf { it.uid == user.uid }?.organizationId
-                    val switching = explicit != null && target != lastTarget
+                    // A switch belongs to the person who asked for it, until a session has opened for it.
+                    val pending = target?.takeIf { it.uid == user.uid && it != settled }
+                    val switching = pending != null && target != lastTarget
                     lastTarget = target
                     emit(if (switching) SessionUi.Switching else SessionUi.Checking)
-                    emit(SessionUi.SignedIn(user, sessions.open(user, explicit)))
+                    val gate = sessions.open(user, pending?.organizationId)
+                    if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
+                    emit(SessionUi.SignedIn(user, gate))
                 }
             }
         }

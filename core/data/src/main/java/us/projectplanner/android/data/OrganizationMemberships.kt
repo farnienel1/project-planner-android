@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -33,14 +35,21 @@ data class MembershipRow(
 
 /** The person's companies, or no rulebook answer. */
 sealed interface MembershipList {
-    data class Ready(val rows: List<MembershipRow>) : MembershipList
+    /**
+     * [rows] in the order `sessionMembershipIds` gives them. [complete] is false when any of the three server reads
+     * failed or took too long (or for [OrganizationMemberships.known], which reads none): a company may be missing.
+     */
+    data class Ready(val rows: List<MembershipRow>, val complete: Boolean = true) : MembershipList
     data object RulesUnavailable : MembershipList
 }
+
+/** The ids of a person's companies; [complete] false when a read failed and a company may be missing. */
+data class MembershipIds(val ids: List<String>, val complete: Boolean)
 
 /** Where the ids of a person's companies come from (iOS `fetchOrganizationsForCurrentUser().map(\.id)`). */
 fun interface MembershipIdSource {
     /** Null when the rulebook had no answer. */
-    suspend fun membershipIds(session: Session): List<String>?
+    suspend fun membershipIds(session: Session): MembershipIds?
 }
 
 /**
@@ -64,8 +73,9 @@ class OrganizationMemberships(
     /** The last list read (iOS `listedOrganizationMemberships`), so a short scan keeps what was known. */
     @Volatile private var listed: Pair<String, List<MembershipRow>>? = null
 
-    override suspend fun membershipIds(session: Session): List<String>? =
-        (load(session.uid, session.organizationId, session.organizationName) as? MembershipList.Ready)?.rows?.map { it.id }
+    override suspend fun membershipIds(session: Session): MembershipIds? =
+        (load(session.uid, session.organizationId, session.organizationName) as? MembershipList.Ready)
+            ?.let { list -> MembershipIds(list.rows.map { it.id }, list.complete) }
 
     /**
      * iOS `knownOrganizationMembershipsBeforeScan`: the companies this phone already knows (the last list, the remembered
@@ -81,21 +91,34 @@ class OrganizationMemberships(
             documentOrganizationId = user?.let { documentOrganizationId(it) },
             explicitOrganizationId = openOrganizationId,
             discoveryIncomplete = true,
-        ) ?: previous.map { it.id }
+        ).orNoAnswer()
         val rows = ids.map { id -> previous.matching(id) ?: unknownRow(id, user, openOrganizationId, openOrganizationName) }
-        MembershipList.Ready(rows.map { it.copy(isOpen = engine.organizationIdsMatch(it.id, openOrganizationId).orNoAnswer()) })
+        MembershipList.Ready(
+            rows.map { it.copy(isOpen = engine.organizationIdsMatch(it.id, openOrganizationId).orNoAnswer()) },
+            complete = false,
+        )
     } catch (_: NoAnswer) {
         MembershipList.RulesUnavailable
     }
 
-    /** iOS `fetchOrganizationsForCurrentUser`: the full read, the open company first, then by name. */
+    /**
+     * iOS `fetchOrganizationsForCurrentUser`: the full read. The three server reads run together, each with its own
+     * limit. Rows are in the order `sessionMembershipIds` gives: iOS's "open company first, then by name" is Swift-only
+     * and waits on the rulebook (P47), so Android does not sort.
+     */
     suspend fun load(uid: String, openOrganizationId: String?, openOrganizationName: String?): MembershipList = try {
         val previous = previous(uid)
         val user = userDocument(uid)
+        val (listedRead, createdRead, membershipsRead) = coroutineScope {
+            val listedIn = async { queries.listedIn(uid) }
+            val createdBy = async { queries.createdBy(uid) }
+            val memberships = async { queries.memberships(uid) }
+            Triple(listedIn.await(), createdBy.await(), memberships.await())
+        }
         // id → (organisation document, role). A membership alone gives no document (iOS `([:], role)`).
         val found = linkedMapOf<String, Pair<Map<String, Any?>, String>>()
         var incomplete = false
-        when (val read = queries.listedIn(uid)) {
+        when (val read = listedRead) {
             is QueryRead.Found -> for ((id, data) in read.documents) {
                 // iOS `listedMemberRole`: the `members` entry, trimmed; a blank entry is not a listing.
                 val role = ((data["members"] as? Map<*, *>)?.get(uid) as? String)?.trim()?.ifEmpty { null } ?: continue
@@ -103,11 +126,11 @@ class OrganizationMemberships(
             }
             is QueryRead.Failed -> incomplete = true
         }
-        when (val read = queries.createdBy(uid)) {
+        when (val read = createdRead) {
             is QueryRead.Found -> for ((id, data) in read.documents) if (id !in found) found[id] = data to "admin"
             is QueryRead.Failed -> incomplete = true
         }
-        when (val read = queries.memberships(uid)) {
+        when (val read = membershipsRead) {
             is QueryRead.Found -> for ((id, data) in read.documents) {
                 val role = (data["role"] as? String)?.trim()?.ifEmpty { null } ?: "member"
                 if (id !in found) found[id] = emptyMap<String, Any?>() to role
@@ -132,15 +155,21 @@ class OrganizationMemberships(
                     else -> previous.matching(id) ?: unknownRow(id, user, openOrganizationId, openOrganizationName)
                 }
             }
-            // As iOS: the open company first, then by name (display order only).
             val marked = rows.map { it.copy(isOpen = engine.organizationIdsMatch(it.id, openOrganizationId).orNoAnswer()) }
-            val sorted = marked.sortedWith(compareBy<MembershipRow>({ !it.isOpen }, { it.name.lowercase() }))
-            listed = uid to sorted
-            MembershipList.Ready(sorted)
+            listed = uid to marked
+            MembershipList.Ready(marked, complete = !incomplete)
         }
     } catch (_: NoAnswer) {
         MembershipList.RulesUnavailable
     }
+
+    /**
+     * Whether [list] has a company other than [organizationId] that Android can open (`opensOnAndroid` not false), so
+     * a gate offers Switch organisation (iOS `hasAnotherOrganisation`). Companies that would all say "Not available on
+     * Android yet" offer nothing.
+     */
+    suspend fun hasAnotherToOpen(list: MembershipList.Ready, organizationId: String?): Boolean =
+        list.rows.any { it.opensOnAndroid != false && !sameOrganization(it.id, organizationId) }
 
     /** `organizationIdsMatch(a, b)`; false without an answer. */
     suspend fun sameOrganization(a: String?, b: String?): Boolean = engine.organizationIdsMatch(a, b) == true

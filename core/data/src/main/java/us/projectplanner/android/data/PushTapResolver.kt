@@ -16,7 +16,10 @@ import us.projectplanner.android.rulebook.pushPayloadFields
  */
 class PushTapResolver(private val engine: RulebookEngine, private val memberships: MembershipIdSource) {
     sealed interface Outcome {
-        /** Open Home, then [destination] (`notificationDestination`; null: Home only, as iOS when no route is found). */
+        /**
+         * Open Home, then [destination] (`notificationDestination`; null: Home only, as iOS when no route is found, and
+         * for another company while the person's company list is incomplete).
+         */
         data class Route(val destination: JsonObject?) : Outcome
 
         /**
@@ -41,10 +44,17 @@ class PushTapResolver(private val engine: RulebookEngine, private val membership
             // As iOS ContentView: the company list is read only when the notice is not from the open company. A notice
             // from a company the person is not in routes here (the rulebook answers null).
             val sameCompany = engine.organizationIdsMatch(rowOrganization, session.organizationId) ?: return Outcome.RulesUnavailable
-            val ids = if (sameCompany) emptyList() else memberships.membershipIds(session) ?: return Outcome.RulesUnavailable
-            val switch = engine.notificationOrganizationSwitch(rowOrganization, session.organizationId, ids)
+            val list = if (sameCompany) {
+                MembershipIds(emptyList(), complete = true)
+            } else {
+                memberships.membershipIds(session) ?: return Outcome.RulesUnavailable
+            }
+            val switch = engine.notificationOrganizationSwitch(rowOrganization, session.organizationId, list.ids)
                 ?: return Outcome.RulesUnavailable
             switch.value?.let { return Outcome.OtherCompany(it) }
+            // Another company that is not on a list missing some of the person's companies (a read failed or took too
+            // long): it may be one of theirs, so its page is never opened inside this one. Home only.
+            if (!sameCompany && !list.complete) return Outcome.Route(null)
         }
         // A push's `userId` is its recipient, never the person the notice is about: iOS `route` asks with
         // `deepLinkUserId` only for a push, so the recipient is left out here.

@@ -7,6 +7,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accessProbeFromReadError
 import us.projectplanner.android.rulebook.chooseSessionOrganization
 import us.projectplanner.android.rulebook.companyCountryCode
+import us.projectplanner.android.rulebook.displayOrganizationName
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.isHomeOrganization
 import us.projectplanner.android.rulebook.isVerifiedPlatformOwner
@@ -66,7 +67,9 @@ sealed interface SessionGate {
      * The chosen organisation is not the person's home organisation (`isHomeOrganization` false). Their rights there
      * come from their membership, which iOS turns into a session profile in Swift (`loadDeviceSessionProfile`) with no
      * rulebook function, so Android doesn't open it rather than use the home company's rights there (AGENTS.md rule 3;
-     * web proposal in parity A8). Only reachable through a remembered switch: the switcher never starts one.
+     * web proposal in parity A8). Reachable through a remembered switch (the switcher never starts one), and for every
+     * company when `users/{uid}` has no organisation id (known issue #40). Checked before every other gate: they read
+     * the person from the users document, which is not this organisation's.
      */
     data class OrganizationNotOnAndroid(val organizationName: String, val organizationId: String) : SessionGate
 
@@ -96,8 +99,8 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
- *  5. the gates: deactivated, deleted (`organizationDeletionState`), lapsed (`subscriptionAccess`), no organisation,
- *     then the customer terms (`legalPackNeedsAcceptance`).
+ *  5. the gates: not the home organisation (`isHomeOrganization`), deactivated, deleted (`organizationDeletionState`),
+ *     lapsed (`subscriptionAccess`), no organisation, then the customer terms (`legalPackNeedsAcceptance`).
  *
  * Every decision is a rulebook answer. A missing answer is [SessionGate.RulesUnavailable], never a guess.
  */
@@ -223,7 +226,17 @@ class SessionRepository(
         val timeZone = engine.organizationTimeZone(country).orNoAnswer()
         val person = engine.parseUserDocument(uid, userData, timeZone).orNoAnswer()
 
-        // 5. The gates, in iOS order. Deactivated comes first, even when the organisation couldn't be read.
+        // 5. The gates. First, whether the users document is this organisation's at all (§14): every gate below reads
+        // the person from it (`isActive`, the permission level), so for another company it would judge them by their
+        // home company's document. An account whose users document has no organisation id has no home company, so
+        // every company stops here (known issue #40).
+        if (organizationId.isNotEmpty() && !engine.isHomeOrganization(userData, organizationId).orNoAnswer()) {
+            val stored = organization?.let { engine.parseOrganizationName(it).orNoAnswer() }
+            // The stored name when the organisation was read, else the rulebook's placeholder.
+            val name = engine.displayOrganizationName(stored).orNoAnswer()
+            return SessionGate.OrganizationNotOnAndroid(name, organizationId)
+        }
+        // Then iOS order. Deactivated comes first, even when the organisation couldn't be read.
         if (person.flag("isActive") == false) return SessionGate.Deactivated(organizationId)
         when (organizationRead) {
             null -> return SessionGate.NoOrganization
@@ -251,10 +264,6 @@ class SessionRepository(
             nowMs = now,
         ).orNoAnswer()
         if (access != "open") return SessionGate.SubscriptionLapsed(engine.subscriptionLapsedMessage().orNoAnswer(), organizationId)
-        // The rights below are the users document's, which are this organisation's only when it is the home one (§14).
-        if (!engine.isHomeOrganization(userData, organizationId).orNoAnswer()) {
-            return SessionGate.OrganizationNotOnAndroid(name, organizationId)
-        }
 
         val session = Session(
             uid = uid,
