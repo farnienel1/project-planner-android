@@ -52,6 +52,8 @@ sealed interface WorksUi {
         val hasMine: Boolean,
         val myTabLabel: String,
         val myEmptyTitle: String,
+        /** `myWorksEmptyActionLabel`: the empty My list's "Choose projects" button; blank shows none. */
+        val myEmptyAction: String = "",
         /** My list's length; null while the saved list is not known yet. */
         val mineCount: Int?,
         val counts: Map<String, Int>,
@@ -337,6 +339,7 @@ class WorksListViewModel @Inject constructor(
                 hasMine = hasMine,
                 myTabLabel = state.myTabLabel,
                 myEmptyTitle = state.myEmptyTitle,
+                myEmptyAction = state.myEmptyAction,
                 mineCount = state.mine?.size,
                 counts = state.counts,
                 rows = jobs?.let { all ->

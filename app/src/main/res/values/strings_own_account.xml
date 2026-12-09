@@ -6,6 +6,12 @@
     <string name="own_save">Save</string>
     <string name="own_saving">Saving…</string>
 
+    <!-- The unsaved-changes alert (iOS settingsUnsavedLeave). -->
+    <string name="unsaved_title">Unsaved changes</string>
+    <string name="unsaved_message">You have changes that have not been saved. Leave this page and discard them?</string>
+    <string name="unsaved_cancel">Cancel</string>
+    <string name="unsaved_continue">Continue</string>
+
     <!-- My Profile (iOS SettingsProfileDetailView). -->
     <string name="profile_mobile_hint">Add your mobile number</string>
     <string name="profile_mobile_saved">Mobile number saved.</string>
@@ -23,6 +29,9 @@
     <string name="profile_sensitive_remove">Remove</string>
     <string name="profile_sensitive_will_remove">Will be removed</string>
     <string name="profile_sensitive_undo">Undo</string>
+    <!-- iOS LinkedRowCopyResult.errorMessage: the number is saved, the copy onto the person's Operatives row is not. -->
+    <string name="profile_row_copy_failed">Saved. Updating your Operatives record failed: %1$s</string>
+    <string name="profile_row_copy_no_rules">the rules could not be read on this phone.</string>
     <string name="profile_saved_offline">Saved on this phone. It will be sent when you\'re back online.</string>
 
     <!-- My notifications (iOS SettingsNotificationsHubView). -->
