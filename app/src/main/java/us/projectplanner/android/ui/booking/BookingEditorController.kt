@@ -58,7 +58,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
-/** What opens Edit booking: a Daily Overview row's stored booking and what the screen already knows about it. */
+/** What opens Edit booking: a Daily Overview or My Schedule row's stored booking and what the screen already knows about it. */
 data class BookingEditTarget(
     val booking: EditableBooking,
     val access: BookingAccess,
@@ -76,6 +76,16 @@ data class BookingEditTarget(
     val organization: JsonObject,
     /** `bookingRemoveAction` said `delete`. */
     val canDelete: Boolean,
+    /**
+     * The AM / PM / Full day / Custom chips (iOS `.withSlotChoice`). False on My Schedule, whose editors have none (iOS
+     * `MyScheduleView` opens `OperativeCustomHoursSheet` without a slot choice): only the wheels.
+     */
+    val showsSlotChips: Boolean = true,
+    /**
+     * "Overtime rate" (iOS `allowsOtMultiplierOverride`). False for My Schedule's own "Bookings" (manager schedule
+     * bookings), as iOS; the stored rate is then never changed.
+     */
+    val allowsRateOverride: Boolean = true,
 )
 
 /** What the editor asks its screen to write once it has closed. */
@@ -385,7 +395,8 @@ class BookingEditorController(
             BreakCard(on = i.breakOn, caption = caption.orEmpty(), removedNote = !i.breakOn)
         } else null
 
-        val control = engine.overtimeRateControl(rateInput(i), target.organization, timeZone)
+        // iOS `allowsOtMultiplierOverride` false: no rate card, and the rule is not asked.
+        val control = if (target.allowsRateOverride) engine.overtimeRateControl(rateInput(i), target.organization, timeZone) else null
         var rateCard: RateCard? = null
         var rateSheet: RateSheet? = null
         if (control != null && (control.bool("show") == true || i.rate != null)) {
@@ -441,7 +452,7 @@ class BookingEditorController(
                     useTitle = title(pickedKey),
                 )
             }
-        } else if (i.rateSheetOpen) {
+        } else if (i.rateSheetOpen && target.allowsRateOverride) {
             // iOS: "Overtime rates are not available for this booking."
             rateSheet = RateSheet(null, null, emptyList(), null, emptyList(), null, null, "")
         }
@@ -479,8 +490,8 @@ class BookingEditorController(
             timeline = timeline,
             legendShowsBreak = f.breakApplies && i.breakOn,
             weekendNotes = f.weekendNotes,
-            // Only Custom (a weekend): no chip row, as iOS.
-            slotChips = if (f.chips == listOf(CUSTOM)) emptyList() else f.chips,
+            // Only Custom (a weekend), or an editor opened without a slot choice (My Schedule): no chip row, as iOS.
+            slotChips = if (!target.showsSlotChips || f.chips == listOf(CUSTOM)) emptyList() else f.chips,
             selectedSlot = i.slot,
             openField = i.openField,
             breakCard = breakCard,
@@ -510,7 +521,7 @@ class BookingEditorController(
 
     fun selectSlot(slot: String) {
         val f = ready() ?: return
-        if (slot !in f.chips) return
+        if (!target.showsSlotChips || slot !in f.chips) return
         val times = f.namedTimes[slot]
         inputs.update { i -> if (times == null) i.copy(slot = slot) else i.copy(slot = slot, start = times.first, end = times.second) }
     }
@@ -553,9 +564,13 @@ class BookingEditorController(
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
     /** A rate chip: kept as picked (iOS `pickedRate` changes a pick only on a create sheet). */
-    fun pickRate(rate: Double?) = inputs.update { it.copy(rate = rate) }
+    fun pickRate(rate: Double?) {
+        if (target.allowsRateOverride) inputs.update { it.copy(rate = rate) }
+    }
 
-    fun openRateSheet() = inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
+    fun openRateSheet() {
+        if (target.allowsRateOverride) inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
+    }
 
     fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate) }
 
