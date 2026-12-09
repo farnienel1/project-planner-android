@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.job
 
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -395,7 +396,7 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
 private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: String, onClick: () -> Unit) {
     val colour = if (filled) Color.White else PPColor.BrandLight
     Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(if (filled) PPColor.BrandLight else PPInk.SlateTint)
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (filled) PPColor.BrandLight else PPInk.SlateTint)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -412,7 +413,10 @@ private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: S
 internal fun openMaps(context: Context, place: String, google: Boolean) {
     val web = Intent(Intent.ACTION_VIEW, "https://www.google.com/maps/search/?api=1&query=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val intent = if (google) web else Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }.onFailure { if (!google) runCatching { context.startActivity(web) } }
+    val opened = runCatching { context.startActivity(intent) }.isSuccess ||
+        (!google && runCatching { context.startActivity(web) }.isSuccess)
+    // Never a silent tap: say so when no app on the phone can open maps.
+    if (!opened) Toast.makeText(context, R.string.job_maps_unavailable, Toast.LENGTH_SHORT).show()
 }
 
 @Composable

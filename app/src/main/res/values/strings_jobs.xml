@@ -115,4 +115,5 @@
     <string name="deadline_not_found">This deadline is no longer available.</string>
     <string name="deadlines_job_not_found">This job couldn\'t be found. It may have been deleted, or you may no longer have access.</string>
     <string name="deadlines_operative_not_yet">Your deadlines aren\'t on Android yet. Use the iPhone or web app for now.</string>
+    <string name="job_maps_unavailable">No app on this phone can open maps.</string>
 </resources>

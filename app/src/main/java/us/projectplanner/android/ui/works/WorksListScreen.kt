@@ -38,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -275,12 +276,10 @@ private fun FilterMenu(kind: WorksKind, ui: WorksUi.Ready, onChoose: (String) ->
     var open by rememberSaveable { mutableStateOf(false) }
     val label = stringResource(R.string.works_filter_menu)
     Box {
-        Icon(
-            Icons.Rounded.FilterList,
-            contentDescription = label,
-            tint = kind.accent,
-            modifier = Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.testTag("${kind.tag}.menu"),
-        )
+        // IconButton keeps Android's 48dp touch target around the 24dp icon.
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("${kind.tag}.menu")) {
+            Icon(Icons.Rounded.FilterList, contentDescription = label, tint = kind.accent, modifier = Modifier.size(24.dp))
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val all = stringResource(R.string.works_all)
             val active = stringResource(R.string.works_active)
