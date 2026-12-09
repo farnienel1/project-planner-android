@@ -55,4 +55,14 @@ class NotificationsEditTest {
         assertEquals(null, next.pendingLabel)
         assertFalse(next.savedOffline)
     }
+
+    @Test fun discardingDropsTheFlippedSwitchesAndNotesButKeepsWhatWasQueued() {
+        val edit = NotificationsEdit(
+            draft = mapOf("bookedOntoJob" to true), queued = mapOf("leaveDecided" to false),
+            pendingLabel = "Pending sync", savedOffline = true, alert = "x", rulesUnavailable = true,
+        )
+        assertTrue(edit.dirty(rows))
+        assertEquals(NotificationsEdit(queued = mapOf("leaveDecided" to false)), edit.discarded())
+        assertFalse(edit.discarded().dirty(rows))
+    }
 }

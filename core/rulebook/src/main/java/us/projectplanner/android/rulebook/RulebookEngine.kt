@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The one way Android asks the shared rulebook a question. It is the Android twin of iOS
@@ -34,12 +35,31 @@ interface RulebookEngine {
 /**
  * One function call for [RulebookEngine.batch]. With [constant] true, [function] names an exported value instead (for
  * example `SUBSCRIPTION_LAPSED_MESSAGE`), read like iOS `CanonicalBusinessEngine.constant`, and [args] is ignored.
+ *
+ * [mapKeys]: for a rule whose one input object holds a JavaScript `Map` (web passes `Map<string, string>`, which JSON
+ * cannot carry), the keys of `args[0]` whose JSON-object value becomes `new Map(Object.entries(value))` inside the
+ * engine before the call. Nothing else is changed; a `null` or an array is left as it is. The twin of iOS
+ * `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`. Empty (the default) for every other call.
  */
-data class RuleCall(val function: String, val args: JsonArray, val constant: Boolean = false)
+data class RuleCall(
+    val function: String,
+    val args: JsonArray,
+    val constant: Boolean = false,
+    val mapKeys: List<String> = emptyList(),
+)
 
 /** An exported constant of the rulebook, such as `SUBSCRIPTION_LAPSED_MESSAGE`. iOS: `CanonicalBusinessEngine.constant`. */
 suspend fun RulebookEngine.constant(name: String): RuleAnswer =
     batch(listOf(RuleCall(name, JsonArray(emptyList()), constant = true))).single()
+
+/**
+ * Calls `ProjectPlannerCanonical[function](input)` after turning each key of [input] named in [mapKeys] whose value is a
+ * JSON object into a JavaScript `Map` ([RuleCall.mapKeys]). iOS: `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`
+ * (for example `linkedRosterRowFor`'s `emailClaims`, which the rule reads with `.get(email)`). Never memoised, as on
+ * iOS. No answer when the engine has none, as for [RulebookEngine.call].
+ */
+suspend fun RulebookEngine.callWithMaps(function: String, input: JsonObject, mapKeys: List<String>): RuleAnswer =
+    batch(listOf(RuleCall(function, JsonArray(listOf(input)), mapKeys = mapKeys))).single()
 
 /** The answer to one call. */
 sealed interface RuleAnswer {

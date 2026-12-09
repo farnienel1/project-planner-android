@@ -14,6 +14,8 @@ import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.FirestoreDocumentReader
+import us.projectplanner.android.data.FirestoreLinkedRowReads
+import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.FirestoreMembershipQueries
 import us.projectplanner.android.data.MembershipQueries
 import us.projectplanner.android.data.OrganizationMemberships
@@ -156,6 +158,14 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
     ): OwnAccountWriter = OwnAccountWriter(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;
+     * iOS `UserStore.linkedRowCopy`).
+     */
+    @Provides @Singleton
+    fun provideLinkedRowCopier(engine: RulebookEngine, writer: FirestoreWriter, reader: DocumentReader): LinkedRowCopier =
+        LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(reader))
 
     /** Where a tapped push opens (parity A15). */
     @Provides @Singleton

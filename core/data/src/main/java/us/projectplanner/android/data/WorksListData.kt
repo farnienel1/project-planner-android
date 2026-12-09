@@ -20,6 +20,7 @@ import us.projectplanner.android.rulebook.defaultWorksListTab
 import us.projectplanner.android.rulebook.hasMyWorksList
 import us.projectplanner.android.rulebook.WorksCard
 import us.projectplanner.android.rulebook.jobManagerRoster
+import us.projectplanner.android.rulebook.myWorksEmptyActionLabel
 import us.projectplanner.android.rulebook.myWorksEmptyTitle
 import us.projectplanner.android.rulebook.myWorksIds
 import us.projectplanner.android.rulebook.myWorksPickerRows
@@ -63,6 +64,8 @@ sealed interface WorksListState {
         val mine: List<JsonObject>?,
         val myTabLabel: String,
         val myEmptyTitle: String,
+        /** `myWorksEmptyActionLabel`: the empty My list's button, which opens the ⚙ picker. */
+        val myEmptyAction: String = "",
         /** `taskViewerRole`'s operative mode, as the viewer carries it: operatives don't see clients and managers. */
         val operativeMode: Boolean,
         val fromCache: Boolean,
@@ -229,6 +232,7 @@ class WorksListData(
         val hasMine = engine.hasMyWorksList(who) ?: return WorksListState.RulesUnavailable
         val label = engine.myWorksTabLabel(kind) ?: return WorksListState.RulesUnavailable
         val empty = engine.myWorksEmptyTitle(kind) ?: return WorksListState.RulesUnavailable
+        val emptyAction = engine.myWorksEmptyActionLabel(kind) ?: return WorksListState.RulesUnavailable
         // Known once the server answered, a cached copy exists, or five seconds passed (iOS `pickerReady`): then a
         // missing document is "never saved" and the rulebook's pre-fill shows. Before that: unknown, never empty.
         val picksKnown = !picksDoc.fromCache || picksDoc.items.isNotEmpty() || waited
@@ -278,6 +282,7 @@ class WorksListData(
             mine = mine,
             myTabLabel = label,
             myEmptyTitle = empty,
+            myEmptyAction = emptyAction,
             operativeMode = operativeMode,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },

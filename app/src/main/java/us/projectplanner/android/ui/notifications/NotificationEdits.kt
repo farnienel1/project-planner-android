@@ -49,5 +49,12 @@ data class NotificationsEdit(
         return if (left.size == queued.size) this else copy(queued = left)
     }
 
+    /**
+     * Continue on "Unsaved changes" (iOS `settingsUnsavedLeave`): the flipped switches and the notes go; values queued
+     * offline (real pending writes) and a save in flight stay.
+     */
+    fun discarded(): NotificationsEdit =
+        copy(draft = emptyMap(), pendingLabel = null, savedOffline = false, alert = null, rulesUnavailable = false)
+
     private fun shownBase(row: NotificationToggle): Boolean = queued[row.key] ?: row.on
 }

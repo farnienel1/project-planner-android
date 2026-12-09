@@ -1,0 +1,107 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// The profile → own Operatives row copy (RULEBOOK §11, §16; web `lib/canonical/linkedRosterRow.ts`). iOS:
+// `Rulebook+LinkedRosterRow.swift`. Which row is the person's own and which of its fields change are the rulebook's;
+// Kotlin only passes the documents in and reads the answer. The copy goes profile → row only, never back, and a row is
+// never created (a null answer writes nothing).
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** Who saved the profile: the person themselves (My Profile) or staff (Edit User). iOS: `RulebookLinkedRosterRowActor`. */
+enum class LinkedRowActor(val token: String) {
+    SELF("self"),
+    STAFF("staff"),
+}
+
+/** What `linkedRosterRowFor` answered (iOS `RulebookLinkedRosterRowAnswer`; no answer is a null return). */
+sealed interface LinkedRosterRow {
+    /** The person's own `operatives` row: its document id. */
+    data class Row(val id: String) : LinkedRosterRow
+
+    /** No row is theirs: nothing is written. */
+    data object None : LinkedRosterRow
+}
+
+/**
+ * `linkedRosterRowFor({ organizationId, user, rows, users, emailClaims, actor, signedInEmail, previousEmail })`: the
+ * person's own `operatives` row, or none. [user], each of [rows] and each of [users] are `{ id, data }` documents of
+ * this organisation; [emailClaims] is `email → userId` from `organizations/{orgId}/userEmails` (null when none could
+ * be read: the rule then reads the claim from the users documents). The rule reads the claims with `.get(email)`, so
+ * they are passed as a JavaScript `Map` ([callWithMaps]), as iOS passes them.
+ *
+ * iOS: `CanonicalBusinessEngine.linkedRosterRowFor(...)` (`callJSON(..., mapKeys: ["emailClaims"])`), called from
+ * `UserStore.linkedRowCopy`. Null: no answer, so nothing is written.
+ */
+suspend fun RulebookEngine.linkedRosterRowFor(
+    organizationId: String,
+    user: JsonObject,
+    rows: List<JsonObject>,
+    users: List<JsonObject>,
+    emailClaims: Map<String, String>?,
+    actor: LinkedRowActor,
+    signedInEmail: String?,
+    previousEmail: String?,
+): LinkedRosterRow? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "user" to user,
+        "rows" to JsonArray(rows),
+        "users" to JsonArray(users),
+        "emailClaims" to (emailClaims?.let { claims -> JsonObject(claims.mapValues { JsonPrimitive(it.value) }) } ?: JsonNull),
+        "actor" to JsonPrimitive(actor.token),
+        "signedInEmail" to (signedInEmail?.let { JsonPrimitive(it) } ?: JsonNull),
+        "previousEmail" to (previousEmail?.let { JsonPrimitive(it) } ?: JsonNull),
+    ))
+    return when (val answer = callWithMaps("linkedRosterRowFor", input, listOf(EMAIL_CLAIMS)).valueOrNull()) {
+        null -> null
+        JsonNull -> LinkedRosterRow.None
+        is JsonObject -> answer["id"].asText()?.takeIf { it.isNotEmpty() }?.let { LinkedRosterRow.Row(it) }
+        else -> null
+    }
+}
+
+/**
+ * `linkedRosterRowProfileFields({ user, row, actor, privatePay, kind })` → `{ set, remove }` for the stored [row]
+ * (RULEBOOK §1 partial writes): names, phone and trade; staff also email, active flag and pay (none of the pay keys
+ * while [privatePay] is on); a self save only `LINKED_ROW_SELF_FIELDS`. [user] is the profile's data (not `{ id, data }`).
+ *
+ * iOS: `CanonicalBusinessEngine.linkedRosterRowProfileFields(user:row:actor:privatePay:kind:)` (`UserStore.linkedRowCopy`).
+ * Null: no answer, so nothing is written.
+ */
+suspend fun RulebookEngine.linkedRosterRowProfileFields(
+    user: JsonObject,
+    row: JsonObject,
+    actor: LinkedRowActor,
+    privatePay: Boolean,
+    kind: String = "operatives",
+): JsonObject? =
+    call(
+        "linkedRosterRowProfileFields",
+        args(JsonObject(mapOf(
+            "user" to user,
+            "row" to row,
+            "actor" to JsonPrimitive(actor.token),
+            "privatePay" to JsonPrimitive(privatePay),
+            "kind" to JsonPrimitive(kind),
+        ))),
+    ).valueOrNull() as? JsonObject
+
+/**
+ * `LINKED_ROW_SELF_FIELDS`: the only row fields a person's own save may write (the security rules' own-row keys). iOS:
+ * `CanonicalBusinessEngine.linkedRowSelfFields`. Null: no answer.
+ */
+suspend fun RulebookEngine.linkedRowSelfFields(): List<String>? {
+    val fields = constant(LINKED_ROW_SELF_FIELDS).valueOrNull() as? JsonArray ?: return null
+    return fields.map { it.asText() ?: return null }
+}
+
+private const val EMAIL_CLAIMS = "emailClaims"
+private const val LINKED_ROW_SELF_FIELDS = "LINKED_ROW_SELF_FIELDS"
