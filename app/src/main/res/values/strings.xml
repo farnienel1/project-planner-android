@@ -87,6 +87,8 @@
     <string name="overview_wfh">WFH</string>
     <string name="overview_on_site">On site</string>
     <string name="overview_last_updated">Last updated</string>
+    <!-- iOS OfflineStatusBanner, first sentence (the rest names the queue, which arrives in wave 1 slice 4). -->
+    <string name="offline_banner">You are working offline.</string>
     <string name="overview_unbooked_title">Unbooked labour</string>
     <string name="overview_leave_cover_title">Annual leave cover</string>
     <string name="overview_annual_leave">Annual leave</string>

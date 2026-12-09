@@ -39,6 +39,8 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.offline.ConnectivityViewModel
+import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.nav.MenuViewModel
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.PageRegistry
@@ -129,20 +131,24 @@ private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
         val menuModel: MenuViewModel = hiltViewModel(key = "menu")
         LaunchedEffect(session) { menuModel.open(session) }
         val menu by menuModel.state.collectAsStateWithLifecycle()
-        PageHost(
-            selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
-            tabs = {
-                MainTabs(selected = tab, onSelect = { tab = it }, menu = menu, onMenuRetry = menuModel::retry) { shown ->
-                    when (shown) {
-                        MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
-                        MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
-                        MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
-                        MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
-                        MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+        val connectivity: ConnectivityViewModel = hiltViewModel(key = "connectivity")
+        val online by connectivity.isOnline.collectAsStateWithLifecycle()
+        OfflineFrame(online) {
+            PageHost(
+                selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
+                tabs = {
+                    MainTabs(selected = tab, onSelect = { tab = it }, menu = menu, onMenuRetry = menuModel::retry) { shown ->
+                        when (shown) {
+                            MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
+                            MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
+                            MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
+                            MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
+                            MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+                        }
                     }
-                }
-            },
-            page = { page -> PageRegistry(page, session) },
-        )
+                },
+                page = { page -> PageRegistry(page, session) },
+            )
+        }
     }
 }
