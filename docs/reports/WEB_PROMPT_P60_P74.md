@@ -1,4 +1,4 @@
-# Web and iOS prompt: Android proposals P60, P61, P72–P74
+# Web and iOS prompt: Android proposals P60, P61, P72–P75
 
 Written 9 Dec 2026 from the Android chat, after wave 3 slice 3 (editing and deleting bookings, PRs #51–#55). Checked against Android `main` and the packed rulebook 1.122.2. Nothing below exists in web `lib/canonical` yet.
 
@@ -21,7 +21,7 @@ Written 9 Dec 2026 from the Android chat, after wave 3 slice 3 (editing and dele
 ## PART A — paste into the web chat
 
 ```text
-Task: one small rulebook release with five proposals from the Android chat (P60, P61, P72, P73, P74). All five are rules iOS decides today in Swift (or web in app code), so Android cannot build them without a third copy.
+Task: one small rulebook release with six proposals from the Android chat (P60, P61, P72, P73, P74, P75). All six are rules iOS decides today in Swift (or web in app code), so Android cannot build them without a third copy.
 
 CONTEXT
 - The Android app (project-planner-android) runs the packed rulebook (lib/canonical → dist/canonical-business.js) through RulebookEngine, the twin of iOS CanonicalBusinessEngine.swift. It never writes a business rule in Kotlin, not even as a stopgap. Until these ship, Android leaves the feature out or shows less.
@@ -51,6 +51,9 @@ The pay-type rules exist (employmentTypeOnDay, isPayeAccount). Swift-only is fin
 P74 — Edit booking's slot choices and named-slot writes (Android known issue #58)
 iOS decides in Swift: which chips show (slotOffered: allowedTimeSlotsOnDay plus the slot the booking already stores; no chips for a stored Evening, Overtime or unknown slot); that a newly picked AM / PM writes isBreakRemoved = false while Full day keeps the switch (validateAndSave); that a chipless slot saved on the times it opened with keeps its word and times (openedTimesForChiplessSlot); and that a newly picked named slot clears the stored clock times (labourNamedSlot). Add one export, e.g. editSlotChoices(storedTimeSlot, dayKey, timeZone) → the chips, the one selected on opening and its times, plus the save decision for a named slot (timeSlot, clock times, isBreakRemoved). OWNER: RULEBOOK §1 says never re-save what wasn't changed; iOS today rewrites untouched times on save (see PART B question 2). Ask the owner which the rule should say before building the save decision.
 
+P75 — a firm booking's people (Android known issue #59)
+When a subcontractor booking's "Operatives on site" ticks change, iOS writes bookedContactIds AND bookedOperativeNames: SubcontractorStore.saveBooking (Core/SubcontractorStore.swift:134-138) works out the names from the ticked contacts in Swift (booking.bookedOperativeNames(subcontractor:)), and FirebaseBackend.swift (about L11216) writes them. subcontractorBookingWriteFields only writes the group it is given, and resolveSubcontractorBookingPeople shows stored names first, so the names must be written with the ids. Add e.g. subcontractorBookingPeopleWriteFields(contactIds, subcontractor) → { bookedContactIds, bookedOperativeNames } (contact ids matched with normalizeRecordId), so iOS and Android both call it. Android shows the people read only until then.
+
 REPORT BACK: PR link, new version, the exports added, any web/iOS difference you stopped on.
 ```
 
@@ -59,7 +62,7 @@ REPORT BACK: PR link, new version, the exports added, any web/iOS difference you
 ## PART B — paste into the iOS chat
 
 ```text
-Task: (section 1) three questions for the owner and, where he says yes, small iOS fixes that need nothing from web; (section 2) once web ships the release for Android proposals P60, P61, P72–P74, switch the Swift copies to it. Own branch and PR per section, this repo's normal process, independent review, no merge without the owner.
+Task: (section 1) three questions for the owner and, where he says yes, small iOS fixes that need nothing from web; (section 2) once web ships the release for Android proposals P60, P61, P72–P75, switch the Swift copies to it. Own branch and PR per section, this repo's normal process, independent review, no merge without the owner.
 
 Rules: nothing the user sees changes unless named below. If the engine has no answer, show "Couldn't load the rules — try again" or hide the item; never fall back to the old Swift.
 
@@ -79,6 +82,7 @@ SECTION 2 — after web's release (read web docs/ios-handoff/LATEST.md for <VERS
    - P72: NotificationService.notifyOvertimeLineReopened uses overtimeReopenedNotifications.
    - P73: LabourBookingEditOptions.isPaye uses the new export.
    - P74: slotOffered, validateAndSave's named-slot writes, openedTimesForChiplessSlot and labourNamedSlot use editSlotChoices.
+   - P75: SubcontractorStore.saveBooking uses subcontractorBookingPeopleWriteFields.
 4. Prove it: build and tests green; contract fixtures pass; screenshots before/after of Edit booking (labour, manager, subcontractor) and an overtime reopen notice.
 
 REPORT BACK: PR links, the owner's three answers, the side-by-side differences, screenshots.
@@ -95,4 +99,5 @@ REPORT BACK: PR links, the owner's three answers, the side-by-side differences, 
 | P72 | Overtime reopen notices as one builder | A, B2 | No reopen notice (#55) |
 | P73 | Is the booked person PAYE that day | A, B2 | No PAYE note in Edit booking |
 | P74 | Edit booking slot choices and named-slot writes | A, B2 | Rulebook's slots + Custom, changed fields only (#58) |
+| P75 | A firm booking's people: ids and names written together | A, B2 | People shown read only (#59) |
 | — | iOS: subcontractor PAYE line, untouched-time rewrites, bin without confirmation | B1 | Android already does the suggested behaviour |
