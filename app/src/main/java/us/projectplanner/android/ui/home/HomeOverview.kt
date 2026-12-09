@@ -1,0 +1,311 @@
+package us.projectplanner.android.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.R
+import us.projectplanner.android.data.HomeOverviewState
+import us.projectplanner.android.data.HomeUpNextDay
+import us.projectplanner.android.data.HomeUpNextRow
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.schedule.ScheduleFormat
+import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+
+/**
+ * iOS `PPOverviewTitle` on the navy header: "TODAY'S OVERVIEW", then the count and "active project(s)"
+ * (`activeJobsCount`). Drawn only once the rulebook has answered. The Heads up / On track pill, the three figures and the
+ * Warnings / Tasks chips are not built: which figures each person sees, the pill and the chips' values are decided in
+ * Swift (proposals in the parity checklist, A11).
+ */
+@Composable
+internal fun HomeOverviewTitle(state: HomeOverviewState, modifier: Modifier = Modifier) {
+    val ready = state as? HomeOverviewState.Ready ?: return
+    Column(modifier.testTag("home.overview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.home_overview_eyebrow),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.1.sp,
+            color = PPColor.OnNavySecondary,
+        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                ready.activeProjects.toString(),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.testTag("home.overview.count"),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                pluralStringResource(R.plurals.home_active_projects, ready.activeProjects),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.6f),
+                maxLines = 1,
+                modifier = Modifier.testTag("home.overview.label"),
+            )
+        }
+    }
+}
+
+/**
+ * The light sheet's read-only sections below the admin cards, in iOS order: Up next, the Site map card (admins), the
+ * Maintenance teaser (not operative mode). Quick actions are not built (their registry is Swift-only, proposal P24).
+ */
+@Composable
+internal fun HomeSheetSections(
+    state: HomeOverviewState,
+    onRetry: () -> Unit,
+    onOpenSchedule: () -> Unit,
+    onOpenSiteMap: () -> Unit,
+) {
+    when (state) {
+        HomeOverviewState.Loading -> Unit
+        HomeOverviewState.RulesUnavailable -> Row(
+            Modifier.padding(top = 12.dp).fillMaxWidth().testTag("home.overview.rulesUnavailable"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRetry, modifier = Modifier.testTag("home.overview.retry")) { Text(stringResource(R.string.try_again)) }
+        }
+        is HomeOverviewState.Ready -> {
+            UpNextSection(state.upNext, onOpenSchedule)
+            if (state.siteMapCard) SiteMapCard(onOpenSiteMap)
+            if (state.maintenanceTeaser) MaintenanceTeaser()
+        }
+    }
+}
+
+/** iOS `PPSectionHeader`: title3 rounded bold, top 24, bottom 12, with brand-coloured trailing links. */
+@Composable
+private fun HomeSectionHeader(title: String, action: String, actionTag: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(
+            action,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = PPColor.BrandLight,
+            maxLines = 1,
+            modifier = Modifier.clickable(role = Role.Button, onClick = onAction).padding(vertical = 4.dp).testTag(actionTag),
+        )
+    }
+}
+
+/** iOS `upNextSection`: "Up next" with "See all" (My Schedule), day headings and rows; every row opens My Schedule. */
+@Composable
+private fun UpNextSection(days: List<HomeUpNextDay>, onOpenSchedule: () -> Unit) {
+    Column(Modifier.padding(bottom = 10.dp).testTag("home.upNext")) {
+        HomeSectionHeader(stringResource(R.string.home_up_next), stringResource(R.string.home_see_all), "home.seeAll", onOpenSchedule)
+        if (days.isEmpty()) {
+            Text(
+                stringResource(R.string.home_up_next_empty),
+                fontSize = 15.sp,
+                color = PPInk.Ink3,
+                modifier = Modifier.padding(vertical = 10.dp).testTag("home.upNext.empty"),
+            )
+        } else {
+            days.forEachIndexed { index, day ->
+                // iOS `PPDayHeading`: footnote semibold, secondary.
+                Text(
+                    day.heading,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.Ink3,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = if (index == 0) 14.dp else 22.dp, bottom = 8.dp)
+                        .testTag("home.upNext.day.${day.dayKey}"),
+                )
+                day.rows.forEach { row ->
+                    UpNextRow(row, onOpenSchedule)
+                    Spacer(Modifier.size(12.dp))
+                }
+            }
+        }
+    }
+}
+
+/** iOS `PPUpNextRowLabel`: the calendar stub (red weekday band), the title, the time line, a chevron. */
+@Composable
+private fun UpNextRow(row: HomeUpNextRow, onClick: () -> Unit) {
+    val title = row.title ?: stringResource(R.string.home_up_next_scheduled_work)
+    val hint = stringResource(R.string.home_up_next_open)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
+            .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
+            .testTag("home.row.${row.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CalendarStub(ScheduleFormat.weekday(row.dayKey), ScheduleFormat.dayNumber(row.dayKey))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = PPInk.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("home.row.${row.id}.title"),
+            )
+            Text(
+                row.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.Ink3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("home.row.${row.id}.subtitle"),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS `PPCalendarStub`: 46 wide, weekday upper-case on a red band, the day number below, on the well colour. */
+@Composable
+private fun CalendarStub(weekday: String, day: String) {
+    Column(
+        Modifier.width(46.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.SlateTint),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            weekday.uppercase(),
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = Color.White,
+            modifier = Modifier.fillMaxWidth().background(PPColor.DangerLight).padding(vertical = 3.dp),
+            textAlign = TextAlign.Center,
+        )
+        Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))
+    }
+}
+
+/** iOS `siteMapHomeCard`: "Site map" / "Open full map", then the card with the map tile and the two dot keys. */
+@Composable
+private fun SiteMapCard(onOpen: () -> Unit) {
+    val a11y = stringResource(R.string.home_site_map_a11y)
+    Column(Modifier.padding(bottom = 10.dp).testTag("home.siteMap")) {
+        HomeSectionHeader(stringResource(R.string.home_site_map), stringResource(R.string.home_site_map_open), "home.siteMap.open", onOpen)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .semantics(mergeDescendants = true) { contentDescription = a11y }
+                .padding(12.dp)
+                .testTag("home.siteMap.card"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FamilyTile(Icons.Rounded.Map, PPFamily.Sites)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.home_site_map_card_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MapKey(SystemBlue, stringResource(R.string.home_site_map_project))
+                    MapKey(SystemRed, stringResource(R.string.home_site_map_small_works))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun MapKey(colour: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(colour))
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+    }
+}
+
+/** iOS `PPComingSoonCard` "Maintenance", "SOON", "Coming in a future update", with a dashed border. */
+@Composable
+private fun MaintenanceTeaser() {
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f) }
+    val radius = 16.dp
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(radius)).background(PPInk.SlateTint)
+            .drawBehind {
+                val inset = 1.dp.toPx() / 2
+                drawRoundRect(
+                    color = PPInk.Line,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2, size.height - inset * 2),
+                    cornerRadius = CornerRadius(radius.toPx()),
+                    style = Stroke(width = 1.dp.toPx(), pathEffect = dash),
+                )
+            }
+            .padding(14.dp)
+            .testTag("home.maintenance"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FamilyTile(Icons.Rounded.Build, PPFamily.Trade, size = 38.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.home_maintenance), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(R.string.home_maintenance_badge).uppercase(),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    color = PPFamily.Trade.bottom,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(PPFamily.Trade.bottom.copy(alpha = 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp).testTag("home.maintenance.badge"),
+                )
+            }
+            Text(stringResource(R.string.home_maintenance_subtitle), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        }
+    }
+}
+
+/** iOS `Color.blue` and `Color.red` (system colours) for the map's dot keys. */
+private val SystemBlue = Color(0xFF007AFF)
+private val SystemRed = Color(0xFFFF3B30)

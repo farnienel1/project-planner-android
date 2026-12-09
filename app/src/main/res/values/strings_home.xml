@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home's overview title, Up next, the Site map card and the Maintenance teaser (A11), iOS HomeView wording. -->
+<resources>
+    <!-- iOS PPOverviewTitle: "Today's overview" upper-cased, then "{n}" and "active project(s)". -->
+    <string name="home_overview_eyebrow">TODAY\'S OVERVIEW</string>
+    <plurals name="home_active_projects">
+        <item quantity="one">active project</item>
+        <item quantity="other">active projects</item>
+    </plurals>
+
+    <!-- iOS upNextSection -->
+    <string name="home_up_next">Up next</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_up_next_empty">No upcoming bookings on your schedule.</string>
+    <string name="home_up_next_scheduled_work">Scheduled work</string>
+    <string name="home_up_next_open">Opens My Schedule</string>
+
+    <!-- iOS siteMapHomeCard -->
+    <string name="home_site_map">Site map</string>
+    <string name="home_site_map_open">Open full map</string>
+    <string name="home_site_map_card_title">Today\'s jobs on the map</string>
+    <string name="home_site_map_project">Project</string>
+    <string name="home_site_map_small_works">Small works</string>
+    <string name="home_site_map_a11y">Site map: today\'s jobs on the map, projects blue, small works red</string>
+
+    <!-- iOS maintenanceTeaserCompact (PPComingSoonCard); the badge is drawn upper-case. -->
+    <string name="home_maintenance">Maintenance</string>
+    <string name="home_maintenance_badge">Soon</string>
+    <string name="home_maintenance_subtitle">Coming in a future update</string>
+</resources>

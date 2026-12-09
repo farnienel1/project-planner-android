@@ -45,6 +45,7 @@ import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.overview.GlanceCard
 import us.projectplanner.android.ui.overview.OverviewUi
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.notifications.NotificationsInboxViewModel
 import androidx.compose.ui.semantics.semantics
@@ -56,10 +57,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 
 /**
- * Home (iOS `HomeView`): the navy header with the greeting and, for people who may open it, today at a glance from
- * Daily Overview; tapping it opens the full Daily Overview. The avatar opens the profile page; admins get the Getting
- * started and insurance reminder cards ([HomeCardsContent]). The rest of iOS Home (metrics, quick actions, up next, site
- * map) arrives in later slices.
+ * Home (iOS `HomeView`), read only. The navy header: the date line (`homeHeaderDayLabel`), the greeting, the bell and
+ * avatar, "TODAY'S OVERVIEW" with the active projects (`activeJobsCount`, [HomeOverviewTitle]) and, for people who may
+ * open it, today at a glance from Daily Overview (tapping it opens the full Daily Overview). The light sheet: the admins'
+ * Getting started and insurance reminder cards ([HomeCardsContent]), Up next (`homeUpNextRows`), the Site map card and
+ * the Maintenance teaser ([HomeSheetSections]). Not built (Swift-only on iPhone, see the parity checklist A11): the
+ * figures row, the Heads up pill, the Warnings and Tasks chips, Quick actions and the task-limit banner.
  */
 @Composable
 fun HomeScreen(
@@ -68,6 +71,7 @@ fun HomeScreen(
     overview: DailyOverviewViewModel,
     extras: HomeCardsViewModel = hiltViewModel(),
     bell: NotificationsInboxViewModel = hiltViewModel(key = "home.bell"),
+    home: HomeOverviewViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(session) { overview.open(session, shared) }
     LaunchedEffect(session) { bell.open(session, shared) }
@@ -75,6 +79,9 @@ fun HomeScreen(
     LaunchedEffect(session) { extras.open(session, shared) }
     val cards by extras.cards.collectAsStateWithLifecycle()
     val avatar by extras.avatar.collectAsStateWithLifecycle()
+    LaunchedEffect(session) { home.open(session, shared) }
+    val homeState by home.state.collectAsStateWithLifecycle()
+    val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
     // One Daily Overview page for the whole app (also opened from More): Home's card resets it to today, then opens it.
     val nav = LocalNavigator.current
     val canOpen by overview.canOpen.collectAsStateWithLifecycle()
@@ -95,9 +102,15 @@ fun HomeScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    // The day as the rulebook writes it for the organisation (never the phone's zone).
-                    (today as? OverviewUi.Ready)?.view?.dayLabel?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary)
+                    // `homeHeaderDayLabel`: the organisation's day in the rulebook's words (never the phone's zone).
+                    dayLabel?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = PPColor.OnNavySecondary,
+                            modifier = Modifier.testTag("home.date"),
+                        )
                     }
                     Text(
                         stringResource(R.string.home_greeting, greetingName(session)),
@@ -121,19 +134,37 @@ fun HomeScreen(
                 color = PPColor.OnNavyCaption,
                 modifier = Modifier.testTag("home.organisation"),
             )
+            // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, 16 below the greeting row.
+            HomeOverviewTitle(homeState, modifier = Modifier.padding(top = 16.dp))
             if (canOpen == true) {
                 TodayCard(today, onOpen = { overview.goToToday(); nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
             }
         }
-        // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
-        HomeCardsContent(cards, onRetry = extras::retry) { target ->
-            when (target) {
-                is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
-                is HomeCardTarget.Tab -> nav.showTab(target.name)
+        // iOS `ppContentSheet`: the light sheet, top corners 28, overlapping the navy by 24, gutter 16.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .offset(y = (-24).dp)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(PPInk.Page)
+                .padding(top = 8.dp, bottom = 28.dp)
+                .testTag("home.sheet"),
+        ) {
+            // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
+            HomeCardsContent(cards, onRetry = extras::retry) { target ->
+                when (target) {
+                    is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
+                    is HomeCardTarget.Tab -> nav.showTab(target.name)
+                }
             }
-        }
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.home_placeholder), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                HomeSheetSections(
+                    homeState,
+                    onRetry = home::retry,
+                    onOpenSchedule = { nav.open(Routes.MY_SCHEDULE) },
+                    onOpenSiteMap = { nav.open(Routes.SITE_MAP) },
+                )
+            }
         }
     }
 }

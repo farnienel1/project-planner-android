@@ -7,7 +7,6 @@
     <string name="unsupported_title">This phone needs an update</string>
     <string name="unsupported_body">Project Planner needs a newer Android System WebView. Update it from the Play Store, then open Project Planner again.</string>
     <string name="unsupported_button">Open the Play Store</string>
-    <string name="home_placeholder">More of Home (metrics, quick actions, up next and the site map) arrives in later updates.</string>
     <string name="settings">Settings</string>
     <!-- Sign in: iOS AuthenticationView.swift -->
     <string name="brand_project">PROJECT</string>
