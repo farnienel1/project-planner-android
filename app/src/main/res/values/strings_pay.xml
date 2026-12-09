@@ -79,6 +79,7 @@
 
     <!-- Overtime -->
     <string name="pay_overtime_no_access">This section is for PAYE staff, admins and line managers.</string>
+    <string name="pay_person_not_visible">This person is not one you can see here.</string>
     <string name="pay_overtime_mine_subtitle">Your overtime, expenses and price work as PAYE.</string>
     <string name="pay_overtime_users_subtitle_manager">The people you manage.</string>
     <string name="pay_overtime_users_subtitle_admin">Everyone you can see. Read-only except approvals.</string>

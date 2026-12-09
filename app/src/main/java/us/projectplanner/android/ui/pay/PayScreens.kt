@@ -152,14 +152,14 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val start = page.arg("start").orEmpty()
             val end = page.arg("end").orEmpty()
             val state by vm.state("lines|$person|$start|$end") { it.overtimeLines(person, start, end) }.collectAsStateWithLifecycle()
-            OvertimeLinesContent(state, start, end, onBack = nav::back)
+            OvertimeLinesContent(state, onBack = nav::back)
         }
         Routes.PAYE_CLAIMS -> {
             val kind = page.arg("kind") ?: "priceWork"
             val start = page.arg("start").orEmpty()
             val end = page.arg("end").orEmpty()
             val state by vm.state("claims|$person|$kind|$start|$end") { it.claims(person, kind, start, end) }.collectAsStateWithLifecycle()
-            PayeClaimsContent(state, kind, start, end, onBack = nav::back)
+            PayeClaimsContent(state, kind, onBack = nav::back)
         }
     }
 }
@@ -597,7 +597,8 @@ internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Uni
                     if (hub.mine && hub.users) RowDivider()
                     if (hub.users) MenuRow(
                         hub.usersLabel, Icons.Rounded.Groups, "pay.overtime.users", onUsers,
-                        subtitle = stringResource(if (hub.adminView) R.string.pay_overtime_users_subtitle_admin else R.string.pay_overtime_users_subtitle_manager),
+                        // As iOS and web: a viewer with their own overtime manages people; otherwise they see everyone (`access.mine`).
+                        subtitle = stringResource(if (hub.mine) R.string.pay_overtime_users_subtitle_manager else R.string.pay_overtime_users_subtitle_admin),
                     )
                 }
             }
@@ -633,7 +634,11 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
 internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: String?, onBack: () -> Unit, onKind: (String) -> Unit) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(title = mineTitle ?: ready?.personName ?: stringResource(R.string.pay_overtime), tag = "pay.overtimePerson", onBack = onBack) {
-        stateItems(state, "pay.overtimePerson") {
+        stateItems(state, "pay.overtimePerson") { ranges ->
+            if (!ranges.visible) {
+                item { Note(stringResource(R.string.pay_person_not_visible), "pay.overtimePerson.notVisible") }
+                return@stateItems
+            }
             item {
                 PPCard(tag = "pay.overtimePerson.tiles") {
                     MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") })
@@ -656,6 +661,10 @@ internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack:
     })
     PPPage(title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
+            if (!ranges.visible) {
+                item { Note(stringResource(R.string.pay_person_not_visible), "pay.ranges.notVisible") }
+                return@stateItems
+            }
             if (!ranges.paye) {
                 item {
                     Note(
@@ -685,11 +694,11 @@ internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack:
                         ranges.past.forEachIndexed { i, run ->
                             if (i > 0) RowDivider()
                             MenuRow(
-                                "${PayFormat.shortDay(run.start)} – ${PayFormat.shortDay(run.end)}",
+                                run.title,
                                 Icons.Rounded.History,
                                 "overtime.range.past.${run.start}",
                                 { onRange(run.start, run.end) },
-                                subtitle = stringResource(R.string.pay_paid_on, PayFormat.shortDay(run.label)),
+                                subtitle = stringResource(R.string.pay_paid_on, run.paidDay),
                             )
                         }
                     }
@@ -700,14 +709,19 @@ internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack:
 }
 
 @Composable
-internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, start: String, end: String, onBack: () -> Unit) {
+internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () -> Unit) {
+    val ready = (state as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.pay_overtime),
         tag = "pay.lines",
         onBack = onBack,
-        subtitle = listOfNotNull((state as? PageState.Ready)?.value?.personName, PayFormat.compactRun(start, end)).joinToString(" · "),
+        subtitle = ready?.let { "${it.personName} · ${it.rangeTitle}" },
     ) {
         stateItems(state, "pay.lines") { page ->
+            if (!page.visible) {
+                item { Note(stringResource(R.string.pay_person_not_visible), "pay.lines.notVisible") }
+                return@stateItems
+            }
             if (page.lines.isEmpty()) {
                 item { EmptyCard(page.emptyMessage, "pay.lines.empty") }
                 return@stateItems
@@ -738,13 +752,13 @@ internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, start: String
 // MARK: - A69 Price work and expenses
 
 @Composable
-internal fun PayeClaimsContent(state: PageState<PayeClaims>, kind: String, start: String, end: String, onBack: () -> Unit) {
+internal fun PayeClaimsContent(state: PageState<PayeClaims>, kind: String, onBack: () -> Unit) {
     val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
     PPPage(
         title = title,
         tag = "pay.claims",
         onBack = onBack,
-        subtitle = listOfNotNull((state as? PageState.Ready)?.value?.personName, PayFormat.compactRun(start, end)).joinToString(" · "),
+        subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
     ) {
         stateItems(state, "pay.claims") { claims ->
             when {

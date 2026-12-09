@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,7 +73,7 @@ class PayDataTest {
     }
 
     /** Runs a plan's queries over [stored], honouring `field == / in values` as Firestore would. */
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val fromCache: Boolean = false) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             flowOf(PlannedRows(queries.flatMap { q ->
                 val docs = stored[q.collection].orEmpty()
@@ -81,25 +82,27 @@ class PayDataTest {
                     is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
                     else -> docs
                 }
-            }.distinctBy { it.id }, false, 0))
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+            }.distinctBy { it.id }, fromCache, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
         override fun listenDocument(path: String) =
-            flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, false, 0))
+            flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
     }
 
-    private suspend fun data(uid: String): PayData {
-        val docs = stored()
-        val raw = docs.getValue("users").first { it.id == uid }.data
+    /** [fromCache]: every listener gives only a cache snapshot (offline); [drop] leaves those collections out. */
+    private suspend fun data(uid: String, fromCache: Boolean = false, drop: Set<String> = emptySet()): PayData {
+        val all = stored()
+        val docs = all.mapValues { (k, v) -> if (k in drop) emptyList() else v }
+        val raw = all.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
-        val listener = Listener(docs)
+        val listener = Listener(docs, fromCache)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
-        return PayData(engine, org, listener, session, scope, nowMs = now)
+        return PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
     }
 
     private suspend fun <T> ready(flow: Flow<PayLoad<T>>): T {
@@ -167,9 +170,37 @@ class PayDataTest {
         assertEquals(true, ranges.paye)
         assertEquals("PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", ranges.current?.label)
         assertEquals("2026-10-26", ranges.past.first().start)
+        // `formatPayePayrunDay`, as iOS `OvertimeScreenSupport.rangeTitle` and "Paid {day}".
+        assertEquals("26 Oct – 25 Nov", ranges.past.first().title)
+        assertEquals("25 Nov", ranges.past.first().paidDay)
     }
 
     @Test fun theOvertimeUsersAreTheLineManagersReports() = runTest(timeout = 120.seconds) {
         assertEquals(listOf("ollie", "pat"), ready(data("mia").overtimePeople).map { it.id })
+    }
+
+    @Test fun aNeverSavedSheetOfflineShowsEmptyAndOffline() = runTest(timeout = 120.seconds) {
+        val sheetId = engine.timesheetDocumentId("ollie", "2026-12-07", zone)!!
+        val result = data("ollie", fromCache = true, drop = setOf("settings")).sheet(sheetId, "ollie", "2026-12-07", "2026-12-13")
+            .first { it !is PayLoad.Loading }
+        assertTrue("got $result", result is PayLoad.Ready)
+        result as PayLoad.Ready
+        assertFalse(result.value.exists)
+        assertTrue(result.offline)
+    }
+
+    @Test fun anUnreadOrganisationGivesNoPaydayBannerAndNoRanges() = runTest(timeout = 120.seconds) {
+        val pay = data("mia", fromCache = true, drop = setOf("organization"))
+        val hub = pay.overtimeHub.first { it !is PayLoad.Loading }
+        assertTrue("got $hub", hub is PayLoad.Ready)
+        assertNull((hub as PayLoad.Ready).value.banner)
+        assertTrue(hub.offline)
+        assertEquals(PayLoad.RulesUnavailable, pay.ranges("pat").first { it !is PayLoad.Loading })
+    }
+
+    @Test fun anOperativeCannotOpenSomeoneElsesOvertime() = runTest(timeout = 120.seconds) {
+        val pay = data("ollie")
+        assertFalse(ready(pay.ranges("pat")).visible)
+        assertFalse(ready(pay.overtimeLines("pat", "2026-11-26", "2026-12-25")).visible)
     }
 }

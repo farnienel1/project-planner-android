@@ -14,6 +14,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ClaimRow
+import us.projectplanner.android.data.OvertimeHub
+import us.projectplanner.android.data.OvertimeLines
+import us.projectplanner.android.data.PayRange
+import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PayRun
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.SheetDetail
@@ -98,10 +102,33 @@ class PayContentTest {
     }
 
     @Test fun payeClaimsShowTheRowsAndTotal() {
-        val claims = PayeClaims("Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review")), "£120.00")
-        rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", "2026-11-26", "2026-12-25", onBack = {}) }
+        val claims = PayeClaims("Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review")), "£120.00", "26 Nov – 25 Dec")
+        rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}) }
+        rule.onNodeWithText("Pat Paye · 26 Nov – 25 Dec").assertIsDisplayed()
         rule.onNodeWithText("Tiling").assertIsDisplayed()
         rule.onNodeWithTag("pay.claims.row.pw1.state").assertIsDisplayed()
         rule.onNodeWithText("Total £120.00").assertIsDisplayed()
+    }
+
+    @Test fun pastPayrunsShowTheRulebooksDays() {
+        val ranges = PayRanges(
+            "Pat Paye", visible = true, paye = true,
+            current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+            past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
+            notSetMessage = "Ask an admin to set the PAYE payday",
+        )
+        rule.setContent { PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }) }
+        rule.onNodeWithText("26 Oct – 25 Nov").assertIsDisplayed()
+        rule.onNodeWithText("Paid 25 Nov").assertIsDisplayed()
+    }
+
+    @Test fun someoneTheViewerCannotSeeShowsNoLines() {
+        rule.setContent { OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {}) }
+        rule.onNodeWithTag("pay.lines.notVisible").assertIsDisplayed()
+    }
+
+    @Test fun theUsersTileWordingFollowsMine() {
+        rule.setContent { OvertimeHubContent(PageState.Ready(OvertimeHub(false, true, null, "Overtime", "Mine", "Users")), {}, {}, {}) }
+        rule.onNodeWithText("Everyone you can see. Read-only except approvals.").assertIsDisplayed()
     }
 }

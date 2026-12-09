@@ -7,7 +7,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Display only: day keys and moments as the iPhone writes them (`TimesheetListDisplay`). The day keys come from the
+ * Display only, for the formats the rulebook has no function for (iOS formats these in Swift too:
+ * `TimesheetListDisplay.compactPayRun` / `exportedStamp`, `ScheduleCoverageFormat.hours`, the signature dates).
+ * PAYE payrun days are the rulebook's `formatPayePayrunDay`, formatted in `PayData`.
+ * Day keys and moments as the iPhone writes them (`TimesheetListDisplay`). The day keys come from the
  * rulebook; a moment is shown in the organisation's zone, never the phone's. Nothing here decides a date.
  */
 internal object PayFormat {
@@ -18,9 +21,6 @@ internal object PayFormat {
 
     /** "11 Dec 2026". */
     fun day(key: String?): String = parse(key)?.format(dayFormat) ?: ""
-
-    /** "25 Nov". */
-    fun shortDay(key: String?): String = parse(key)?.let { "${it.dayOfMonth} ${months[it.monthValue - 1]}" } ?: ""
 
     /** "16–30 Nov 2026"; across months "26 Oct – 25 Nov 2026"; across years "29 Dec 2025 – 4 Jan 2026". */
     fun compactRun(start: String?, end: String?): String {
