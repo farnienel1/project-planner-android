@@ -288,7 +288,7 @@ class PayData(
         // A missing or refused organisation document reads as the defaults, as iOS's `?? .default`.
         val organization = orgDoc.items.firstOrNull() ?: JsonObject(emptyMap())
         val invoicing = engine.parseInvoicing(organization["invoicing"] as? JsonObject) ?: return unavailable
-        val summary = engine.activePaymentRunSummary(invoicing, nowIso, zone) ?: return unavailable
+        val summary = engine.activePaymentRunSummary(invoicing, input.now, zone) ?: return unavailable
         val run = PayRun(
             summary.text("start") ?: return unavailable,
             summary.text("end") ?: return unavailable,
@@ -583,7 +583,9 @@ class PayData(
     val overtimeHub: Flow<PayLoad<OvertimeHub>> = base.then { b ->
         val access = engine.overtimeHubAccess(session.user, b.users)
         val admin = session.user.flag("adminOutsideOperativeMode") == true
-        val (answered, banner) = engine.payePaydayBanner(b.organization, admin)
+        val bannerAnswer = engine.payePaydayBanner(b.organization, loaded = true, viewerIsAdmin = admin)
+        val answered = bannerAnswer != null
+        val banner = bannerAnswer?.value
         val labels = listOf("OVERTIME_HUB_LABEL", "OVERTIME_MINE_LABEL", "OVERTIME_USERS_LABEL").map { engine.textConstant(it) }
         if (access == null || !answered || labels.any { it == null }) return@then flowOf(PayLoad.RulesUnavailable)
         flowOf(PayLoad.Ready(OvertimeHub(access.flag("mine") == true, access.flag("users") == true, banner, labels[0]!!, labels[1]!!, labels[2]!!, admin), b.offline))
@@ -601,7 +603,9 @@ class PayData(
     fun ranges(personId: String): Flow<PayLoad<PayRanges>> = base.then { b ->
         val person = personOf(b, personId)
         val paye = engine.isPayeAccount(person)
-        val (answered, current) = engine.payePayrunPeriod(b.organization, b.today)
+        val period = engine.payePayrunPeriod(b.organization, b.today)
+        val answered = period != null
+        val current = period?.value
         val past = engine.payePastPayruns(b.organization, b.today)
         val notSet = engine.textConstant("PAYE_PAYDAY_NOT_SET_MESSAGE")
         if (paye == null || !answered || past == null || notSet == null) return@then flowOf(PayLoad.RulesUnavailable)

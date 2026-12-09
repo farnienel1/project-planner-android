@@ -99,28 +99,9 @@ suspend fun RulebookEngine.canViewPersonPay(viewer: JsonObject, subject: JsonObj
 
 // MARK: - Payment runs and periods
 
-/** `parseInvoicing(organization.invoicing)`: the organisation's payment-run settings with their defaults. */
-suspend fun RulebookEngine.parseInvoicing(invoicing: JsonObject?): JsonObject? =
-    call("parseInvoicing", args(invoicing ?: JsonObject(emptyMap()))).valueOrNull() as? JsonObject
-
-/**
- * `activePaymentRunSummary(invoicing, now, timeZone)`: `{ notConfigured }` or `{ start, end, payDate, label }`, the
- * run containing the organisation's today.
- */
-suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowIso: String, timeZone: String): JsonObject? =
-    call("activePaymentRunSummary", args(invoicing ?: JsonNull, JsonPrimitive(nowIso), JsonPrimitive(timeZone))).valueOrNull() as? JsonObject
-
 /** `formatPaymentRunDay(dayKey)`: "Fri 6 Nov". */
 suspend fun RulebookEngine.formatPaymentRunDay(dayKey: String): String? =
     call("formatPaymentRunDay", args(JsonPrimitive(dayKey)), memo = true).valueOrNull().textValue()
-
-/** `resolveOrganizationCurrency(organization)`: the organisation's ISO currency code. */
-suspend fun RulebookEngine.resolveOrganizationCurrency(organization: JsonObject): String? =
-    call("resolveOrganizationCurrency", args(organization)).valueOrNull().textValue()
-
-/** `formatMoney(amount, currency)`: "£12.50". */
-suspend fun RulebookEngine.formatMoney(amount: Double, currency: String?): String? =
-    call("formatMoney", args(JsonPrimitive(amount), str(currency)), memo = true).valueOrNull().textValue()
 
 // MARK: - Timesheet documents
 
@@ -213,22 +194,9 @@ suspend fun RulebookEngine.overtimeHubAccess(viewer: JsonObject, roster: List<Js
 suspend fun RulebookEngine.overtimeUserSubjects(viewer: JsonObject, roster: List<JsonObject>): List<String>? =
     call("overtimeUserSubjects", args(viewer, JsonArray(roster))).valueOrNull().textList()
 
-/** `payePaydayBanner({ organization, loaded, viewerIsAdmin })`: the "no PAYE payday" banner, or null. */
-suspend fun RulebookEngine.payePaydayBanner(organization: JsonObject, viewerIsAdmin: Boolean): Pair<Boolean, String?> =
-    call("payePaydayBanner", args(options("organization" to organization, "loaded" to JsonPrimitive(true), "viewerIsAdmin" to JsonPrimitive(viewerIsAdmin))))
-        .let { answer -> (answer is RuleAnswer.Value) to answer.valueOrNull().textValue() }
-
-/** `payePayrunPeriod(organization, dayKey)`: the PAYE payrun containing the day, or null when no payday is set. */
-suspend fun RulebookEngine.payePayrunPeriod(organization: JsonObject, dayKey: String): Pair<Boolean, JsonObject?> =
-    call("payePayrunPeriod", args(organization, JsonPrimitive(dayKey))).let { (it is RuleAnswer.Value) to (it.valueOrNull() as? JsonObject) }
-
 /** `payePastPayruns(organization, todayKey)`: earlier PAYE payruns, newest first. */
 suspend fun RulebookEngine.payePastPayruns(organization: JsonObject, todayKey: String): List<JsonObject>? =
     call("payePastPayruns", args(organization, JsonPrimitive(todayKey))).valueOrNull().objects()
-
-/** `payePayrunLabel(payrun)`: "PAYE payrun: 26 Oct – 25 Nov · paid 25 Nov". */
-suspend fun RulebookEngine.payePayrunLabel(payrun: JsonObject): String? =
-    call("payePayrunLabel", args(payrun)).valueOrNull().textValue()
 
 /** `formatPayePayrunDay(dayKey)`: "25 Nov". */
 suspend fun RulebookEngine.formatPayePayrunDay(dayKey: String): String? =
