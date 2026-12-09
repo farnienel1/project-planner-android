@@ -255,7 +255,7 @@ internal fun ChangePasswordContent(
  * shows or hides what was typed (`eye.slash` while hidden, `eye` while shown; each field on its own).
  */
 @Composable
-private fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
+internal fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
     var shown by rememberSaveable(tag) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)

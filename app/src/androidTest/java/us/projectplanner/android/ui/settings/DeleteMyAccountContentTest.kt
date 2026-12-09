@@ -1,0 +1,105 @@
+package us.projectplanner.android.ui.settings
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.R
+import us.projectplanner.android.data.CompanyToDelete
+import us.projectplanner.android.data.DeletionOutcome
+import us.projectplanner.android.data.DeletionStart
+
+/** Delete my account (A22) for fixed states: iOS `DeleteMyAccountView`'s fields, messages and button. */
+@RunWith(AndroidJUnit4::class)
+class DeleteMyAccountContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun text(id: Int) = rule.activity.getString(id)
+    private val ready = DeleteAccountForm().withStart(DeletionStart.Delete)
+    private val handover = "You are the super admin. Make another admin the super admin before you delete your account."
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("deleteMyAccount.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun theConsequencesFieldsAndButton() {
+        val typed = mutableListOf<String>()
+        var pressed = 0
+        rule.setContent {
+            DeleteMyAccountContent(ready, blocked = null, onBack = {}, actions = DeleteAccountActions(onConfirmation = { typed += it }, onDelete = { pressed++ }))
+        }
+        rule.onNodeWithText(text(R.string.delete_account_title)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.delete_account_consequence_1)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.delete_account_consequence_3)).assertIsDisplayed()
+        scrollTo("deleteMyAccount.confirmation")
+        rule.onNodeWithTag("deleteMyAccount.confirmation").performTextInput("DELETE")
+        assertEquals(listOf("DELETE"), typed)
+        scrollTo("deleteMyAccount.submit")
+        rule.onNodeWithTag("deleteMyAccount.submit").assertIsEnabled().performClick()
+        assertEquals(1, pressed)
+    }
+
+    @Test fun whileLoadingTheButtonWaits() {
+        rule.setContent { DeleteMyAccountContent(DeleteAccountForm(), blocked = null, onBack = {}) }
+        scrollTo("deleteMyAccount.submit")
+        rule.onNodeWithTag("deleteMyAccount.submit").assertIsNotEnabled()
+    }
+
+    @Test fun offlineTheButtonIsGreyWithTheRulebooksMessage() {
+        rule.setContent { DeleteMyAccountContent(ready, blocked = "Connect to the internet to change this", onBack = {}) }
+        scrollTo("deleteMyAccount.submit")
+        rule.onNodeWithTag("deleteMyAccount.offline").assertIsDisplayed()
+        rule.onNodeWithTag("deleteMyAccount.submit").assertIsNotEnabled()
+    }
+
+    @Test fun aHandoverHidesTheButton() {
+        rule.setContent { DeleteMyAccountContent(DeleteAccountForm().withStart(DeletionStart.Handover(handover)), blocked = null, onBack = {}) }
+        scrollTo("deleteMyAccount.handoverRequired")
+        rule.onNodeWithTag("deleteMyAccount.handoverRequired").assertIsDisplayed()
+        rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+    }
+
+    @Test fun theOnlyMemberTypesTheCompanyName() {
+        val names = mutableListOf<Pair<String, String>>()
+        val form = DeleteAccountForm().withStart(DeletionStart.WithCompany("Deleting your account also deletes the organisation.", CompanyToDelete("o1", "Acme Build")))
+        rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(onCompanyName = { id, t -> names += id to t })) }
+        scrollTo("deleteMyAccount.deleteWithCompany")
+        rule.onNodeWithTag("deleteMyAccount.deleteWithCompany").assertIsDisplayed()
+        scrollTo("deleteMyAccount.companyName.o1")
+        rule.onNodeWithText("Type the company name: Acme Build").assertIsDisplayed()
+        rule.onNodeWithTag("deleteMyAccount.companyName.o1").performTextInput("Acme Build")
+        assertEquals(listOf("o1" to "Acme Build"), names)
+    }
+
+    @Test fun noRulesMeansNoButton() {
+        rule.setContent { DeleteMyAccountContent(DeleteAccountForm().withStart(DeletionStart.RulesUnavailable), blocked = null, onBack = {}) }
+        scrollTo("deleteMyAccount.rulesUnavailable")
+        rule.onNodeWithTag("deleteMyAccount.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.engine_failed)).assertIsDisplayed()
+        rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+    }
+
+    @Test fun aRefusalIsRedUnderTheForm() {
+        val form = ready.after(DeletionOutcome.Refused("That password was not accepted."))
+        rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}) }
+        scrollTo("deleteMyAccount.message")
+        rule.onNodeWithText("That password was not accepted.").assertIsDisplayed()
+    }
+
+    @Test fun whileDeletingTheButtonSaysSo() {
+        rule.setContent { DeleteMyAccountContent(ready.copy(deleting = true), blocked = null, onBack = {}) }
+        scrollTo("deleteMyAccount.submit")
+        rule.onNodeWithText(text(R.string.delete_account_deleting)).assertIsDisplayed()
+        rule.onNodeWithTag("deleteMyAccount.submit").assertIsNotEnabled()
+    }
+}

@@ -1,0 +1,74 @@
+package us.projectplanner.android.ui.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.CompanyToDelete
+import us.projectplanner.android.data.DeletionOutcome
+import us.projectplanner.android.data.DeletionStart
+
+/** The Delete my account page's state (A22) as iOS `DeleteMyAccountView` changes it. */
+class DeleteAccountFormTest {
+    private val acme = CompanyToDelete("o1", "Acme Build")
+
+    @Test fun theButtonWaitsForTheRulebooksAnswer() {
+        assertFalse(DeleteAccountForm().canPress)
+        assertTrue(DeleteAccountForm().withStart(DeletionStart.Delete).canPress)
+    }
+
+    @Test fun aHandoverHidesTheButton() {
+        val form = DeleteAccountForm().withStart(DeletionStart.Handover("Hand over."))
+        assertEquals("Hand over.", form.handover)
+        assertFalse(form.showsDelete)
+        assertFalse(form.canPress)
+    }
+
+    @Test fun noRulesMeansNoButton() {
+        val form = DeleteAccountForm().withStart(DeletionStart.RulesUnavailable)
+        assertTrue(form.rulesUnavailable)
+        assertFalse(form.canPress)
+    }
+
+    @Test fun theOnlyMemberIsAskedForTheCompanyOnce() {
+        val form = DeleteAccountForm().withStart(DeletionStart.WithCompany("Also the organisation.", acme)).withStart(DeletionStart.WithCompany("x", acme))
+        assertEquals(listOf(acme), form.companies)
+    }
+
+    @Test fun aRefusalStaysOnThePage() {
+        val form = DeleteAccountForm().withStart(DeletionStart.Delete).copy(deleting = true).after(DeletionOutcome.Refused("That password was not accepted."))
+        assertEquals("That password was not accepted.", form.message)
+        assertFalse(form.deleting)
+        assertTrue(form.canPress)
+    }
+
+    @Test fun theServersHandoverReplacesTheMessageAndHidesTheButton() {
+        val form = DeleteAccountForm().withStart(DeletionStart.Delete).copy(message = "old").after(DeletionOutcome.Handover("Hand over."))
+        assertNull(form.message)
+        assertEquals("Hand over.", form.handover)
+        assertFalse(form.showsDelete)
+    }
+
+    @Test fun theServersCompaniesAreAddedOnce() {
+        val other = CompanyToDelete("o2", "Second Co")
+        val form = DeleteAccountForm().withStart(DeletionStart.WithCompany("Also the organisation.", acme))
+            .after(DeletionOutcome.CompanyNamesNeeded("Type the names.", listOf(acme, other)))
+        assertEquals(listOf(acme, other), form.companies)
+        assertEquals("Type the names.", form.message)
+        assertEquals("Also the organisation.", form.companyMessage)
+    }
+
+    @Test fun noRulesOnAPressKeepsTheButton() {
+        val form = DeleteAccountForm().withStart(DeletionStart.Delete).after(DeletionOutcome.RulesUnavailable)
+        assertTrue(form.pressRulesUnavailable)
+        assertTrue(form.canPress)
+        assertFalse(form.after(DeletionOutcome.Refused("x")).pressRulesUnavailable)
+    }
+
+    @Test fun anythingTypedIsDirty() {
+        assertFalse(DeleteAccountForm().dirty)
+        assertTrue(DeleteAccountForm(password = "a").dirty)
+        assertTrue(DeleteAccountForm(typedNames = mapOf("o1" to "A")).dirty)
+    }
+}
