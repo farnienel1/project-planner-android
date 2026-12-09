@@ -83,4 +83,24 @@ class OrgSettingsContentTest {
         rule.setContent { OrgSettingsPageContent(OrgSection.Company, AccountLoad.RulesUnavailable, onBack = {}) }
         rule.onNodeWithTag("orgSettings.company.rulesUnavailable").assertIsDisplayed()
     }
+
+    private val compliance = us.projectplanner.android.data.CompliancePage(
+        title = "Insurance & accreditations", subtitle = "", hubGroup = "Compliance", allowed = true, noAccess = "", viewLabel = "View",
+        counts = us.projectplanner.android.data.ComplianceCounts(4, 1, 1, 2), hubSubtitle = "4 documents · 2 need attention", sections = emptyList(),
+    )
+
+    @Test fun theComplianceRowOpensInsuranceAndAccreditations() {
+        val opened = mutableListOf<String>()
+        rule.setContent { OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = {}, onOpen = { r, _ -> opened += r }, compliance = compliance) }
+        rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag("organisationSettingsHub.insuranceAccreditations"))
+        rule.onNodeWithText("4 documents · 2 need attention").assertIsDisplayed()
+        rule.onNodeWithTag("organisationSettingsHub.complianceAttention", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("organisationSettingsHub.insuranceAccreditations").performClick()
+        assertEquals(listOf(Routes.INSURANCE_ACCREDITATIONS), opened)
+    }
+
+    @Test fun noComplianceRowWithoutPermission() {
+        rule.setContent { OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = {}, onOpen = { _, _ -> }) }
+        rule.onNodeWithTag("organisationSettingsHub.insuranceAccreditations").assertDoesNotExist()
+    }
 }

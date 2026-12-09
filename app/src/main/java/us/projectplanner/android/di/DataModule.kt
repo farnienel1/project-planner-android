@@ -11,6 +11,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.FileLinks
+import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.FirestoreDocumentReader
 import us.projectplanner.android.data.FirestorePlannedListener
 import us.projectplanner.android.data.PlannedListener
@@ -54,4 +56,8 @@ object DataModule {
     /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
     @Provides @Singleton
     fun providePlannedListener(): PlannedListener = FirestorePlannedListener(Firebase.firestore)
+
+    /** Stored files' download links (read only), opened only after `safeExternalUrl` accepts them. */
+    @Provides @Singleton
+    fun provideFileLinks(): FileLinks = StorageFileLinks()
 }

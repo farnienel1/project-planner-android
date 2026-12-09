@@ -115,6 +115,10 @@ object Routes {
     const val PERSON_LEAVE = "personLeave"
     /** A person's Annual leave report: arg `id` (users id). */
     const val LEAVE_REPORT = "leaveReport"
+    /** Organisation settings › Compliance › Insurance & accreditations (admins, `canManageOrganizationCompliance`). */
+    const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
+    /** A job's View page (who the job is hidden from, `JobTile.Visibility`): args `id` and `kind`. */
+    const val JOB_VISIBILITY = "jobVisibility"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */

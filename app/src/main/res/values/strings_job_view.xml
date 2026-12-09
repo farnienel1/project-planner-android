@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A job's View page (iOS ProjectVisibilitySettingsView), read only. -->
+    <string name="job_view_title">View</string>
+    <string name="job_view_heading">Hide this job from these operatives</string>
+    <string name="job_view_explanation">Untick an operative to hide this job from them, even when they are booked on it. Admins and managers always see every job.</string>
+    <string name="job_view_filter_all">All</string>
+    <string name="job_view_filter_active">Active</string>
+    <string name="job_view_filter_inactive">Inactive</string>
+    <string name="job_view_filter_pending">Pending</string>
+    <string name="job_view_can_see">Can see this job</string>
+    <string name="job_view_hidden">Hidden from this job</string>
+</resources>
