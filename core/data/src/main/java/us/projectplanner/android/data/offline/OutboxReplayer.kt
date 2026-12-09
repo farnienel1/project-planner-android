@@ -54,6 +54,11 @@ class OutboxReplayer(
     @Volatile private var latestUid = ""
     private val refusedState = MutableStateFlow<List<RefusedReplay>>(emptyList())
 
+    private val syncingState = MutableStateFlow(false)
+
+    /** True while a pass is sending queued changes (iOS `isSyncing`: the banner's "Syncing…" row). */
+    val syncing: StateFlow<Boolean> = syncingState.asStateFlow()
+
     /** Refused changes not yet shown to the person. */
     val refused: StateFlow<List<RefusedReplay>> = refusedState.asStateFlow()
 
@@ -67,6 +72,9 @@ class OutboxReplayer(
     fun signedIn(userId: String?) {
         latestUid = userId?.trim().orEmpty()
     }
+
+    /** Sign-out: refusals of the old account are not shown to the next one. */
+    fun clearRefused() = refusedState.update { emptyList() }
 
     /** Discard from the sync list: the entry leaves the queue unsent, as a refused replay does (§2). */
     suspend fun discard(entryId: String) = store.remove(entryId)
@@ -94,6 +102,7 @@ class OutboxReplayer(
                     total = ReplayReport(total.synced + r.synced, total.failed + r.failed, total.refused + r.refused, r.waiting)
                 }
             } finally {
+                syncingState.value = false
                 pass.unlock()
             }
         }
@@ -107,6 +116,7 @@ class OutboxReplayer(
         var waiting = 0
         if (uid.isEmpty()) return ReplayReport(0, 0, 0)
         store.load()
+        if (store.entries.value.isNotEmpty()) syncingState.value = true
         for (id in store.entries.value.map { it.id }) {
             val entry = store.claim(id) ?: continue
             try {

@@ -26,6 +26,7 @@ import us.projectplanner.android.data.offline.AndroidConnectivity
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.AtomicOutboxFile
+import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.OutboxSync
@@ -89,6 +90,11 @@ object DataModule {
     @Provides @Singleton
     fun provideOutboxReplayer(store: OutboxStore, writer: FirestoreWriter, engine: RulebookEngine): OutboxReplayer =
         OutboxReplayer(store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
+    @Provides @Singleton
+    fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer): OfflineSyncControl =
+        OfflineSyncControl(store, replayer, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
     @Provides @Singleton

@@ -141,6 +141,15 @@ class OutboxStore(
         state.value.firstOrNull { it.id == id }?.takeIf { claimed.add(id) }
     }
 
+    /**
+     * Sign-out: everything queued on this phone goes, so nothing replays as the next account (iOS
+     * `clearDeviceQueuesOnSignOut`). The person was told first how many changes this discards.
+     */
+    suspend fun clearAll() = lock.withLock {
+        loadLocked()
+        save(emptyList())
+    }
+
     suspend fun release(id: String) = lock.withLock { claimed.remove(id); Unit }
 
     private fun partial(entry: OutboxEntry): PartialUpdatePayload? =

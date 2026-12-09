@@ -31,6 +31,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.offline.LocalSignOutQueue
+import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 
 /**
  * The full-screen gates (iOS `AccountDeactivatedView`, `OrganizationDeletedView`, `SubscriptionLapsedView`,
@@ -97,12 +105,54 @@ fun ForcedUpdateScreen() {
     }
 }
 
-/** iOS `signOutConfirmation`: "Are you sure you want to sign out?". */
+/**
+ * iOS `signOutConfirmation`. With nothing queued: "Are you sure you want to sign out?". With changes waiting
+ * ([LocalSignOutQueue]): how many a sign-out discards, and Sync now / Sign out anyway / Cancel. Either waits at most
+ * the iOS limit under "Finishing sync…"; Sync now asks again if changes are still waiting.
+ */
 @Composable
 fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
+    val queue = LocalSignOutQueue.current
+    val waiting by queue.waiting.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     var asking by rememberSaveable { mutableStateOf(false) }
+    var finishing by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
-    if (asking) {
+    if (asking && waiting > 0) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(stringResource(R.string.sign_out_waiting_title)) },
+            text = { Text(pluralStringResource(R.plurals.sign_out_waiting_message, waiting, waiting)) },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        asking = false
+                        finishing = true
+                        scope.launch {
+                            val left = queue.syncNow()
+                            finishing = false
+                            // Still waiting (offline or refused): ask again with the new count.
+                            if (left > 0) asking = true else onSignOut()
+                        }
+                    }, modifier = Modifier.testTag("$tag.syncNow")) { Text(stringResource(R.string.sign_out_sync_now)) }
+                    TextButton(onClick = {
+                        asking = false
+                        finishing = true
+                        scope.launch {
+                            queue.waitUntilIdle()
+                            finishing = false
+                            onSignOut()
+                        }
+                    }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
+                        Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { asking = false }, modifier = Modifier.testTag("$tag.cancel")) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            },
+        )
+    } else if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
             text = { Text(stringResource(R.string.sign_out_confirm)) },
@@ -113,6 +163,21 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+    if (finishing) {
+        // The screen is covered so taps don't stack (iOS "Finishing sync…").
+        Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+            Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.testTag("$tag.finishingSync")) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Text(
+                        stringResource(R.string.sign_out_finishing_sync),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
