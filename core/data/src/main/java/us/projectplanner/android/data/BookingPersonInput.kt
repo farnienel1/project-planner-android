@@ -17,8 +17,14 @@ internal suspend fun RulebookEngine.bookingPersonInput(
     users: List<JsonObject>,
     operatives: List<JsonObject>,
     managers: List<JsonObject> = emptyList(),
-): JsonObject? {
-    val roster = rosterPeopleRows(users) ?: return null
+): JsonObject? = bookingPersonInputFromRoster(rosterPeopleRows(users) ?: return null, operatives, managers)
+
+/** As above, from rows `rosterPeople` already gave (`rosterPeopleRows`), so a caller that needs them too asks once. */
+internal fun bookingPersonInputFromRoster(
+    roster: List<JsonObject>,
+    operatives: List<JsonObject>,
+    managers: List<JsonObject> = emptyList(),
+): JsonObject {
     return JsonObject(mapOf(
         "accounts" to JsonArray(roster.map { user ->
             JsonObject(mapOf(

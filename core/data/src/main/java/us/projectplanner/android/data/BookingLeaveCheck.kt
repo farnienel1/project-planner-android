@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.bookingLeavePerson
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.resolveBookingPerson
+import us.projectplanner.android.rulebook.rosterPeopleRows
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 
@@ -69,7 +70,8 @@ sealed interface LeaveCheck {
  * (`resolveBookingPerson`, `bookingIdsForPerson`, as web's `leaveCheckPersonForBookingId`), a manager's is their users
  * row (iOS `BookingLeaveConflictInputs.person(user:)`). The leave records go in as the reader returned them, with the
  * roster, the day's working hours and the slot and times the booking will have; `bookingLeaveConflicts` decides every
- * row. Subcontractor bookings are not checked (iOS runs no leave gate on a firm's booking).
+ * row. The roster is the `rosterPeople` rows (iOS `RulebookPeople.roster`, web `rulebookRoster`). Subcontractor
+ * bookings are not checked (iOS runs no leave gate on a firm's booking).
  */
 class BookingLeaveCheck(private val engine: RulebookEngine) {
     /**
@@ -92,16 +94,20 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
         people: LeavePeople,
         timeZone: String,
     ): LeaveCheck {
-        val person = person(booking, people, timeZone) ?: return when (booking.collection) {
-            BookingCollection.LABOUR, BookingCollection.MANAGER_SCHEDULE -> LeaveCheck.RulesUnavailable
-            else -> LeaveCheck.Clear
+        // A firm's booking is never checked; nothing is asked of the engine for it.
+        if (booking.collection != BookingCollection.LABOUR && booking.collection != BookingCollection.MANAGER_SCHEDULE) {
+            return LeaveCheck.Clear
         }
+        // The roster as iOS `RulebookPeople.roster` / web `rulebookRoster` pass it: `rosterPeople` rows, with
+        // `sameEmailUserIds`.
+        val roster = engine.rosterPeopleRows(people.users) ?: return LeaveCheck.RulesUnavailable
+        val person = person(booking, roster, people, timeZone) ?: return LeaveCheck.RulesUnavailable
         val input = JsonObject(mapOf(
             "people" to JsonArray(listOf(person)),
             "dayKeys" to JsonArray(listOf(JsonPrimitive(dayKey))),
             "holidays" to JsonArray(people.leave),
             "timeZone" to JsonPrimitive(timeZone),
-            "roster" to JsonArray(people.users),
+            "roster" to JsonArray(roster),
             "day" to policy,
             "timeSlot" to text(timeSlot),
             "workStartTime" to text(workStartTime),
@@ -120,16 +126,16 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
     }
 
     /**
-     * The `people` entry for the booked person, or null when the engine had no answer or the booking is not one the
-     * check runs for (a subcontractor booking).
+     * The `people` entry for the booked person, or null when the engine had no answer (or the stored person could
+     * not be read).
      */
-    private suspend fun person(booking: EditableBooking, people: LeavePeople, timeZone: String): JsonObject? {
+    private suspend fun person(booking: EditableBooking, roster: List<JsonObject>, people: LeavePeople, timeZone: String): JsonObject? {
         val docs = listOf(StoredDocument(booking.id, booking.stored))
         return when (booking.collection) {
             BookingCollection.LABOUR -> {
                 val stored = engine.parseBookings(docs, timeZone)?.firstOrNull()?.text("operativeId") ?: return null
                 // Inputs as iOS `bookingPersonInput(operatives:users:)`: the accounts and the Operatives rows.
-                val input = engine.bookingPersonInput(people.users, people.operatives) ?: return null
+                val input = bookingPersonInputFromRoster(roster, people.operatives)
                 val resolved = engine.resolveBookingPerson(stored, input) ?: return null
                 val ids = engine.bookingIdsForPerson(stored, input) ?: return null
                 bookingLeavePerson(stored, resolved.text("accountId"), ids, resolved.text("email"))

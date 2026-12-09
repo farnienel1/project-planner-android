@@ -8,6 +8,7 @@ import us.projectplanner.android.data.LeaveCheck
 import us.projectplanner.android.data.LeaveClashRow
 import us.projectplanner.android.data.LeavePeople
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /** A row's choice on "Check these days" (iOS `BookingConflictDecision`; Replace is for double bookings, not leave). */
@@ -35,7 +36,8 @@ data class LeaveGateUi(
  * nothing. No rulebook answer: nothing is saved and the screen says "Couldn't load the rules — try again" (iOS saves
  * as if there were no leave; Android never guesses, AGENTS.md rule 3).
  *
- * One question at a time. Only the decision of which rows are answered is made here, as iOS does in Swift
+ * One save at a time: the gate is busy from the moment the host hands it a save ([hold]) until the check has
+ * answered and any question is closed, so no editor opens meanwhile. Only the decision of which rows are answered is made here, as iOS does in Swift
  * (`BookingConflictResolution.resolved` / `droppedPersonDays`); which rows exist and what they say is the rulebook's.
  */
 class BookingLeaveGate {
@@ -47,8 +49,28 @@ class BookingLeaveGate {
     private val ids = AtomicLong(0)
     private val onBook = ConcurrentHashMap<Long, () -> Unit>()
 
-    /** True while a question is up (the screens open no editor meanwhile, as iOS checks `leaveGate.pending`). */
-    val isOpen: Boolean get() = _ui.value != null
+    /** True from [hold] until [runSingle] has finished its check (the editor is closed then, but the save is not done). */
+    private val checking = AtomicBoolean(false)
+
+    /**
+     * True while a save is being checked or a question is up: the screens open no editor meanwhile (iOS checks
+     * `leaveGate.pending`; there the check does not suspend, here it waits on the engine).
+     */
+    val isOpen: Boolean get() = checking.get() || _ui.value != null
+
+    /**
+     * Marks the gate busy at once, before the host launches [runSingle], so a tap in between opens no second editor.
+     * [runSingle] clears it when its check is done; the host also calls [release] when its launch completes, in case
+     * the launch was cancelled before [runSingle] started.
+     */
+    fun hold() {
+        checking.set(true)
+    }
+
+    /** The check is over (a question it asked, if any, keeps the gate busy until answered). */
+    fun release() {
+        checking.set(false)
+    }
 
     /**
      * Asks [rows] under [heading]; [book] runs once if the person presses "Book" with every row ticked. False (nothing
@@ -92,9 +114,28 @@ class BookingLeaveGate {
      * `saveScheduleLabourEdit` / `saveScheduleManagerEdit` / My Schedule's `onSave`, each ending in
      * `leaveGate.runSingle(rows:afterDismiss:)`). [save] runs the write and shows its outcome; [rulesUnavailable] shows
      * "Couldn't load the rules — try again" (nothing is saved). [people] is null when the screen has no leave, roster or
-     * catalogue loaded (then nothing is saved either, rather than saving unchecked).
+     * catalogue loaded (then nothing is saved either, rather than saving unchecked). The gate stays busy ([isOpen]) for
+     * the whole check, then while any question is up.
      */
     suspend fun runSingle(
+        check: BookingLeaveCheck,
+        target: BookingEditTarget,
+        request: BookingEditRequest.Save,
+        people: LeavePeople?,
+        timeZone: String,
+        rulesUnavailable: () -> Unit,
+        save: () -> Unit,
+    ) {
+        checking.set(true)
+        try {
+            runCheck(check, target, request, people, timeZone, rulesUnavailable, save)
+        } finally {
+            // The question (if any) is already up, so the gate stays busy without a gap.
+            release()
+        }
+    }
+
+    private suspend fun runCheck(
         check: BookingLeaveCheck,
         target: BookingEditTarget,
         request: BookingEditRequest.Save,
@@ -119,7 +160,8 @@ class BookingLeaveGate {
         when (answer) {
             LeaveCheck.Clear -> save()
             LeaveCheck.RulesUnavailable -> rulesUnavailable()
-            // A question already up (not reachable: no editor opens meanwhile): nothing is saved unasked.
+            // Defensive: a question already up would mean a second save got past the hosts' open guards ([isOpen]).
+            // Nothing is saved unasked.
             is LeaveCheck.Ask -> if (!ask(answer.heading, answer.rows, save)) rulesUnavailable()
         }
     }

@@ -387,6 +387,9 @@ class MyScheduleViewModel @Inject constructor(
         if (!_editor.compareAndSet(controller, null)) return
         editorScopes.remove(controller)?.cancel()
         if (request == null) return
+        // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
+        // the launch is cancelled before it starts.
+        if (request is BookingEditRequest.Save) leaveGate.hold()
         viewModelScope.launch {
             when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
@@ -407,7 +410,7 @@ class MyScheduleViewModel @Inject constructor(
                 }
                 BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place))
             }
-        }
+        }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
     }
 
     /**

@@ -449,7 +449,8 @@
      "updatedAtMs": null,
      "isAnonymisedDeleted": false,
      "ghost": false,
-     "inviteEmailHint": null
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
     },
     {
      "id": "u-2",
@@ -527,7 +528,8 @@
      "updatedAtMs": null,
      "isAnonymisedDeleted": false,
      "ghost": false,
-     "inviteEmailHint": null
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
     }
    ],
    "day": {
@@ -700,7 +702,8 @@
      "updatedAtMs": null,
      "isAnonymisedDeleted": false,
      "ghost": false,
-     "inviteEmailHint": null
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
     },
     {
      "id": "u-2",
@@ -778,7 +781,8 @@
      "updatedAtMs": null,
      "isAnonymisedDeleted": false,
      "ghost": false,
-     "inviteEmailHint": null
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
     }
    ],
    "day": {
@@ -948,7 +952,8 @@
      "updatedAtMs": null,
      "isAnonymisedDeleted": false,
      "ghost": false,
-     "inviteEmailHint": null
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
     },
     {
      "id": "u-2",
@@ -1026,7 +1031,8 @@
      "updatedAtMs": null,
      "isAnonymisedDeleted": false,
      "ghost": false,
-     "inviteEmailHint": null
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
     }
    ],
    "day": {
@@ -1061,6 +1067,512 @@
    "timeSlot": "CUSTOM_HOURS",
    "workStartTime": "09:00",
    "workEndTime": "12:00"
+  },
+  "labourNamedAM": {
+   "people": [
+    {
+     "id": "op-1",
+     "operativeIds": [
+      "op-1",
+      "u-1"
+     ],
+     "userId": "u-1",
+     "email": "ollie@x.test"
+    }
+   ],
+   "dayKeys": [
+    "2026-12-09"
+   ],
+   "holidays": [
+    {
+     "id": "L1",
+     "userId": "u-1",
+     "operativeId": null,
+     "startDayKey": "2026-12-09",
+     "endDayKey": "2026-12-09",
+     "timeSlot": "AM",
+     "status": "approved",
+     "approved": true,
+     "approvedByUserId": null,
+     "cancellationRequested": false,
+     "cancellationRequestedByUserId": null,
+     "decisionNote": null
+    },
+    {
+     "id": "L2",
+     "userId": "u-2",
+     "operativeId": null,
+     "startDayKey": "2026-12-09",
+     "endDayKey": "2026-12-09",
+     "timeSlot": "FULL DAY",
+     "status": "pending",
+     "approved": false,
+     "approvedByUserId": null,
+     "cancellationRequested": false,
+     "cancellationRequestedByUserId": null,
+     "decisionNote": null
+    },
+    {
+     "id": "L3",
+     "userId": "u-1",
+     "operativeId": null,
+     "startDayKey": "2026-12-09",
+     "endDayKey": "2026-12-09",
+     "timeSlot": "PM",
+     "status": "rejected",
+     "approved": false,
+     "approvedByUserId": null,
+     "cancellationRequested": false,
+     "cancellationRequestedByUserId": null,
+     "decisionNote": null
+    }
+   ],
+   "timeZone": "Europe/London",
+   "roster": [
+    {
+     "id": "u-1",
+     "email": "ollie@x.test",
+     "emailKey": "ollie@x.test",
+     "firstName": "Ollie",
+     "surname": "Op",
+     "displayName": "Ollie Op",
+     "mobileNumber": null,
+     "organizationId": "org1",
+     "role": "viewer",
+     "isSuperAdmin": false,
+     "operativeModeStored": false,
+     "operativeMode": false,
+     "accountKind": "manager",
+     "adminOutsideOperativeMode": false,
+     "permissions": {
+      "adminAccess": false,
+      "manager": false,
+      "operatives": false,
+      "skills": false,
+      "qualifications": false,
+      "materials": true,
+      "projects": false,
+      "smallWorks": false,
+      "operativeMode": false,
+      "siteAudit": true,
+      "subContractors": false,
+      "wholesalersOrderHistory": true,
+      "annualLeaveSelfBook": false,
+      "timesheetSelfSign": false,
+      "weeklyReports": false,
+      "dailyOverview": true
+     },
+     "isActive": true,
+     "passwordSet": true,
+     "status": null,
+     "assignedManagerUserIds": [],
+     "assignedManagerUserId": null,
+     "hasNoLineManager": false,
+     "formerUserIds": [],
+     "payBasis": null,
+     "dayRate": null,
+     "hourlyRate": null,
+     "employmentType": "self_employed",
+     "employmentTypeTransitionFrom": null,
+     "employmentTypeEffectiveAtMs": null,
+     "employmentTypeEffectiveDayKey": null,
+     "annualLeaveEnabled": true,
+     "annualLeaveDaysPerYear": 25,
+     "annualLeaveYearStartMonth": 1,
+     "annualLeaveYearEndMonth": 12,
+     "annualLeaveCarriesOver": false,
+     "employmentStartDayKey": null,
+     "annualLeaveStored": {
+      "daysPerYear": null,
+      "startMonth": null,
+      "endMonth": null,
+      "carriesOver": null
+     },
+     "annualLeaveDefaultsPending": true,
+     "annualLeaveYearAllowance": null,
+     "annualLeaveYearAllowanceKey": null,
+     "timesheetsEnabled": true,
+     "timesheetsEnabledStored": null,
+     "tradeTypePreset": null,
+     "tradeTypeCustom": null,
+     "profilePhotoURL": null,
+     "profilePhotoUpdatedAtMs": null,
+     "lastSeenAtMs": null,
+     "policyAccepted": false,
+     "policyAcceptedAtMs": null,
+     "legalPackVersion": null,
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "isAnonymisedDeleted": false,
+     "ghost": false,
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
+    },
+    {
+     "id": "u-2",
+     "email": "mia@x.test",
+     "emailKey": "mia@x.test",
+     "firstName": "Mia",
+     "surname": "Manager",
+     "displayName": "Mia Manager",
+     "mobileNumber": null,
+     "organizationId": "org1",
+     "role": "viewer",
+     "isSuperAdmin": false,
+     "operativeModeStored": false,
+     "operativeMode": false,
+     "accountKind": "manager",
+     "adminOutsideOperativeMode": false,
+     "permissions": {
+      "adminAccess": false,
+      "manager": false,
+      "operatives": false,
+      "skills": false,
+      "qualifications": false,
+      "materials": true,
+      "projects": false,
+      "smallWorks": false,
+      "operativeMode": false,
+      "siteAudit": true,
+      "subContractors": false,
+      "wholesalersOrderHistory": true,
+      "annualLeaveSelfBook": false,
+      "timesheetSelfSign": false,
+      "weeklyReports": false,
+      "dailyOverview": true
+     },
+     "isActive": true,
+     "passwordSet": true,
+     "status": null,
+     "assignedManagerUserIds": [],
+     "assignedManagerUserId": null,
+     "hasNoLineManager": false,
+     "formerUserIds": [],
+     "payBasis": null,
+     "dayRate": null,
+     "hourlyRate": null,
+     "employmentType": "self_employed",
+     "employmentTypeTransitionFrom": null,
+     "employmentTypeEffectiveAtMs": null,
+     "employmentTypeEffectiveDayKey": null,
+     "annualLeaveEnabled": true,
+     "annualLeaveDaysPerYear": 25,
+     "annualLeaveYearStartMonth": 1,
+     "annualLeaveYearEndMonth": 12,
+     "annualLeaveCarriesOver": false,
+     "employmentStartDayKey": null,
+     "annualLeaveStored": {
+      "daysPerYear": null,
+      "startMonth": null,
+      "endMonth": null,
+      "carriesOver": null
+     },
+     "annualLeaveDefaultsPending": true,
+     "annualLeaveYearAllowance": null,
+     "annualLeaveYearAllowanceKey": null,
+     "timesheetsEnabled": true,
+     "timesheetsEnabledStored": null,
+     "tradeTypePreset": null,
+     "tradeTypeCustom": null,
+     "profilePhotoURL": null,
+     "profilePhotoUpdatedAtMs": null,
+     "lastSeenAtMs": null,
+     "policyAccepted": false,
+     "policyAcceptedAtMs": null,
+     "legalPackVersion": null,
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "isAnonymisedDeleted": false,
+     "ghost": false,
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
+    }
+   ],
+   "day": {
+    "standardDayStart": "07:30",
+    "standardDayEnd": "16:00",
+    "unpaidBreakMinutes": 30,
+    "standardPaidHours": 8,
+    "breakWindowStart": "12:00",
+    "breakWindowEnd": "12:30",
+    "weekdayOutsideStandardMultiplier": 1.5,
+    "saturday": {
+     "allHoursAtMultiplierMode": false,
+     "allHoursMultiplier": 2,
+     "definedWindowStart": "07:30",
+     "definedWindowEnd": "13:00",
+     "countsAsStandardHours": 8,
+     "outsideWindowMultiplier": 2,
+     "sameAsSaturday": false,
+     "breakPaid": true
+    },
+    "sunday": {
+     "allHoursAtMultiplierMode": true,
+     "allHoursMultiplier": 2,
+     "definedWindowStart": "07:30",
+     "definedWindowEnd": "16:00",
+     "countsAsStandardHours": 8,
+     "outsideWindowMultiplier": 2,
+     "sameAsSaturday": false,
+     "breakPaid": true
+    }
+   },
+   "timeSlot": "AM",
+   "workStartTime": null,
+   "workEndTime": null
+  },
+  "labourNamedPM": {
+   "people": [
+    {
+     "id": "op-1",
+     "operativeIds": [
+      "op-1",
+      "u-1"
+     ],
+     "userId": "u-1",
+     "email": "ollie@x.test"
+    }
+   ],
+   "dayKeys": [
+    "2026-12-09"
+   ],
+   "holidays": [
+    {
+     "id": "L1",
+     "userId": "u-1",
+     "operativeId": null,
+     "startDayKey": "2026-12-09",
+     "endDayKey": "2026-12-09",
+     "timeSlot": "AM",
+     "status": "approved",
+     "approved": true,
+     "approvedByUserId": null,
+     "cancellationRequested": false,
+     "cancellationRequestedByUserId": null,
+     "decisionNote": null
+    },
+    {
+     "id": "L2",
+     "userId": "u-2",
+     "operativeId": null,
+     "startDayKey": "2026-12-09",
+     "endDayKey": "2026-12-09",
+     "timeSlot": "FULL DAY",
+     "status": "pending",
+     "approved": false,
+     "approvedByUserId": null,
+     "cancellationRequested": false,
+     "cancellationRequestedByUserId": null,
+     "decisionNote": null
+    },
+    {
+     "id": "L3",
+     "userId": "u-1",
+     "operativeId": null,
+     "startDayKey": "2026-12-09",
+     "endDayKey": "2026-12-09",
+     "timeSlot": "PM",
+     "status": "rejected",
+     "approved": false,
+     "approvedByUserId": null,
+     "cancellationRequested": false,
+     "cancellationRequestedByUserId": null,
+     "decisionNote": null
+    }
+   ],
+   "timeZone": "Europe/London",
+   "roster": [
+    {
+     "id": "u-1",
+     "email": "ollie@x.test",
+     "emailKey": "ollie@x.test",
+     "firstName": "Ollie",
+     "surname": "Op",
+     "displayName": "Ollie Op",
+     "mobileNumber": null,
+     "organizationId": "org1",
+     "role": "viewer",
+     "isSuperAdmin": false,
+     "operativeModeStored": false,
+     "operativeMode": false,
+     "accountKind": "manager",
+     "adminOutsideOperativeMode": false,
+     "permissions": {
+      "adminAccess": false,
+      "manager": false,
+      "operatives": false,
+      "skills": false,
+      "qualifications": false,
+      "materials": true,
+      "projects": false,
+      "smallWorks": false,
+      "operativeMode": false,
+      "siteAudit": true,
+      "subContractors": false,
+      "wholesalersOrderHistory": true,
+      "annualLeaveSelfBook": false,
+      "timesheetSelfSign": false,
+      "weeklyReports": false,
+      "dailyOverview": true
+     },
+     "isActive": true,
+     "passwordSet": true,
+     "status": null,
+     "assignedManagerUserIds": [],
+     "assignedManagerUserId": null,
+     "hasNoLineManager": false,
+     "formerUserIds": [],
+     "payBasis": null,
+     "dayRate": null,
+     "hourlyRate": null,
+     "employmentType": "self_employed",
+     "employmentTypeTransitionFrom": null,
+     "employmentTypeEffectiveAtMs": null,
+     "employmentTypeEffectiveDayKey": null,
+     "annualLeaveEnabled": true,
+     "annualLeaveDaysPerYear": 25,
+     "annualLeaveYearStartMonth": 1,
+     "annualLeaveYearEndMonth": 12,
+     "annualLeaveCarriesOver": false,
+     "employmentStartDayKey": null,
+     "annualLeaveStored": {
+      "daysPerYear": null,
+      "startMonth": null,
+      "endMonth": null,
+      "carriesOver": null
+     },
+     "annualLeaveDefaultsPending": true,
+     "annualLeaveYearAllowance": null,
+     "annualLeaveYearAllowanceKey": null,
+     "timesheetsEnabled": true,
+     "timesheetsEnabledStored": null,
+     "tradeTypePreset": null,
+     "tradeTypeCustom": null,
+     "profilePhotoURL": null,
+     "profilePhotoUpdatedAtMs": null,
+     "lastSeenAtMs": null,
+     "policyAccepted": false,
+     "policyAcceptedAtMs": null,
+     "legalPackVersion": null,
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "isAnonymisedDeleted": false,
+     "ghost": false,
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
+    },
+    {
+     "id": "u-2",
+     "email": "mia@x.test",
+     "emailKey": "mia@x.test",
+     "firstName": "Mia",
+     "surname": "Manager",
+     "displayName": "Mia Manager",
+     "mobileNumber": null,
+     "organizationId": "org1",
+     "role": "viewer",
+     "isSuperAdmin": false,
+     "operativeModeStored": false,
+     "operativeMode": false,
+     "accountKind": "manager",
+     "adminOutsideOperativeMode": false,
+     "permissions": {
+      "adminAccess": false,
+      "manager": false,
+      "operatives": false,
+      "skills": false,
+      "qualifications": false,
+      "materials": true,
+      "projects": false,
+      "smallWorks": false,
+      "operativeMode": false,
+      "siteAudit": true,
+      "subContractors": false,
+      "wholesalersOrderHistory": true,
+      "annualLeaveSelfBook": false,
+      "timesheetSelfSign": false,
+      "weeklyReports": false,
+      "dailyOverview": true
+     },
+     "isActive": true,
+     "passwordSet": true,
+     "status": null,
+     "assignedManagerUserIds": [],
+     "assignedManagerUserId": null,
+     "hasNoLineManager": false,
+     "formerUserIds": [],
+     "payBasis": null,
+     "dayRate": null,
+     "hourlyRate": null,
+     "employmentType": "self_employed",
+     "employmentTypeTransitionFrom": null,
+     "employmentTypeEffectiveAtMs": null,
+     "employmentTypeEffectiveDayKey": null,
+     "annualLeaveEnabled": true,
+     "annualLeaveDaysPerYear": 25,
+     "annualLeaveYearStartMonth": 1,
+     "annualLeaveYearEndMonth": 12,
+     "annualLeaveCarriesOver": false,
+     "employmentStartDayKey": null,
+     "annualLeaveStored": {
+      "daysPerYear": null,
+      "startMonth": null,
+      "endMonth": null,
+      "carriesOver": null
+     },
+     "annualLeaveDefaultsPending": true,
+     "annualLeaveYearAllowance": null,
+     "annualLeaveYearAllowanceKey": null,
+     "timesheetsEnabled": true,
+     "timesheetsEnabledStored": null,
+     "tradeTypePreset": null,
+     "tradeTypeCustom": null,
+     "profilePhotoURL": null,
+     "profilePhotoUpdatedAtMs": null,
+     "lastSeenAtMs": null,
+     "policyAccepted": false,
+     "policyAcceptedAtMs": null,
+     "legalPackVersion": null,
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "isAnonymisedDeleted": false,
+     "ghost": false,
+     "inviteEmailHint": null,
+     "sameEmailUserIds": []
+    }
+   ],
+   "day": {
+    "standardDayStart": "07:30",
+    "standardDayEnd": "16:00",
+    "unpaidBreakMinutes": 30,
+    "standardPaidHours": 8,
+    "breakWindowStart": "12:00",
+    "breakWindowEnd": "12:30",
+    "weekdayOutsideStandardMultiplier": 1.5,
+    "saturday": {
+     "allHoursAtMultiplierMode": false,
+     "allHoursMultiplier": 2,
+     "definedWindowStart": "07:30",
+     "definedWindowEnd": "13:00",
+     "countsAsStandardHours": 8,
+     "outsideWindowMultiplier": 2,
+     "sameAsSaturday": false,
+     "breakPaid": true
+    },
+    "sunday": {
+     "allHoursAtMultiplierMode": true,
+     "allHoursMultiplier": 2,
+     "definedWindowStart": "07:30",
+     "definedWindowEnd": "16:00",
+     "countsAsStandardHours": 8,
+     "outsideWindowMultiplier": 2,
+     "sameAsSaturday": false,
+     "breakPaid": true
+    }
+   },
+   "timeSlot": "PM",
+   "workStartTime": null,
+   "workEndTime": null
   }
  },
  "answers": {
@@ -1086,7 +1598,19 @@
     "status": "pending",
     "label": "Annual leave requested"
    }
-  ]
+  ],
+  "labourNamedAM": [
+   {
+    "personId": "op-1",
+    "dayKey": "2026-12-09",
+    "kind": "annual_leave",
+    "leaveId": "L1",
+    "leaveSlot": "AM",
+    "status": "approved",
+    "label": "Annual leave booked"
+   }
+  ],
+  "labourNamedPM": []
  },
  "calls": [
   {
@@ -1688,7 +2212,8 @@
        "updatedAtMs": null,
        "isAnonymisedDeleted": false,
        "ghost": false,
-       "inviteEmailHint": null
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
       },
       {
        "id": "u-2",
@@ -1766,7 +2291,8 @@
        "updatedAtMs": null,
        "isAnonymisedDeleted": false,
        "ghost": false,
-       "inviteEmailHint": null
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
       }
      ],
      "day": {
@@ -1955,7 +2481,8 @@
        "updatedAtMs": null,
        "isAnonymisedDeleted": false,
        "ghost": false,
-       "inviteEmailHint": null
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
       },
       {
        "id": "u-2",
@@ -2033,7 +2560,8 @@
        "updatedAtMs": null,
        "isAnonymisedDeleted": false,
        "ghost": false,
-       "inviteEmailHint": null
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
       }
      ],
      "day": {
@@ -2209,7 +2737,8 @@
        "updatedAtMs": null,
        "isAnonymisedDeleted": false,
        "ghost": false,
-       "inviteEmailHint": null
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
       },
       {
        "id": "u-2",
@@ -2287,7 +2816,8 @@
        "updatedAtMs": null,
        "isAnonymisedDeleted": false,
        "ghost": false,
-       "inviteEmailHint": null
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
       }
      ],
      "day": {
@@ -2335,6 +2865,534 @@
      "label": "Annual leave requested"
     }
    ]
+  },
+  {
+   "function": "bookingLeaveConflicts",
+   "args": [
+    {
+     "people": [
+      {
+       "id": "op-1",
+       "operativeIds": [
+        "op-1",
+        "u-1"
+       ],
+       "userId": "u-1",
+       "email": "ollie@x.test"
+      }
+     ],
+     "dayKeys": [
+      "2026-12-09"
+     ],
+     "holidays": [
+      {
+       "id": "L1",
+       "userId": "u-1",
+       "operativeId": null,
+       "startDayKey": "2026-12-09",
+       "endDayKey": "2026-12-09",
+       "timeSlot": "AM",
+       "status": "approved",
+       "approved": true,
+       "approvedByUserId": null,
+       "cancellationRequested": false,
+       "cancellationRequestedByUserId": null,
+       "decisionNote": null
+      },
+      {
+       "id": "L2",
+       "userId": "u-2",
+       "operativeId": null,
+       "startDayKey": "2026-12-09",
+       "endDayKey": "2026-12-09",
+       "timeSlot": "FULL DAY",
+       "status": "pending",
+       "approved": false,
+       "approvedByUserId": null,
+       "cancellationRequested": false,
+       "cancellationRequestedByUserId": null,
+       "decisionNote": null
+      },
+      {
+       "id": "L3",
+       "userId": "u-1",
+       "operativeId": null,
+       "startDayKey": "2026-12-09",
+       "endDayKey": "2026-12-09",
+       "timeSlot": "PM",
+       "status": "rejected",
+       "approved": false,
+       "approvedByUserId": null,
+       "cancellationRequested": false,
+       "cancellationRequestedByUserId": null,
+       "decisionNote": null
+      }
+     ],
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "u-1",
+       "email": "ollie@x.test",
+       "emailKey": "ollie@x.test",
+       "firstName": "Ollie",
+       "surname": "Op",
+       "displayName": "Ollie Op",
+       "mobileNumber": null,
+       "organizationId": "org1",
+       "role": "viewer",
+       "isSuperAdmin": false,
+       "operativeModeStored": false,
+       "operativeMode": false,
+       "accountKind": "manager",
+       "adminOutsideOperativeMode": false,
+       "permissions": {
+        "adminAccess": false,
+        "manager": false,
+        "operatives": false,
+        "skills": false,
+        "qualifications": false,
+        "materials": true,
+        "projects": false,
+        "smallWorks": false,
+        "operativeMode": false,
+        "siteAudit": true,
+        "subContractors": false,
+        "wholesalersOrderHistory": true,
+        "annualLeaveSelfBook": false,
+        "timesheetSelfSign": false,
+        "weeklyReports": false,
+        "dailyOverview": true
+       },
+       "isActive": true,
+       "passwordSet": true,
+       "status": null,
+       "assignedManagerUserIds": [],
+       "assignedManagerUserId": null,
+       "hasNoLineManager": false,
+       "formerUserIds": [],
+       "payBasis": null,
+       "dayRate": null,
+       "hourlyRate": null,
+       "employmentType": "self_employed",
+       "employmentTypeTransitionFrom": null,
+       "employmentTypeEffectiveAtMs": null,
+       "employmentTypeEffectiveDayKey": null,
+       "annualLeaveEnabled": true,
+       "annualLeaveDaysPerYear": 25,
+       "annualLeaveYearStartMonth": 1,
+       "annualLeaveYearEndMonth": 12,
+       "annualLeaveCarriesOver": false,
+       "employmentStartDayKey": null,
+       "annualLeaveStored": {
+        "daysPerYear": null,
+        "startMonth": null,
+        "endMonth": null,
+        "carriesOver": null
+       },
+       "annualLeaveDefaultsPending": true,
+       "annualLeaveYearAllowance": null,
+       "annualLeaveYearAllowanceKey": null,
+       "timesheetsEnabled": true,
+       "timesheetsEnabledStored": null,
+       "tradeTypePreset": null,
+       "tradeTypeCustom": null,
+       "profilePhotoURL": null,
+       "profilePhotoUpdatedAtMs": null,
+       "lastSeenAtMs": null,
+       "policyAccepted": false,
+       "policyAcceptedAtMs": null,
+       "legalPackVersion": null,
+       "createdAtMs": null,
+       "updatedAtMs": null,
+       "isAnonymisedDeleted": false,
+       "ghost": false,
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
+      },
+      {
+       "id": "u-2",
+       "email": "mia@x.test",
+       "emailKey": "mia@x.test",
+       "firstName": "Mia",
+       "surname": "Manager",
+       "displayName": "Mia Manager",
+       "mobileNumber": null,
+       "organizationId": "org1",
+       "role": "viewer",
+       "isSuperAdmin": false,
+       "operativeModeStored": false,
+       "operativeMode": false,
+       "accountKind": "manager",
+       "adminOutsideOperativeMode": false,
+       "permissions": {
+        "adminAccess": false,
+        "manager": false,
+        "operatives": false,
+        "skills": false,
+        "qualifications": false,
+        "materials": true,
+        "projects": false,
+        "smallWorks": false,
+        "operativeMode": false,
+        "siteAudit": true,
+        "subContractors": false,
+        "wholesalersOrderHistory": true,
+        "annualLeaveSelfBook": false,
+        "timesheetSelfSign": false,
+        "weeklyReports": false,
+        "dailyOverview": true
+       },
+       "isActive": true,
+       "passwordSet": true,
+       "status": null,
+       "assignedManagerUserIds": [],
+       "assignedManagerUserId": null,
+       "hasNoLineManager": false,
+       "formerUserIds": [],
+       "payBasis": null,
+       "dayRate": null,
+       "hourlyRate": null,
+       "employmentType": "self_employed",
+       "employmentTypeTransitionFrom": null,
+       "employmentTypeEffectiveAtMs": null,
+       "employmentTypeEffectiveDayKey": null,
+       "annualLeaveEnabled": true,
+       "annualLeaveDaysPerYear": 25,
+       "annualLeaveYearStartMonth": 1,
+       "annualLeaveYearEndMonth": 12,
+       "annualLeaveCarriesOver": false,
+       "employmentStartDayKey": null,
+       "annualLeaveStored": {
+        "daysPerYear": null,
+        "startMonth": null,
+        "endMonth": null,
+        "carriesOver": null
+       },
+       "annualLeaveDefaultsPending": true,
+       "annualLeaveYearAllowance": null,
+       "annualLeaveYearAllowanceKey": null,
+       "timesheetsEnabled": true,
+       "timesheetsEnabledStored": null,
+       "tradeTypePreset": null,
+       "tradeTypeCustom": null,
+       "profilePhotoURL": null,
+       "profilePhotoUpdatedAtMs": null,
+       "lastSeenAtMs": null,
+       "policyAccepted": false,
+       "policyAcceptedAtMs": null,
+       "legalPackVersion": null,
+       "createdAtMs": null,
+       "updatedAtMs": null,
+       "isAnonymisedDeleted": false,
+       "ghost": false,
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
+      }
+     ],
+     "day": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "timeSlot": "AM",
+     "workStartTime": null,
+     "workEndTime": null
+    }
+   ],
+   "answer": [
+    {
+     "personId": "op-1",
+     "dayKey": "2026-12-09",
+     "kind": "annual_leave",
+     "leaveId": "L1",
+     "leaveSlot": "AM",
+     "status": "approved",
+     "label": "Annual leave booked"
+    }
+   ]
+  },
+  {
+   "function": "bookingLeaveConflicts",
+   "args": [
+    {
+     "people": [
+      {
+       "id": "op-1",
+       "operativeIds": [
+        "op-1",
+        "u-1"
+       ],
+       "userId": "u-1",
+       "email": "ollie@x.test"
+      }
+     ],
+     "dayKeys": [
+      "2026-12-09"
+     ],
+     "holidays": [
+      {
+       "id": "L1",
+       "userId": "u-1",
+       "operativeId": null,
+       "startDayKey": "2026-12-09",
+       "endDayKey": "2026-12-09",
+       "timeSlot": "AM",
+       "status": "approved",
+       "approved": true,
+       "approvedByUserId": null,
+       "cancellationRequested": false,
+       "cancellationRequestedByUserId": null,
+       "decisionNote": null
+      },
+      {
+       "id": "L2",
+       "userId": "u-2",
+       "operativeId": null,
+       "startDayKey": "2026-12-09",
+       "endDayKey": "2026-12-09",
+       "timeSlot": "FULL DAY",
+       "status": "pending",
+       "approved": false,
+       "approvedByUserId": null,
+       "cancellationRequested": false,
+       "cancellationRequestedByUserId": null,
+       "decisionNote": null
+      },
+      {
+       "id": "L3",
+       "userId": "u-1",
+       "operativeId": null,
+       "startDayKey": "2026-12-09",
+       "endDayKey": "2026-12-09",
+       "timeSlot": "PM",
+       "status": "rejected",
+       "approved": false,
+       "approvedByUserId": null,
+       "cancellationRequested": false,
+       "cancellationRequestedByUserId": null,
+       "decisionNote": null
+      }
+     ],
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "u-1",
+       "email": "ollie@x.test",
+       "emailKey": "ollie@x.test",
+       "firstName": "Ollie",
+       "surname": "Op",
+       "displayName": "Ollie Op",
+       "mobileNumber": null,
+       "organizationId": "org1",
+       "role": "viewer",
+       "isSuperAdmin": false,
+       "operativeModeStored": false,
+       "operativeMode": false,
+       "accountKind": "manager",
+       "adminOutsideOperativeMode": false,
+       "permissions": {
+        "adminAccess": false,
+        "manager": false,
+        "operatives": false,
+        "skills": false,
+        "qualifications": false,
+        "materials": true,
+        "projects": false,
+        "smallWorks": false,
+        "operativeMode": false,
+        "siteAudit": true,
+        "subContractors": false,
+        "wholesalersOrderHistory": true,
+        "annualLeaveSelfBook": false,
+        "timesheetSelfSign": false,
+        "weeklyReports": false,
+        "dailyOverview": true
+       },
+       "isActive": true,
+       "passwordSet": true,
+       "status": null,
+       "assignedManagerUserIds": [],
+       "assignedManagerUserId": null,
+       "hasNoLineManager": false,
+       "formerUserIds": [],
+       "payBasis": null,
+       "dayRate": null,
+       "hourlyRate": null,
+       "employmentType": "self_employed",
+       "employmentTypeTransitionFrom": null,
+       "employmentTypeEffectiveAtMs": null,
+       "employmentTypeEffectiveDayKey": null,
+       "annualLeaveEnabled": true,
+       "annualLeaveDaysPerYear": 25,
+       "annualLeaveYearStartMonth": 1,
+       "annualLeaveYearEndMonth": 12,
+       "annualLeaveCarriesOver": false,
+       "employmentStartDayKey": null,
+       "annualLeaveStored": {
+        "daysPerYear": null,
+        "startMonth": null,
+        "endMonth": null,
+        "carriesOver": null
+       },
+       "annualLeaveDefaultsPending": true,
+       "annualLeaveYearAllowance": null,
+       "annualLeaveYearAllowanceKey": null,
+       "timesheetsEnabled": true,
+       "timesheetsEnabledStored": null,
+       "tradeTypePreset": null,
+       "tradeTypeCustom": null,
+       "profilePhotoURL": null,
+       "profilePhotoUpdatedAtMs": null,
+       "lastSeenAtMs": null,
+       "policyAccepted": false,
+       "policyAcceptedAtMs": null,
+       "legalPackVersion": null,
+       "createdAtMs": null,
+       "updatedAtMs": null,
+       "isAnonymisedDeleted": false,
+       "ghost": false,
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
+      },
+      {
+       "id": "u-2",
+       "email": "mia@x.test",
+       "emailKey": "mia@x.test",
+       "firstName": "Mia",
+       "surname": "Manager",
+       "displayName": "Mia Manager",
+       "mobileNumber": null,
+       "organizationId": "org1",
+       "role": "viewer",
+       "isSuperAdmin": false,
+       "operativeModeStored": false,
+       "operativeMode": false,
+       "accountKind": "manager",
+       "adminOutsideOperativeMode": false,
+       "permissions": {
+        "adminAccess": false,
+        "manager": false,
+        "operatives": false,
+        "skills": false,
+        "qualifications": false,
+        "materials": true,
+        "projects": false,
+        "smallWorks": false,
+        "operativeMode": false,
+        "siteAudit": true,
+        "subContractors": false,
+        "wholesalersOrderHistory": true,
+        "annualLeaveSelfBook": false,
+        "timesheetSelfSign": false,
+        "weeklyReports": false,
+        "dailyOverview": true
+       },
+       "isActive": true,
+       "passwordSet": true,
+       "status": null,
+       "assignedManagerUserIds": [],
+       "assignedManagerUserId": null,
+       "hasNoLineManager": false,
+       "formerUserIds": [],
+       "payBasis": null,
+       "dayRate": null,
+       "hourlyRate": null,
+       "employmentType": "self_employed",
+       "employmentTypeTransitionFrom": null,
+       "employmentTypeEffectiveAtMs": null,
+       "employmentTypeEffectiveDayKey": null,
+       "annualLeaveEnabled": true,
+       "annualLeaveDaysPerYear": 25,
+       "annualLeaveYearStartMonth": 1,
+       "annualLeaveYearEndMonth": 12,
+       "annualLeaveCarriesOver": false,
+       "employmentStartDayKey": null,
+       "annualLeaveStored": {
+        "daysPerYear": null,
+        "startMonth": null,
+        "endMonth": null,
+        "carriesOver": null
+       },
+       "annualLeaveDefaultsPending": true,
+       "annualLeaveYearAllowance": null,
+       "annualLeaveYearAllowanceKey": null,
+       "timesheetsEnabled": true,
+       "timesheetsEnabledStored": null,
+       "tradeTypePreset": null,
+       "tradeTypeCustom": null,
+       "profilePhotoURL": null,
+       "profilePhotoUpdatedAtMs": null,
+       "lastSeenAtMs": null,
+       "policyAccepted": false,
+       "policyAcceptedAtMs": null,
+       "legalPackVersion": null,
+       "createdAtMs": null,
+       "updatedAtMs": null,
+       "isAnonymisedDeleted": false,
+       "ghost": false,
+       "inviteEmailHint": null,
+       "sameEmailUserIds": []
+      }
+     ],
+     "day": {
+      "standardDayStart": "07:30",
+      "standardDayEnd": "16:00",
+      "unpaidBreakMinutes": 30,
+      "standardPaidHours": 8,
+      "breakWindowStart": "12:00",
+      "breakWindowEnd": "12:30",
+      "weekdayOutsideStandardMultiplier": 1.5,
+      "saturday": {
+       "allHoursAtMultiplierMode": false,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "13:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      },
+      "sunday": {
+       "allHoursAtMultiplierMode": true,
+       "allHoursMultiplier": 2,
+       "definedWindowStart": "07:30",
+       "definedWindowEnd": "16:00",
+       "countsAsStandardHours": 8,
+       "outsideWindowMultiplier": 2,
+       "sameAsSaturday": false,
+       "breakPaid": true
+      }
+     },
+     "timeSlot": "PM",
+     "workStartTime": null,
+     "workEndTime": null
+    }
+   ],
+   "answer": []
   },
   {
    "function": "BOOKING_CONFLICTS_HEADING",

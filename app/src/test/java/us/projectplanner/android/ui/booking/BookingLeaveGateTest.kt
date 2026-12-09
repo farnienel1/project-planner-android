@@ -1,11 +1,16 @@
 package us.projectplanner.android.ui.booking
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -47,11 +52,20 @@ class BookingLeaveGateTest {
 
     private fun objects(name: String) = canned[name]!!.jsonArray.map { it.jsonObject }
 
-    private inner class Canned(private val silent: Set<String> = emptySet()) : RulebookEngine {
+    /** [pauseOn]: that function's answer waits for [resume] (an engine still working). */
+    private inner class Canned(private val silent: Set<String> = emptySet(), private val pauseOn: String? = null) : RulebookEngine {
         val asked = mutableListOf<String>()
+        val resume = CompletableDeferred<Unit>()
+        var waiting = false
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (function == pauseOn) {
+                waiting = true
+                resume.await()
+            }
+            return answer(function, args)
+        }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
 
         private fun answer(function: String, args: JsonArray): RuleAnswer {
@@ -91,6 +105,13 @@ class BookingLeaveGateTest {
         )),
         rate = null,
         summary = SyncSummaryBooking(dayKey = DAY, place = "J100 High St", startTime = start, endTime = end, timeSlot = "CUSTOM_HOURS"),
+    )
+
+    /** A save to the named slot [slot]: the editor clears the times (`null`), the summary has none. */
+    private fun saveSlot(slot: String) = BookingEditRequest.Save(
+        next = JsonObject(mapOf("timeSlot" to JsonPrimitive(slot), "workStartTime" to JsonNull, "workEndTime" to JsonNull)),
+        rate = null,
+        summary = SyncSummaryBooking(dayKey = DAY, place = "J100 High St", startTime = null, endTime = null, timeSlot = slot),
     )
 
     private class Outcome {
@@ -170,13 +191,41 @@ class BookingLeaveGateTest {
     }
 
     @Test fun noRulebookAnswerSavesNothing() = runTest {
-        for (silent in listOf("bookingLeaveConflicts", "resolveBookingPerson", "bookingIdsForPerson", "BOOKING_CONFLICTS_HEADING", "timesheetChangeDayLabel", "parseBookingDocument")) {
+        for (silent in listOf("bookingLeaveConflicts", "rosterPeople", "resolveBookingPerson", "bookingIdsForPerson", "BOOKING_CONFLICTS_HEADING", "timesheetChangeDayLabel", "parseBookingDocument")) {
             val gate = BookingLeaveGate()
             val out = runGate(gate, Canned(silent = setOf(silent)), labour, save("08:00", "11:00"))
             assertEquals(silent, 0, out.saved)
             assertEquals(silent, 1, out.rulesUnavailable)
             assertNull(silent, gate.ui.value)
         }
+    }
+
+    /** The booking stored FULL DAY moves to AM: Ollie's approved AM leave clashes (the slot, no times). */
+    @Test fun aNamedSlotChangeIsChecked() = runTest {
+        val gate = BookingLeaveGate()
+        val out = runGate(gate, Canned(), labour, saveSlot("AM"))
+        assertEquals(0, out.saved)
+        assertEquals("AM", gate.ui.value!!.rows.single().leaveSlot)
+    }
+
+    /** To PM: only the rejected PM leave is there, so nothing is asked. */
+    @Test fun aNamedSlotWithNoLeaveSavesAtOnce() = runTest {
+        val gate = BookingLeaveGate()
+        val out = runGate(gate, Canned(), labour, saveSlot("PM"))
+        assertEquals(1, out.saved)
+        assertNull(gate.ui.value)
+    }
+
+    /** Only the times changed (no `timeSlot` in `next`): still checked, with the slot the booking will have. */
+    @Test fun aTimesOnlyChangeIsChecked() = runTest {
+        fun timesOnly(start: String, end: String) = save(start, end).let {
+            it.copy(next = JsonObject(it.next.filterKeys { key -> key != "timeSlot" }))
+        }
+        val gate = BookingLeaveGate()
+        assertEquals(0, runGate(gate, Canned(), labour, timesOnly("08:00", "11:00")).saved)
+        assertEquals("op-1|$DAY|annual_leave", gate.ui.value!!.rows.single().id)
+        val clear = BookingLeaveGate()
+        assertEquals(1, runGate(clear, Canned(), labour, timesOnly("12:00", "15:00")).saved)
     }
 
     @Test fun noLeaveLoadedSavesNothing() = runTest {
@@ -247,6 +296,45 @@ class BookingLeaveGateTest {
         gate.book(first.id)
         assertEquals(0, out.saved)
         assertEquals(second, gate.ui.value)
+    }
+
+    // MARK: - One save at a time (the editor is closed while the check runs)
+
+    /**
+     * The check suspends on the engine with the editor closed and no question up yet. The gate is busy the whole time,
+     * so the hosts' open guards (`openEditor`, `tapTile`: `leaveGate.isOpen`) refuse a second editor until it is done.
+     */
+    @Test fun aSecondOpenIsRefusedWhileTheCheckIsInFlight() = runTest {
+        val engine = Canned(pauseOn = "bookingLeaveConflicts")
+        val gate = BookingLeaveGate()
+        assertFalse(gate.isOpen)
+        gate.hold() // the host, before it launches the check
+        assertTrue("busy before the check starts", gate.isOpen)
+        var out: Outcome? = null
+        launch { out = runGate(gate, engine, labour, save("08:00", "11:00")) }
+        runCurrent()
+        assertTrue("the check is waiting on the engine", engine.waiting)
+        assertNull("no question yet", gate.ui.value)
+        assertTrue("a second editor is refused while the check is in flight", gate.isOpen)
+        engine.resume.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("then the question keeps it busy", gate.isOpen)
+        val ui = gate.ui.value!!
+        gate.decide(ui.id, ui.rows.single().id, LeaveDecision.CONFIRM)
+        gate.book(ui.id)
+        assertEquals(1, out!!.saved)
+        assertFalse(gate.isOpen)
+    }
+
+    /** With nothing to ask, the gate is free again once the check is done (and if the host's launch never ran). */
+    @Test fun theGateIsFreeAfterAClearCheck() = runTest {
+        val gate = BookingLeaveGate()
+        gate.hold()
+        assertEquals(1, runGate(gate, Canned(), labour, save("12:00", "15:00")).saved)
+        assertFalse(gate.isOpen)
+        gate.hold()
+        gate.release()
+        assertFalse(gate.isOpen)
     }
 
     @Test fun oneQuestionAtATime() {
