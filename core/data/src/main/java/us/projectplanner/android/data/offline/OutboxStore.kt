@@ -1,0 +1,151 @@
+package us.projectplanner.android.data.offline
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.offlineAvailability
+import java.io.File
+
+/** Where the queue is kept between launches. [AtomicOutboxFile] on the phone; in memory in tests. */
+interface OutboxFile {
+    fun read(): String?
+    fun write(text: String)
+
+    /** Keeps an unreadable queue's text beside the queue, for support; the queue then starts empty. */
+    fun keepAside(text: String)
+}
+
+/** The queue in one file in the app's private storage, replaced whole on each change so a crash never half-writes it. */
+class AtomicOutboxFile(private val file: File) : OutboxFile {
+    override fun read(): String? = file.takeIf { it.exists() }?.readText()
+
+    override fun write(text: String) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            tmp.renameTo(file)
+        }
+    }
+
+    override fun keepAside(text: String) {
+        File(file.parentFile, file.name + ".unreadable").writeText(text)
+    }
+}
+
+/**
+ * The phone's queue of changes made offline (parity A81), kept across app restarts. The twin of iOS
+ * `OfflineOutboxStore`. It decides nothing about the changes: it keeps them in order until [OutboxReplayer] sends them.
+ */
+class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFile) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lock = Mutex()
+    private val state = MutableStateFlow<List<OutboxEntry>>(emptyList())
+    private val claimed = mutableSetOf<String>()
+    private var loaded = false
+
+    /** Every queued entry, oldest first. */
+    val entries: StateFlow<List<OutboxEntry>> = state.asStateFlow()
+
+    sealed interface EnqueueResult {
+        data object Queued : EnqueueResult
+
+        /** The rulebook does not allow this action offline: nothing was queued. */
+        data object OnlineOnly : EnqueueResult
+
+        /** No rulebook answer: nothing was queued ("Couldn't load the rules — try again"). */
+        data object RulesUnavailable : EnqueueResult
+    }
+
+    /** Reads the saved queue once. An unreadable file is kept aside, never silently dropped. */
+    suspend fun load() = lock.withLock { loadLocked() }
+
+    /**
+     * Queues [entry] if the rulebook allows its action offline. A [OutboxOperation.PARTIAL_UPDATE] of a document that
+     * already has one waiting (same account, same document, not being sent) joins it: the later value of a field
+     * wins, as iOS merges a queued partial update.
+     */
+    suspend fun enqueue(entry: OutboxEntry): EnqueueResult {
+        val availability = engine.offlineAvailability(entry.actionId) ?: return EnqueueResult.RulesUnavailable
+        if (availability != OfflineAvailability.ALLOWED_OFFLINE) return EnqueueResult.OnlineOnly
+        lock.withLock {
+            loadLocked()
+            val list = state.value
+            val joinIndex = list.indexOfFirst { it.id !in claimed && joins(it, entry) }
+            val next = if (joinIndex >= 0) {
+                list.toMutableList().also { it[joinIndex] = joined(it[joinIndex], entry) }
+            } else list + entry
+            save(next)
+        }
+        return EnqueueResult.Queued
+    }
+
+    suspend fun remove(id: String) = lock.withLock { save(state.value.filterNot { it.id == id }) }
+
+    /** A replay failed and will be tried again. [countsAsAttempt] false for a failure that was not the server's answer. */
+    suspend fun markFailed(id: String, error: String, countsAsAttempt: Boolean) = lock.withLock {
+        save(state.value.map {
+            if (it.id != id) it else it.copy(attemptCount = it.attemptCount + if (countsAsAttempt) 1 else 0, lastError = error)
+        })
+    }
+
+    /** Retry from the sync list: the entry starts its attempts again. */
+    suspend fun resetAttempts(id: String) = lock.withLock {
+        save(state.value.map { if (it.id == id) it.copy(attemptCount = 0, lastError = null) else it })
+    }
+
+    /** Marks [id] as being sent, so two passes never send it at once and a new change does not join it. */
+    suspend fun claim(id: String): Boolean = lock.withLock { state.value.any { it.id == id } && claimed.add(id) }
+
+    suspend fun release(id: String) = lock.withLock { claimed.remove(id); Unit }
+
+    private fun partial(entry: OutboxEntry): PartialUpdatePayload? =
+        if (entry.operation != OutboxOperation.PARTIAL_UPDATE) null
+        else runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull()
+
+    /** Same account, company, action and document, both partial updates with the same metadata choice. */
+    private fun joins(queued: OutboxEntry, later: OutboxEntry): Boolean {
+        val a = partial(queued) ?: return false
+        val b = partial(later) ?: return false
+        return queued.userId == later.userId && queued.organizationId == later.organizationId &&
+            queued.actionId == later.actionId && a.documentPath == b.documentPath && a.withMetadata == b.withMetadata
+    }
+
+    /** [later]'s fields over [queued]'s: a field set later wins, a field removed later is removed. */
+    private fun joined(queued: OutboxEntry, later: OutboxEntry): OutboxEntry {
+        val a = partial(queued)!!
+        val b = partial(later)!!
+        val set = LinkedHashMap(a.set).apply { b.remove.forEach { remove(it) }; putAll(b.set) }
+        val remove = (a.remove.filterNot { it in b.set } + b.remove).distinct()
+        val merged = PartialUpdatePayload(a.documentPath, JsonObject(set), remove, a.withMetadata)
+        return queued.copy(payload = json.encodeToJsonElement(merged) as JsonObject)
+    }
+
+    private fun loadLocked() {
+        if (loaded) return
+        loaded = true
+        val text = file.read() ?: return
+        val list = runCatching { json.decodeFromString(ListSerializer(OutboxEntry.serializer()), text) }.getOrNull()
+        if (list == null) {
+            // Unreadable (a newer build's format, or damage): kept beside the queue for support, never sent as a
+            // guess; the queue starts empty.
+            runCatching { file.keepAside(text) }
+            return
+        }
+        state.value = list
+    }
+
+    private fun save(list: List<OutboxEntry>) {
+        state.value = list
+        file.write(json.encodeToString(ListSerializer(OutboxEntry.serializer()), list))
+    }
+}

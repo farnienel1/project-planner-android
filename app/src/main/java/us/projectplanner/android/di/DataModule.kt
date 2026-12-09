@@ -25,6 +25,12 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.AtomicOutboxFile
+import us.projectplanner.android.data.offline.OutboxReplayer
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.OutboxSync
+import kotlinx.coroutines.flow.map
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,6 +79,20 @@ object DataModule {
     @Provides @Singleton
     fun provideConnectivity(@ApplicationContext context: Context): Connectivity =
         AndroidConnectivity(context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** The queue of changes made offline (parity A81), kept in the app's private files across restarts. */
+    @Provides @Singleton
+    fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine): OutboxStore =
+        OutboxStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-outbox.json")))
+
+    @Provides @Singleton
+    fun provideOutboxReplayer(store: OutboxStore, writer: FirestoreWriter, engine: RulebookEngine): OutboxReplayer =
+        OutboxReplayer(store, writer, engine)
+
+    /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
+    @Provides @Singleton
+    fun provideOutboxSync(connectivity: Connectivity, auth: AuthRepository, replayer: OutboxReplayer): OutboxSync =
+        OutboxSync(connectivity.isOnline, auth.user.map { it?.uid }, replayer)
 
     /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
     @Provides @Singleton
