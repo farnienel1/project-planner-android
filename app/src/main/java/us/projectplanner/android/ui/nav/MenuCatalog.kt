@@ -74,6 +74,24 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** Pay (ui/pay): My Timesheets. */
+    const val MY_TIMESHEETS = "myTimesheets"
+    /** One timesheet, read only: args `doc` (a rulebook id), `person`, `start`, `end`. */
+    const val TIMESHEET = "timesheet"
+    /** User / Operative Timesheets. */
+    const val USER_TIMESHEETS = "userTimesheets"
+    /** The Overtime, Expenses & Price Work hub. */
+    const val OVERTIME = "overtime"
+    /** Users' overtime: the people list. */
+    const val OVERTIME_PEOPLE = "overtimePeople"
+    /** One person's Overtime / Expenses / Price work tiles: arg `person`. */
+    const val OVERTIME_PERSON = "overtimePerson"
+    /** One person's PAYE payruns: args `person`, `kind` (`overtime`, `priceWork`, `expense`). */
+    const val PAY_RANGES = "payRanges"
+    /** Overtime lines of a range: args `person`, `start`, `end`. */
+    const val OVERTIME_LINES = "overtimeLines"
+    /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */
+    const val PAYE_CLAIMS = "payeClaims"
     /** A client's details: arg `id` (clients document id). */
     const val CLIENT = "client"
     /** A sub contractor firm's details: arg `id` (subcontractors document id). */

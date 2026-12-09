@@ -1,0 +1,803 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.ClaimRow
+import us.projectplanner.android.data.MyTimesheets
+import us.projectplanner.android.data.OvertimeHub
+import us.projectplanner.android.data.OvertimeLines
+import us.projectplanner.android.data.PayRanges
+import us.projectplanner.android.data.PayeClaims
+import us.projectplanner.android.data.PersonRow
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetRow
+import us.projectplanner.android.data.TimesheetsLanding
+import us.projectplanner.android.data.UserTimesheets
+import us.projectplanner.android.ui.components.Avatar
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.HeroTile
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+
+/** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
+enum class UserTimesheetsTab { Awaiting, Signed, Exported }
+
+/** Draws one pay page from its route. Read only: nothing here writes. */
+@Composable
+fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
+    val nav = LocalNavigator.current
+    val vm: PayViewModel = hiltViewModel()
+    vm.open(session, shared)
+    val person = page.arg("person") ?: session.uid
+    when (page.route) {
+        Routes.TIMESHEETS -> {
+            val state by vm.state("landing") { it.landing }.collectAsStateWithLifecycle()
+            TimesheetsLandingContent(
+                state,
+                onBack = nav::back,
+                onMine = { nav.open(Routes.MY_TIMESHEETS) },
+                onOvertime = { nav.open(Routes.OVERTIME) },
+                onUsers = { nav.open(Routes.USER_TIMESHEETS) },
+            )
+        }
+        Routes.MY_TIMESHEETS -> {
+            val state by vm.state("mine") { it.myTimesheets }.collectAsStateWithLifecycle()
+            MyTimesheetsContent(state, onBack = nav::back, onOpen = { doc, start, end ->
+                nav.open(Routes.TIMESHEET, "doc" to doc, "person" to session.uid, "start" to start, "end" to end)
+            })
+        }
+        Routes.USER_TIMESHEETS -> {
+            val state by vm.state("users") { it.userTimesheets }.collectAsStateWithLifecycle()
+            var tab by rememberSaveable { mutableStateOf(UserTimesheetsTab.Awaiting) }
+            UserTimesheetsContent(state, tab, session.timeZone, onTab = { tab = it }, onBack = nav::back, onOpen = { row ->
+                nav.open(Routes.TIMESHEET, "doc" to row.documentId, "person" to row.personId, "start" to row.startDayKey, "end" to row.endDayKey)
+            })
+        }
+        Routes.TIMESHEET -> {
+            val doc = page.arg("doc").orEmpty()
+            val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
+            SheetContent(state, onBack = nav::back)
+        }
+        Routes.OVERTIME -> {
+            val state by vm.state("overtime") { it.overtimeHub }.collectAsStateWithLifecycle()
+            OvertimeHubContent(
+                state,
+                onBack = nav::back,
+                onMine = { nav.open(Routes.OVERTIME_PERSON, "person" to session.uid) },
+                onUsers = { nav.open(Routes.OVERTIME_PEOPLE) },
+            )
+        }
+        Routes.OVERTIME_PEOPLE -> {
+            val state by vm.state("overtimePeople") { it.overtimePeople }.collectAsStateWithLifecycle()
+            val hub by vm.state("overtime") { it.overtimeHub }.collectAsStateWithLifecycle()
+            val title = (hub as? PageState.Ready)?.value?.usersLabel ?: stringResource(R.string.pay_overtime)
+            OvertimePeopleContent(state, title, onBack = nav::back, onOpen = { nav.open(Routes.OVERTIME_PERSON, "person" to it) })
+        }
+        Routes.OVERTIME_PERSON -> {
+            val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+            val hub by vm.state("overtime") { it.overtimeHub }.collectAsStateWithLifecycle()
+            val mineLabel = (hub as? PageState.Ready)?.value?.mineLabel
+            OvertimePersonContent(state, if (person == session.uid) mineLabel else null, onBack = nav::back, onKind = { kind ->
+                nav.open(Routes.PAY_RANGES, "person" to person, "kind" to kind)
+            })
+        }
+        Routes.PAY_RANGES -> {
+            val kind = page.arg("kind") ?: "overtime"
+            val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+            PayRangesContent(state, kind, onBack = nav::back, onRange = { start, end ->
+                if (kind == "overtime") nav.open(Routes.OVERTIME_LINES, "person" to person, "start" to start, "end" to end)
+                else nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end)
+            })
+        }
+        Routes.OVERTIME_LINES -> {
+            val start = page.arg("start").orEmpty()
+            val end = page.arg("end").orEmpty()
+            val state by vm.state("lines|$person|$start|$end") { it.overtimeLines(person, start, end) }.collectAsStateWithLifecycle()
+            OvertimeLinesContent(state, onBack = nav::back)
+        }
+        Routes.PAYE_CLAIMS -> {
+            val kind = page.arg("kind") ?: "priceWork"
+            val start = page.arg("start").orEmpty()
+            val end = page.arg("end").orEmpty()
+            val state by vm.state("claims|$person|$kind|$start|$end") { it.claims(person, kind, start, end) }.collectAsStateWithLifecycle()
+            PayeClaimsContent(state, kind, onBack = nav::back)
+        }
+    }
+}
+
+// MARK: - Shared bits
+
+@Composable
+private fun NavyEyebrow(text: String) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp))
+}
+
+@Composable
+private fun RevisionBadge(label: String, tag: String) {
+    if (label.isBlank()) return
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Black,
+        color = Color.White,
+        modifier = Modifier.padding(start = 6.dp).clip(CircleShape).background(PPInk.Violet).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
+    )
+}
+
+/** The status pill of a `timesheetListBucket` answer (iOS `statusPill`). Colours only; the bucket is the rulebook's. */
+@Composable
+private fun BucketPill(bucket: String, tag: String) {
+    val (text, colour, tint) = when (bucket) {
+        "exported" -> Triple(stringResource(R.string.pay_exported), PPInk.Slate, PPInk.SlateTint)
+        "signed" -> Triple(stringResource(R.string.pay_signed_off), PPInk.Green, PPInk.GreenTint)
+        "awaiting" -> Triple(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint)
+        else -> Triple(stringResource(R.string.pay_pill_not_signed), PPInk.Ink3, PPInk.SlateTint)
+    }
+    StatusPill(text, colour, tint, Modifier.testTag(tag))
+}
+
+@Composable
+private fun Note(text: String, tag: String, colour: Color = PPInk.Ink2) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = colour, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
+}
+
+// MARK: - A65 Timesheets landing
+
+@Composable
+internal fun TimesheetsLandingContent(
+    state: PageState<TimesheetsLanding>,
+    onBack: () -> Unit,
+    onMine: () -> Unit,
+    onOvertime: () -> Unit,
+    onUsers: () -> Unit,
+) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.pay_timesheets_title),
+        tag = "pay.landing",
+        onBack = onBack,
+        header = {
+            if (ready != null && (ready.showsMine || ready.showsUsers)) {
+                NavyEyebrow(stringResource(R.string.pay_current_payment_run))
+                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("pay.landing.run"))
+                ready.note?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).background(PPColor.OnNavyFill).padding(10.dp).testTag("pay.landing.note"))
+                }
+            }
+        },
+    ) {
+        stateItems(state, "pay.landing") { landing ->
+            val nothing = !landing.showsMine && !landing.showsUsers
+            if (nothing && !landing.overtimeButton) {
+                item {
+                    PPCard(tag = "pay.landing.unavailable") {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconTile(Icons.Rounded.Lock, PPInk.Ink3, PPInk.SlateTint)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(stringResource(R.string.pay_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                                Text(stringResource(R.string.pay_unavailable_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                            }
+                        }
+                    }
+                }
+                return@stateItems
+            }
+            if (nothing) item {
+                PPCard(tag = "pay.landing.disabled") {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconTile(Icons.Rounded.TimerOff, PPInk.Amber, PPInk.AmberTint)
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(R.string.pay_disabled_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        }
+                        Text(stringResource(R.string.pay_disabled_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
+            }
+            item {
+                PPCard(tag = "pay.landing.tiles") {
+                    var first = true
+                    if (landing.showsMine) {
+                        MenuRow(
+                            stringResource(R.string.pay_my_timesheets),
+                            Icons.Rounded.AccessTime,
+                            "pay.landing.mine",
+                            onMine,
+                            subtitle = stringResource(if (landing.showsUsers) R.string.pay_my_timesheets_subtitle else R.string.pay_my_timesheets_operative_subtitle),
+                        )
+                        first = false
+                    }
+                    if (landing.overtimeButton) {
+                        if (!first) RowDivider()
+                        MenuRow(
+                            landing.overtimeLabel,
+                            Icons.Rounded.Payments,
+                            "pay.landing.overtime",
+                            onOvertime,
+                            subtitle = stringResource(
+                                when {
+                                    landing.overtimeMine && landing.overtimeUsers -> R.string.pay_overtime_mine_and_team
+                                    landing.overtimeMine -> R.string.pay_overtime_mine
+                                    else -> R.string.pay_overtime_team
+                                },
+                            ),
+                            tint = PPInk.Violet,
+                            tile = PPInk.VioletTint,
+                        )
+                        first = false
+                    }
+                    if (landing.showsUsers) {
+                        if (!first) RowDivider()
+                        MenuRow(
+                            stringResource(if (landing.seesEvery) R.string.pay_user_timesheets else R.string.pay_operative_timesheets),
+                            Icons.Rounded.Groups,
+                            "pay.landing.users",
+                            onUsers,
+                            subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
+                            detail = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
+                        )
+                    }
+                }
+            }
+            if (landing.showsUsers) item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val dash = stringResource(R.string.pay_count_unknown)
+                    HeroTile(landing.awaiting?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.Amber, Modifier.weight(1f), tag = "pay.landing.awaiting")
+                    HeroTile(landing.signed?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.landing.signed")
+                    HeroTile(landing.exported?.toString() ?: dash, stringResource(R.string.pay_exported), PPInk.Slate, Modifier.weight(1f), tag = "pay.landing.exported")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - A65 My Timesheets
+
+@Composable
+internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> Unit, onOpen: (doc: String, start: String, end: String) -> Unit) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.pay_my_timesheets),
+        tag = "pay.mine",
+        onBack = onBack,
+        header = {
+            if (ready != null) {
+                NavyEyebrow(stringResource(R.string.pay_current_pay_run_period))
+                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroTile("${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), if (ready.pending.isNotEmpty()) PPInk.Amber else PPInk.Ink3, Modifier.weight(1f), tag = "pay.mine.pendingCount")
+                    HeroTile("${ready.past.size}", stringResource(R.string.pay_past_timesheets), PPInk.Blue, Modifier.weight(1f), tag = "pay.mine.pastCount")
+                }
+            }
+        },
+    ) {
+        stateItems(state, "pay.mine") { mine ->
+            item {
+                PPCard(tag = "pay.mine.current") {
+                    MenuRow(
+                        stringResource(R.string.pay_current_pay_run_period),
+                        Icons.Rounded.CalendarMonth,
+                        "pay.mine.current.open",
+                        { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) },
+                        subtitle = "${mine.run.label}\n${stringResource(R.string.pay_current_period_detail)}",
+                    )
+                }
+            }
+            if (mine.pending.isNotEmpty()) {
+                item { GroupTitle(stringResource(R.string.pay_pending_timesheets)) }
+                items(mine.pending.size) { i ->
+                    val row = mine.pending[i]
+                    OwnSheetCard(row, stringResource(R.string.pay_timesheet_pending_manager_signature), stringResource(R.string.pay_you_signed_waiting), onOpen)
+                }
+            }
+            item { GroupTitle(stringResource(R.string.pay_past_timesheets)) }
+            if (mine.past.isEmpty()) item { EmptyCard(stringResource(R.string.pay_no_past_timesheets), "pay.mine.past.empty") }
+            items(mine.past.size) { i ->
+                val row = mine.past[i]
+                val subtitle = when (row.bucket) {
+                    "exported" -> stringResource(R.string.pay_exported)
+                    "signed" -> stringResource(R.string.pay_signed_off)
+                    "awaiting" -> stringResource(R.string.pay_timesheet_pending_manager_signature)
+                    else -> stringResource(R.string.pay_saved_draft)
+                }
+                OwnSheetCard(row, subtitle, stringResource(R.string.pay_past_detail), onOpen)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) {
+    repeat(count) { i -> item { content(i) } }
+}
+
+@Composable
+private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, onOpen: (String, String, String) -> Unit) {
+    PPCard(tag = "pay.mine.sheet.${row.documentId}", onClick = { onOpen(row.documentId, row.startDayKey, row.endDayKey) }) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Description, PPColor.BrandLight, PPInk.BlueTint)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(PayFormat.compactRun(row.startDayKey, row.endDayKey), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    RevisionBadge(row.revisionLabel, "pay.mine.sheet.${row.documentId}.rev")
+                }
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.mine.sheet.${row.documentId}.status"))
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            }
+        }
+    }
+}
+
+// MARK: - A66 User / Operative Timesheets
+
+@Composable
+internal fun UserTimesheetsContent(
+    state: PageState<UserTimesheets>,
+    tab: UserTimesheetsTab,
+    timeZone: String,
+    onTab: (UserTimesheetsTab) -> Unit,
+    onBack: () -> Unit,
+    onOpen: (SheetRow) -> Unit,
+) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(if (ready?.seesEvery == false) R.string.pay_operative_timesheets else R.string.pay_user_timesheets),
+        tag = "pay.users",
+        onBack = onBack,
+        header = {
+            val dash = stringResource(R.string.pay_count_unknown)
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroTile(ready?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), PPInk.Amber, Modifier.weight(1f), tag = "pay.users.tab.awaiting") { onTab(UserTimesheetsTab.Awaiting) }
+                HeroTile(ready?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), PPInk.Green, Modifier.weight(1f), tag = "pay.users.tab.signed") { onTab(UserTimesheetsTab.Signed) }
+                HeroTile(ready?.exported?.size?.toString() ?: dash, stringResource(R.string.pay_exported), PPInk.Slate, Modifier.weight(1f), tag = "pay.users.tab.exported") { onTab(UserTimesheetsTab.Exported) }
+            }
+        },
+    ) {
+        stateItems(state, "pay.users") { users ->
+            val (rows, help) = when (tab) {
+                UserTimesheetsTab.Awaiting -> users.awaiting to R.string.pay_help_awaiting
+                UserTimesheetsTab.Signed -> users.signed to R.string.pay_help_signed
+                UserTimesheetsTab.Exported -> users.exported to R.string.pay_help_exported
+            }
+            item {
+                SectionTitle(
+                    stringResource(when (tab) {
+                        UserTimesheetsTab.Awaiting -> R.string.pay_awaiting_sign_off
+                        UserTimesheetsTab.Signed -> R.string.pay_signed_off
+                        UserTimesheetsTab.Exported -> R.string.pay_exported
+                    }),
+                    Modifier.testTag("pay.users.section.${tab.name.lowercase()}"),
+                    detail = stringResource(help),
+                )
+            }
+            if (rows.isEmpty()) item {
+                when (tab) {
+                    UserTimesheetsTab.Awaiting -> EmptyCard(stringResource(R.string.pay_empty_awaiting_title) + "\n" + stringResource(R.string.pay_empty_awaiting_body), "pay.users.empty")
+                    UserTimesheetsTab.Signed -> EmptyCard(stringResource(R.string.pay_empty_signed), "pay.users.empty")
+                    UserTimesheetsTab.Exported -> EmptyCard(stringResource(R.string.pay_empty_exported_title) + "\n" + stringResource(R.string.pay_empty_exported_body), "pay.users.empty")
+                }
+            } else item {
+                PPCard(tag = "pay.users.list") {
+                    rows.forEachIndexed { i, row ->
+                        if (i > 0) RowDivider(66.dp)
+                        UserSheetRow(row, timeZone, users.todayKey, onOpen)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(row.name, size = 40.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
+            val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
+                stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
+            } else period
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
+            }
+            row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3) }
+        }
+        BucketPill(row.bucket, "pay.users.row.${row.key}.status")
+    }
+}
+
+// MARK: - A65 own timesheet / A67 Review timesheet (read only)
+
+@Composable
+internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.pay_timesheet_title),
+        tag = "pay.sheet",
+        onBack = onBack,
+        subtitle = ready?.personName,
+        header = {
+            if (ready != null) {
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
+                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
+                }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
+                    else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
+                    BucketPill(ready.bucket, "pay.sheet.status")
+                }
+            }
+        },
+    ) {
+        stateItems(state, "pay.sheet") { sheet ->
+            item { GroupTitle(stringResource(R.string.pay_this_period)) }
+            item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink3) }
+            if (sheet.total != null) item {
+                PPCard(tag = "pay.sheet.totals") {
+                    InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
+                    InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
+                    InfoRow(stringResource(R.string.pay_total), sheet.total, "pay.sheet.total")
+                }
+            }
+            val reviewed = sheet.managerSigned
+            entriesCard(
+                if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
+                sheet.priceWork, "pay.sheet.priceWork", Icons.Rounded.Bolt,
+            )
+            entriesCard(
+                if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
+                sheet.expenses, "pay.sheet.expenses", Icons.Rounded.Receipt,
+            )
+            sheet.managerNote?.let { note ->
+                item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
+                item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+            }
+            item { GroupTitle(stringResource(R.string.pay_signatures)) }
+            item {
+                PPCard(tag = "pay.sheet.signatures") {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (sheet.operativeSigned) {
+                            Text(
+                                stringResource(R.string.pay_signed_by, sheet.operativeSignedBy.ifBlank { stringResource(R.string.pay_operative_fallback) }, PayFormat.day(sheet.operativeSignedDayKey)),
+                                color = PPInk.Green, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.signedBy"),
+                            )
+                        } else {
+                            Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.Amber, modifier = Modifier.testTag("pay.sheet.notSigned"))
+                        }
+                        if (sheet.managerSigned) {
+                            Text(
+                                stringResource(R.string.pay_manager_signed, sheet.managerSignedBy.ifBlank { stringResource(R.string.pay_line_manager_fallback) }, PayFormat.day(sheet.managerSignedDayKey)),
+                                color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.managerSigned"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    item { GroupTitle(stringResource(title)) }
+    item {
+        PPCard(tag = tag) {
+            if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink3, modifier = Modifier.padding(14.dp))
+            entries.forEachIndexed { i, entry ->
+                if (i > 0) RowDivider()
+                Row(Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(icon, PPInk.Violet, PPInk.VioletTint)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = if (entry.decision == "declined") TextDecoration.LineThrough else null)
+                        if (entry.details.isNotBlank()) Text(entry.details, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                        entry.dayKey?.let { Text(PayFormat.day(it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                        DecisionLabel(entry.decision)
+                    }
+                    entry.amount?.let { Text(it, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.${entry.id}.amount")) }
+                }
+            }
+        }
+    }
+}
+
+/** iOS `TimesheetManagerReviewSupport` decision labels (a pending decision reads as approved there too). */
+@Composable
+private fun DecisionLabel(decision: String) {
+    val (text, colour) = when (decision) {
+        "approved", "pending" -> stringResource(R.string.pay_decision_approved) to PPInk.Green
+        "declined" -> stringResource(R.string.pay_decision_declined) to PPInk.Red
+        "edited" -> stringResource(R.string.pay_decision_edited) to PPInk.Blue
+        else -> stringResource(R.string.pay_decision_awaiting) to PPInk.Amber
+    }
+    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colour)
+}
+
+// MARK: - A68 Overtime
+
+@Composable
+internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Unit, onMine: () -> Unit, onUsers: () -> Unit) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(title = ready?.hubLabel ?: stringResource(R.string.pay_overtime), tag = "pay.overtime", onBack = onBack) {
+        stateItems(state, "pay.overtime") { hub ->
+            hub.banner?.let { item { Note(it, "pay.overtime.banner", PPInk.Amber) } }
+            if (!hub.mine && !hub.users) {
+                item { Note(stringResource(R.string.pay_overtime_no_access), "pay.overtime.noAccess") }
+                return@stateItems
+            }
+            item {
+                PPCard(tag = "pay.overtime.tiles") {
+                    if (hub.mine) MenuRow(hub.mineLabel, Icons.Rounded.Person, "pay.overtime.mine", onMine, subtitle = stringResource(R.string.pay_overtime_mine_subtitle))
+                    if (hub.mine && hub.users) RowDivider()
+                    if (hub.users) MenuRow(
+                        hub.usersLabel, Icons.Rounded.Groups, "pay.overtime.users", onUsers,
+                        // As iOS and web: a viewer with their own overtime manages people; otherwise they see everyone (`access.mine`).
+                        subtitle = stringResource(if (hub.mine) R.string.pay_overtime_users_subtitle_manager else R.string.pay_overtime_users_subtitle_admin),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    PPPage(title = title, tag = "pay.overtimePeople", onBack = onBack) {
+        stateItems(state, "pay.overtimePeople") { people ->
+            if (people.isEmpty()) item { EmptyCard(stringResource(R.string.pay_nobody_to_show), "pay.overtimePeople.empty") }
+            else item {
+                PPCard(tag = "pay.overtimePeople.list") {
+                    people.forEachIndexed { i, person ->
+                        if (i > 0) RowDivider(66.dp)
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(person.id) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.overtimePeople.row.${person.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(person.name, size = 40.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(person.name, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: String?, onBack: () -> Unit, onKind: (String) -> Unit) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(title = mineTitle ?: ready?.personName ?: stringResource(R.string.pay_overtime), tag = "pay.overtimePerson", onBack = onBack) {
+        stateItems(state, "pay.overtimePerson") { ranges ->
+            if (!ranges.visible) {
+                item { Note(stringResource(R.string.pay_person_not_visible), "pay.overtimePerson.notVisible") }
+                return@stateItems
+            }
+            item {
+                PPCard(tag = "pay.overtimePerson.tiles") {
+                    MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") })
+                    RowDivider()
+                    MenuRow(stringResource(R.string.pay_expenses), Icons.Rounded.Receipt, "overtime.person.expenses", { onKind("expense") }, tint = PPInk.Amber, tile = PPInk.AmberTint)
+                    RowDivider()
+                    MenuRow(stringResource(R.string.pay_price_work_tile), Icons.Rounded.Bolt, "overtime.person.priceWork", { onKind("priceWork") }, tint = PPInk.Violet, tile = PPInk.VioletTint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack: () -> Unit, onRange: (start: String, end: String) -> Unit) {
+    val title = stringResource(when (kind) {
+        "expense" -> R.string.pay_expenses
+        "priceWork" -> R.string.pay_price_work_tile
+        else -> R.string.pay_overtime
+    })
+    PPPage(title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
+        stateItems(state, "pay.ranges") { ranges ->
+            if (!ranges.visible) {
+                item { Note(stringResource(R.string.pay_person_not_visible), "pay.ranges.notVisible") }
+                return@stateItems
+            }
+            if (!ranges.paye) {
+                item {
+                    Note(
+                        stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
+                        "pay.ranges.selfEmployed",
+                    )
+                }
+                return@stateItems
+            }
+            item { Note(ranges.current?.label ?: ranges.notSetMessage, "pay.ranges.current.label") }
+            item {
+                PPCard(tag = "pay.ranges.tiles") {
+                    val current = ranges.current
+                    MenuRow(
+                        stringResource(R.string.pay_current_paye_payrun),
+                        Icons.Rounded.CalendarMonth,
+                        "overtime.range.current",
+                        { if (current != null) onRange(current.start, current.end) },
+                        titleColor = if (current == null) PPInk.Ink3 else PPInk.Ink,
+                    )
+                }
+            }
+            if (ranges.past.isNotEmpty()) {
+                item { GroupTitle(stringResource(R.string.pay_past_paye_payruns)) }
+                item {
+                    PPCard(tag = "pay.ranges.past") {
+                        ranges.past.forEachIndexed { i, run ->
+                            if (i > 0) RowDivider()
+                            MenuRow(
+                                run.title,
+                                Icons.Rounded.History,
+                                "overtime.range.past.${run.start}",
+                                { onRange(run.start, run.end) },
+                                subtitle = stringResource(R.string.pay_paid_on, run.paidDay),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () -> Unit) {
+    val ready = (state as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.pay_overtime),
+        tag = "pay.lines",
+        onBack = onBack,
+        subtitle = ready?.let { "${it.personName} · ${it.rangeTitle}" },
+    ) {
+        stateItems(state, "pay.lines") { page ->
+            if (!page.visible) {
+                item { Note(stringResource(R.string.pay_person_not_visible), "pay.lines.notVisible") }
+                return@stateItems
+            }
+            if (page.lines.isEmpty()) {
+                item { EmptyCard(page.emptyMessage, "pay.lines.empty") }
+                return@stateItems
+            }
+            item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, PayFormat.hours(page.total)), "pay.lines.total", PPInk.Ink) }
+            items(page.lines.size) { i ->
+                val line = page.lines[i]
+                PPCard(tag = "pay.lines.row.${line.id}") {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(line.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(listOf(line.dayLabel, line.clock).filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        if (line.figures.isNotBlank()) Text(line.figures, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        val (colour, tint) = when (line.state) {
+                            "confirmed", "returnedApproved" -> PPInk.Green to PPInk.GreenTint
+                            "returnedDeclined", "deleted", "cancelled" -> PPInk.Red to PPInk.RedTint
+                            "returnedChanged" -> PPInk.Blue to PPInk.BlueTint
+                            "waiting" -> PPInk.Violet to PPInk.VioletTint
+                            else -> PPInk.Amber to PPInk.AmberTint
+                        }
+                        StatusPill(line.stateLabel, colour, tint, Modifier.testTag("pay.lines.row.${line.id}.state"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - A69 Price work and expenses
+
+@Composable
+internal fun PayeClaimsContent(state: PageState<PayeClaims>, kind: String, onBack: () -> Unit) {
+    val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
+    PPPage(
+        title = title,
+        tag = "pay.claims",
+        onBack = onBack,
+        subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
+    ) {
+        stateItems(state, "pay.claims") { claims ->
+            when {
+                !claims.visible -> item { Note(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
+                !claims.paye -> item { Note(stringResource(R.string.pay_self_employed_claims, claims.personName), "pay.claims.selfEmployed") }
+                else -> {
+                    item { Note(stringResource(R.string.pay_claims_adds_themselves, claims.personName), "pay.claims.help", PPInk.Ink3) }
+                    if (claims.rows.isEmpty()) {
+                        item { EmptyCard(stringResource(if (kind == "expense") R.string.pay_claims_empty_expenses else R.string.pay_claims_empty_price_work), "pay.claims.empty") }
+                    } else {
+                        item {
+                            PPCard(tag = "pay.claims.list") {
+                                claims.rows.forEachIndexed { i, row ->
+                                    if (i > 0) RowDivider()
+                                    ClaimRowView(row)
+                                }
+                            }
+                        }
+                    }
+                    claims.total?.let { item { Note(stringResource(R.string.pay_claims_total, it), "pay.claims.total", PPInk.Ink) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimRowView(row: ClaimRow) {
+    Row(Modifier.fillMaxWidth().padding(14.dp).testTag("pay.claims.row.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            if (row.subtitle.isNotBlank()) Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            val (colour, tint) = when (row.reviewState) {
+                "approved" -> PPInk.Green to PPInk.GreenTint
+                "rejected" -> PPInk.Red to PPInk.RedTint
+                else -> PPInk.Amber to PPInk.AmberTint
+            }
+            StatusPill(row.reviewLabel, colour, tint, Modifier.padding(top = 6.dp).testTag("pay.claims.row.${row.id}.state"))
+        }
+        Text(row.figure, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("pay.claims.row.${row.id}.figure"))
+    }
+}

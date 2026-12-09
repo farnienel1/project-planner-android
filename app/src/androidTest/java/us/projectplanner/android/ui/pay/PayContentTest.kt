@@ -1,0 +1,134 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.ClaimRow
+import us.projectplanner.android.data.OvertimeHub
+import us.projectplanner.android.data.OvertimeLines
+import us.projectplanner.android.data.PayRange
+import us.projectplanner.android.data.PayRanges
+import us.projectplanner.android.data.PayRun
+import us.projectplanner.android.data.PayeClaims
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetRow
+import us.projectplanner.android.data.TimesheetsLanding
+import us.projectplanner.android.data.UserTimesheets
+import us.projectplanner.android.ui.components.PageState
+
+@RunWith(AndroidJUnit4::class)
+class PayContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val run = PayRun("2026-12-07", "2026-12-13", "Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec")
+
+    private fun landing(showsMine: Boolean = false, showsUsers: Boolean = true, overtime: Boolean = true) = TimesheetsLanding(
+        run = run, note = null, showsMine = showsMine, showsUsers = showsUsers, seesEvery = false,
+        overtimeButton = overtime, overtimeMine = true, overtimeUsers = true, overtimeLabel = "Overtime, Expenses & Price Work",
+        awaiting = 2, signed = 1, exported = null,
+    )
+
+    private val ollie = SheetRow("ollie|2026-11-30|2026-12-06", "timesheet_ollie_1", "ollie", "Ollie Op", "2026-11-30", "2026-12-06", "awaiting", "REV 1")
+
+    @Test fun aManagersLandingShowsTheTilesAndCounts() {
+        val opened = mutableListOf<String>()
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(landing()), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" }) }
+        rule.onNodeWithText("Timesheets").assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.run").assertIsDisplayed()
+        rule.onNodeWithText("Operative Timesheets").assertIsDisplayed()
+        rule.onNodeWithText("2 new").assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.exported").assertIsDisplayed()
+        rule.onNodeWithText("–").assertIsDisplayed()
+        rule.onNodeWithTag("pay.landing.users").performClick()
+        rule.onNodeWithTag("pay.landing.overtime").performClick()
+        assertEquals(listOf("users", "overtime"), opened)
+    }
+
+    @Test fun nobodyWithoutAnySectionSeesUnavailable() {
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(landing(showsUsers = false, overtime = false)), {}, {}, {}, {}) }
+        rule.onNodeWithText("Timesheets unavailable").assertIsDisplayed()
+    }
+
+    @Test fun theRulesUnavailableStateNeverGuesses() {
+        rule.setContent { TimesheetsLandingContent(PageState.RulesUnavailable, {}, {}, {}, {}) }
+        rule.onNodeWithTag("pay.landing.rulesUnavailable").assertIsDisplayed()
+    }
+
+    @Test fun userTimesheetsListsTheAwaitingRows() {
+        val opened = mutableListOf<SheetRow>()
+        var tab = UserTimesheetsTab.Awaiting
+        rule.setContent {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(ollie), emptyList(), emptyList())),
+                tab, "Europe/London", onTab = { tab = it }, onBack = {}, onOpen = { opened += it },
+            )
+        }
+        rule.onNodeWithText("Operative Timesheets").assertIsDisplayed()
+        rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
+        rule.onNodeWithText("Ollie Op").assertIsDisplayed()
+        rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()
+        rule.onNodeWithTag("pay.users.row.${ollie.key}.rev", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("pay.users.row.${ollie.key}").performClick()
+        assertEquals(listOf(ollie), opened)
+        rule.onNodeWithTag("pay.users.tab.exported").performClick()
+        assertEquals(UserTimesheetsTab.Exported, tab)
+    }
+
+    @Test fun aSheetShowsEntriesAndSignaturesReadOnly() {
+        val sheet = SheetDetail(
+            documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+            exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+            managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+            expenses = listOf(SheetEntry("e1", "Fuel", "", "2026-12-02", "£20.00", "approved")),
+            labourTotal = null, extrasTotal = null, total = null, managerNote = null,
+        )
+        rule.setContent { SheetContent(PageState.Ready(sheet), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.operativeSigned").assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
+        rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
+        rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
+    }
+
+    @Test fun payeClaimsShowTheRowsAndTotal() {
+        val claims = PayeClaims("Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review")), "£120.00", "26 Nov – 25 Dec")
+        rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}) }
+        rule.onNodeWithText("Pat Paye · 26 Nov – 25 Dec").assertIsDisplayed()
+        rule.onNodeWithText("Tiling").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.row.pw1.state").assertIsDisplayed()
+        rule.onNodeWithText("Total £120.00").assertIsDisplayed()
+    }
+
+    @Test fun pastPayrunsShowTheRulebooksDays() {
+        val ranges = PayRanges(
+            "Pat Paye", visible = true, paye = true,
+            current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+            past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
+            notSetMessage = "Ask an admin to set the PAYE payday",
+        )
+        rule.setContent { PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }) }
+        rule.onNodeWithText("26 Oct – 25 Nov").assertIsDisplayed()
+        rule.onNodeWithText("Paid 25 Nov").assertIsDisplayed()
+    }
+
+    @Test fun someoneTheViewerCannotSeeShowsNoLines() {
+        rule.setContent { OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {}) }
+        rule.onNodeWithTag("pay.lines.notVisible").assertIsDisplayed()
+    }
+
+    @Test fun theUsersTileWordingFollowsMine() {
+        rule.setContent { OvertimeHubContent(PageState.Ready(OvertimeHub(false, true, null, "Overtime", "Mine", "Users")), {}, {}, {}) }
+        rule.onNodeWithText("Everyone you can see. Read-only except approvals.").assertIsDisplayed()
+    }
+}
