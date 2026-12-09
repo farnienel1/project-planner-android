@@ -20,21 +20,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.theme.PPColor
@@ -154,61 +151,8 @@ internal fun DailyOverviewContent(
             }
         }
     }
-    BookingNotice(notice, onNoticeShown, Modifier.align(Alignment.BottomCenter))
-    }
-}
-
-/**
- * A save or delete's outcome (owner question Q23, suggested: Android has no sounds or haptics yet, so a short message):
- * a snackbar, or iOS's "Booking not deleted" alert for a refused labour delete.
- */
-@Composable
-private fun BookingNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> Unit, modifier: Modifier) {
-    val snackbar = remember { SnackbarHostState() }
-    val notice = posted?.outcome
-    val onShown = { posted?.let { onShownId(it.id) }; Unit }
-    val message = (notice as? BookingEditRouting.Outcome.Message)?.let { m ->
-        when (m.kind) {
-            BookingEditRouting.MessageKind.SAVED -> stringResource(R.string.booking_saved)
-            BookingEditRouting.MessageKind.PENDING_SYNC -> stringResource(R.string.booking_pending_sync)
-            BookingEditRouting.MessageKind.DELETED -> stringResource(R.string.booking_deleted)
-            BookingEditRouting.MessageKind.NOT_ALLOWED -> stringResource(R.string.booking_not_allowed)
-            BookingEditRouting.MessageKind.UNREADABLE -> stringResource(R.string.booking_unreadable)
-            BookingEditRouting.MessageKind.RULES_UNAVAILABLE -> stringResource(R.string.engine_failed)
-            BookingEditRouting.MessageKind.NOT_SAVED -> stringResource(R.string.booking_not_saved)
-            BookingEditRouting.MessageKind.TEXT -> m.text ?: stringResource(R.string.booking_not_saved)
-        }
-    }
-    LaunchedEffect(posted) {
-        when {
-            notice == null -> Unit
-            notice is BookingEditRouting.Outcome.Silent -> onShown()
-            // Shown first, then cleared: clearing it first would change this effect's key and cancel the snackbar.
-            message != null -> {
-                snackbar.showSnackbar(message)
-                onShown()
-            }
-        }
-    }
-    SnackbarHost(snackbar, modifier.padding(16.dp).testTag("dailyOverview.notice"))
-    when (notice) {
-        is BookingEditRouting.Outcome.NotDeleted -> AlertDialog(
-            onDismissRequest = onShown,
-            title = { Text(stringResource(R.string.booking_not_deleted)) },
-            text = { Text(notice.text ?: stringResource(R.string.booking_not_deleted_fallback)) },
-            confirmButton = {
-                TextButton(onClick = onShown, modifier = Modifier.testTag("dailyOverview.noticeOK")) { Text(stringResource(R.string.ok)) }
-            },
-        )
-        is BookingEditRouting.Outcome.DeletedWithWarning -> AlertDialog(
-            onDismissRequest = onShown,
-            title = { Text(stringResource(R.string.booking_deleted)) },
-            text = { Text(notice.warning) },
-            confirmButton = {
-                TextButton(onClick = onShown, modifier = Modifier.testTag("dailyOverview.noticeOK")) { Text(stringResource(R.string.ok)) }
-            },
-        )
-        else -> Unit
+    // The same outcome host as My Schedule (iOS shows the same words and alerts on both).
+    BookingEditNotice(notice, onNoticeShown, tag = "dailyOverview.notice", modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -383,7 +327,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
                 CardHeader(placeIcon(group.kind), PPFamily.Plan, group.name, pluralStringResource(R.plurals.overview_people_caption, group.rows.size))
                 group.rows.forEach { row ->
                     HorizontalDivider()
-                    PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People)
+                    PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
                 }
             }
         }
@@ -393,7 +337,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
         Card {
             view.siteSurvey.forEachIndexed { index, row ->
                 if (index > 0) HorizontalDivider()
-                PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}")
+                PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
             }
         }
     }
@@ -412,6 +356,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
                         if (row.kind == "subcontractor") PPFamily.Trade else PPFamily.People,
                         onClick = editAction(view, row, onEditRow),
                         tag = "dailyOverview.row.${row.id}",
+                        pending = pendingLabel(view, row),
                     )
                 }
             }
@@ -463,9 +408,13 @@ private fun CardHeader(icon: Int, family: PPFamily, title: String, caption: Stri
 private fun editAction(view: OverviewView, row: PersonRow, onEditRow: (String) -> Unit): (() -> Unit)? =
     if (row.id in view.editableRowIds) ({ onEditRow(row.id) }) else null
 
+/** The row's "Pending sync" words when its booking still has a change on this phone (iOS `PendingSyncIndicator`). */
+private fun pendingLabel(view: OverviewView, row: PersonRow): String? =
+    view.pendingLabel?.takeIf { row.id in view.pendingRowIds }
+
 /**
  * A person row (iOS: 26 pt circle with initials, 13 pt name, 11 pt detail, the hours pill on the right). With [onClick]
- * it opens Edit booking and shows the chevron.
+ * it opens Edit booking and shows the chevron. With [pending] it shows the "Pending sync" chip under the detail.
  */
 @Composable
 private fun PersonLine(
@@ -477,6 +426,7 @@ private fun PersonLine(
     icon: Int = R.drawable.ic_place,
     onClick: (() -> Unit)? = null,
     tag: String? = null,
+    pending: String? = null,
 ) {
     val tappable = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
@@ -490,6 +440,7 @@ private fun PersonLine(
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            pending?.let { PendingSyncBadge(it, tag = "${tag ?: "dailyOverview.row"}.pendingSync") }
         }
         pill?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 4.dp))

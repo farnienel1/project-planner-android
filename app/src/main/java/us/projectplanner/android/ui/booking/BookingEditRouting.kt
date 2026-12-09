@@ -109,7 +109,7 @@ object BookingEditRouting {
         return OvertimeRateChoice(number)
     }
 
-    /** What a finished save or delete shows on Daily Overview (owner question Q23). */
+    /** What a finished save or delete shows on Daily Overview and My Schedule (owner question Q23). */
     sealed interface Outcome {
         /** Nothing to show (nothing changed). */
         data object Silent : Outcome
@@ -121,8 +121,8 @@ object BookingEditRouting {
         data class NotDeleted(val text: String?) : Outcome
 
         /**
-         * iOS's global alert "Booking deleted" carrying `bookingDeleteSignedTimesheetWarning` (OfflineStatusBanner.swift).
-         * Not produced yet on Daily Overview: the warning needs the booked person's timesheets (known issue #57).
+         * iOS's global alert "Booking deleted" carrying `bookingDeleteSignedTimesheetWarning` (OfflineStatusBanner.swift),
+         * after a delete on Daily Overview, My Schedule or the job grid ([BookingDeleteWarning]).
          */
         data class DeletedWithWarning(val warning: String) : Outcome
     }

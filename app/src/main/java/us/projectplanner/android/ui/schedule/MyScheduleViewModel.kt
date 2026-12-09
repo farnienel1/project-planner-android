@@ -29,6 +29,9 @@ import us.projectplanner.android.data.MyScheduleState
 import us.projectplanner.android.data.PricedBooking
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.offline.BookingPendingSync
+import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -36,10 +39,12 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.ui.booking.BookingDeleteWarning
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
@@ -73,6 +78,11 @@ data class ScheduleBookingUi(
     val canEdit: Boolean = false,
     /** `bookingRemoveAction` said `delete` (manager view only): the row's trash. */
     val canDelete: Boolean = false,
+    /**
+     * The queue still holds a change of this booking: the row shows [MyScheduleUi.Ready.pendingLabel] (iOS
+     * `MyScheduleBookingStripeRow`'s `PendingSyncIndicator(entityId:)`, in both views).
+     */
+    val pendingSync: Boolean = false,
 )
 
 data class ScheduleDayUi(
@@ -103,6 +113,8 @@ sealed interface MyScheduleUi {
         val weekEndKey: String,
         val days: List<ScheduleDayUi>,
         val offline: Boolean,
+        /** `OFFLINE_PENDING_SYNC_LABEL` when a row is pending; null otherwise, or with no rulebook answer (no mark then). */
+        val pendingLabel: String? = null,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -120,7 +132,15 @@ sealed interface MyScheduleUi {
 class MyScheduleViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val bookingEditor: BookingEditor,
+    private val signedTimesheets: SignedTimesheetSheets,
+    outbox: OutboxStore,
 ) : ViewModel() {
+    /**
+     * The queue's bookings, for the rows' "Pending sync" (iOS `PendingSyncIndicator(entityId:)` on My Schedule reads the
+     * outbox only, not Firestore's held writes).
+     */
+    private val queued = outbox.entries.map { BookingPendingSync.of(it, emptyList()) }
+
     private enum class Mode { Asking, Unanswered, Operative, Manager, Locked }
 
     private val mode = MutableStateFlow(Mode.Asking)
@@ -141,7 +161,7 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Asking -> flowOf(MyScheduleUi.Loading)
                     Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
-                    else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else d.week(s).map { present(d, it, s, m == Mode.Operative) }
+                    else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
                 }
             },
         neededDays.askedWhileShown<MyScheduleUi> { need },
@@ -204,7 +224,7 @@ class MyScheduleViewModel @Inject constructor(
         visits.scope.launch { engine.addCalendarDayKeys(current, days)?.let(::select) }
     }
 
-    private suspend fun present(data: MyScheduleData, state: MyScheduleState, selectedKey: String, operative: Boolean): MyScheduleUi = when (state) {
+    private suspend fun present(data: MyScheduleData, state: MyScheduleState, selectedKey: String, operative: Boolean, queued: BookingPendingSync): MyScheduleUi = when (state) {
         MyScheduleState.Loading -> MyScheduleUi.Loading
         MyScheduleState.RulesUnavailable -> MyScheduleUi.RulesUnavailable
         is MyScheduleState.Ready -> {
@@ -213,28 +233,32 @@ class MyScheduleViewModel @Inject constructor(
                 shown = Shown(data, state)
                 allowedOn(state, selectedKey)
             }
+            val days = state.days.map { day ->
+                ScheduleDayUi(
+                    dayKey = day.dayKey,
+                    isToday = day.isToday,
+                    leaveSlot = day.leave?.slotLabel,
+                    leavePending = day.leave?.pending == true,
+                    attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)], queued) },
+                    onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
+                )
+            }
+            // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
+            val anyPending = days.any { d -> (d.attendance + d.onSite).any { it.pendingSync } }
             MyScheduleUi.Ready(
                 operative = operative,
                 selectedKey = selectedKey,
                 todayKey = state.todayKey,
                 weekStartKey = state.weekStartKey,
                 weekEndKey = state.weekEndKey,
-                days = state.days.map { day ->
-                    ScheduleDayUi(
-                        dayKey = day.dayKey,
-                        isToday = day.isToday,
-                        leaveSlot = day.leave?.slotLabel,
-                        leavePending = day.leave?.pending == true,
-                        attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)]) },
-                        onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)]) },
-                    )
-                },
+                days = days,
                 offline = state.failedSources > 0,
+                pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
             )
         }
     }
 
-    private fun row(priced: PricedBooking, kind: String, state: MyScheduleState.Ready, allowed: Allowed?): ScheduleBookingUi {
+    private fun row(priced: PricedBooking, kind: String, state: MyScheduleState.Ready, allowed: Allowed?, queued: BookingPendingSync): ScheduleBookingUi {
         val id = idOf(priced)
         return ScheduleBookingUi(
             id = id,
@@ -247,6 +271,7 @@ class MyScheduleViewModel @Inject constructor(
             marker = state.markers[id]?.let(::marker),
             canEdit = allowed?.edit == true,
             canDelete = allowed?.delete == true,
+            pendingSync = queued.queued(id),
         )
     }
 
@@ -433,14 +458,18 @@ class MyScheduleViewModel @Inject constructor(
 
     /**
      * A delete's outcome: iOS alerts "Booking not deleted" for a refused labour delete; a manager schedule delete is a
-     * message. The signed-timesheet warning (`bookingDeleteSignedTimesheetWarning`) needs the person's timesheets, which
-     * My Schedule does not load yet (known issue #57): no warning is shown rather than a guess.
+     * message. A delete that went ahead on a day of the person's signed timesheet is iOS's "Booking deleted" alert with
+     * `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while the delete runs).
      */
-    private suspend fun deleteNow(session: Session, access: BookingAccess, booking: EditableBooking, dayKey: String, place: String): BookingEditRouting.Outcome =
-        BookingEditRouting.deleteOutcome(
-            bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, dayKey, place)),
-            labour = booking.collection == BookingCollection.LABOUR,
+    private suspend fun deleteNow(session: Session, access: BookingAccess, booking: EditableBooking, dayKey: String, place: String): BookingEditRouting.Outcome {
+        val people = shown?.state
+        return BookingDeleteWarning.deleteOutcome(
+            delete = { bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, dayKey, place)) },
+            outcome = { BookingEditRouting.deleteOutcome(it, labour = booking.collection == BookingCollection.LABOUR) },
+            sheets = { people?.let { signedTimesheets.sheets(session.organizationId, booking, it.users, it.operatives, session.timeZone) } },
+            warning = { sheets -> bookingEditor.deleteWarning(booking, session.timeZone, sheets)?.value },
         )
+    }
 
     /** The screen has shown the notice [id] (a newer one stays). */
     fun noticeShown(id: Long) {

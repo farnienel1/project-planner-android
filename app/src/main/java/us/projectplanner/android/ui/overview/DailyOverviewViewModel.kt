@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,8 +30,12 @@ import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.JobScheduleData
+import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
@@ -41,6 +44,7 @@ import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.ui.booking.BookingDeleteWarning
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
@@ -58,6 +62,7 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.rulebook.siteMapLeavePeople
 import us.projectplanner.android.rulebook.organizationDayStartMs
@@ -87,7 +92,13 @@ class DailyOverviewViewModel @Inject constructor(
     private val bookingEditor: BookingEditor,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
+    private val signedTimesheets: SignedTimesheetSheets,
+    outbox: OutboxStore,
+    pendingWrites: PendingWrites,
 ) : ViewModel() {
+    /** Which bookings still have a change on this phone the server has not confirmed (the rows' "Pending sync"). */
+    private val pending = BookingPendingSync.snapshots(outbox, pendingWrites)
+
     private val data = MutableStateFlow<Pair<Session, DailyOverviewData>?>(null)
     private val todayKey = MutableStateFlow<String?>(null)
     private val selectedKey = MutableStateFlow<String?>(null)
@@ -235,11 +246,13 @@ class DailyOverviewViewModel @Inject constructor(
             .flatMapLatest { triple ->
                 if (triple == null) return@flatMapLatest flowOf<OverviewUi>(OverviewUi.Loading)
                 val (session, overview, dayKey) = triple
-                overview.day(dayKey).map { state -> present(session, state, withEdits) }
+                // The screen's rows show "Pending sync" (iOS `PendingSyncIndicator`); Home's card does not.
+                val marks = if (withEdits) pending else flowOf(BookingPendingSync.NONE)
+                combine(overview.day(dayKey), marks) { state, queued -> present(session, state, withEdits, queued) }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUi.Loading)
 
-    private suspend fun present(session: Session, state: DailyOverviewState, withEdits: Boolean): OverviewUi = when (state) {
+    private suspend fun present(session: Session, state: DailyOverviewState, withEdits: Boolean, queued: BookingPendingSync): OverviewUi = when (state) {
         DailyOverviewState.Loading -> OverviewUi.Loading
         DailyOverviewState.RulesUnavailable -> OverviewUi.RulesUnavailable
         is DailyOverviewState.Ready -> {
@@ -255,8 +268,11 @@ class DailyOverviewViewModel @Inject constructor(
                 shown = session to state
                 editableRows(session, state)
             } else emptySet()
+            val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptySet()
+            // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
+            val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
             if (label == null) OverviewUi.RulesUnavailable
-            else OverviewUi.Ready(OverviewView.from(state, label, leave, editable))
+            else OverviewUi.Ready(OverviewView.from(state, label, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel))
         }
     }
 
@@ -285,6 +301,30 @@ class DailyOverviewViewModel @Inject constructor(
             val slot = engine.leaveHalfDayLabel(record.text("timeSlot") ?: "", policy) ?: return null
             LeaveRow(id = id, name = person?.text("name"), slot = slot)
         }
+    }
+
+    /**
+     * The rows (their `id`) whose stored booking still has a change on this phone the server has not confirmed (RULEBOOK
+     * §2 "Pending sync"), as iOS `DailyOverviewView` marks them: By project labour and manager rows
+     * (`PendingSyncIndicator(booking:)` / `(managerBooking:)`), and the manager rows of Other and Site survey
+     * (`managerBookingRevampRow`). A row whose stored booking is not loaded, or a firm's row, has no mark.
+     */
+    private fun pendingRows(session: Session, state: DailyOverviewState.Ready, queued: BookingPendingSync): Set<String> {
+        val out = HashSet<String>()
+        fun mark(row: JsonObject, labourToo: Boolean) {
+            val rowId = row.text("id") ?: return
+            val bookingId = row.text("bookingId") ?: return
+            val collection = when (row.text("kind")) {
+                "operative" -> BookingCollection.LABOUR.takeIf { labourToo && bookingId in state.labourDocuments }
+                "manager" -> BookingCollection.MANAGER_SCHEDULE.takeIf { bookingId in state.managerDocuments }
+                else -> null
+            } ?: return
+            if (queued.isPending(session.organizationId, collection, bookingId)) out += rowId
+        }
+        for (card in state.day.objects("jobCards")) for (row in card.objects("people")) mark(row, labourToo = true)
+        for (group in state.day.objects("otherGroups")) for (row in group.objects("rows")) mark(row, labourToo = false)
+        for (row in state.day.objects("siteSurveyRows")) mark(row, labourToo = false)
+        return out
     }
 
     // MARK: - Edit booking (wave 3 slice 3 part C1; iOS DailyOverviewView.openEditSheet / dailyOverviewEditSheet)
@@ -445,13 +485,18 @@ class DailyOverviewViewModel @Inject constructor(
                         endTime = stored.text("workEndTime"),
                         timeSlot = stored.text("timeSlot"),
                     )
-                    // The signed-timesheet warning (`bookingDeleteSignedTimesheetWarning`) needs the person's timesheets,
-                    // which Daily Overview does not load yet (known issue #57): no warning is shown rather than a guess.
                     // A refused labour or subcontractor delete is the "Booking not deleted" alert (iOS: an alert for labour; for
                     // a firm's booking the refusal sound with the sheet kept open, which Android cannot do, so it says why).
-                    post(BookingEditRouting.deleteOutcome(
-                        bookingEditor.delete(session, target.access, target.booking, summary),
-                        labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE,
+                    // A delete that went ahead on a day of a signed timesheet is iOS's "Booking deleted" alert with
+                    // `bookingDeleteSignedTimesheetWarning` (known issue #57).
+                    val people = leavePeople(session)
+                    post(BookingDeleteWarning.deleteOutcome(
+                        delete = { bookingEditor.delete(session, target.access, target.booking, summary) },
+                        outcome = { BookingEditRouting.deleteOutcome(it, labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE) },
+                        sheets = {
+                            people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }
+                        },
+                        warning = { sheets -> bookingEditor.deleteWarning(target.booking, session.timeZone, sheets)?.value },
                     ))
                 }
             }

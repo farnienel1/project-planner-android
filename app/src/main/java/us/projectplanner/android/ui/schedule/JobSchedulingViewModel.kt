@@ -36,6 +36,7 @@ import us.projectplanner.android.data.JobScheduleData
 import us.projectplanner.android.data.JobScheduleState
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
@@ -43,6 +44,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.ui.booking.BookingDeleteWarning
 import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditTarget
@@ -129,6 +131,7 @@ class JobSchedulingViewModel @Inject constructor(
     private val bookingEditor: BookingEditor,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
+    private val signedTimesheets: SignedTimesheetSheets,
 ) : ViewModel() {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
@@ -428,11 +431,17 @@ class JobSchedulingViewModel @Inject constructor(
                         endTime = stored.text("workEndTime"),
                         timeSlot = stored.text("timeSlot"),
                     )
-                    // The signed-timesheet warning needs the person's timesheets, not loaded here (known issue #57).
-                    GridEditRouting.deleteOutcome(
-                        bookingEditor.delete(session, target.access, target.booking, summary),
-                        target.booking.collection,
-                    )
+                    // A delete that went ahead on a day of the person's signed timesheet is iOS's "Booking deleted" alert
+                    // with `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while the delete runs).
+                    val people = shown?.state
+                    GridEditRouting.Outcome.Deleted(BookingDeleteWarning.deleteOutcome(
+                        delete = { bookingEditor.delete(session, target.access, target.booking, summary) },
+                        outcome = { GridEditRouting.deleted(it, target.booking.collection) },
+                        sheets = {
+                            people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }
+                        },
+                        warning = { sheets -> bookingEditor.deleteWarning(target.booking, session.timeZone, sheets)?.value },
+                    ))
                 }
             }
             post(outcome)

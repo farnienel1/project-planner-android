@@ -20,8 +20,8 @@ import us.projectplanner.android.R
  * message): a snackbar, or iOS's "Booking not deleted" alert for a refused labour delete, or the "Booking deleted"
  * alert with the rulebook's signed-timesheet warning. Shape only: every text is a fixed iPhone word or the result's own.
  *
- * Tags: `"$tag"` (the snackbar host) and `"$tag" + "OK"` (an alert's OK). Daily Overview keeps its own copy of this
- * (`DailyOverviewScreen.BookingNotice`) until the screens are next touched together.
+ * Tags: `"$tag"` (the snackbar host) and `"$tag" + "OK"` (an alert's OK). Used by Daily Overview
+ * (`dailyOverview.notice`) and My Schedule (`schedule.notice`).
  */
 @Composable
 fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> Unit, tag: String, modifier: Modifier = Modifier) {

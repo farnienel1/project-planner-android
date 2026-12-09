@@ -82,6 +82,9 @@ object GridEditRouting {
      * labour; for a firm's booking iOS plays the refusal sound and keeps its sheet, which Android cannot, so it says why);
      * a manager schedule delete is a message, as on Daily Overview.
      */
-    fun deleteOutcome(result: BookingEditResult, collection: String): Outcome =
-        Outcome.Deleted(BookingEditRouting.deleteOutcome(result, labour = collection != BookingCollection.MANAGER_SCHEDULE))
+    fun deleteOutcome(result: BookingEditResult, collection: String): Outcome = Outcome.Deleted(deleted(result, collection))
+
+    /** What [deleteOutcome] carries (before the signed-timesheet warning is added, `BookingDeleteWarning`). */
+    fun deleted(result: BookingEditResult, collection: String): BookingEditRouting.Outcome =
+        BookingEditRouting.deleteOutcome(result, labour = collection != BookingCollection.MANAGER_SCHEDULE)
 }

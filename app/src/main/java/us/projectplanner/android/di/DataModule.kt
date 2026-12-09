@@ -11,6 +11,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.FirestorePersonTimesheetReads
+import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.StorageFileLinks
@@ -171,6 +173,14 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
     ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * The booked person's timesheets for the signed-timesheet warning after a booking delete (known issue #57; iOS
+     * `SignedTimesheetPeople` + `FirebaseBackend.signedTimesheetCandidates`).
+     */
+    @Provides @Singleton
+    fun provideSignedTimesheetSheets(engine: RulebookEngine): SignedTimesheetSheets =
+        SignedTimesheetSheets(engine, FirestorePersonTimesheetReads(Firebase.firestore))
 
     /**
      * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;
