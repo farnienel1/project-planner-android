@@ -209,7 +209,7 @@ class FirestoreWriter(
      * Writes a NEW document at [path] whole: a plain `set`, never a merge (RULEBOOK §2: a create always writes a new
      * document id). [path] holds the new id the caller made. Refused with [WriteResult.NotAllowed], nothing written,
      * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
-     * ([CreateGuard.UntilP51]).
+     * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
      * The parameters are [setMerge]'s.
      */
@@ -224,12 +224,23 @@ class FirestoreWriter(
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
     ): WriteResult {
-        if (!createGuard.allows(path)) return WriteResult.NotAllowed
         return writeSet(
             path = path, fields = fields, merge = false, uid = uid, trigger = trigger, withMetadata = withMetadata,
             serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
         )
     }
+
+    /**
+     * True when a new document may be written at [path] ([CreateGuard]). A caller that got [WriteResult.NotAllowed] or
+     * [TransactionResult.NotAllowed] asks this to tell "waits for P51" from a trigger the rulebook refused.
+     */
+    fun createAllowed(path: String): Boolean = createGuard.allows(path)
+
+    /**
+     * True when an edit of [path] carrying [fields] must wait for P51 like a create ([CreateGuard.editWaitsOnP51]):
+     * a date-like field as an instant in a guarded collection.
+     */
+    fun editWaitsOnP51(path: String, fields: JsonObject): Boolean = CreateGuard.editWaitsOnP51(createGuard, path, fields)
 
     /**
      * Runs [body] as one Firestore transaction: it reads, asks the rulebook, and writes only what the rulebook allows
@@ -290,6 +301,9 @@ class FirestoreWriter(
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
     ): WriteResult {
+        // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
+        // new booking or leave request reaches Firestore through setMerge / setDocument either (known issue #49).
+        if (!createGuard.allows(path)) return WriteResult.NotAllowed
         val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
         if (!allowed) return WriteResult.NotAllowed
         if (fields.isEmpty()) return WriteResult.NothingToWrite

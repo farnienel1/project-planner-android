@@ -45,7 +45,8 @@ import us.projectplanner.android.rulebook.textConstant
  *   person reads `BOOKING_REPLAY_REFUSED_MESSAGE` and a "Not synced" row (`edit`, reason from
  *   `offlineDeleteRefusalDecision`: not-found → `missing`, permission-denied → `permission`);
  * - a create (and a leave request) goes through [FirestoreWriter.create], which refuses it until web P51: it stays
- *   queued, not counted as a try (known issue #49);
+ *   queued, not counted as a try (known issue #49). An edit whose fields carry a date-like field as an instant
+ *   ([FirestoreWriter.editWaitsOnP51]) waits the same way;
  * - a delete reads the live booking and its tombstone in one transaction and asks `offlineDeleteReplayDecision`; only
  *   `apply` writes (the delete and its tombstone, `bookingTombstoneWriteFields` + server `deletedAt`). A server
  *   refusal is `offlineDeleteRefusalDecision`'s;
@@ -67,6 +68,11 @@ internal class BookingReplay(
     /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
     suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
+        // An edit carrying a date-like field as an instant has the create's P51 hazard (a number in `date` drops the
+        // booking out of every `date >=` listener): it waits like a create, nothing written (known issue #49).
+        if (!payload.isCreate && writer.editWaitsOnP51(path, payload.set)) {
+            return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
+        }
         val result = if (payload.isCreate) {
             writer.create(
                 path = path,
@@ -88,12 +94,23 @@ internal class BookingReplay(
                 onSettledAfterTimeout = late,
             )
         }
+        return saveOutcome(entry, payload, path, result)
+    }
+
+    /**
+     * What a save's [result] comes to, for the immediate answer and for a late one (a write Firestore held past its
+     * wait, then failed: [OutboxReplayer] reads it here so a final refusal is recorded for "Not synced" either way).
+     */
+    suspend fun saveOutcome(entry: OutboxEntry, payload: BookingSavePayload, result: WriteResult): ReplayOutcome =
+        saveOutcome(entry, payload, bookingPath(entry, payload.collection, payload.documentId), result)
+
+    private suspend fun saveOutcome(entry: OutboxEntry, payload: BookingSavePayload, path: String, result: WriteResult): ReplayOutcome {
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
             WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
             // A create before web P51 (or a trigger the rulebook no longer allows): kept, not a try.
             WriteResult.NotAllowed -> ReplayOutcome.Retry(
-                if (payload.isCreate) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                if (payload.isCreate && !writer.createAllowed(path)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
                 countsAsAttempt = false,
             )
             // The writer read a not-found on an edit as gone (`editOfMissingDocumentIsRefused`).
@@ -162,11 +179,12 @@ internal class BookingReplay(
             is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(result.code)) {
                 null -> ReplayOutcome.NoRules
                 OfflineRefusalDecision.ALREADY_GONE -> ReplayOutcome.Sent
-                // RULEBOOK §2: refused only after a fresh read shows the booking still there.
+                // RULEBOOK §2: refused only after a fresh read shows the booking still there. A fresh read that fails
+                // is read as still there, as iOS `replayDelete` does (`stillLive == false` is the only way out): the
+                // rulebook's refusePermission stands and the Not synced row is recorded.
                 OfflineRefusalDecision.REFUSE_PERMISSION -> when (stillLive(path, tombstoneAt, entry.userId)) {
                     false -> ReplayOutcome.Sent
-                    true -> refusedDelete(entry, payload)
-                    null -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
+                    true, null -> refusedDelete(entry, payload)
                 }
                 else -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
             }
@@ -246,8 +264,12 @@ internal class BookingReplay(
             when (result) {
                 is TransactionResult.Committed -> return replaceDecided(entry, payload, result.value, reads)
                 TransactionResult.RulesUnavailable -> return ReplayOutcome.NoRules
-                // A create before web P51: kept, not a try.
-                TransactionResult.NotAllowed -> return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
+                // A create before web P51: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed` false)
+                // is not "waits for an update": it reads as every other such refusal does.
+                TransactionResult.NotAllowed -> return ReplayOutcome.Retry(
+                    if (!writer.createAllowed(newPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                    countsAsAttempt = false,
+                )
                 is TransactionResult.Failed -> {
                     val refusal = engine.offlineReplaceRefusalDecision(result.code) ?: return ReplayOutcome.NoRules
                     val readAgain = refusal == OfflineRefusalDecision.ALREADY_GONE || refusal == OfflineRefusalDecision.REFUSE_PERMISSION
@@ -305,7 +327,10 @@ internal class BookingReplay(
         )) {
             WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
             WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
-            WriteResult.NotAllowed -> ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
+            WriteResult.NotAllowed -> ReplayOutcome.Retry(
+                if (!writer.createAllowed(payload.documentPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                countsAsAttempt = false,
+            )
             is WriteResult.Refused -> ReplayOutcome.Refused(result.message)
             is WriteResult.Failed -> when (engine.replayRefusedIsFinal(result.code, isCreate = true)) {
                 null -> ReplayOutcome.NoRules

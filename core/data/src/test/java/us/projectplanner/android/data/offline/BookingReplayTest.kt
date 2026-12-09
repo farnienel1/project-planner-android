@@ -3,6 +3,9 @@ package us.projectplanner.android.data.offline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -121,6 +124,25 @@ class BookingReplayTest {
         assertTrue(r.refused.value.isEmpty())
     }
 
+    /** iOS `replayDelete`: only a fresh read that shows the booking gone resolves it; a failed read is refused. */
+    @Test fun aPermissionRefusalWhoseFreshReadFailsIsRefusedAndRecorded() = runTest {
+        sink.docs["organizations/o1/bookings/b1"] = storedBooking("fp1")
+        sink.transactionErrors += Refusal("permission-denied")
+        sink.transactionErrors += Refusal("unavailable")
+        store.enqueueBookingDelete(deleteEntry(id = "d-unread"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(2, sink.transactionRuns)
+        assertEquals(
+            "Not deleted — you can no longer delete this booking, so it is back on the schedule",
+            r.refused.value.single().message,
+        )
+        val record = results.records.value.single()
+        assertEquals("d-unread", record.id)
+        assertEquals("permission", record.reason)
+        assertTrue(store.entries.value.isEmpty())
+    }
+
     @Test fun anOutageIsRetriedAndCounted() = runTest {
         sink.docs["organizations/o1/bookings/b1"] = storedBooking("fp1")
         sink.transactionErrors += Refusal("unavailable")
@@ -175,6 +197,67 @@ class BookingReplayTest {
         assertEquals(BookingReplay.WAITS_FOR_UPDATE, kept.lastError)
     }
 
+    /** An edit of a create held for P51 never overtakes it: it waits in the same pass, not sent, not counted. */
+    @Test fun anEditOfAHeldCreateWaitsBehindIt() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true), id = "c1", createdAtMs = 1L))
+        // A dotted field never joins a create, so the edit is its own entry.
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "N1", set = mapOf("notes.x" to "b")), id = "e1", createdAtMs = 2L))
+        assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer().replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(listOf("c1", "e1"), store.entries.value.map { it.id })
+        val edit = store.entries.value.last()
+        assertEquals(0, edit.attemptCount)
+        assertNull(edit.lastError)
+    }
+
+    @Test fun anEditOfAHeldReplacesNewBookingWaitsBehindIt() = runTest {
+        sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1", createdAtMs = 1L))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("notes.x" to "b")), id = "e1", createdAtMs = 2L))
+        assertEquals(listOf("r1", "e1"), store.entries.value.map { it.id })
+        assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer().replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committed.isEmpty())
+        assertNull(store.entries.value.last().lastError)
+    }
+
+    /** An edit carrying `date` (or a clock time) as an instant has the create's P51 hazard: held, nothing written. */
+    @Test fun anEditCarryingAnInstantDateWaitsForP51() = runTest {
+        val dated = savePayload().copy(set = JsonObject(mapOf("date" to JsonPrimitive(1_764_000_000_000L))))
+        store.enqueueBookingSave(saveEntry(dated, id = "e-date"))
+        val stamp = JsonObject(mapOf("seconds" to JsonPrimitive(1_764_000_000L), "nanoseconds" to JsonPrimitive(0)))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "b2").copy(set = JsonObject(mapOf("workStartTime" to stamp))), id = "e-time"))
+        assertEquals(ReplayReport(0, 2, 0), replayer().replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        store.entries.value.forEach {
+            assertEquals(0, it.attemptCount)
+            assertEquals(BookingReplay.WAITS_FOR_UPDATE, it.lastError)
+        }
+    }
+
+    @Test fun anEditWithATextClockTimeIsSent() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("workStartTime" to "08:00", "timeSlot" to "AM"))))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals("08:00", sink.written.single().second["workStartTime"])
+    }
+
+    /** A late refusal of an edit Firestore held is read as an immediate one: recorded for Not synced, announced. */
+    @Test fun aLateRefusalOfAnEditIsRecordedForNotSynced() = runTest {
+        sink.answerAtOnce = null
+        store.enqueueBookingSave(saveEntry(id = "s-late"))
+        val r = replayer()
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty())
+        sink.finish!!(Refusal("not-found"))
+        testScheduler.runCurrent()
+        assertEquals("This booking was cancelled or deleted on another device.", r.refused.value.single().message)
+        val record = results.records.value.single()
+        assertEquals("s-late", record.id)
+        assertEquals("edit", record.kind)
+        assertEquals("missing", record.reason)
+        assertEquals(1, notified.size)
+    }
+
     @Test fun aCreateTheGuardAllowsIsAPlainSetNeverAMerge() = runTest {
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true)))
         assertEquals(ReplayReport(1, 0, 0), replayer(allowAll).replay("u1"))
@@ -193,6 +276,28 @@ class BookingReplayTest {
         assertTrue(sink.committed.isEmpty())
         assertTrue("organizations/o1/bookings/old1" in sink.docs)
         assertEquals(BookingReplay.WAITS_FOR_UPDATE, store.entries.value.single().lastError)
+    }
+
+    /** A trigger the rulebook refuses is not "waits for an update", even for a Replace. */
+    @Test fun aReplaceTheTriggerRefusesIsNotLabelledAsWaitingForP51() = runTest {
+        val refusing = CannedEngine(cannedBookingRules + mapOf("syncWriteAllowed" to { _: JsonArray -> JsonPrimitive(false) }))
+        val s = OutboxStore(refusing, MemoryOutboxFile(), Dispatchers.Unconfined)
+        sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
+        s.enqueueBookingReplace(replaceEntry())
+        val r = OutboxReplayer(s, FirestoreWriter(refusing, sink, PendingWrites(), waitMillis = 1_000, createGuard = allowAll), refusing, backgroundScope) { 42L }
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertEquals(OutboxReplayer.NOT_ALLOWED, s.entries.value.single().lastError)
+        assertEquals(0, s.entries.value.single().attemptCount)
+    }
+
+    @Test fun aRefusedReplaceGivesBackEveryEditItTook() = runTest {
+        sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp-other")
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", set = mapOf("notes" to "a")), id = "e1", createdAtMs = 1L))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", set = mapOf("notes.x" to "b")), id = "e2", createdAtMs = 2L))
+        store.enqueueBookingReplace(replaceEntry(id = "r1"))
+        assertEquals(listOf("r1"), store.entries.value.map { it.id })
+        assertEquals(ReplayReport(0, 0, 1), replayer().replay("u1"))
+        assertEquals(listOf("e1", "e2"), store.entries.value.map { it.id })
     }
 
     @Test fun anAppliedReplaceCreatesAndDeletesWithTombstonesTogether() = runTest {

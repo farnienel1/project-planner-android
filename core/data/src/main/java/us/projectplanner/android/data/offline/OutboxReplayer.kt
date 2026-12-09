@@ -149,16 +149,20 @@ class OutboxReplayer(
         }
         syncingState.value = false
         // RULEBOOK §2 "Not synced": one local notification (or the banner) for what this pass could not save.
-        if (total.refused > 0) results?.let { r ->
-            try {
-                r.announceNew(latestUid.ifEmpty { null }, notifier)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The results file couldn't be saved; the records are still shown from memory.
-            }
-        }
+        if (total.refused > 0) announceRefusals()
         return total
+    }
+
+    /** One local notification (or the banner) for refusals recorded and not yet announced. */
+    private suspend fun announceRefusals() {
+        val r = results ?: return
+        try {
+            r.announceNew(latestUid.ifEmpty { null }, notifier)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The results file couldn't be saved; the records are still shown from memory.
+        }
     }
 
     private suspend fun run(uid: String): ReplayReport {
@@ -168,11 +172,20 @@ class OutboxReplayer(
         var waiting = 0
         if (uid.isEmpty()) return ReplayReport(0, 0, 0)
         store.load()
+        // The documents of entries left unsent in this pass (held for P51, retried, or at the try limit): a later entry
+        // of the same one waits too, so an edit never overtakes its own create or Replace (iOS sends the queue in order).
+        val held = mutableSetOf<String>()
         for (id in store.entries.value.map { it.id }) {
             val entry = store.claim(id) ?: continue
             try {
                 // latestUid, not uid: someone who signs out mid-pass has nothing more sent.
                 if (entry.userId.trim() != uid || uid != latestUid || entry.attemptCount >= MAX_ATTEMPTS) {
+                    if (entry.userId.trim() == uid) held += documentKeys(entry)
+                    waiting++
+                    continue
+                }
+                val keys = documentKeys(entry)
+                if (keys.any { it in held }) {
                     waiting++
                     continue
                 }
@@ -189,7 +202,11 @@ class OutboxReplayer(
                     ReplayOutcome.Sent -> { store.remove(entry.id); synced++ }
                     is ReplayOutcome.Refused -> { store.removeAndRestore(entry.id); refuse(entry, outcome.message); refused++ }
                     ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id); synced++ }
-                    is ReplayOutcome.Retry -> { store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt); failed++ }
+                    is ReplayOutcome.Retry -> {
+                        store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt)
+                        held += keys
+                        failed++
+                    }
                     ReplayOutcome.NoRules -> return ReplayReport(synced, failed, refused, waiting)
                 }
             } finally {
@@ -198,6 +215,25 @@ class OutboxReplayer(
         }
         return ReplayReport(synced, failed, refused, waiting)
     }
+
+    /**
+     * The documents [entry] writes, lower case (booking ids are compared without case, as iOS does): its `entityId`,
+     * a booking save's or delete's document id, and a Replace's new booking id.
+     */
+    private fun documentKeys(entry: OutboxEntry): Set<String> {
+        val keys = mutableSetOf(entry.entityId.trim().lowercase())
+        val documentId = when (entry.operation) {
+            OutboxOperation.BOOKING_SAVE -> decodedOrNull<BookingSavePayload>(entry)?.documentId
+            OutboxOperation.BOOKING_DELETE -> decodedOrNull<BookingDeletePayload>(entry)?.documentId
+            OutboxOperation.BOOKING_REPLACE -> decodedOrNull<BookingReplacePayload>(entry)?.booking?.documentId
+            else -> null
+        }
+        documentId?.let { keys += it.trim().lowercase() }
+        return keys - ""
+    }
+
+    private inline fun <reified T> decodedOrNull(entry: OutboxEntry): T? =
+        runCatching { json.decodeFromJsonElement<T>(entry.payload) }.getOrNull()
 
     private suspend fun send(entry: OutboxEntry): ReplayOutcome = when (entry.operation) {
         OutboxOperation.PARTIAL_UPDATE -> decoded<PartialUpdatePayload>(entry) { sendPartial(entry, it) }
@@ -267,14 +303,22 @@ class OutboxReplayer(
         // Signed out (or another account) since it was sent: nothing is reported to, or queued for, the next account.
         if (entry.userId.trim() != latestUid) return
         val outcome = try {
-            outcomeOf(writer.outcomeOf(error, isCreate), isCreate)
+            val written = writer.outcomeOf(error, isCreate)
+            // A booking save is read as its immediate answer is (BookingReplay): a final refusal is
+            // `bookingReplayRefusedIsFinal`'s and an edit's is recorded for "Not synced".
+            val save = if (entry.operation == OutboxOperation.BOOKING_SAVE) decodedOrNull<BookingSavePayload>(entry) else null
+            if (save != null) bookings.saveOutcome(entry, save, written) else outcomeOf(written, isCreate)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ReplayOutcome.NoRules
         }
         when (outcome) {
-            is ReplayOutcome.Refused -> refuse(entry, outcome.message)
+            is ReplayOutcome.Refused -> {
+                refuse(entry, outcome.message)
+                // Outside a pass: the person is told now, as after a pass.
+                if (isBookingSave(entry)) announceRefusals()
+            }
             is ReplayOutcome.Retry -> runCatching {
                 store.putBack(entry.copy(attemptCount = entry.attemptCount + 1, lastError = outcome.message))
             }
@@ -282,6 +326,8 @@ class OutboxReplayer(
             else -> runCatching { store.putBack(entry) }
         }
     }
+
+    private fun isBookingSave(entry: OutboxEntry) = entry.operation == OutboxOperation.BOOKING_SAVE
 
     private fun refuse(entry: OutboxEntry, message: String?) {
         refusedState.update { it + RefusedReplay(entry, message, now()) }

@@ -1,7 +1,12 @@
 package us.projectplanner.android.data.write
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 /**
- * Which new documents the writer may create ([FirestoreWriter.create], [TransactionWriter.create]). A safety catch, not
+ * Which new documents the writer may create ([FirestoreWriter.create], [FirestoreWriter.setMerge],
+ * [FirestoreWriter.setDocument], [TransactionWriter.create]; a `set` can create a document too). A safety catch, not
  * a business rule: it decides nothing about the data, only keeps a document shape Android cannot yet write correctly
  * out of Firestore.
  *
@@ -20,6 +25,30 @@ fun interface CreateGuard {
     companion object {
         /** The collections whose create builders wait on P51 (see [CreateGuard]). */
         val WAITING_ON_P51: Set<String> = setOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")
+
+        /**
+         * The fields of a guarded booking whose rulebook value may be an instant (P51's `date`, `createdAt`,
+         * `updatedAt`, and the slot's clock times when the rulebook hands them as instants). An edit carrying one as an
+         * instant waits like a create ([editWaitsOnP51]).
+         */
+        val P51_DATE_FIELDS: Set<String> = setOf("date", "workStartTime", "workEndTime", "createdAt", "updatedAt")
+
+        /**
+         * True when an edit of the document at [path] must wait for P51 under [guard]: the guard refuses a new document
+         * there, and [fields] carry one of [P51_DATE_FIELDS] as rulebook JSON for an instant (a millisecond number or a
+         * `{ seconds, nanoseconds }` map). Android cannot tell which Firestore type the rulebook means for it, so the
+         * edit is never written as a guess (known issue #49). A text value ("08:00") is not an instant.
+         */
+        fun editWaitsOnP51(guard: CreateGuard, path: String, fields: JsonObject): Boolean {
+            if (guard.allows(path)) return false
+            return P51_DATE_FIELDS.any { key -> isInstant(fields[key]) }
+        }
+
+        private fun isInstant(value: JsonElement?): Boolean = when (value) {
+            is JsonPrimitive -> !value.isString && value.content != "null" && value.content != "true" && value.content != "false"
+            is JsonObject -> "seconds" in value || "nanoseconds" in value
+            else -> false
+        }
 
         /** The guard the app runs with until P51 is synced. */
         val UntilP51 = CreateGuard { path -> organizationCollection(path) !in WAITING_ON_P51 }

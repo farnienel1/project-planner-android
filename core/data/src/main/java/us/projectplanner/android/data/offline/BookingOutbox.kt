@@ -89,8 +89,10 @@ data class BookingDeletePayload(
  * @property fingerprint `bookingDeleteFingerprint` as last synced from the server (a queued edit's baseline).
  * @property createdOffline its own create was still queued when Replace was chosen: it is never sent
  *   (`offlineReplaceReplayDecision` target `dropLocal`).
- * @property taken the queued create or edit of this booking that the Replace took out of the queue; it goes back in
- *   the queue if the Replace is undone, discarded or refused, so nothing the person did offline is lost.
+ * @property taken the oldest queued create or edit of this booking that the Replace took out of the queue; it goes
+ *   back in the queue if the Replace is undone, discarded or refused, so nothing the person did offline is lost.
+ * @property alsoTaken the booking's later queued saves the Replace took too (edits that could not join the first, for
+ *   example a field inside another field); they go back with [taken].
  */
 @Serializable
 data class ReplacedBookingPayload(
@@ -100,7 +102,11 @@ data class ReplacedBookingPayload(
     val createdOffline: Boolean = false,
     val taken: OutboxEntry? = null,
     val summary: SyncSummaryBooking? = null,
-)
+    val alsoTaken: List<OutboxEntry> = emptyList(),
+) {
+    /** Every queued save this row took, oldest first. */
+    fun allTaken(): List<OutboxEntry> = listOfNotNull(taken) + alsoTaken
+}
 
 /**
  * A Replace chosen offline ([OutboxOperation.BOOKING_REPLACE]): the new booking (a create) and each replaced

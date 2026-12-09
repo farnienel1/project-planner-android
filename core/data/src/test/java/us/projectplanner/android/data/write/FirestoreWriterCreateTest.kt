@@ -34,6 +34,40 @@ class FirestoreWriterCreateTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    @Test fun aSetOfAGuardedDocumentWritesNothing() = runTest {
+        // A set can create the document, so setMerge and setDocument pass the same guard as create (known issue #49).
+        for (c in listOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")) {
+            val sink = FakeSink()
+            val w = writer(sink)
+            assertEquals(c, WriteResult.NotAllowed, w.setMerge("organizations/o1/$c/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true))
+            assertEquals(c, WriteResult.NotAllowed, w.setDocument("organizations/o1/$c/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true))
+            assertTrue(c, sink.written.isEmpty())
+            assertFalse(c, w.createAllowed("organizations/o1/$c/n1"))
+        }
+    }
+
+    @Test fun aSetOfAnUnguardedDocumentStillWrites() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).setMerge("organizations/o1/worksListPicks/u1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = false)
+        assertEquals(WriteResult.Saved, result)
+        assertTrue(sink.sets.single().third)
+    }
+
+    @Test fun anEditCarryingAnInstantInADateFieldWaitsOnP51() {
+        val w = writer(FakeSink())
+        val path = "organizations/o1/bookings/b1"
+        assertTrue(w.editWaitsOnP51(path, JsonObject(mapOf("date" to JsonPrimitive(1_764_000_000_000L)))))
+        val stamp = JsonObject(mapOf("seconds" to JsonPrimitive(1_764_000_000L), "nanoseconds" to JsonPrimitive(0)))
+        assertTrue(w.editWaitsOnP51(path, JsonObject(mapOf("workStartTime" to stamp))))
+        assertTrue(w.editWaitsOnP51(path, JsonObject(mapOf("workEndTime" to JsonPrimitive(1_764_000_000_000L)))))
+        // Text clock times and other fields are not instants.
+        assertFalse(w.editWaitsOnP51(path, JsonObject(mapOf("workStartTime" to JsonPrimitive("08:00"), "timeSlot" to JsonPrimitive("AM")))))
+        assertFalse(w.editWaitsOnP51(path, JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true)))))
+        // Outside the guarded collections, or with the guard lifted, nothing waits.
+        assertFalse(w.editWaitsOnP51("organizations/o1/projects/p1", JsonObject(mapOf("date" to JsonPrimitive(1L)))))
+        assertFalse(writer(FakeSink(), guard = { true }).editWaitsOnP51(path, JsonObject(mapOf("date" to JsonPrimitive(1L)))))
+    }
+
     @Test fun aCreateIsAWholeSetNeverAMerge() = runTest {
         val sink = FakeSink()
         val result = writer(sink).create("organizations/o1/notifications/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)

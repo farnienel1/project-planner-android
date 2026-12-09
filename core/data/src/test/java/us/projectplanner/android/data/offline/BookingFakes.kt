@@ -31,12 +31,18 @@ private fun refusal(code: String?) = JsonPrimitive(
     },
 )
 
-/** The target outcome `offlineReplaceReplayDecision` gives one queued replaced booking. */
-private fun targetOutcome(queued: JsonObject, live: JsonObject?): String {
+/**
+ * The target outcome `offlineReplaceReplayDecision` gives one queued replaced booking, in the JS order: the new
+ * booking itself → `refusePermission`; created offline → `dropLocal`; no read row → `refuseChanged`; tombstoned or read
+ * as missing (`live: null`) → `alreadyGone`; not read (`live` absent) → `refuseChanged`; then permission, fingerprint.
+ */
+private fun targetOutcome(queued: JsonObject, live: JsonObject?, newBookingId: String?): String {
+    if (newBookingId != null && queued["bookingId"].text().equals(newBookingId, ignoreCase = true)) return "refusePermission"
     if (queued["createdOffline"].flag() == true) return "dropLocal"
-    if (live == null) return "alreadyGone"
+    if (live == null) return "refuseChanged"
     val stored = live["live"]
-    if (live["tombstoned"].flag() == true || stored == null || stored is JsonNull) return "alreadyGone"
+    if (live["tombstoned"].flag() == true || stored is JsonNull) return "alreadyGone"
+    if (stored == null) return "refuseChanged"
     if (live["mayDelete"].flag() == false) return "refusePermission"
     if ((stored as JsonObject)["fp"].text() != queued["fingerprint"].text()) return "refuseChanged"
     return "delete"
@@ -112,7 +118,7 @@ internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = canne
                     JsonObject(mapOf(
                         "collection" to q["collection"]!!,
                         "bookingId" to q["bookingId"]!!,
-                        "outcome" to JsonPrimitive(targetOutcome(q, live)),
+                        "outcome" to JsonPrimitive(targetOutcome(q, live, queued["booking"]?.jsonObject?.get("bookingId").text())),
                     ))
                 }
                 val outcomes = targets.map { it["outcome"].text() }

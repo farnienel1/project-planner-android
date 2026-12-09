@@ -71,15 +71,6 @@ fun NotSyncedBanner(text: String, onOpen: () -> Unit, modifier: Modifier = Modif
 
 @Composable
 private fun BannerLine(row: BannerRow, onClick: () -> Unit, modifier: Modifier, padStatusBar: Boolean) {
-    // The app's status bar text is white for the navy headers (MainActivity); on the pale banner it turns dark while
-    // the banner shows, as iOS's status bar adapts.
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = true
-        onDispose { controller?.isAppearanceLightStatusBars = false }
-    }
     Row(
         modifier
             .fillMaxWidth()
@@ -105,6 +96,22 @@ private fun BannerLine(row: BannerRow, onClick: () -> Unit, modifier: Modifier, 
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
+    }
+}
+
+/**
+ * The app's status bar text is white for the navy headers (MainActivity); over a pale banner it turns dark while any
+ * banner shows, as iOS's status bar adapts. One effect for every banner, keyed on whether any shows, so one banner
+ * going while another stays never turns the text white over a pale row.
+ */
+@Composable
+private fun StatusBarOverBanner(bannerShows: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, bannerShows) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (bannerShows) controller?.isAppearanceLightStatusBars = true
+        onDispose { if (bannerShows) controller?.isAppearanceLightStatusBars = false }
     }
 }
 
@@ -158,6 +165,8 @@ fun OfflineFrame(
     var showingQueue by rememberSaveable { mutableStateOf(false) }
     val notSyncedBanner = ui.notSyncedBanner
     val shows = ui.showsBanner || notSyncedBanner != null
+    // Whether a banner row is really drawn (the offline row draws nothing when it has no row to show).
+    StatusBarOverBanner(notSyncedBanner != null || (ui.showsBanner && bannerRow(ui) != null))
     Column(Modifier.fillMaxSize()) {
         // iOS: the red "Not synced" row first, then the offline row.
         if (notSyncedBanner != null) NotSyncedBanner(notSyncedBanner, onOpen = onOpenNotSynced)

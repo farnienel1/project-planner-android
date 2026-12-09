@@ -46,6 +46,39 @@ class BookingOutboxStoreTest {
         assertEquals("fp-synced", only.deletePayload().fingerprint)
     }
 
+    /** RULEBOOK §2 "A queued delete replaces any queued edit": every one, not just the first; the oldest baseline. */
+    @Test fun aDeleteReplacesEveryQueuedEditAndKeepsTheOldestBaseline() = runTest {
+        // A field inside another field never joins (Firestore refuses `a` with `a.b`), so these stay two edits.
+        store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("notes" to "a"), baseline = "fp-oldest"), id = "e1", createdAtMs = 1L))
+        store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("notes.x" to "b"), baseline = "fp-later"), id = "e2", createdAtMs = 2L))
+        assertEquals(listOf("e1", "e2"), store.entries.value.map { it.id })
+        assertEquals(BookingEnqueueResult.Queued, store.enqueueBookingDelete(deleteEntry(fingerprint = "fp-now", id = "d1")))
+        val only = store.entries.value.single()
+        assertEquals("d1", only.id)
+        assertEquals("fp-oldest", only.deletePayload().fingerprint)
+    }
+
+    @Test fun deletingABookingCreatedOfflineDropsItsCreateAndEveryLaterSave() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true), id = "c1", createdAtMs = 1L))
+        // A dotted field never joins a create, so this edit is queued on its own.
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", set = mapOf("notes.x" to "b")), id = "e1", createdAtMs = 2L))
+        assertEquals(listOf("c1", "e1"), store.entries.value.map { it.id })
+        assertEquals(BookingEnqueueResult.DroppedLocal, store.enqueueBookingDelete(deleteEntry(documentId = "n1")))
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aReplaceTakesEveryQueuedEditAndUndoGivesThemAllBack() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", set = mapOf("notes" to "a"), baseline = "fp-oldest"), id = "e1", createdAtMs = 1L))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", set = mapOf("notes.x" to "b"), baseline = "fp-later"), id = "e2", createdAtMs = 2L))
+        store.enqueueBookingReplace(replaceEntry(id = "r1"))
+        assertEquals(listOf("r1"), store.entries.value.map { it.id })
+        val row = store.entries.value.single().replacePayload().replaced.single()
+        assertEquals("fp-oldest", row.fingerprint)
+        assertEquals(listOf("e1", "e2"), row.allTaken().map { it.id })
+        assertTrue(store.undo("r1"))
+        assertEquals(listOf("e1", "e2"), store.entries.value.map { it.id })
+    }
+
     @Test fun twoEditsBecomeOneWithTheFirstBaseline() = runTest {
         store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("timeSlot" to "AM"), baseline = "fp1")))
         store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("timeSlot" to "PM", "notes" to "x"), baseline = "fp2")))

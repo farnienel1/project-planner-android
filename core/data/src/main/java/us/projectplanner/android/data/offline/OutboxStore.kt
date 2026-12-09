@@ -213,8 +213,9 @@ class OutboxStore(
      * (`bookingDeleteOfflineAction(collection)`: a subcontractor booking is online only). As RULEBOOK §2 and iOS
      * `enqueueDeleteBooking`: deleting the new booking of a queued Replace drops that whole item when the rulebook
      * says so (`offlineReplaceReplayDecision` with `newBookingDeleted` → `dropLocal`); deleting a booking whose create
-     * is still queued sends nothing (`offlineDeleteReplayDecision` with `createdOffline` → `dropLocal`); a queued edit
-     * is replaced by the delete, which keeps the edit's baseline fingerprint.
+     * is still queued sends nothing (`offlineDeleteReplayDecision` with `createdOffline` → `dropLocal`; the create and
+     * every edit queued after it go); every queued edit is replaced by the delete, which keeps the oldest edit's
+     * baseline fingerprint.
      */
     suspend fun enqueueBookingDelete(entry: OutboxEntry): BookingEnqueueResult {
         val payload = decode<BookingDeletePayload>(entry) ?: return BookingEnqueueResult.Unreadable
@@ -245,13 +246,16 @@ class OutboxStore(
                 }
             }
             var fingerprint = payload.fingerprint
-            val queuedSave = list.firstOrNull { queued ->
+            // Every unsent save of this booking, oldest first: RULEBOOK §2 "A queued delete replaces any queued edit"
+            // (two edits that could not join are both replaced, never one left to replay after the delete).
+            val queuedSaves = list.filter { queued ->
                 queued.id !in claimed && sameAccount(queued, entry) &&
                     bookingSave(queued)?.let { sameIds(it.collection, it.documentId, payload.collection, payload.documentId) } == true
             }
-            if (queuedSave != null) {
-                val queuedPayload = bookingSave(queuedSave)!!
-                if (queuedPayload.isCreate) {
+            if (queuedSaves.isNotEmpty()) {
+                val savedIds = queuedSaves.map { it.id }.toSet()
+                val payloads = queuedSaves.map { bookingSave(it)!! }
+                if (payloads.any { it.isCreate }) {
                     val decision = engine.offlineDeleteReplayDecision(
                         queued = QueuedBookingDelete(payload.documentId, payload.collection, payload.fingerprint, createdOffline = true),
                         live = null,
@@ -260,14 +264,15 @@ class OutboxStore(
                         timeZone = payload.timeZone,
                     ) ?: return BookingEnqueueResult.RulesUnavailable
                     if (decision == OfflineDeleteDecision.DROP_LOCAL) {
-                        save(list.filterNot { it.id == queuedSave.id })
+                        // The create and every edit queued after it: nothing of this booking is sent.
+                        save(list.filterNot { it.id in savedIds })
                         return BookingEnqueueResult.DroppedLocal
                     }
                 } else {
-                    // The delete replaces the edit and keeps the copy last synced as its baseline (RULEBOOK §2).
-                    fingerprint = queuedPayload.baselineFingerprint ?: fingerprint
+                    // The delete keeps the copy last synced as its baseline: the OLDEST edit's (RULEBOOK §2).
+                    fingerprint = payloads.first().baselineFingerprint ?: fingerprint
                 }
-                list.removeAll { it.id == queuedSave.id }
+                list.removeAll { it.id in savedIds }
             }
             // One queued delete per booking.
             list.removeAll { queued ->
@@ -284,9 +289,9 @@ class OutboxStore(
     /**
      * Queues a Replace as one item ([OutboxOperation.BOOKING_REPLACE], action `booking.replace`). As RULEBOOK §2 and
      * iOS `enqueueReplaceBooking`: a replaced booking whose create is still queued is marked `createdOffline` and its
-     * create taken into the item; a queued edit of a replaced booking is taken into the item and its baseline becomes
-     * the fingerprint kept. A Replace that would remove the unsent new booking of another queued Replace is not queued
-     * ([BookingEnqueueResult.Conflict]; iOS refuses it too).
+     * create taken into the item; every queued edit of a replaced booking is taken into the item and the oldest one's
+     * baseline becomes the fingerprint kept. A Replace that would remove the unsent new booking of another queued
+     * Replace is not queued ([BookingEnqueueResult.Conflict]; iOS refuses it too).
      */
     suspend fun enqueueBookingReplace(entry: OutboxEntry): BookingEnqueueResult {
         allowedOffline(entry.actionId)?.let { return it }
@@ -300,14 +305,18 @@ class OutboxStore(
             }
             val taken = mutableSetOf<String>()
             val rows = payload.replaced.map { row ->
-                val queued = list.firstOrNull { q ->
+                // Every unsent save of this booking, oldest first (as a delete takes them all).
+                val queued = list.filter { q ->
                     q.id !in claimed && q.id !in taken && sameAccount(q, entry) &&
                         bookingSave(q)?.let { sameIds(it.collection, it.documentId, row.collection, row.documentId) } == true
-                } ?: return@map row
-                taken += queued.id
-                val queuedPayload = bookingSave(queued)!!
-                if (queuedPayload.isCreate) row.copy(createdOffline = true, taken = queued)
-                else row.copy(fingerprint = queuedPayload.baselineFingerprint ?: row.fingerprint, taken = queued)
+                }
+                if (queued.isEmpty()) return@map row
+                taken += queued.map { it.id }
+                val payloads = queued.map { bookingSave(it)!! }
+                val first = queued.first()
+                val later = queued.drop(1)
+                if (payloads.any { it.isCreate }) row.copy(createdOffline = true, taken = first, alsoTaken = later)
+                else row.copy(fingerprint = payloads.first().baselineFingerprint ?: row.fingerprint, taken = first, alsoTaken = later)
             }
             val next = list.filterNot { it.id in taken } + entry.copy(payload = encode(payload.copy(replaced = rows)))
             save(next)
@@ -372,7 +381,7 @@ class OutboxStore(
 
     /** [list] with [removed]'s taken changes back in it (a Replace's; nothing for any other entry), oldest first. */
     private fun restoreTaken(list: List<OutboxEntry>, removed: OutboxEntry): List<OutboxEntry> {
-        val back = replacePayload(removed)?.replaced?.mapNotNull { it.taken }.orEmpty()
+        val back = replacePayload(removed)?.replaced?.flatMap { it.allTaken() }.orEmpty()
             .filter { taken -> list.none { it.id == taken.id } }
         if (back.isEmpty()) return list
         val out = list.toMutableList()
