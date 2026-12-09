@@ -30,6 +30,7 @@ import us.projectplanner.android.ui.profile.MyProfileScreen
 import us.projectplanner.android.ui.settings.DataHealthScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.settings.AppearanceScreen
+import us.projectplanner.android.ui.settings.ChangePasswordScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.data.JobTile
@@ -203,6 +204,10 @@ fun PageRegistry(page: Page, session: Session) {
             LaunchedEffect(session) { vm.open(session.uid, session.organizationId, session.organizationName) }
             SwitchOrganisationScreen(vm, onBack = nav::back)
         }
+        Routes.SIGN_IN_PASSWORD -> ChangePasswordScreen(
+            session, shared, hiltViewModel(key = page.encode()),
+            title = page.arg("title") ?: stringResource(R.string.account_sign_in_password), onBack = nav::back,
+        )
         Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })

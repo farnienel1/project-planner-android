@@ -1,0 +1,84 @@
+package us.projectplanner.android.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPColor
+
+/*
+ * The parts the own-account editors share (wave 3 slice 1): iOS `SettingsStickySaveBar` and the green / red line under
+ * an editor. Drawing only.
+ */
+
+/** A page with [bar] pinned at the bottom and [page] filling the rest (iOS `.safeAreaInset(edge: .bottom)`). */
+@Composable
+fun WithSaveBar(bar: @Composable () -> Unit, page: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(PPInk.Page)) {
+        Box(Modifier.weight(1f)) { page() }
+        bar()
+    }
+}
+
+/**
+ * iOS `SettingsStickySaveBar`: one full-width Save, greyed while nothing changed, while saving, or when [blockedMessage]
+ * (the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`) says it needs the internet; that message shows above it.
+ */
+@Composable
+fun StickySaveBar(
+    dirty: Boolean,
+    saving: Boolean,
+    onSave: () -> Unit,
+    tag: String,
+    blockedMessage: String? = null,
+    title: String = stringResource(R.string.own_save),
+) {
+    Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        blockedMessage?.let {
+            Text(it, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
+        }
+        Button(
+            onClick = onSave,
+            enabled = dirty && !saving && blockedMessage == null,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().height(50.dp).testTag(tag),
+        ) {
+            if (saving) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+            } else {
+                Text(title, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** A caption under an editor: green when it saved, red when it did not (iOS `mobileSaveMessage`, `billingSaveMessage`). */
+@Composable
+fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
+    Text(
+        text,
+        style = SettingsText.Caption,
+        color = if (ok) PPInk.Green else PPInk.Red,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
+    )
+}

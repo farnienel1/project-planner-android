@@ -32,59 +32,203 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
-import us.projectplanner.android.ui.settings.ReadOnlySwitchRow
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.OwnSave
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
+import us.projectplanner.android.ui.settings.SaveNoteLine
+import us.projectplanner.android.ui.settings.StickySaveBar
+import us.projectplanner.android.ui.settings.WithSaveBar
+import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
 
-/** My notifications, read only (A19): each toggle with its current value. Saving comes with the writes (wave 3). */
+/**
+ * My notifications (A19): each switch the rulebook shows this person, editable since wave 3 slice 1. Save writes the
+ * changed switches with the rulebook's `userNotificationPreferenceFieldPatch` (iOS
+ * `CanonicalBusinessEngine.userNotificationPreferenceFieldPatch`) through [OwnAccountWriter]; it may be used offline
+ * (`notifications.own_toggles`) and is queued until the phone is back online.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MyNotificationsViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class MyNotificationsViewModel @Inject constructor(
+    private val config: PlatformConfigRepository,
+    private val writer: OwnAccountWriter,
+) : ViewModel() {
     private val data = MutableStateFlow<AccountData?>(null)
+    private var session: Session? = null
+    private var engine: RulebookEngine? = null
 
     val toggles: StateFlow<AccountLoad<List<NotificationToggle>>> = data
         .flatMapLatest { it?.notificationToggles ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
+    private val editState = MutableStateFlow(NotificationsEdit())
+    val edit: StateFlow<NotificationsEdit> = editState.asStateFlow()
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        this.session = session
+        engine = shared.engine
         data.value = accountData(session, shared, config, viewModelScope)
+        viewModelScope.launch {
+            toggles.collect { load -> (load as? AccountLoad.Ready)?.let { ready -> editState.update { it.settled(ready.value) } } }
+        }
+    }
+
+    fun flip(row: NotificationToggle, on: Boolean) = editState.update { it.flipped(row, on) }
+
+    fun dismissAlert() = editState.update { it.copy(alert = null, rulesUnavailable = false) }
+
+    fun save() {
+        val s = session ?: return
+        val e = engine ?: return
+        val rows = (toggles.value as? AccountLoad.Ready)?.value ?: return
+        val start = editState.value
+        if (start.saving || !start.dirty(rows)) return
+        val changed = start.changes(rows)
+        editState.update { it.copy(saving = true, alert = null, rulesUnavailable = false, pendingLabel = null, savedOffline = false) }
+        viewModelScope.launch {
+            var next = editState.value
+            try {
+                val result = writer.saveNotificationToggles(s, changed)
+                next = when (result) {
+                    OwnSave.Saved, OwnSave.NothingToSave -> next.copy(draft = emptyMap())
+                    OwnSave.PendingSync -> next.copy(draft = emptyMap(), pendingLabel = e.offlinePendingSyncLabel())
+                    OwnSave.Queued -> next.copy(draft = emptyMap(), queued = next.queued + changed, savedOffline = true)
+                    OwnSave.RulesUnavailable -> next.copy(rulesUnavailable = true)
+                    is OwnSave.OnlineOnly -> next.copy(alert = result.message)
+                    is OwnSave.Failed -> next.copy(alert = result.message)
+                    // A rulebook reason code has no wording here: the alert says only "not saved".
+                    is OwnSave.Invalid -> next.copy(alert = "")
+                }
+            } finally {
+                val done = next
+                editState.update { done.copy(saving = false) }
+            }
+        }
     }
 }
+
+/** What the switches and Save call. No-ops by default (a page drawn for a test that does not edit). */
+data class NotificationActions(
+    val onFlip: (NotificationToggle, Boolean) -> Unit = { _, _ -> },
+    val onSave: () -> Unit = {},
+    val onDismissAlert: () -> Unit = {},
+)
 
 @Composable
 fun MyNotificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: MyNotificationsViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val toggles by viewModel.toggles.collectAsStateWithLifecycle()
-    MyNotificationsContent(toggles, onBack)
+    val edit by viewModel.edit.collectAsStateWithLifecycle()
+    MyNotificationsContent(
+        toggles, onBack, edit,
+        NotificationActions(onFlip = viewModel::flip, onSave = viewModel::save, onDismissAlert = viewModel::dismissAlert),
+    )
 }
 
-/** iOS `SettingsNotificationsHubView` for one state (tests). */
+/**
+ * iOS `SettingsNotificationsHubView` for one state (tests). With the default [actions] the switches still draw the
+ * stored values; Save stays grey until one is flipped.
+ */
 @Composable
-internal fun MyNotificationsContent(toggles: AccountLoad<List<NotificationToggle>>, onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = onBack) {
-        stateItems(toggles.asPageState(), "settingsNotificationsHub") { rows ->
-            item { GroupTitle(stringResource(R.string.my_notifications_section)) }
-            if (rows.isEmpty()) {
-                item {
-                    SettingsCard(tag = "settingsNotificationsHub.empty") {
-                        Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
-                    }
-                }
-            } else {
-                item {
-                    SettingsCard {
-                        rows.forEachIndexed { index, row ->
-                            if (index > 0) CardDivider(16.dp)
-                            ReadOnlySwitchRow(row.label, row.on, "settingsNotificationsHub.row.${row.key}.toggle", row.description)
+internal fun MyNotificationsContent(
+    toggles: AccountLoad<List<NotificationToggle>>,
+    onBack: () -> Unit,
+    edit: NotificationsEdit = NotificationsEdit(),
+    actions: NotificationActions = NotificationActions(),
+) {
+    val rows = (toggles as? AccountLoad.Ready)?.value
+    WithSaveBar(
+        bar = {
+            if (!rows.isNullOrEmpty()) {
+                StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save")
+            }
+        },
+    ) {
+        PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = onBack) {
+            stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
+                item { GroupTitle(stringResource(R.string.my_notifications_section)) }
+                if (list.isEmpty()) {
+                    item {
+                        SettingsCard(tag = "settingsNotificationsHub.empty") {
+                            Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
                         }
                     }
+                } else {
+                    item {
+                        SettingsCard {
+                            list.forEachIndexed { index, row ->
+                                if (index > 0) CardDivider(16.dp)
+                                EditableSwitchRow(
+                                    title = row.label,
+                                    subtitle = row.description,
+                                    on = edit.shown(row),
+                                    enabled = !edit.saving,
+                                    tag = "settingsNotificationsHub.row.${row.key}.toggle",
+                                    onChange = { actions.onFlip(row, it) },
+                                )
+                            }
+                        }
+                    }
+                    edit.pendingLabel?.let { label ->
+                        item { SaveNoteLine(label, ok = true, tag = "settingsNotificationsHub.message") }
+                    }
+                    if (edit.savedOffline) {
+                        item { SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = "settingsNotificationsHub.message") }
+                    }
+                    item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                 }
-                item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
             }
         }
+    }
+    val reason = if (edit.rulesUnavailable) stringResource(R.string.engine_failed) else edit.alert
+    if (reason != null) {
+        AlertDialog(
+            onDismissRequest = actions.onDismissAlert,
+            title = { Text(stringResource(R.string.my_notifications_not_saved_title)) },
+            text = { Text(stringResource(R.string.my_notifications_not_saved, reason)) },
+            confirmButton = { TextButton(onClick = actions.onDismissAlert) { Text(stringResource(R.string.own_ok)) } },
+            modifier = Modifier.testTag("settingsNotificationsHub.notSaved"),
+        )
+    }
+}
+
+/** A title, an optional subtitle, and a switch the person can flip (iOS `Toggle` in `SettingsNotificationsHubView`). */
+@Composable
+private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = on,
+            onCheckedChange = onChange,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(checkedTrackColor = PPColor.BrandLight, checkedThumbColor = Color.White),
+            modifier = Modifier.testTag(tag),
+        )
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -138,13 +139,26 @@ private object Palette {
 fun WorksListScreen(kind: WorksKind, session: Session, shared: SessionDataViewModel, viewModel: WorksListViewModel) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind.key) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     // The field keeps its own text so typing never waits for the rulebook's search answer.
     var query by rememberSaveable { mutableStateOf("") }
     WorksListContent(
         kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) },
-        query = query, onSearch = { query = it; viewModel.search(it) },
+        query = query, onSearch = { query = it; viewModel.search(it) }, onOpenPicker = viewModel::openPicker,
     )
+    sheet?.let { open ->
+        MyWorksPickerSheetHost(
+            kind, open, (ui as? WorksUi.Ready)?.myTabLabel.orEmpty(),
+            PickerActions(
+                onToggle = viewModel::togglePick,
+                onChip = viewModel::pickerChip,
+                onSearch = viewModel::pickerSearch,
+                onSave = viewModel::savePicker,
+                onCancel = viewModel::closePicker,
+            ),
+        )
+    }
 }
 
 /** The list for one state, with no live data (tests). */
@@ -156,6 +170,7 @@ internal fun WorksListContent(
     onOpen: (String) -> Unit = {},
     query: String = (ui as? WorksUi.Ready)?.query.orEmpty(),
     onSearch: (String) -> Unit = {},
+    onOpenPicker: () -> Unit = {},
 ) {
     LazyColumn(
         Modifier
@@ -163,7 +178,7 @@ internal fun WorksListContent(
             .background(MaterialTheme.colorScheme.background)
             .testTag("${kind.tag}.list"),
     ) {
-        item { Header(kind, ui, onChoose, query, onSearch) }
+        item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker) }
         when (ui) {
             WorksUi.Loading -> item {
                 Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -176,6 +191,22 @@ internal fun WorksListContent(
                 Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("${kind.tag}.rulesUnavailable"))
             }
             is WorksUi.Ready -> {
+                ui.pickerNote?.let { said ->
+                    item {
+                        val text = when (said) {
+                            is PickerNote.PendingSync -> said.label
+                            PickerNote.RulesUnavailable -> stringResource(R.string.engine_failed)
+                            is PickerNote.Failed -> stringResource(R.string.works_picker_not_saved, said.message)
+                            is PickerNote.Refused -> stringResource(R.string.works_picker_not_saved_plain)
+                        }
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (said is PickerNote.PendingSync) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.myList.note"),
+                        )
+                    }
+                }
                 if (ui.offline) item {
                     Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.lastUpdated"))
                 }
@@ -212,7 +243,7 @@ internal fun WorksListContent(
 }
 
 @Composable
-private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, query: String, onSearch: (String) -> Unit) {
+private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, query: String, onSearch: (String) -> Unit, onOpenPicker: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -233,11 +264,31 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
         SearchField(kind, query, onSearch, Modifier.padding(top = 8.dp)) { FilterMenu(kind, ready, onChoose) }
         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (ready.hasMine) Chip(kind, "mine", "${ready.myTabLabel} · ${ready.mineCount ?: "…"}", ready.tab, onChoose)
+            // iOS: the ⚙ beside My list, while My list is shown, opens the picker (A38).
+            if (ready.hasMine && ready.tab == "mine") PickerButton(kind, onOpenPicker)
             Chip(kind, "all", stringResource(R.string.works_chip, stringResource(R.string.works_all), ready.counts["all"] ?: 0), ready.tab, onChoose)
             Chip(kind, "active", stringResource(R.string.works_chip, stringResource(R.string.works_active), ready.counts["active"] ?: 0), ready.tab, onChoose)
             Chip(kind, "upcoming", stringResource(R.string.works_chip, stringResource(R.string.works_upcoming), ready.counts["upcoming"] ?: 0), ready.tab, onChoose)
             Chip(kind, "completed", stringResource(R.string.works_chip, stringResource(R.string.works_completed), ready.counts["completed"] ?: 0), ready.tab, onChoose)
         }
+    }
+}
+
+/** The ⚙ that opens the My list picker ("Choose projects for your list"). */
+@Composable
+private fun PickerButton(kind: WorksKind, onClick: () -> Unit) {
+    val label = stringResource(if (kind == WorksKind.Projects) R.string.works_picker_open_projects else R.string.works_picker_open_small_works)
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(PPColor.OnNavyFill)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("${kind.tag}.myList.picker"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
     }
 }
 

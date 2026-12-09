@@ -151,4 +151,49 @@ class FirestoreWriterTest {
         assertFalse(pending.isPending("a/b"))
         assertNull(pending.paths.value["a/b"])
     }
+
+    /** The My list document: set-merged, server-time `updatedAt`, no metadata (web firestore.rules worksListPicks). */
+    @Test fun aSetMergeWritesTheFieldsAndServerTimeOnly() = runTest {
+        val sink = FakeSink()
+        val fields = JsonObject(mapOf("projects" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("j1")))))
+        val result = writer(sink).setMerge(
+            path = "organizations/o/worksListPicks/u1", fields = fields, uid = "u1", trigger = SyncWriteTrigger.USER_ACTION,
+            withMetadata = false, serverTimeFields = listOf("updatedAt"),
+        )
+        assertEquals(WriteResult.Saved, result)
+        val (path, written, merge) = sink.sets.single()
+        assertEquals("organizations/o/worksListPicks/u1", path)
+        assertTrue(merge)
+        assertEquals(mapOf("projects" to listOf("j1"), "updatedAt" to "SERVER_TIME"), written)
+    }
+
+    @Test fun aWholeDocumentSetDoesNotMerge() = runTest {
+        val sink = FakeSink()
+        writer(sink).setDocument(
+            path = "users/u1/private/taxIds", fields = JsonObject(mapOf("vatNumber" to JsonPrimitive("GB1"))), uid = "u1",
+            trigger = SyncWriteTrigger.USER_ACTION, withMetadata = false,
+        )
+        assertFalse(sink.sets.single().third)
+    }
+
+    /** RULEBOOK §1: dotted keys belong to partial updates only. */
+    @Test fun aSetWithADottedKeyWritesNothing() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).setMerge(
+            path = "users/u1", fields = JsonObject(mapOf("a.b" to JsonPrimitive(1))), uid = "u1",
+            trigger = SyncWriteTrigger.USER_ACTION, withMetadata = false,
+        )
+        assertEquals(WriteResult.NotAllowed, result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aSetRefusedByTheRulebookTriggerWritesNothing() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).setDocument(
+            path = "users/u1/private/taxIds", fields = JsonObject(mapOf("vatNumber" to JsonPrimitive("GB1"))), uid = "u1",
+            trigger = "listenerSnapshot", withMetadata = false,
+        )
+        assertEquals(WriteResult.NotAllowed, result)
+        assertTrue(sink.written.isEmpty())
+    }
 }

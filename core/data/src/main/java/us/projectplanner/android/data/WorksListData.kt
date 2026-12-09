@@ -21,6 +21,8 @@ import us.projectplanner.android.rulebook.hasMyWorksList
 import us.projectplanner.android.rulebook.WorksCard
 import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.myWorksEmptyTitle
+import us.projectplanner.android.rulebook.myWorksIds
+import us.projectplanner.android.rulebook.myWorksPickerRows
 import us.projectplanner.android.rulebook.myWorksList
 import us.projectplanner.android.rulebook.myWorksPicksPath
 import us.projectplanner.android.rulebook.myWorksTabLabel
@@ -65,8 +67,33 @@ sealed interface WorksListState {
         val operativeMode: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The ⚙ My list picker's inputs; null without a My list or while the saved list is not known (Save waits). */
+        val picker: MyWorksPicker? = null,
     ) : WorksListState
 }
+
+/**
+ * What the ⚙ My list picker starts from (A38, RULEBOOK §21; iOS `MyWorksPickerSheet`'s `rows`, `storedIds`,
+ * `startsFromPrefill`). All rulebook answers.
+ */
+data class MyWorksPicker(
+    /** `myWorksPickerRows`: every job of the kind the person sees, `{ job, picked }`, in order. */
+    val rows: List<JsonObject>,
+    /** `myWorksIds`: the whole stored list (hidden and deleted jobs' ids kept), or the pre-fill when never saved. */
+    val storedIds: List<String>,
+    /** Known only because the wait for the server ran out: the ticks start from the pre-fill (iOS `prefillMessage`). */
+    val startsFromPrefill: Boolean,
+    /** `worksTabCounts` of the picker's jobs: `all`, `active`, `upcoming`, `completed` (the sheet's chips). */
+    val counts: Map<String, Int> = emptyMap(),
+    /**
+     * `worksInTab` of the picker's jobs for `active`, `upcoming` and `completed`: their ids, lower-cased as iOS
+     * `MyWorksPickerFilter.tabMembership` keeps them. `all` keeps every row.
+     */
+    val tabIds: Map<String, Set<String>> = emptyMap(),
+)
+
+/** The picker's chips, in iOS order (`MyWorksPickerFilter.chips`). */
+val PICKER_TABS: List<String> = listOf("all", "active", "upcoming", "completed")
 
 /**
  * The open organisation's Projects (`kind` = `projects`) or Small works (`smallWorks`) list (RULEBOOK §17, §21). iOS:
@@ -205,9 +232,29 @@ class WorksListData(
         // Known once the server answered, a cached copy exists, or five seconds passed (iOS `pickerReady`): then a
         // missing document is "never saved" and the rulebook's pre-fill shows. Before that: unknown, never empty.
         val picksKnown = !picksDoc.fromCache || picksDoc.items.isNotEmpty() || waited
-        val mine = if (!hasMine) emptyList() else if (!picksKnown) null else {
-            val parsed = engine.parseMyWorksPicks(picksDoc.items.firstOrNull()) ?: return WorksListState.RulesUnavailable
+        val parsed = if (hasMine && picksKnown) {
+            engine.parseMyWorksPicks(picksDoc.items.firstOrNull()) ?: return WorksListState.RulesUnavailable
+        } else null
+        val mine = if (!hasMine) emptyList() else if (parsed == null) null else {
             engine.myWorksList(jobs.items, parsed, who, context, kind) ?: return WorksListState.RulesUnavailable
+        }
+        val picker = parsed?.let {
+            val pickerRows = engine.myWorksPickerRows(jobs.items, it, who, context, kind) ?: return WorksListState.RulesUnavailable
+            // iOS `MyWorksPickerFilter`: the sheet's chips count and filter its own rows (`worksTabCounts`, `worksInTab`).
+            val pickerJobs = pickerRows.mapNotNull { row -> row["job"] as? JsonObject }
+            val pickerCounts = engine.worksTabCounts(pickerJobs, now, zone) ?: return WorksListState.RulesUnavailable
+            MyWorksPicker(
+                rows = pickerRows,
+                storedIds = engine.myWorksIds(it, jobs.items, who, context, kind) ?: return WorksListState.RulesUnavailable,
+                startsFromPrefill = picksDoc.fromCache && picksDoc.items.isEmpty(),
+                counts = PICKER_TABS.associateWith { key ->
+                    (pickerCounts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return WorksListState.RulesUnavailable
+                },
+                tabIds = PICKER_TABS.filter { tab -> tab != "all" }.associateWith { tab ->
+                    val inTab = engine.worksInTab(pickerJobs, tab, now, zone) ?: return WorksListState.RulesUnavailable
+                    inTab.mapNotNull { job -> (job["id"] as? JsonPrimitive)?.content?.lowercase() }.toSet()
+                },
+            )
         }
         // Every card the list can show (the tabs are parts of `visible`; the My list may hold others), in one batch.
         val carded = (visible + mine.orEmpty()).distinctBy { (it["id"] as? JsonPrimitive)?.content.orEmpty() }
@@ -234,6 +281,7 @@ class WorksListData(
             operativeMode = operativeMode,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            picker = picker,
         )
     }
 }

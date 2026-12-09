@@ -1,0 +1,189 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.MemoryOutboxFile
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.cannedOfflineRules
+import us.projectplanner.android.data.offline.partial
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+
+/*
+ * The own-account writes' routing with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The canned builders copy web
+ * lib/canonical's answers for the cases used here only; the real rulebook is tested on the emulator
+ * (core/rulebook OwnAccountRulesTest).
+ */
+class OwnAccountWriterTest {
+    private val builders: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        // Only the changed field: `{ set, remove }`.
+        "userProfileWriteFields" to { a ->
+            val before = a[0].jsonObject["mobileNumber"]
+            val next = a[1].jsonObject["mobileNumber"]
+            when {
+                next == before -> JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to JsonArray(emptyList())))
+                next is JsonNull -> JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to JsonArray(listOf(JsonPrimitive("mobileNumber")))))
+                else -> JsonObject(mapOf("set" to JsonObject(mapOf("mobileNumber" to next!!)), "remove" to JsonArray(emptyList())))
+            }
+        },
+        "userNotificationPreferenceFieldPatch" to { a ->
+            JsonObject(a[0].jsonObject.mapKeys { "notificationPreferences.${it.key}" })
+        },
+        "sensitiveProfileDocPath" to { a -> JsonPrimitive("users/${a[0].jsonPrimitive.content}/private/taxIds") },
+        "sensitiveProfileWriteFields" to { a ->
+            val o = a[0].jsonObject
+            if (o["vatNumber"]!!.jsonPrimitive.content.length > 20) {
+                JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to JsonPrimitive("too_long")))
+            } else {
+                JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to o))
+            }
+        },
+        "myWorksPicksPath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/worksListPicks/${a[1].jsonPrimitive.content}") },
+        "myWorksPicksWriteFields" to { a -> JsonObject(mapOf(a[0].jsonPrimitive.content to a[1], "updatedAt" to JsonNull)) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("You're offline. This needs the internet.") },
+    )
+    private val engine = CannedEngine(cannedOfflineRules + builders)
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+    private val file = MemoryOutboxFile()
+    private val store = OutboxStore(engine, file, Dispatchers.Unconfined)
+    private val session = Session(
+        uid = "u1", email = "ann@example.com", organizationId = "o1", organizationName = "Acme", timeZone = "Europe/London",
+        permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private fun writer(e: CannedEngine = engine) =
+        OwnAccountWriter(e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), store, online, now = { 5L }, newId = { "q1" })
+
+    @Test fun aNewMobileNumberIsAPartialUpdateWithMetadata() = runTest {
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        assertEquals(OwnSave.Saved, writer().saveMobileNumber(session, stored, "  07123 456789 "))
+        val (path, fields) = sink.written.single()
+        assertEquals("users/u1", path)
+        assertEquals(
+            mapOf("mobileNumber" to "07123 456789", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"),
+            fields,
+        )
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    @Test fun aBlankMobileNumberRemovesTheStoredOne() = runTest {
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        writer().saveMobileNumber(session, stored, "   ")
+        assertEquals("DELETE", sink.written.single().second["mobileNumber"])
+    }
+
+    @Test fun anUnchangedMobileNumberWritesNothing() = runTest {
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        assertEquals(OwnSave.NothingToSave, writer().saveMobileNumber(session, stored, "0700"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun offlineTheMobileNumberIsQueued() = runTest {
+        online.value = false
+        assertEquals(OwnSave.Queued, writer().saveMobileNumber(session, JsonObject(emptyMap()), "0712"))
+        assertTrue(sink.written.isEmpty())
+        val entry = store.entries.value.single()
+        assertEquals(OwnAccountWriter.PROFILE_ACTION, entry.actionId)
+        val p = entry.partial()
+        assertEquals("users/u1", p.documentPath)
+        assertEquals(mapOf("mobileNumber" to JsonPrimitive("0712")), p.set)
+        assertTrue(p.withMetadata)
+        assertFalse(p.replacesDocument)
+    }
+
+    @Test fun puttingBackTheStoredNumberOverAQueuedOneWritesItThroughTheQueue() = runTest {
+        // Stored A, queued B (not sent yet), saved as A: A is written (not NothingToSave), queued so it merges over B.
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        assertEquals(OwnSave.Queued, writer().saveMobileNumber(session, stored, "0700", queuedMobile = "0711"))
+        assertTrue(sink.written.isEmpty())
+        val p = store.entries.value.single().partial()
+        assertEquals("users/u1", p.documentPath)
+        assertEquals(mapOf("mobileNumber" to JsonPrimitive("0700")), p.set)
+        assertTrue(p.withMetadata)
+    }
+
+    @Test fun aQueuedNumberSavedAgainWritesNothing() = runTest {
+        val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
+        assertEquals(OwnSave.NothingToSave, writer().saveMobileNumber(session, stored, "0711", queuedMobile = "0711"))
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun notificationSwitchesWriteOnlyTheChangedDottedFields() = runTest {
+        assertEquals(OwnSave.Saved, writer().saveNotificationToggles(session, mapOf("bookedOntoJob" to true)))
+        val (path, fields) = sink.written.single()
+        assertEquals("users/u1", path)
+        assertEquals(true, fields["notificationPreferences.bookedOntoJob"])
+        assertEquals("android", fields["updatedFrom"])
+    }
+
+    @Test fun noChangedSwitchWritesNothing() = runTest {
+        assertEquals(OwnSave.NothingToSave, writer().saveNotificationToggles(session, emptyMap()))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun billingDetailsAreTheWholeDocumentWithServerTimeAndNoMetadata() = runTest {
+        assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = ""))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("users/u1/private/taxIds", path)
+        assertFalse(merge)
+        assertEquals(mapOf("utrNumber" to "", "vatNumber" to "GB123", "updatedByUserId" to "u1", "updatedAt" to "SERVER_TIME"), fields)
+    }
+
+    @Test fun aTooLongValueIsRefusedByTheRulebookAndNothingIsWritten() = runTest {
+        assertEquals(OwnSave.Invalid("too_long"), writer().saveBillingDetails(session, vatNumber = "1".repeat(21), utrNumber = ""))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun offlineBillingDetailsAreQueuedWhole() = runTest {
+        online.value = false
+        assertEquals(OwnSave.Queued, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "12345"))
+        val p = store.entries.value.single().partial()
+        assertEquals("users/u1/private/taxIds", p.documentPath)
+        assertTrue(p.replacesDocument)
+        assertFalse(p.withMetadata)
+        assertEquals(listOf("updatedAt"), p.serverTimeFields)
+    }
+
+    @Test fun myListIsSetMergedWithServerTimeAndNoMetadata() = runTest {
+        assertEquals(OwnSave.Saved, writer().saveMyWorksPicks(session, "projects", listOf("j1", "j2")))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("organizations/o1/worksListPicks/u1", path)
+        assertTrue(merge)
+        assertEquals(setOf("projects", "updatedAt"), fields.keys)
+        assertEquals("SERVER_TIME", fields["updatedAt"])
+    }
+
+    @Test fun myListIsNeverQueued() = runTest {
+        online.value = false
+        assertEquals(
+            OwnSave.OnlineOnly("You're offline. This needs the internet."),
+            writer().saveMyWorksPicks(session, "projects", listOf("j1")),
+        )
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    @Test fun withoutABuilderAnswerNothingIsWritten() = runTest {
+        val bare = CannedEngine(cannedOfflineRules)
+        assertEquals(OwnSave.RulesUnavailable, writer(bare).saveMobileNumber(session, JsonObject(emptyMap()), "0712"))
+        assertEquals(OwnSave.RulesUnavailable, writer(bare).saveNotificationToggles(session, mapOf("bookedOntoJob" to true)))
+        assertEquals(OwnSave.RulesUnavailable, writer(bare).saveBillingDetails(session, "GB1", ""))
+        assertEquals(OwnSave.RulesUnavailable, writer(bare).saveMyWorksPicks(session, "projects", emptyList()))
+        assertTrue(sink.written.isEmpty())
+    }
+}

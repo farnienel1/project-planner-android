@@ -1,0 +1,72 @@
+package us.projectplanner.android.ui.settings
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Sign-in & password (A21, wave 3 slice 1) for fixed states. */
+@RunWith(AndroidJUnit4::class)
+class ChangePasswordContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun theThreeFieldsAndSaveWaitingForInput() {
+        val typed = mutableListOf<String>()
+        rule.setContent {
+            ChangePasswordContent("Sign-in & password", PasswordForm(), blocked = null, onBack = {}, actions = PasswordActions(onNew = { typed += it }))
+        }
+        rule.onNodeWithText("Enter your current password and choose a new one.").assertIsDisplayed()
+        rule.onNodeWithTag("changePassword.current").assertIsDisplayed()
+        rule.onNodeWithTag("changePassword.confirm").assertIsDisplayed()
+        rule.onNodeWithTag("changePassword.save").assertIsNotEnabled()
+        rule.onNodeWithTag("changePassword.new").performTextInput("x")
+        assertEquals(1, typed.size)
+    }
+
+    @Test fun saveIsOnOnceTyped() {
+        var saved = 0
+        rule.setContent {
+            ChangePasswordContent("Sign-in & password", PasswordForm(current = "a"), blocked = null, onBack = {}, actions = PasswordActions(onSave = { saved++ }))
+        }
+        rule.onNodeWithTag("changePassword.save").assertIsEnabled().performClick()
+        assertEquals(1, saved)
+    }
+
+    @Test fun offlineSaveIsGreyWithTheRulebooksMessage() {
+        rule.setContent {
+            ChangePasswordContent("Sign-in & password", PasswordForm(current = "a"), blocked = "You're offline.", onBack = {})
+        }
+        rule.onNodeWithTag("changePassword.save").assertIsNotEnabled()
+        rule.onNodeWithTag("changePassword.save.offline").assertIsDisplayed()
+    }
+
+    @Test fun problemsAndSuccessAreShown() {
+        rule.setContent {
+            ChangePasswordContent("Sign-in & password", PasswordForm(problem = PasswordProblem.Mismatch), blocked = null, onBack = {})
+        }
+        rule.onNodeWithText("The new passwords do not match.").assertIsDisplayed()
+    }
+
+    @Test fun theRulebooksPolicyMessageIsShownAsGiven() {
+        rule.setContent {
+            ChangePasswordContent("Sign-in & password", PasswordForm(problem = PasswordProblem.Policy("Password must be at least 8 characters.")), blocked = null, onBack = {})
+        }
+        rule.onNodeWithTag("changePassword.error").assertIsDisplayed()
+        rule.onNodeWithText("Password must be at least 8 characters.").assertIsDisplayed()
+    }
+
+    @Test fun aChangedPasswordSaysSo() {
+        rule.setContent { ChangePasswordContent("Sign-in & password", PasswordForm(changed = true), blocked = null, onBack = {}) }
+        rule.onNodeWithText("Password changed successfully").assertIsDisplayed()
+    }
+}

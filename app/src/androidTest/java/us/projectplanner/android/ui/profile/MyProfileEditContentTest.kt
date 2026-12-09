@@ -1,0 +1,81 @@
+package us.projectplanner.android.ui.profile
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.MyProfile
+
+/** My Profile's editors (A18, wave 3 slice 1) for fixed states. */
+@RunWith(AndroidJUnit4::class)
+class MyProfileEditContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun profile(billing: Boolean = true) = MyProfile(
+        displayName = "Ann Smith", email = "ann@example.com", mobile = "0700", photoUrl = null, organizationName = "Acme",
+        rateBasis = null, rate = null, employment = null, qualifications = emptyList(), billingVisible = billing,
+        vat = "•••• 1234", utr = "", exportOptionLabel = "Include tax IDs", mobileSaved = "0700", vatSaved = "GB1234", utrSaved = "",
+    )
+
+    @Test fun theMobileNumberCanBeTypedAndSaveWaitsForAChange() {
+        val typed = mutableListOf<String>()
+        rule.setContent {
+            MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, actions = ProfileActions(onMobile = { typed += it }))
+        }
+        rule.onNodeWithTag("settingsProfileDetail.save").assertIsNotEnabled()
+        rule.onNodeWithTag("settingsProfileDetail.mobileNumber").performTextInput("1")
+        assertEquals(1, typed.size)
+    }
+
+    @Test fun aChangedMobileTurnsSaveOn() {
+        var saved = 0
+        rule.setContent {
+            MyProfileContent(
+                AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(mobile = "0711"),
+                actions = ProfileActions(onSave = { saved++ }),
+            )
+        }
+        rule.onNodeWithTag("settingsProfileDetail.save").assertIsEnabled().performClick()
+        assertEquals(1, saved)
+    }
+
+    @Test fun theSavedVatShowsMaskedWithRemove() {
+        val removed = mutableListOf<Boolean>()
+        rule.setContent {
+            MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, actions = ProfileActions(onVatRemoved = { removed += it }))
+        }
+        rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("sensitiveField.settingsProfileDetail.vatNumber.value"))
+        rule.onNodeWithTag("sensitiveField.settingsProfileDetail.vatNumber.value").assertTextEquals("•••• 1234")
+        rule.onNodeWithTag("sensitiveField.settingsProfileDetail.vatNumber.remove").performClick()
+        assertEquals(listOf(true), removed)
+    }
+
+    @Test fun noBillingEditorsWhenTheRulebookHidesThem() {
+        rule.setContent { MyProfileContent(AccountLoad.Ready(profile(billing = false)), onBack = {}) }
+        rule.onNodeWithTag("sensitiveField.settingsProfileDetail.vatNumber.input").assertDoesNotExist()
+    }
+
+    @Test fun aRefusedSaveSaysWhy() {
+        rule.setContent {
+            MyProfileContent(
+                AccountLoad.Ready(profile()), onBack = {},
+                edit = ProfileEdit(mobileNote = ProfileNote.Failed("Missing or insufficient permissions.")),
+            )
+        }
+        rule.onNodeWithText("Could not save your mobile number: Missing or insufficient permissions.").assertIsDisplayed()
+    }
+}

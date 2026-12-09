@@ -1,0 +1,68 @@
+package us.projectplanner.android.ui.works
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The ⚙ My list picker (A38, wave 3 slice 1) for fixed states. */
+@RunWith(AndroidJUnit4::class)
+class MyWorksPickerContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun row(id: String, site: String) = PickerRow.from(JsonObject(mapOf(
+        "job" to JsonObject(mapOf("id" to JsonPrimitive(id), "siteName" to JsonPrimitive(site), "jobNumber" to JsonPrimitive("P-$id"))),
+        "picked" to JsonPrimitive(false),
+    )))!!
+
+    private val rows = listOf(row("j1", "Acme Street"), row("j2", "Baker Road"))
+    private val ready = PickerSheet(kind = "projects", ready = true, rows = rows, ids = listOf("j1"), shown = rows, counts = mapOf("all" to 2))
+
+    @Test fun ticksShowAndATapAsksForTheOtherState() {
+        val toggles = mutableListOf<Pair<String, Boolean>>()
+        rule.setContent {
+            MyWorksPickerContent(WorksKind.Projects, ready, "My Projects", PickerActions(onToggle = { id, on -> toggles += id to on }))
+        }
+        rule.onNodeWithTag("myWorksPicker.row.j1").assertIsSelected()
+        rule.onNodeWithTag("myWorksPicker.row.j2").assertIsNotSelected().performClick()
+        assertEquals(listOf("j2" to true), toggles)
+        rule.onNodeWithText("All · 2").assertIsDisplayed()
+    }
+
+    @Test fun saveWaitsForTheSavedList() {
+        rule.setContent { MyWorksPickerContent(WorksKind.Projects, PickerSheet(kind = "projects"), "My Projects") }
+        rule.onNodeWithTag("myWorksPicker.loading").assertIsDisplayed()
+        rule.onNodeWithTag("myWorksPicker.save").assertIsNotEnabled()
+        rule.onNodeWithTag("myWorksPicker.cancel").assertIsEnabled()
+    }
+
+    @Test fun offlineSaveIsGreyWithTheRulebooksMessage() {
+        rule.setContent { MyWorksPickerContent(WorksKind.Projects, ready.copy(blocked = "You're offline."), "My Projects") }
+        rule.onNodeWithTag("myWorksPicker.save").assertIsNotEnabled()
+        rule.onNodeWithTag("myWorksPicker.offline").assertIsDisplayed()
+    }
+
+    @Test fun thePrefillIsExplained() {
+        rule.setContent { MyWorksPickerContent(WorksKind.Projects, ready.copy(startsFromPrefill = true), "My Projects") }
+        rule.onNodeWithTag("myWorksPicker.prefillNote").assertIsDisplayed()
+        rule.onNodeWithTag("myWorksPicker.save").assertIsEnabled()
+    }
+
+    @Test fun nothingFound() {
+        rule.setContent { MyWorksPickerContent(WorksKind.SmallWorks, ready.copy(kind = "smallWorks", shown = emptyList()), "My Small works") }
+        rule.onNodeWithText("No small works found.").assertIsDisplayed()
+    }
+}

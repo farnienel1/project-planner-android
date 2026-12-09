@@ -1,0 +1,249 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.PartialUpdatePayload
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SensitiveProfileWrite
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.myWorksPicksPath
+import us.projectplanner.android.rulebook.myWorksPicksWriteFields
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
+import us.projectplanner.android.rulebook.userNotificationPreferenceFieldPatch
+import us.projectplanner.android.rulebook.userProfileWriteFields
+import java.util.UUID
+
+/** What one own-account save came to. The screen words each one; none of them is a guess. */
+sealed interface OwnSave {
+    /** The server confirmed it. */
+    data object Saved : OwnSave
+
+    /** Nothing had changed: nothing was written (RULEBOOK §1). */
+    data object NothingToSave : OwnSave
+
+    /** Firestore holds it and sends it when it can: "Pending sync" (`OFFLINE_PENDING_SYNC_LABEL`). */
+    data object PendingSync : OwnSave
+
+    /** Offline: kept in the phone's queue (the sync list) and sent when the connection returns (RULEBOOK §2). */
+    data object Queued : OwnSave
+
+    /** Offline and the rulebook says this change is online only: nothing was written. [message] is the rulebook's. */
+    data class OnlineOnly(val message: String) : OwnSave
+
+    /** The rulebook refused the values; [code] is its reason (`too_long`, `missing_user`). Nothing was written. */
+    data class Invalid(val code: String) : OwnSave
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
+    data object RulesUnavailable : OwnSave
+
+    /** The server refused it, or it could not be sent. [message] is Firestore's or the rulebook's. */
+    data class Failed(val message: String) : OwnSave
+}
+
+/**
+ * The signed-in person's own account writes (wave 3 slice 1): My Profile's mobile number and billing details (A18), My
+ * notifications' switches (A19) and the ⚙ My list (A38). Every field comes from a rulebook write builder; this class
+ * only routes the answer: online through [FirestoreWriter], offline into the queue ([OutboxStore]) when the rulebook
+ * allows the action offline (`offlineAvailability`, RULEBOOK §2), otherwise nothing.
+ *
+ * Only ever the signed-in person's own documents (`users/{uid}`, `users/{uid}/private/taxIds`,
+ * `organizations/{orgId}/worksListPicks/{uid}`), with the session's own uid; who may edit them is the security rules'
+ * (each person their own) and, for the billing details, `canViewSensitiveProfile`, which the page asks first.
+ */
+class OwnAccountWriter(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val outbox: OutboxStore,
+    private val online: StateFlow<Boolean>,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) {
+    private val json = Json { encodeDefaults = true }
+
+    /**
+     * My Profile's mobile number (iOS `UserStore.updateOwnMobileNumber` → `FirebaseBackend.patchUserIdentity`): the
+     * fields `userProfileWriteFields(stored, { mobileNumber })` names, as a partial update of `users/{uid}` with the
+     * write metadata. A blank number clears it (`null`, removed only when one is stored). Allowed offline
+     * (`profile.own_fields`).
+     *
+     * The copy onto the person's own Operatives row (iOS `UserStore.linkedRowCopy`, web `syncLinkedOperative`) is not
+     * made yet. The rulebook has the functions (`linkedRosterRowFor`, `linkedRosterRowProfileFields`); what Android
+     * lacks is Map arguments in the [RulebookEngine] bridge (iOS passes `emailClaims` as a JS Map), a read of the
+     * `userEmails` claims, and wrappers for those two functions. Planned as a follow-up slice (known issue #47).
+     *
+     * @param storedUser the live `users/{uid}` document as stored (the builder's `before`).
+     * @param queuedMobile the number this page queued offline and not yet in [storedUser], or null. When there is one,
+     *   it is the builder's `before` and the new value is queued too (the queue merges it; the later value wins), so a
+     *   number put back to the stored one is still written and the queued one is never replayed over it.
+     */
+    suspend fun saveMobileNumber(session: Session, storedUser: JsonObject, mobileNumber: String, queuedMobile: String? = null): OwnSave {
+        // Text-field tidying only, as iOS and web trim the field before saving.
+        val next = mobileNumber.trim()
+        val before = queuedMobile?.trim()?.let { queued ->
+            JsonObject(if (queued.isEmpty()) storedUser - MOBILE_NUMBER else storedUser + (MOBILE_NUMBER to JsonPrimitive(queued)))
+        } ?: storedUser
+        val answer = engine.userProfileWriteFields(
+            before,
+            JsonObject(mapOf(MOBILE_NUMBER to if (next.isEmpty()) JsonNull else JsonPrimitive(next))),
+        ) ?: return OwnSave.RulesUnavailable
+        val write = RulebookWrite.fromAnswer(answer) ?: return OwnSave.RulesUnavailable
+        if (write.isEmpty) return OwnSave.NothingToSave
+        if (queuedMobile != null) {
+            return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true))
+        }
+        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true)
+    }
+
+    /**
+     * My notifications' Save (iOS `AppSettingsStore.updateNotifications`): only the switches that changed, as
+     * `userNotificationPreferenceFieldPatch(changed)` gives them (dotted `notificationPreferences.<key>`), a partial
+     * update of `users/{uid}` with the write metadata. Allowed offline (`notifications.own_toggles`).
+     */
+    suspend fun saveNotificationToggles(session: Session, changed: Map<String, Boolean>): OwnSave {
+        if (changed.isEmpty()) return OwnSave.NothingToSave
+        val patch = engine.userNotificationPreferenceFieldPatch(changed) ?: return OwnSave.RulesUnavailable
+        val write = RulebookWrite(patch)
+        if (write.isEmpty) return OwnSave.NothingToSave
+        return partial(session, TOGGLES_ACTION, userPath(session), write, withMetadata = true)
+    }
+
+    /**
+     * My Profile's billing details (iOS `UserStore.updateUserBillingProfile` / `queueOwnBillingProfile`):
+     * `sensitiveProfileWriteFields({ utrNumber, vatNumber, updatedByUserId })` written whole to
+     * `sensitiveProfileDocPath(uid)` with `updatedAt` as the server time and **no write metadata**: web
+     * `firestore.rules` (`users/{uid}/private/taxIds`) allows only `utrNumber`, `vatNumber`, `updatedByUserId` and
+     * `updatedAt`, and iOS and web write it so. Blank values clear. Allowed offline (`profile.own_fields`), queued whole.
+     */
+    suspend fun saveBillingDetails(session: Session, vatNumber: String, utrNumber: String): OwnSave {
+        val path = engine.sensitiveProfileDocPath(session.uid) ?: return OwnSave.RulesUnavailable
+        val fields = when (val built = engine.sensitiveProfileWriteFields(utrNumber, vatNumber, session.uid)) {
+            null -> return OwnSave.RulesUnavailable
+            is SensitiveProfileWrite.Refused -> return OwnSave.Invalid(built.error)
+            is SensitiveProfileWrite.Fields -> built.fields
+        }
+        val serverTime = listOf(UPDATED_AT)
+        if (!online.value) {
+            return queue(
+                session, PROFILE_ACTION,
+                PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = serverTime),
+            )
+        }
+        return outcome(
+            writer.setDocument(
+                path = path,
+                fields = fields,
+                uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION,
+                withMetadata = false,
+                serverTimeFields = serverTime,
+            ),
+        )
+    }
+
+    /**
+     * The ⚙ My list's Save (iOS `MyWorksPicksModel.save` → `FirebaseBackend.myWorksPicksWrite` / `writeMyWorksPicks`):
+     * `myWorksPicksWriteFields(kind, ids)` set-merged into `myWorksPicksPath(orgId, uid)` with `updatedAt` as the server
+     * time and **no write metadata** (web `firestore.rules` `worksListPicks/{uid}`: only `projects`, `smallWorks` and
+     * `updatedAt == request.time`). Never queued: the rulebook has no offline action for it, so the page offers it
+     * online only (proposal P59) and, offline, this returns [OwnSave.OnlineOnly] with nothing written; online, a slow
+     * server leaves it to Firestore's own queue (Pending sync), as iOS.
+     */
+    suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>): OwnSave {
+        val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
+        val fields = engine.myWorksPicksWriteFields(kind, ids) ?: return OwnSave.RulesUnavailable
+        if (!online.value) return onlineOnly()
+        return outcome(
+            writer.setMerge(
+                path = path,
+                fields = fields,
+                uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION,
+                withMetadata = false,
+                serverTimeFields = listOf(UPDATED_AT),
+            ),
+        )
+    }
+
+    private suspend fun partial(session: Session, actionId: String, path: String, write: RulebookWrite, withMetadata: Boolean): OwnSave {
+        if (!online.value) {
+            return queue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata))
+        }
+        return outcome(
+            writer.update(
+                path = path,
+                write = write,
+                uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION,
+                withMetadata = withMetadata,
+            ),
+        )
+    }
+
+    private suspend fun queue(session: Session, actionId: String, payload: PartialUpdatePayload): OwnSave {
+        val entry = OutboxEntry(
+            id = newId(),
+            actionId = actionId,
+            operation = OutboxOperation.PARTIAL_UPDATE,
+            organizationId = session.organizationId,
+            userId = session.uid,
+            entityId = payload.documentPath,
+            payload = json.encodeToJsonElement(payload) as JsonObject,
+            createdAtMs = now(),
+        )
+        return when (outbox.enqueue(entry)) {
+            OutboxStore.EnqueueResult.Queued -> OwnSave.Queued
+            OutboxStore.EnqueueResult.RulesUnavailable -> OwnSave.RulesUnavailable
+            OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly()
+        }
+    }
+
+    /** Offline and online only: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`; nothing was written. */
+    private suspend fun onlineOnly(): OwnSave =
+        engine.offlineOnlineOnlyMessage()?.let { OwnSave.OnlineOnly(it) } ?: OwnSave.RulesUnavailable
+
+    private fun outcome(result: WriteResult): OwnSave = when (result) {
+        WriteResult.Saved -> OwnSave.Saved
+        WriteResult.NothingToWrite -> OwnSave.NothingToSave
+        WriteResult.PendingSync -> OwnSave.PendingSync
+        WriteResult.RulesUnavailable -> OwnSave.RulesUnavailable
+        is WriteResult.Refused -> OwnSave.Failed(result.message)
+        is WriteResult.Failed -> OwnSave.Failed(result.message)
+        // A trigger the rulebook refuses is a programming mistake; nothing was written.
+        WriteResult.NotAllowed -> OwnSave.Failed(NOT_SENT)
+    }
+
+    private fun userPath(session: Session) = "users/${session.uid}"
+
+    companion object {
+        /** RULEBOOK §2 `OFFLINE_ACTIONS` ids (names only; whether each works offline is `offlineAvailability`'s answer). */
+        const val PROFILE_ACTION = "profile.own_fields"
+        const val TOGGLES_ACTION = "notifications.own_toggles"
+        const val PASSWORD_ACTION = "account.password"
+
+        /**
+         * The id proposal P59 asks web to add for the My list Save. The rulebook does not know it yet, so
+         * `offlineAvailability` answers `onlineOnly` (its answer for an unknown id) and the Save is greyed offline;
+         * once web adds it, the rulebook's answer decides.
+         */
+        const val MY_LIST_ACTION = "works.my_list"
+
+        /** The server-time field iOS and web add to the tax ids and My list documents (the rules ask for it). */
+        const val UPDATED_AT = "updatedAt"
+
+        private const val MOBILE_NUMBER = "mobileNumber"
+
+        private const val NOT_SENT = "This change couldn't be sent."
+    }
+}

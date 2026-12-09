@@ -83,7 +83,7 @@ data class SettingsHub(
     val smallWorksDocuments: Int?,
 )
 
-/** My Profile, read only (iOS `SettingsProfileDetailView`). */
+/** My Profile (iOS `SettingsProfileDetailView`): what it shows, and what its editors start from. */
 data class MyProfile(
     val displayName: String?,
     val email: String?,
@@ -105,7 +105,26 @@ data class MyProfile(
     val utr: String,
     /** `SENSITIVE_EXPORT_OPTION_LABEL`. */
     val exportOptionLabel: String,
-)
+    /** The stored mobile number, trimmed ("" when none): the mobile editor starts from it (iOS `savedMobile`). */
+    val mobileSaved: String = "",
+    /** `resolveSensitiveProfile(...)`'s values, unmasked, for the billing editors (iOS `SensitiveFieldDraft.saved`). */
+    val vatSaved: String = "",
+    val utrSaved: String = "",
+    /** The live `users/{uid}` document as stored: the `before` of `userProfileWriteFields` when the mobile is saved. */
+    val storedUser: JsonObject = JsonObject(emptyMap()),
+) {
+    /** The unmasked billing values never reach a log: [vatSaved] and [utrSaved] print as `***`. */
+    override fun toString(): String =
+        "MyProfile(displayName=$displayName, email=$email, mobile=$mobile, photoUrl=$photoUrl, " +
+            "organizationName=$organizationName, rateBasis=$rateBasis, rate=$rate, employment=$employment, " +
+            "qualifications=$qualifications, billingVisible=$billingVisible, vat=$vat, utr=$utr, " +
+            "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, " +
+            "storedUser=$storedUser)"
+
+    private companion object {
+        const val MASKED = "***"
+    }
+}
 
 /** One notification toggle, shown with its current value (iOS `SettingsNotificationsHubView`). */
 data class NotificationToggle(val key: String, val label: String, val description: String, val on: Boolean)
@@ -149,6 +168,16 @@ class AccountData(
         .shareIn(scope, sharing, 1)
 
     private val config: Flow<JsonObject?> = platformConfig.onStart { emit(null) }.distinctUntilChanged()
+
+    /**
+     * The person's own `users/{uid}` document, live (known issue #22: My Profile and My notifications used to read it
+     * once per session). The session's copy until the listener answers, and when it lists none.
+     */
+    val storedUser: Flow<JsonObject> = listener.listenDocument("users/${session.uid}")
+        .map { rows -> rows.documents.firstOrNull()?.data ?: session.userDocument }
+        .onStart { emit(session.userDocument) }
+        .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
 
     // MARK: Settings hub
 
@@ -218,7 +247,7 @@ class AccountData(
         .flatMapLatest { path -> if (path == null) flowOf(null) else listener.listenDocument(path) }
 
     val profile: Flow<AccountLoad<MyProfile>> = combine(
-        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument),
+        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser),
     ) { it.toList() }
         .mapLatest { values -> buildProfile(values) }
         .distinctUntilChanged()
@@ -230,19 +259,20 @@ class AccountData(
         val operatives = values[2] as Live
         val pay = values[3] as PayProfileRead
         val billing = values[4] as PlannedRows?
+        val live = values[5] as JsonObject
         if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
         if (billing == null) return unavailable
         val orgDoc = doc.items.firstOrNull()
-        val user = session.user
+        val user = engine.parseUserDocument(session.uid, live, session.timeZone) ?: return unavailable
 
         // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
         // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
         // them (overlaying onto the already-parsed person would miss `employmentTypeEffectiveAt`, which the reader turns
         // into `employmentTypeEffectiveAtMs`).
         val stored = when (pay) {
-            PayProfileRead.Off -> session.userDocument
-            is PayProfileRead.On -> engine.overlayPayProfile(session.userDocument, pay.profile) ?: return unavailable
+            PayProfileRead.Off -> live
+            is PayProfileRead.On -> engine.overlayPayProfile(live, pay.profile) ?: return unavailable
             PayProfileRead.RulesUnavailable -> return unavailable
         }
         val shown = engine.parseUserDocument(session.uid, stored, session.timeZone) ?: return unavailable
@@ -272,9 +302,11 @@ class AccountData(
 
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val billingVisible = engine.canViewSensitiveProfile(session.uid, session.uid, role) ?: return unavailable
-        val sensitive = engine.resolveSensitiveProfile(billing.documents.firstOrNull()?.data, session.userDocument) ?: return unavailable
-        val vat = sensitive.text("vatNumber").orEmpty().let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
-        val utr = sensitive.text("utrNumber").orEmpty().let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
+        val sensitive = engine.resolveSensitiveProfile(billing.documents.firstOrNull()?.data, live) ?: return unavailable
+        val vatSaved = sensitive.text("vatNumber").orEmpty()
+        val utrSaved = sensitive.text("utrNumber").orEmpty()
+        val vat = vatSaved.let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
+        val utr = utrSaved.let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
         val exportLabel = engine.sensitiveExportOptionLabel() ?: return unavailable
 
         val orgName = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
@@ -293,6 +325,10 @@ class AccountData(
                 vat = vat,
                 utr = utr,
                 exportOptionLabel = exportLabel,
+                mobileSaved = user.text("mobileNumber")?.trim().orEmpty(),
+                vatSaved = vatSaved,
+                utrSaved = utrSaved,
+                storedUser = live,
             ),
             offline = doc.failedSources > 0 || billing.failedSources > 0,
         )
@@ -306,9 +342,12 @@ class AccountData(
      * iOS `UserStore.notificationPreferenceAudience`: the role (`taskViewerRole`), the Projects / Small works toggles
      * (`effectivePermissions`), and `canManageMaterialCatalogue`.
      */
-    val notificationToggles: Flow<AccountLoad<List<NotificationToggle>>> = flowOf(Unit).mapLatest { buildToggles() }
+    val notificationToggles: Flow<AccountLoad<List<NotificationToggle>>> = storedUser
+        .map { it["notificationPreferences"] as? JsonObject }
+        .distinctUntilChanged()
+        .mapLatest { buildToggles(it) }
 
-    private suspend fun buildToggles(): AccountLoad<List<NotificationToggle>> {
+    private suspend fun buildToggles(stored: JsonObject?): AccountLoad<List<NotificationToggle>> {
         val unavailable = AccountLoad.RulesUnavailable
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val permissions = engine.effectivePermissions(session.userDocument) ?: return unavailable
@@ -322,7 +361,7 @@ class AccountData(
             "canManageMaterials" to JsonPrimitive(materials),
         ))
         val keys = engine.visibleNotificationPreferenceKeys(audience) ?: return unavailable
-        val prefs = engine.parseUserNotificationPreferences(session.userDocument["notificationPreferences"] as? JsonObject) ?: return unavailable
+        val prefs = engine.parseUserNotificationPreferences(stored) ?: return unavailable
         val rows = keys.map { key ->
             val copy = engine.notificationPreferenceCopy(key, audience) ?: return unavailable
             NotificationToggle(key, copy.text("label") ?: key, copy.text("description").orEmpty(), prefs.flag(key) == true)

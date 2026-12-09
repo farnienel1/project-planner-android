@@ -171,24 +171,40 @@ class OutboxReplayer(
     }
 
     private suspend fun sendPartial(entry: OutboxEntry, payload: PartialUpdatePayload): Outcome {
-        val result = writer.update(
-            path = payload.documentPath,
-            write = RulebookWrite(payload.set, payload.remove),
-            uid = entry.userId,
-            trigger = SyncWriteTrigger.OFFLINE_REPLAY,
-            withMetadata = payload.withMetadata,
-            onSettledAfterTimeout = { error -> if (error != null) lateScope.launch { lateFailure(entry, error) } },
-        )
-        return outcomeOf(result)
+        val isCreate = payload.replacesDocument
+        val late: (Throwable?) -> Unit = { error -> if (error != null) lateScope.launch { lateFailure(entry, error, isCreate) } }
+        val result = if (payload.replacesDocument) {
+            // The whole document (`taxIdsDocumentFields`), as iOS replays `replacesDocument` with a set.
+            writer.setDocument(
+                path = payload.documentPath,
+                fields = payload.set,
+                uid = entry.userId,
+                trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+                withMetadata = payload.withMetadata,
+                serverTimeFields = payload.serverTimeFields,
+                onSettledAfterTimeout = late,
+            )
+        } else {
+            writer.update(
+                path = payload.documentPath,
+                write = RulebookWrite(payload.set, payload.remove),
+                uid = entry.userId,
+                trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+                withMetadata = payload.withMetadata,
+                serverTimeFields = payload.serverTimeFields,
+                onSettledAfterTimeout = late,
+            )
+        }
+        return outcomeOf(result, isCreate)
     }
 
-    private suspend fun outcomeOf(result: WriteResult): Outcome = when (result) {
+    private suspend fun outcomeOf(result: WriteResult, isCreate: Boolean): Outcome = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> Outcome.Sent
         is WriteResult.Refused -> Outcome.Refused(result.message)
         WriteResult.RulesUnavailable -> Outcome.NoRules
         // The rulebook no longer lets a replay write: kept, not an attempt (a rulebook change, not the server).
         WriteResult.NotAllowed -> Outcome.Retry(NOT_ALLOWED, countsAsAttempt = false)
-        is WriteResult.Failed -> when (engine.replayRefusedIsFinal(result.code, isCreate = false)) {
+        is WriteResult.Failed -> when (engine.replayRefusedIsFinal(result.code, isCreate = isCreate)) {
             null -> Outcome.NoRules
             // Firestore's own error text is not for the person: the alert says the app's fallback instead.
             true -> Outcome.Refused(null)
@@ -197,11 +213,11 @@ class OutboxReplayer(
     }
 
     /** The server failed a write Firestore had held (it had left the queue as Pending sync). */
-    private suspend fun lateFailure(entry: OutboxEntry, error: Throwable) {
+    private suspend fun lateFailure(entry: OutboxEntry, error: Throwable, isCreate: Boolean) {
         // Signed out (or another account) since it was sent: nothing is reported to, or queued for, the next account.
         if (entry.userId.trim() != latestUid) return
         val outcome = try {
-            outcomeOf(writer.outcomeOf(error))
+            outcomeOf(writer.outcomeOf(error, isCreate), isCreate)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

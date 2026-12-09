@@ -33,7 +33,8 @@ data class OutboxEntry(
 object OutboxOperation {
     /**
      * A partial update of one existing document, from a rulebook write builder (iOS `OfflinePartialUpdatePayload`
-     * for `saveOwnProfileFields`, `saveOwnNotificationToggles`).
+     * for `saveOwnProfileFields`, `saveOwnNotificationToggles`), or the whole of one document when its payload says
+     * [PartialUpdatePayload.replacesDocument].
      */
     const val PARTIAL_UPDATE = "partialUpdate"
 }
@@ -42,6 +43,12 @@ object OutboxOperation {
  * The fields of one queued partial update, as the rulebook's write builder gave them when the person made the change.
  *
  * @property withMetadata false only where the rulebook says the write carries no metadata (see [FirestoreWriter]).
+ * @property replacesDocument true when [set] is the whole document, replayed as a `set` without merge
+ *   ([FirestoreWriter.setDocument]); only `users/{uid}/private/taxIds` (`taxIdsDocumentFields`, "written whole"). iOS
+ *   `OfflinePartialUpdatePayload.isCreate` (`enqueueOwnProfileFields(replacesDocument:)`); a refused replay is read as
+ *   a create's (`replayRefusedIsFinal({ code, isCreate: true })`).
+ * @property serverTimeFields fields written as the server time when the change is sent (iOS `.serverTimestamp`), for
+ *   example the tax ids' `updatedAt`.
  */
 @Serializable
 data class PartialUpdatePayload(
@@ -49,4 +56,6 @@ data class PartialUpdatePayload(
     val set: JsonObject,
     val remove: List<String> = emptyList(),
     val withMetadata: Boolean = true,
+    val replacesDocument: Boolean = false,
+    val serverTimeFields: List<String> = emptyList(),
 )

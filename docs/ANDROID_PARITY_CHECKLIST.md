@@ -41,11 +41,11 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot. Mark as read, bell dot and badge planned in slice 5 | 1 | |
 | A15 | Push registration and tap routing (deep links) | 🟨 tap routing, channel and prompt built (slice 6); token write waits on P41. Another company's tap: `notificationOrganizationSwitch` now gets the person's real company list, so a tap from a company they're not in routes in the open one (as iOS; while that list is incomplete because a read failed, such a tap opens Home only), and one from another of their companies starts a switch and is routed once that company opens (iOS `pendingAfterOrganizationSwitch`). Until P46 that switch is refused for any company but the home one, so such a tap still routes nothing | 1 | P41, P46 |
 | A16 | Offline banner, sync queue sheet, Not synced page | ⬜ planned: slice 2 (offline banner, online-only controls), slice 4 (sync list, Not synced) | 1 | |
-| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only, iOS layout (wave 2): inline "Settings", 34-point name, organisation, 26-point role pill, `PPGroupLabel` titles, 31-point tiles, 58-point dividers, PAYE banner as `PayePaydayBannerText`, navy hub card, caption, version / rules / document-count footers. Switch organisation, password, delete account open "coming later". Not yet: the tab's back chevron, the content sheet (A1), Lock with Face ID (A6), the card-style "Sign out" (the gates' shared button), role pill and name fallback (P43, known issue #39) | 2 | P43 |
-| A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 read only: photo, contact, organisation, pay and employment when private pay allows (`employmentTypeOnDay`), qualifications, masked VAT/UTR (`canViewSensitiveProfile`). No edits, no figures card | 3 | |
-| A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 read only: the rulebook's toggles for the role, shown switched off so they can't be changed. No saving, no check card, no sounds | 3 | |
+| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only, iOS layout (wave 2): inline "Settings", 34-point name, organisation, 26-point role pill, `PPGroupLabel` titles, 31-point tiles, 58-point dividers, PAYE banner as `PayePaydayBannerText`, navy hub card, caption, version / rules / document-count footers. Switch organisation and delete account open "coming later"; Sign-in & password opens A21 (wave 3). Not yet: the tab's back chevron, the content sheet (A1), Lock with Face ID (A6), the card-style "Sign out" (the gates' shared button), role pill and name fallback (P43, known issue #39) | 2 | P43 |
+| A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 wave 3 slice 1: the page follows the live `users/{uid}` document (known issue #22 fixed). Mobile number editable, saved with `userProfileWriteFields` as a partial update with `writeMetadataFields(uid, 'android')` (iOS `patchUserIdentity`), queued offline (`profile.own_fields`). VAT / UTR editors (masked with Show / Hide, Remove / Undo, typing cut at `SENSITIVE_VALUE_MAX`), saved whole to `sensitiveProfileDocPath` with `sensitiveProfileWriteFields` + server `updatedAt`, no metadata, queued whole offline. Sticky Save, "saved" / Pending sync / refused lines. Not built: the copy onto the person's Operatives row (Android work: Map arguments in the rulebook bridge and wrappers for `linkedRosterRowFor` / `linkedRosterRowProfileFields`, a follow-up slice, known issue #47), photo Change (P58, owner answer Q12), figures card, unsaved-changes alert | 3 | P58 |
+| A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 wave 3 slice 1: the rulebook's toggles for the role, with the live stored values, can be switched; sticky Save writes only the changed switches (`userNotificationPreferenceFieldPatch`, dotted partial update with metadata), queued offline (`notifications.own_toggles`); "Not saved" alert. Not built: the notifications check card and Sounds & haptics (device-only; Android has no sounds or haptics system yet, known issue #48), re-scheduling local reminders (none on Android yet) | 3 | |
 | A20 | Appearance (light / dark / system) | 🟡 iOS layout (wave 2): COLOUR MODE card and the iOS footer ("phone" for "iPhone"). Light only: Dark and System shown greyed, "coming later" (known issue #21) | 2 | |
-| A21 | Sign-in & password (change password) | ⬜ | 3 | |
+| A21 | Sign-in & password (change password) | 🟡 wave 3 slice 1: current / new / confirm fields, sticky Save, the rulebook's `passwordPolicyError` (with the account email) then "The new passwords do not match.", Firebase `reauthenticate` + `updatePassword`, green "Password changed successfully" and close after 2 s, online only (`account.password`, `OFFLINE_ONLINE_ONLY_MESSAGE`); an expired session signs out with the iOS message. Not built: show-password eye (iOS `CustomSecureField` has one), unsaved-changes alert | 3 | |
 | A22 | Delete my account | ⬜ | 3 | (Play requires it) |
 | A23 | Help (topics, FAQ), Privacy & terms | ✅ visual check (wave 2): `SettingsHubChrome` cards, brand-gradient topic tiles, topic card with steps and tips, FAQ chevrons, every text checked word for word; Privacy & terms links, disclaimer and document cards as iOS. Topics open as pages (iOS: a sheet with Done) | 2 | |
 | A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
@@ -61,8 +61,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A34 | Warnings (hero, filters, clash / unbooked / leave / materials / qualification cards, dismiss, approved clashes) | 🟡 read only: clash cards only (`operativeClashGroups`, `managerClashGroups`, `isWarningActive`, approved clashes, lookahead notice), staff only (`canViewStaffWarnings`). No unbooked / leave / materials / qualification cards (Swift-only, known issue #23), no dismiss or approve | 4 | |
 | A35 | Weekly report (launch, ranges, generate Excel + PDF, share) | 🟡 read only: This Week, Last Week, invoicing period and custom range (`invoicingPeriod`, `weeklyReportDatesText`). "Generate Report" says it comes later | 5 | |
 | A36 | Payrun snapshot | ⬜ | 5 | |
-| A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 cards with ring, days tag, type colour and label, manager line, and search, all from the rulebook (P19 in 1.122.2: `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay`, `jobManagerDisplayName`, `worksListSearch`). Wave 2 visual pass: the search row's filter menu (My / All / Active / Upcoming / Completed with `worksTabCounts`), tiles at radius 19 with the tint and faint stroke when selected, Active in the projects green on both lists (tiles and status tag), card shadow, meta-row icons and iOS ink colours, wrapping number / type chip and tags. No ⚙ My list picker (a write). The rulebook says Completed after a job's end, where iOS still draws a red ring and "N days over" in Swift (known issue #45) | 2 | P19 |
-| A38 | My works picker (⚙ My list) | ⬜ | 3 | |
+| A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 cards with ring, days tag, type colour and label, manager line, and search, all from the rulebook (P19 in 1.122.2: `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay`, `jobManagerDisplayName`, `worksListSearch`). Wave 2 visual pass: the search row's filter menu (My / All / Active / Upcoming / Completed with `worksTabCounts`), tiles at radius 19 with the tint and faint stroke when selected, Active in the projects green on both lists (tiles and status tag), card shadow, meta-row icons and iOS ink colours, wrapping number / type chip and tags. The ⚙ My list picker is A38 (wave 3). The rulebook says Completed after a job's end, where iOS still draws a red ring and "N days over" in Swift (known issue #45) | 2 | P19 |
+| A38 | My works picker (⚙ My list) | 🟡 wave 3 slice 1: ⚙ beside My list opens the picker: rows from `myWorksPickerRows` (snapshot), ticks from `myWorksIds` through `myWorksPicksAfterToggle`, chips with `worksTabCounts` / `worksInTab`, search `worksListSearch`, loading and pre-fill notes, Cancel always on, Save closes at once and set-merges `myWorksPicksWriteFields` on `myWorksPicksPath` (server `updatedAt`, no metadata); ticks replayed on the server's list when it arrives. Online only until P59 (no offline action id). Not built: the empty My list's "choose" button, haptics | 3 | P59 |
 | A39 | Job detail root (navy hero, Manage tiles with badges, Details, Location) | 🟡 read only: hero with the progress bar, "% Complete" and days stat (`worksCardProgress`, `worksCardDeadline`; iOS still Swift until P19 Part B) and open tasks, Manage tiles (`jobTileBadges`, `canScheduleOperatives`, `canCreateJob`, `canSeeVariations`), Details as iOS `PPDetailRowLabel` icon rows with the Manager row from `jobManagerDisplayNames`, Location page with the address (or pin) and Maps / Google Maps buttons. No edit, no map preview (P49, known issue #44), no Active users (P32) | 2 | P49 |
 | A40 | Create project, Create small works, Edit job, Assigned managers editor, map pin picker | ⬜ | 6 | |
 | A41 | Hide job from operatives (View), Active users | 🟡 read only: View page from the job's View tile (`canCreateJob`): operative-mode accounts (`parseUserDocument`) that `listedRosterUsers` lists, All / Active / Inactive / Pending filter (`userRosterSegment`), tick when the job isn't hidden from them (`visibleJobs` applying `hiddenOperativeUserIds`). No ticking (a write), no search (known issue #31). Active users not built: Swift-only list and gate (known issue #32) | 6 | P31, P32 |
@@ -637,21 +637,21 @@ All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Plan
 - [ ] `SettingsUnsavedDrafts` is read by the shell before rebuilding a tab.
 
 #### My Profile (`Views/SettingsHubSupportViews.swift:149`)
-- [ ] Navy bar "My Profile"; sticky Save.
-- [ ] PROFILE IMAGE card:
+- [x] Navy bar "My Profile"; sticky Save. *(Android: wave 3 slice 1, `StickySaveBar`)*
+- [ ] PROFILE IMAGE card: *(Android: photo and captions; no Change until P58, owner answer Q12)*
   - 52pt avatar, "Profile photo", "Used across Home and Settings", "Change"
   - Change opens a dialog: Take Photo / Photo Library / Cancel
   - `ProfileImagePicker` with square crop, refused above 40 MB / 50 MP
   - uploads with `updateUserProfilePhoto` (Storage + `users/{uid}`), then alert "Profile photo updated."
 - [ ] Info card:
   - Name, Email
-  - Mobile number (editable phone pad, keyboard "Done"; saves with `updateOwnMobileNumber`, copied to the operatives row; "Mobile number saved.")
+  - Mobile number (editable phone pad, keyboard "Done"; saves with `updateOwnMobileNumber`, copied to the operatives row; "Mobile number saved.") *(Android: wave 3 slice 1, `userProfileWriteFields` partial update with metadata, queued offline; the operatives row copy is a follow-up Android slice (`linkedRosterRowFor` / `linkedRosterRowProfileFields` wrappers, Map arguments in the bridge), known issue #47)*
   - Organisation ("Not linked" in red)
   - Day rate / Hourly rate (`readStoredRates`, `OrgMoney.format`, pay profile when `privatePay` is on)
   - Employment type
   - Qualifications ("None added")
 - [ ] `MyProfileFiguresCard`.
-- [ ] BILLING DETAILS:
+- [x] BILLING DETAILS: *(Android: wave 3 slice 1, `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath` with server `updatedAt`, no metadata; queued whole offline)*
   - VAT and UTR `SensitiveFieldEditor`s, saved with `updateUserBillingProfile`
   - pending-sync indicator; "Billing details saved."
   - footer mentioning `sensitiveExportOptionLabel`
@@ -661,8 +661,8 @@ All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Plan
 - [ ] Toggles come from `CanonicalBusinessEngine.visibleNotificationPreferenceKeys(audience)`; copy from `notificationPreferenceCopy`.
 - [ ] Empty: "Notification options for this account are managed by your organisation."
 - [ ] Footer about cut-off time and Schedule options.
-- [ ] Save patches only the changed keys (`appSettings.updateNotifications`), then re-schedules local reminders. Failure alert "Not saved".
-- [ ] Followed by NotificationsCheckCard and FeedbackSettingsCard.
+- [x] Save patches only the changed keys (`appSettings.updateNotifications`), then re-schedules local reminders. Failure alert "Not saved". *(Android: wave 3 slice 1, `userNotificationPreferenceFieldPatch`, queued offline; values follow the live `users/{uid}`. No local reminders on Android yet)*
+- [ ] Followed by NotificationsCheckCard and FeedbackSettingsCard. *(Android: not built, known issue #48)*
 
 #### Sounds & haptics (`Views/FeedbackSettingsCard.swift`)
 - [ ] "SOUNDS & HAPTICS": Sounds and Haptics toggles, device-only (`pp.feedback.sounds` / `pp.feedback.haptics`), default on.
@@ -702,12 +702,12 @@ All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Plan
 - [ ] Optional "I Accept"; "Done" (white) when acceptance isn't required.
 
 #### Sign-in & password (`Views/ChangePasswordView.swift`)
-- [ ] Sentence-case section "Change password". Three `CustomSecureField`s: current, new, confirm.
-- [ ] Validation:
+- [x] Sentence-case section "Change password". Three `CustomSecureField`s: current, new, confirm. *(Android: wave 3 slice 1; no show-password eye yet)*
+- [x] Validation: *(Android: the rulebook's message first, then the mismatch, as iOS; no rulebook answer shows "Couldn't load the rules — try again")*
   - `CanonicalBusinessEngine.passwordPolicyError`
   - "The new passwords do not match."
-- [ ] Sticky Save, online-only. Calls `firebaseBackend.changePassword` (reauthenticates).
-- [ ] Green "Password changed successfully", then auto-dismiss after 2 s.
+- [x] Sticky Save, online-only. Calls `firebaseBackend.changePassword` (reauthenticates). *(Android: `OfflineGate` with `account.password`; `AuthRepository.changePassword`)*
+- [x] Green "Password changed successfully", then auto-dismiss after 2 s.
 
 #### Delete my account (`Views/DeleteMyAccountView.swift`)
 - [ ] Navy bar "Delete your account?". Numbered consequences card (3 lines).
@@ -1612,7 +1612,7 @@ Operatives also get the jobs whose deadlines are assigned to them, via `loadDead
   - `WorksDashboardStatsRow`: the stat tiles can be tapped and set the status filter.
   - [x] `WorksDashboardSearchRow` plus a filter Menu: "My · n", "All · n", "Active · n", "Upcoming · n", "Completed · n". (Android: wave 2, counts from `worksTabCounts`.)
 - [ ] **Chip row**
-  - The My chip, shown when `hasMyWorksList`; label from `myWorksTabLabel(kind)`. When the My list is showing, a 36pt circular gear button opens MyWorksPickerSheet.
+  - The My chip, shown when `hasMyWorksList`; label from `myWorksTabLabel(kind)`. When the My list is showing, a 36pt circular gear button opens MyWorksPickerSheet. *(Android: the gear, wave 3 slice 1)*
   - Then All / Active / Upcoming / Completed.
 - [ ] **Default tab**
   - Active.
@@ -1663,25 +1663,25 @@ Same as Projects, with these differences:
 - [ ] After 10 s it shows the load error, or "Your profile hasn't loaded yet, so your jobs can't be listed.", plus a "Try again" button.
 
 #### My works picker (`MyWorksPickerSheet.swift`)
-Opened from the gear or the empty-list button on Projects or Small works. Shown only when `hasMyWorksList`. Saves to `organizations/{orgId}/worksListPicks/{uid}`.
-- [ ] Title `myWorksTabLabel(kind)`. Uses a List.
-- [ ] Intro text: "Tick the {noun} you want on your list. Your list is the same on the web and on iPhone."
-- [ ] A "Loading your list…" row until the server answers.
-- [ ] Prefill note when the server can't be reached: "Couldn't reach the server. Your list starts from the jobs you manage; saving replaces a list saved on another device."
-- [ ] Errors in red.
-- [ ] Chips All / Active / Upcoming / Completed with counts. Counts come from `worksTabCounts`; the rows come from a `worksInTab` snapshot taken when the sheet opens.
-- [ ] **Rows** (from `myWorksPickerRows`)
+Opened from the gear or the empty-list button on Projects or Small works. *(Android: the gear only; the empty-list button is not built)* Shown only when `hasMyWorksList`. Saves to `organizations/{orgId}/worksListPicks/{uid}`.
+- [x] Title `myWorksTabLabel(kind)`. Uses a List. *(Android: a bottom sheet)*
+- [x] Intro text: "Tick the {noun} you want on your list. Your list is the same on the web and on iPhone."
+- [x] A "Loading your list…" row until the server answers.
+- [x] Prefill note when the server can't be reached: "Couldn't reach the server. Your list starts from the jobs you manage; saving replaces a list saved on another device."
+- [x] Errors in red. *(Android: a refused save shows on the list, as the sheet has closed)*
+- [x] Chips All / Active / Upcoming / Completed with counts. Counts come from `worksTabCounts`; the rows come from a `worksInTab` snapshot taken when the sheet opens.
+- [x] **Rows** (from `myWorksPickerRows`)
   - checkmark.circle.fill or circle, in the accent colour.
   - siteName in semibold (jobNumber if there is no name), with jobNumber as a caption below.
   - Tapping calls `myWorksPicksAfterToggle`.
-- [ ] Empty: "No {noun} found."
-- [ ] `.searchable` with the prompt "Search {noun}…".
-- [ ] Cancel is always enabled.
-- [ ] Save:
+- [x] Empty: "No {noun} found."
+- [x] `.searchable` with the prompt "Search {noun}…".
+- [x] Cancel is always enabled.
+- [ ] Save: *(Android: disabled until ready and while offline (online only until P59); writes and closes at once; no haptics)*
   - Disabled until the list is ready.
   - Writes the whole list and closes the sheet straight away.
   - Haptic for saved / pendingSync / refused.
-- [ ] Toggles made before the server answers are applied again on top of the answer (`MyWorksPickerGate.ids`).
+- [x] Toggles made before the server answers are applied again on top of the answer (`MyWorksPickerGate.ids`).
 
 ---
 
@@ -4474,7 +4474,7 @@ Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Pay
   - [ ] Overtime: `overtimeRequestWriteFields`, `overtimeRequestLineFields`, `overtimeRequestWithdrawWriteFields`, `overtimeReturnWrites`, `overtimeDirectWrites`, `overtimeMultiplierCreateFields`/`MoveFields`.
   - [ ] PAYE claims: `priceWorkWriteFields`/`UpdateWriteFields`, `expenseWriteFields`/`UpdateWriteFields`, `payeClaimReviewWrites`, `payePaydayWriteFields`, `canWritePayeClaim`.
   - [ ] Variations: `variationWriteFields`, `variationStatusWriteFields`, `variationLogWriteFields`, `variationTrackerWriteFields`, `variationRenumberWriteFields`, `variationNumberChange*`, `variationEvidenceAdd`/`RemovalWriteFields`, `variationTradesWriteFields`, and line fields (labour, material, subcontractor, custom).
-  - [ ] Users/invites: `invitationCreateFields`, `invitationUsedWriteFields`, `userProfileWriteFields`, `operativeRowWriteFields`, `operativeProfileWriteFields`, `managerRowWriteFields`, `permissionsWriteMap`, `lockedPermissionFields`, `accountTypeChangeWrites`, `userActiveWrites`, `userDeleteWrites`, `formerPersonRecordFields` (`deletedPeople`), `ghostCreateWrites`/`UpgradeWrites`, `memberNameWriteFields`, `memberLineManagerWriteFields`, `orgMembershipWriteFields`, `payRateHistoryWriteFields`, `payRateChangeWrites`, `payProfileWriteFieldsFromProfileWrite`, `sharedDocumentPayWrite`, `taxIdsDocumentFields` (`users/{uid}/private/taxIds`), `superAdminTransferWrites`, `signInEmailSyncWrites`, `legalPackAcceptanceWriteFields`, `lineManagerReminderWriteFields`, `myWorksPicksWriteFields`.
+  - [ ] Users/invites: `invitationCreateFields`, `invitationUsedWriteFields`, `userProfileWriteFields`, `operativeRowWriteFields`, `operativeProfileWriteFields`, `managerRowWriteFields`, `permissionsWriteMap`, `lockedPermissionFields`, `accountTypeChangeWrites`, `userActiveWrites`, `userDeleteWrites`, `formerPersonRecordFields` (`deletedPeople`), `ghostCreateWrites`/`UpgradeWrites`, `memberNameWriteFields`, `memberLineManagerWriteFields`, `orgMembershipWriteFields`, `payRateHistoryWriteFields`, `payRateChangeWrites`, `payProfileWriteFieldsFromProfileWrite`, `sharedDocumentPayWrite`, `taxIdsDocumentFields` (`users/{uid}/private/taxIds`), `superAdminTransferWrites`, `signInEmailSyncWrites`, `legalPackAcceptanceWriteFields`, `lineManagerReminderWriteFields`, `myWorksPicksWriteFields`. *(Android wave 3 slice 1: `userProfileWriteFields` for the own mobile number, `sensitiveProfileWriteFields` for `taxIds`, `myWorksPicksWriteFields` set-merged)*
   - [ ] Org settings: `organizationCreateFields`, `companyDetailsWriteFields`, `organizationCurrencyWriteFields`, `scheduleOptionsWriteFields`, `payrollTimePolicy{Schedule,CancelSchedule,ApplyNow}WriteFields`, `jobTypesWriteFields`, `tradeTypeInventoryWriteFields`, `onboardingDismissWriteFields` (+ `onboardingDismissedAt` server time), `orgCompliance{Add,Update,Replace,Remove}WriteFields`, `organizationLineManagerFields`, `warningResolutionWriteFields`/`MigrationWrites`, `skillsCatalogueWrites`.
   - [ ] Notifications: `notificationCreateFields` (with `actorUserId` = the signed-in uid unless it is a scheduled row), `notificationReadWriteFields`. Client errors: `clientErrorCreateFields`.
 
@@ -4486,7 +4486,7 @@ Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Pay
   - Everything else (settings, Manage Users, approvals, sign-in, password, org switch, subcontractor delete, materials, deadlines, variation renumber) is disabled with `OFFLINE_ONLINE_ONLY_MESSAGE`.
   - Labels: `OFFLINE_PENDING_SYNC_LABEL`; "Last updated" via `offlineLastUpdatedLabel(iso, orgTZ)`.
 - [ ] Outbox (`Core/OfflineOutboxStore.swift`, key `offline_outbox_v1`, a JSON array in UserDefaults, sorted by `createdAt`).
-  - Operations: `saveBooking`, `deleteBooking`, `saveManagerSiteBooking`, `deleteManagerSiteBooking`, `saveMaterialItem`, `deleteMaterialItem`, `sendMaterialRequest`, `saveDeadlines` (the last four are legacy; their actions are now online-only), `saveAnnualLeaveRequest`, `saveOwnProfileFields`, `saveOwnNotificationToggles`, `replaceBooking`.
+  - Operations: `saveBooking`, `deleteBooking`, `saveManagerSiteBooking`, `deleteManagerSiteBooking`, `saveMaterialItem`, `deleteMaterialItem`, `sendMaterialRequest`, `saveDeadlines` (the last four are legacy; their actions are now online-only), `saveAnnualLeaveRequest`, `saveOwnProfileFields`, `saveOwnNotificationToggles`, `replaceBooking`. *(Android wave 3 slice 1: own profile fields, own billing details (a whole-document entry) and own notification toggles are queued as partial updates of the person's own documents)*
   - Each entry has `userId`, `organizationId`, `entityId`, `attemptCount` and `lastError`.
 - [ ] Merge rules:
   - Two edits of one document become one row, with the changed fields added together.

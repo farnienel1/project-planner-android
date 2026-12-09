@@ -186,4 +186,15 @@ class OutboxReplayerTest {
         assertEquals(0, store.entries.value.single().attemptCount)
         assertTrue(sink.written.isEmpty())
     }
+
+    /** The billing details' queued whole document is sent as a set (no merge), server-time `updatedAt`, no metadata. */
+    @Test fun aQueuedWholeDocumentIsReplayedAsASet() = runTest {
+        store.enqueue(wholeDocumentEntry(fields = mapOf("vatNumber" to "GB1", "utrNumber" to "", "updatedByUserId" to "u1")))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("users/u1/private/taxIds", path)
+        assertEquals(false, merge)
+        assertEquals(mapOf("vatNumber" to "GB1", "utrNumber" to "", "updatedByUserId" to "u1", "updatedAt" to "SERVER_TIME"), fields)
+        assertTrue(store.entries.value.isEmpty())
+    }
 }

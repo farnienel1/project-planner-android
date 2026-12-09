@@ -69,3 +69,24 @@ internal fun partialEntry(
 
 internal fun OutboxEntry.partial(): PartialUpdatePayload =
     Json.decodeFromJsonElement(PartialUpdatePayload.serializer(), payload)
+
+/** A queued whole-document write (the billing details' `taxIds`): replaces the document, server-time `updatedAt`. */
+internal fun wholeDocumentEntry(
+    path: String = "users/u1/private/taxIds",
+    fields: Map<String, String> = mapOf("utrNumber" to "", "vatNumber" to "GB1", "updatedByUserId" to "u1"),
+    id: String = "w${nextId++}",
+) = OutboxEntry(
+    id = id,
+    actionId = "profile.own_fields",
+    operation = OutboxOperation.PARTIAL_UPDATE,
+    organizationId = "o1",
+    userId = "u1",
+    entityId = path,
+    payload = Json.encodeToJsonElement(
+        PartialUpdatePayload(
+            path, JsonObject(fields.mapValues { JsonPrimitive(it.value) }), withMetadata = false,
+            replacesDocument = true, serverTimeFields = listOf("updatedAt"),
+        ),
+    ) as JsonObject,
+    createdAtMs = 1L,
+)

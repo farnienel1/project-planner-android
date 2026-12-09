@@ -62,3 +62,46 @@ suspend fun RulebookEngine.myWorksList(jobs: List<JsonObject>, picks: JsonObject
 /** `hasMyWorksList(viewer)`: admins, super admins and managers outside operative mode get My Projects / My Small works. */
 suspend fun RulebookEngine.hasMyWorksList(viewer: JsonObject): Boolean? =
     (call("hasMyWorksList", args(viewer)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+
+// MARK: - The ⚙ My list picker (A38, RULEBOOK §21; iOS `MyWorksPickerSheet`, `FirebaseBackend+WorksListPicks.swift`)
+
+private fun JsonElement?.strings(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+/**
+ * `myWorksIds(picks, jobs, viewer, context, kind)`: the whole stored list of [kind] (ids of hidden or deleted jobs
+ * included, they stay stored), or the pre-fill when it was never saved. The ⚙'s ticks start from it. iOS:
+ * `CanonicalBusinessEngine.myWorksIds` (`ProjectsView.myWorksPickerStoredIds`).
+ */
+suspend fun RulebookEngine.myWorksIds(picks: JsonObject, jobs: List<JsonObject>, viewer: JsonObject, context: JsonObject, kind: String): List<String>? =
+    call("myWorksIds", args(picks, JsonArray(jobs), viewer, context, JsonPrimitive(kind))).valueOrNull().strings()
+
+/**
+ * `myWorksPickerRows(jobs, picks, viewer, context, kind)`: every job of [kind] the person sees, `{ job, picked }`, in
+ * list order. iOS: `CanonicalBusinessEngine.myWorksPickerRows`.
+ */
+suspend fun RulebookEngine.myWorksPickerRows(jobs: List<JsonObject>, picks: JsonObject, viewer: JsonObject, context: JsonObject, kind: String): List<JsonObject>? =
+    call("myWorksPickerRows", args(JsonArray(jobs), picks, viewer, context, JsonPrimitive(kind))).valueOrNull().objects()
+
+/**
+ * `myWorksPicksAfterToggle(current, jobId, picked)`: the list after one tick (ids without case, at most
+ * `MY_WORKS_PICKS_MAX`). iOS: `CanonicalBusinessEngine.myWorksPicksAfterToggle` (`MyWorksPickerGate.ids`).
+ */
+suspend fun RulebookEngine.myWorksPicksAfterToggle(current: List<String>, jobId: String, picked: Boolean): List<String>? =
+    call(
+        "myWorksPicksAfterToggle",
+        args(JsonArray(current.map(::JsonPrimitive)), JsonPrimitive(jobId), JsonPrimitive(picked)),
+        memo = true,
+    ).valueOrNull().strings()
+
+/**
+ * `myWorksPicksWriteFields(kind, ids, updatedAt)` → `{ projects | smallWorks, updatedAt }`: the fields of one kind's
+ * save, set-merged into `worksListPicks/{uid}`. `updatedAt` is passed as null here and written as the server time by the
+ * caller, as iOS sets it to `FieldValue.serverTimestamp()` after the call (the rules ask `updatedAt == request.time`).
+ * iOS: `CanonicalBusinessEngine.myWorksPicksWriteFields` (`FirebaseBackend.myWorksPicksWrite`).
+ */
+suspend fun RulebookEngine.myWorksPicksWriteFields(kind: String, ids: List<String>): JsonObject? =
+    call(
+        "myWorksPicksWriteFields",
+        args(JsonPrimitive(kind), JsonArray(ids.map(::JsonPrimitive)), JsonNull),
+    ).valueOrNull() as? JsonObject

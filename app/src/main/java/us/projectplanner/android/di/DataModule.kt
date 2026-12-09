@@ -24,6 +24,7 @@ import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -123,6 +124,15 @@ object DataModule {
     @Provides @Singleton
     fun provideNotificationReadWriter(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NotificationReadWriter =
         NotificationReadWriter(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** The signed-in person's own account writes (parity A18, A19, A38): profile, billing, notification switches, My list. */
+    @Provides @Singleton
+    fun provideOwnAccountWriter(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        store: OutboxStore,
+        connectivity: Connectivity,
+    ): OwnAccountWriter = OwnAccountWriter(engine, writer, store, connectivity.isOnline)
 
     /** Where a tapped push opens (parity A15). */
     @Provides @Singleton
