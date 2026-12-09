@@ -38,9 +38,6 @@ private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>)
     return batch(rows.map { RuleCall(function, it) }).map { (it as? RuleAnswer.Value)?.json ?: return null }
 }
 
-/** A text constant of the packed script (`OVERTIME_HUB_LABEL`…). iOS: `CanonicalBusinessEngine.overtimeText`. */
-suspend fun RulebookEngine.textConstant(name: String): String? = constant(name).valueOrNull().textValue()
-
 // MARK: - People (who they are, who sees whom)
 
 /** `taskViewerRole(user)` for every row, in one trip: the `StaffAccountRole` each access rule reads. */
@@ -92,10 +89,6 @@ suspend fun RulebookEngine.showsMyTimesheets(user: JsonObject, startDayKey: Stri
         "showsMyTimesheets",
         args(user, options("startDayKey" to JsonPrimitive(startDayKey), "endDayKey" to JsonPrimitive(endDayKey)), JsonPrimitive(timeZone)),
     ).valueOrNull().boolValue()
-
-/** `canViewPersonPay(viewer, subject, roster, { context })`. [context] is `profile` or `timesheetReview`. */
-suspend fun RulebookEngine.canViewPersonPay(viewer: JsonObject, subject: JsonObject, roster: List<JsonObject>, context: String): Boolean? =
-    call("canViewPersonPay", args(viewer, subject, JsonArray(roster), options("context" to JsonPrimitive(context)))).valueOrNull().boolValue()
 
 // MARK: - Payment runs and periods
 
