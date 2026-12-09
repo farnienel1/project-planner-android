@@ -1,0 +1,232 @@
+package us.projectplanner.android.ui.booking
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Edit booking for hand-made states. Every figure and label below stands in for a rulebook answer (the controller copies
+ * them); the composable only shows them and calls back.
+ */
+@RunWith(AndroidJUnit4::class)
+class BookingHoursEditorContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val presses = mutableListOf<String>()
+
+    private val actions = BookingEditorActions(
+        onCancel = { presses += "cancel" },
+        onDelete = { presses += "delete" },
+        onSave = { presses += "save" },
+        onSlot = { presses += "slot:$it" },
+        onToggleField = { presses += "field:$it" },
+        onStart = { presses += "start:$it" },
+        onEnd = { presses += "end:$it" },
+        onBreak = { presses += "break:$it" },
+        onRate = { presses += "rate:$it" },
+        onMoreRates = { presses += "moreRates" },
+        onRateSheetPick = { presses += "sheetPick:$it" },
+        onRateSheetUse = { presses += "sheetUse" },
+        onRateSheetClose = { presses += "sheetClose" },
+        onKeepBooking = { presses += "keepBooking" },
+        onConfirmDelete = { presses += "confirmDelete" },
+        onKeepBreak = { presses += "keepBreak" },
+        onPayFullDay = { presses += "payFullDay" },
+        onGoBack = { presses += "goBack" },
+    )
+
+    private val ready = BookingEditorUi(
+        personName = "Ollie Op",
+        initials = "OO",
+        subtitle = "Wed 9 Dec · J100 High St",
+        canDelete = true,
+        startText = "07:30",
+        endText = "18:00",
+        startMinutes = 450,
+        endMinutes = 1080,
+        glance = Glance(
+            primary = "11.75 hours",
+            onSiteHours = "10.5",
+            tiles = listOf(Tile("8", "Standard", null, false), Tile("2.5", "Overtime", "×1.5 → 3.75h", true)),
+        ),
+        dayBreakLabel = "30 min unpaid break 12:00–12:30",
+        timeline = Timeline(listOf(Segment(450, 960, false), Segment(960, 1080, true)), 720, 750),
+        legendShowsBreak = true,
+        slotChips = listOf(BookingEditRouting.AM, BookingEditRouting.PM, BookingEditRouting.FULL_DAY, BookingEditRouting.CUSTOM),
+        selectedSlot = BookingEditRouting.CUSTOM,
+        breakCard = BreakCard(on = true, caption = "30 min deducted", removedNote = false),
+        rateCard = RateCard(
+            listOf(
+                RateChip(1.0, "1", "2.5", false),
+                RateChip(null, "1.5", "3.75", true),
+                RateChip(2.0, "2", "5", false),
+            ),
+        ),
+        breakdown = Breakdown("Wed 9 Dec", listOf(BreakdownRow("standard", "Standard", listOf("07:30–16:00"), "8h"), BreakdownRow("total", "Total", emptyList(), "11.75h"))),
+        saveLabel = "Save · 11.75 hours",
+    )
+
+    private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
+
+    @Test fun theEditorShowsTheRulebooksFigures() {
+        show(ready)
+        rule.onNodeWithTag("bookingEditor.person").assertTextEquals("Ollie Op")
+        rule.onNodeWithTag("bookingEditor.subtitle").assertTextEquals("Wed 9 Dec · J100 High St")
+        rule.onNodeWithTag("bookingEditor.total").assertTextEquals("11.75 hours")
+        rule.onNodeWithText("10.5h on site").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.dayTimes").assertTextEquals("07:30 – 18:00")
+        rule.onNodeWithTag("bookingEditor.timeline").assertExists()
+        rule.onNodeWithTag("bookingEditor.slot.CUSTOM").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("bookingEditor.breakCaption", useUnmergedTree = true).assertTextEquals("30 min deducted")
+        rule.onNodeWithTag("bookingEditor.breakSwitch").assertIsOn()
+        rule.onNodeWithTag("bookingEditor.rateCard").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.breakdown").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("11.75h").assertIsDisplayed()
+        rule.onNodeWithText("Save · 11.75 hours").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.delete").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.saveTop").assertDoesNotExist()
+    }
+
+    @Test fun withoutDeleteTheBarHasSave() {
+        show(ready.copy(canDelete = false, saveLabel = null))
+        rule.onNodeWithTag("bookingEditor.delete").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.saveTop").performClick()
+        rule.onNodeWithTag("bookingEditor.save").performClick()
+        rule.onNodeWithText("Save · 11.75 hours").assertDoesNotExist()
+        assertEquals(listOf("save", "save"), presses)
+    }
+
+    @Test fun theControlsCallBack() {
+        show(ready.copy(openField = TimeField.END))
+        rule.onNodeWithTag("bookingEditor.cancel").performClick()
+        rule.onNodeWithTag("bookingEditor.delete").performClick()
+        rule.onNodeWithTag("bookingEditor.slot.FULL_DAY").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.startTile").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.minute.45").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.breakSwitch").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.rate.2.0").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.rate.org").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.moreRates").performScrollTo().performClick()
+        assertEquals(
+            // The END wheel is open on 18:00: minute 45 is 18:45 (1125).
+            listOf("cancel", "delete", "slot:FULL_DAY", "field:START", "end:1125", "break:false", "rate:2.0", "rate:null", "moreRates"),
+            presses,
+        )
+    }
+
+    @Test fun theBreakOffShowsTheRemovedNote() {
+        show(ready.copy(breakCard = BreakCard(on = false, caption = "", removedNote = true)))
+        rule.onNodeWithTag("bookingEditor.breakSwitch").performScrollTo().assertIsOff()
+        rule.onNodeWithTag("bookingEditor.breakCaption", useUnmergedTree = true).assertTextEquals("Removed · full hours in total")
+        rule.onNodeWithTag("bookingEditor.breakRemovedNote").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun anEmptyCaptionSaysNoBreakIsTakenOff() {
+        show(ready.copy(breakCard = BreakCard(on = true, caption = "", removedNote = false)))
+        rule.onNodeWithTag("bookingEditor.breakCaption", useUnmergedTree = true).assertTextEquals("No unpaid break taken off")
+    }
+
+    @Test fun theErrorAndTheGuardBannerShowTheirText() {
+        show(ready.copy(error = EditorMessage.EndAfterStart, banner = EditorMessage.StartAfterEnd))
+        rule.onNodeWithTag("bookingEditor.error").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Choose an end time after the start time.").assertIsDisplayed()
+        rule.onNodeWithText("The start time cannot be later than the end time.").assertIsDisplayed()
+    }
+
+    @Test fun aRefusalsOwnTextIsShown() {
+        show(ready.copy(error = EditorMessage.Text("This booking is on a signed timesheet.")))
+        rule.onNodeWithText("This booking is on a signed timesheet.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun noRulesSaysSoAndGuessesNothing() {
+        show(BookingEditorUi(personName = "Ollie Op", initials = "OO", subtitle = "", canDelete = false, rulesUnavailable = true))
+        rule.onNodeWithTag("bookingEditor.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.save").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.saveTop").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.theDay").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.cancel").performClick()
+        assertEquals(listOf("cancel"), presses)
+    }
+
+    @Test fun weekendNotesShowAndNoChipsMeansNoSlotRow() {
+        show(ready.copy(slotChips = emptyList(), weekendNotes = listOf("Sunday is paid on the hours you enter, every hour at 2×. Change it in Working hours.")))
+        rule.onNodeWithTag("bookingEditor.weekendNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.slots").assertDoesNotExist()
+    }
+
+    @Test fun deleteAsksFirst() {
+        show(ready.copy(confirmDelete = true))
+        rule.onNodeWithText("Delete this booking?").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.keepBooking").performClick()
+        rule.onNodeWithTag("bookingEditor.deleteConfirm").performClick()
+        assertEquals(listOf("keepBooking", "confirmDelete"), presses)
+    }
+
+    // MARK: - More rates
+
+    private val sheet = RateSheet(
+        organizationLabel = "Organisation rate ×1.5",
+        overtimeClockHours = "2.5",
+        overtimeSpans = listOf("16:00" to "18:00"),
+        organization = RateOption(null, "1.5", "2.5", "3.75"),
+        custom = listOf(RateOption(1.25, "1.25", "2.5", "3.13"), RateOption(2.0, "2", "2.5", "5"), RateOption(3.0, "3", null, null)),
+        picked = 2.0,
+        useTotal = "13 hours",
+        useTitle = "2",
+    )
+
+    @Test fun moreRatesShowsEachRatesFigures() {
+        rule.setContent { RateSheetContent(sheet, actions) }
+        rule.onNodeWithTag("bookingEditor.rateSummary").assertIsDisplayed()
+        rule.onNodeWithText("Organisation rate ×1.5").assertIsDisplayed()
+        rule.onNodeWithText("2.5h → 3.75h").assertIsDisplayed()
+        rule.onNodeWithText("2.5h → 5h").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.rateSheet.2.0").assertIsSelected()
+        rule.onNodeWithText("Use ×2 · 13 hours").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.rateSheet.org").performClick()
+        rule.onNodeWithTag("bookingEditor.rateSheet.1.25").performClick()
+        rule.onNodeWithTag("bookingEditor.rateSheet.use").performClick()
+        rule.onNodeWithTag("bookingEditor.rateSheetClose").performClick()
+        assertEquals(listOf("sheetPick:null", "sheetPick:1.25", "sheetUse", "sheetClose"), presses)
+    }
+
+    @Test fun moreRatesWithNoAnswerSaysRatesAreNotAvailable() {
+        rule.setContent { RateSheetContent(sheet.copy(organizationLabel = null), actions) }
+        rule.onNodeWithTag("bookingEditor.rateUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.rateSheet.use").assertDoesNotExist()
+    }
+
+    // MARK: - Unpaid break warning
+
+    @Test fun theBreakWarningOffersItsThreeChoices() {
+        val warning = BreakWarning(
+            message = "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+            deductedMinutes = 30,
+            keepHours = "11.75",
+            payHours = "12.5",
+        )
+        rule.setContent { BreakWarningContent(ready, warning, actions) }
+        rule.onNodeWithTag("bookingEditor.breakWarning.message").assertTextEquals(warning.message)
+        rule.onNodeWithText("30 mins deducted, as set").assertIsDisplayed()
+        rule.onNodeWithText("11.75h").assertIsDisplayed()
+        rule.onNodeWithText("12.5h").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.keepBreak").performClick()
+        rule.onNodeWithTag("bookingEditor.payFullDay").performClick()
+        rule.onNodeWithTag("bookingEditor.goBack").performClick()
+        assertEquals(listOf("keepBreak", "payFullDay", "goBack"), presses)
+    }
+}

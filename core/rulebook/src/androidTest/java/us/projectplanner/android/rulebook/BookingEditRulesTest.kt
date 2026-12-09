@@ -344,4 +344,54 @@ class BookingEditRulesTest {
         )
         assertFalse(forManager.message.contains("("))
     }
+
+    // MARK: - Edit booking's day, slots and opening times (part C1)
+
+    @Test fun theDayAndItsSlots() = runTest {
+        assertEquals(false, engine.isWeekendDayKey("2026-12-09", zone))
+        assertEquals(true, engine.isWeekendDayKey("2026-12-12", zone))
+        assertEquals(true, engine.isWeekendDayKey("2026-12-13", zone))
+        assertEquals(listOf("FULL DAY", "CUSTOM"), engine.allowedTimeSlotsOnDay("2026-12-09", zone))
+        assertEquals(listOf("CUSTOM"), engine.allowedTimeSlotsOnDay("2026-12-12", zone))
+        val words = listOf("FULL DAY", "FULL_DAY", "AM", "PM", "CUSTOM_HOURS", "Evening", "Overtime", "", null, "zzz")
+        assertEquals(
+            listOf("FULL_DAY", "FULL_DAY", "AM", "PM", "CUSTOM", "EVENING", "OVERTIME", "UNKNOWN", "UNKNOWN", "UNKNOWN"),
+            words.map { engine.namedSlotKind(it) },
+        )
+        assertEquals("Wed 9 Dec", engine.timesheetChangeDayLabel("2026-12-09"))
+        assertEquals("Sun 13 Dec", engine.timesheetChangeDayLabel("2026-12-13"))
+        assertEquals("", engine.timesheetChangeDayLabel("bad"))
+    }
+
+    @Test fun theTimesASlotAndCustomHoursOpenOn() = runTest {
+        val windows = engine.halfDayWindows(policy)!!
+        assertEquals(obj("start" to 450, "end" to 960), windows["day"])
+        assertEquals(obj("start" to 450, "end" to 720), windows["am"])
+        assertEquals(obj("start" to 750, "end" to 960), windows["pm"])
+        assertEquals(obj("start" to "07:30", "end" to "16:00", "kind" to "weekday"), engine.customHoursPrefillForDays(policy, listOf("2026-12-09"), zone)!!.value)
+        assertEquals(obj("start" to "07:30", "end" to "13:00", "kind" to "weekend"), engine.customHoursPrefillForDays(policy, listOf("2026-12-12"), zone)!!.value)
+        assertEquals(obj("start" to "07:30", "end" to "16:00", "kind" to "none"), engine.customHoursPrefillForDays(policy, listOf("2026-12-09", "2026-12-12"), zone)!!.value)
+        assertNull(engine.customHoursPrefillForDays(policy, emptyList(), zone)!!.value)
+    }
+
+    @Test fun weekendNotesAndTheBreakWarning() = runTest {
+        assertEquals(emptyList<String>(), engine.weekendBookingNotes(policy, listOf("2026-12-09"), zone))
+        assertEquals(
+            listOf("Saturday is paid on the hours you enter: 07:30–13:00 counts as 8h, hours outside it at 2×. Change it in Working hours."),
+            engine.weekendBookingNotes(policy, listOf("2026-12-12"), zone),
+        )
+        assertEquals(
+            listOf("Sunday is paid on the hours you enter, every hour at 2×. Change it in Working hours."),
+            engine.weekendBookingNotes(policy, listOf("2026-12-13"), zone),
+        )
+        fun custom(start: String?, end: String?, removed: Boolean, slot: String = "CUSTOM_HOURS") =
+            obj("timeSlot" to slot, "workStartTime" to start, "workEndTime" to end, "isBreakRemoved" to removed)
+        assertEquals(
+            "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+            engine.customHoursBreakWarning(policy, "2026-12-09", custom("07:00", "18:00", removed = false), zone)!!.value,
+        )
+        assertNull(engine.customHoursBreakWarning(policy, "2026-12-09", custom("07:00", "18:00", removed = true), zone)!!.value)
+        assertNull(engine.customHoursBreakWarning(policy, "2026-12-09", custom("13:00", "18:00", removed = false), zone)!!.value)
+        assertNull(engine.customHoursBreakWarning(policy, "2026-12-09", custom(null, null, removed = false, slot = "FULL DAY"), zone)!!.value)
+    }
 }

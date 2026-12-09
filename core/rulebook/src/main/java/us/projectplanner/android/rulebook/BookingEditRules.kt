@@ -170,7 +170,8 @@ suspend fun RulebookEngine.bookingBreakDeductionText(policy: JsonElement, dayKey
     optionalText("bookingBreakDeductionText", policy, JsonPrimitive(dayKey), booking, JsonPrimitive(timeZone))
 
 /**
- * `unpaidBreakAppliesOnDay(policy, dayKey, timeZone)`: whether the "No unpaid break" toggle is offered that day.
+ * `unpaidBreakAppliesOnDay(policy, dayKey, timeZone)`: whether the "Unpaid break" toggle (on = deducted) is offered
+ * that day.
  * [policy] is the `OrgPayrollTimePolicy` in effect on [dayKey]. iOS: `CanonicalBusinessEngine.unpaidBreakAppliesOnDay`.
  */
 suspend fun RulebookEngine.unpaidBreakAppliesOnDay(policy: JsonObject, dayKey: String, timeZone: String): Boolean? =
@@ -183,6 +184,66 @@ suspend fun RulebookEngine.unpaidBreakAppliesOnDay(policy: JsonObject, dayKey: S
  */
 suspend fun RulebookEngine.payrollBreakOnDay(policy: JsonObject, dayKey: String, timeZone: String): Answered<JsonObject>? =
     optionalObject("payrollBreakOnDay", policy, JsonPrimitive(dayKey), JsonPrimitive(timeZone))
+
+// MARK: - Edit booking's day, slots and opening times (§4.3, §8; wave 3 slice 3 part C1)
+
+/** `isWeekendDayKey(dayKey, timeZone)`: Saturday or Sunday in the organisation's zone. iOS: `CanonicalBusinessEngine.isWeekendDayKey`. */
+suspend fun RulebookEngine.isWeekendDayKey(dayKey: String, timeZone: String): Boolean? =
+    call("isWeekendDayKey", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull().asBool()
+
+/**
+ * `allowedTimeSlotsOnDay(dayKey, null, timeZone)`: the slot words a new booking may take that day (`WEEKDAY_TIME_SLOTS`
+ * Monday–Friday, `WEEKEND_TIME_SLOTS` on Saturday and Sunday). iOS: `CanonicalBusinessEngine.allowedTimeSlotsOnDay`
+ * (the picker's `slotOffered` adds the slot the booking already stores, by [namedSlotKind]).
+ */
+suspend fun RulebookEngine.allowedTimeSlotsOnDay(dayKey: String, timeZone: String): List<String>? =
+    call("allowedTimeSlotsOnDay", args(JsonPrimitive(dayKey), JsonNull, JsonPrimitive(timeZone)), memo = true).valueOrNull().asStrings()
+
+/**
+ * `namedSlotKind(timeSlot)`: `FULL_DAY`, `AM`, `PM`, `CUSTOM`, `EVENING`, `OVERTIME` or `UNKNOWN` for a stored slot word.
+ * iOS: `CanonicalBusinessEngine.namedSlotKind` (`rulebookSlot`).
+ */
+suspend fun RulebookEngine.namedSlotKind(timeSlot: String?): String? =
+    call("namedSlotKind", args(str(timeSlot)), memo = true).valueOrNull().asText()
+
+/**
+ * `halfDayWindows(policy)` → `{ day, am, pm, pivot, breakWindow }`, each window `{ start, end }` minutes from midnight:
+ * the times a named slot chip shows on Edit booking. [policy] is the day's `OrgPayrollTimePolicy`. iOS:
+ * `CanonicalBusinessEngine.halfDayWindows` (`OperativeCustomHoursSheet.namedSlotTimes`).
+ */
+suspend fun RulebookEngine.halfDayWindows(policy: JsonObject): JsonObject? =
+    call("halfDayWindows", args(policy), memo = true).valueOrNull() as? JsonObject
+
+/**
+ * `customHoursPrefillForDays(policy, dayKeys, timeZone)` → `{ start, end, kind }` ("HH:mm"; `kind` `weekday`,
+ * `weekend` or `none` for a weekday and weekend mix): the times custom hours open on when the booking stores none.
+ * [Answered.value] null when there is no prefill (an all-hours weekend day). iOS:
+ * `CanonicalBusinessEngine.customHoursPrefill(on:fallbackPolicy:)`.
+ */
+suspend fun RulebookEngine.customHoursPrefillForDays(policy: JsonElement, dayKeys: List<String>, timeZone: String): Answered<JsonObject>? =
+    optionalObject("customHoursPrefillForDays", policy, JsonArray(dayKeys.map { JsonPrimitive(it) }), JsonPrimitive(timeZone))
+
+/**
+ * `weekendBookingNotes(policy, dayKeys, timeZone)`: the lines under a weekend booking ("Saturday is paid on the hours you
+ * enter: …"); empty on weekdays. iOS: `CanonicalBusinessEngine.weekendBookingNotes` (`WeekendBookingNoteView`).
+ */
+suspend fun RulebookEngine.weekendBookingNotes(policy: JsonElement, dayKeys: List<String>, timeZone: String): List<String>? =
+    answer("weekendBookingNotes", policy, JsonArray(dayKeys.map { JsonPrimitive(it) }), JsonPrimitive(timeZone)).asStrings()
+
+/**
+ * `customHoursBreakWarning(policy, dayKey, booking, timeZone)`: `CUSTOM_HOURS_BREAK_WARNING` when custom hours cover the
+ * day's unpaid break while it is on; [Answered.value] null otherwise. [policy] is the day's `OrgPayrollTimePolicy`;
+ * [booking] `{ timeSlot, workStartTime, workEndTime, isBreakRemoved }`. iOS: `CanonicalBusinessEngine.customHoursBreakWarning`.
+ */
+suspend fun RulebookEngine.customHoursBreakWarning(policy: JsonObject, dayKey: String, booking: JsonObject, timeZone: String): Answered<String>? =
+    optionalText("customHoursBreakWarning", policy, JsonPrimitive(dayKey), booking, JsonPrimitive(timeZone))
+
+/**
+ * `timesheetChangeDayLabel(dayKey)`: "Wed 9 Dec", the day in Edit booking's subtitle (iOS formats `EEE d MMM` in the
+ * organisation's zone; this is the rulebook's own words for the same day key).
+ */
+suspend fun RulebookEngine.timesheetChangeDayLabel(dayKey: String): String? =
+    call("timesheetChangeDayLabel", args(JsonPrimitive(dayKey)), memo = true).valueOrNull().asText()
 
 // MARK: - Overtime rate (§25)
 //

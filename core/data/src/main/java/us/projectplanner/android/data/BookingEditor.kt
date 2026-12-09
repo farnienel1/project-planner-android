@@ -161,7 +161,7 @@ sealed interface BookingEditResult {
  * - **Notices**: none yet. iOS sends the overtime reopen notice after an edit or delete (`OvertimeReopenNotice` →
  *   `NotificationService.notifyOvertimeLineReopened`), but which notification type each recipient gets, the deep
  *   link, the actor and the related id are decided in Swift; the rulebook has no builder for the whole notice, so
- *   Android sends none until it does (known issue #55, proposal P73). iOS sends `booking_hours_changed_by_owner` only
+ *   Android sends none until it does (known issue #55, proposal P72). iOS sends `booking_hours_changed_by_owner` only
  *   from the Overtime page's direct change, never from a booking edit, so this class does not either.
  *
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.

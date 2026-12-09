@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Edit booking (iOS OperativeCustomHoursSheet, BookingHoursEditSheet.swift), the iPhone's words. Figures, labels and
+     notes inside these sheets come from the rulebook; only the fixed iPhone literals are here. -->
+<resources>
+    <string name="booking_edit_title">Edit booking</string>
+    <string name="booking_edit_cancel">Cancel</string>
+    <string name="booking_edit_save">Save</string>
+    <string name="booking_edit_delete_a11y">Delete booking</string>
+    <string name="booking_edit_at_a_glance">This booking at a glance</string>
+    <string name="booking_edit_on_site">%1$sh on site</string>
+    <string name="booking_edit_the_day">The day</string>
+    <string name="booking_edit_times">%1$s – %2$s</string>
+    <string name="booking_edit_times_break">· %1$s</string>
+    <string name="booking_edit_legend_standard">Standard</string>
+    <string name="booking_edit_legend_overtime">Overtime</string>
+    <string name="booking_edit_legend_break">Break</string>
+    <string name="booking_edit_timeline_ot">OT</string>
+    <string name="booking_edit_hours">Hours</string>
+    <string name="booking_edit_slot_am">AM</string>
+    <string name="booking_edit_slot_pm">PM</string>
+    <string name="booking_edit_slot_full_day">Full day</string>
+    <string name="booking_edit_slot_custom">Custom</string>
+    <string name="booking_edit_start">START</string>
+    <string name="booking_edit_end">END</string>
+    <string name="booking_edit_start_after_end">The start time cannot be later than the end time.</string>
+    <string name="booking_edit_end_before_start">The end time cannot be earlier than the start time.</string>
+    <string name="booking_edit_unpaid_break">Unpaid break</string>
+    <string name="booking_edit_no_break_taken">No unpaid break taken off</string>
+    <string name="booking_edit_break_removed">Removed · full hours in total</string>
+    <string name="booking_edit_break_removed_note">Operative will be paid for the full elapsed hours. This time will be included within the weekly report and invoicing.</string>
+    <string name="booking_edit_overtime_rate">Overtime rate</string>
+    <string name="booking_edit_more_rates">More rates</string>
+    <string name="booking_edit_rate_title">×%1$s</string>
+    <string name="booking_edit_rate_paid">%1$sh</string>
+    <string name="booking_edit_rate_org_paid">Org · %1$sh</string>
+    <string name="booking_edit_rate_org_default">Org default</string>
+    <string name="booking_edit_rate_none">–</string>
+    <string name="booking_edit_rate_footnote">Only prices this booking\'s overtime. Signed timesheets keep their figures.</string>
+    <string name="booking_edit_how_hours_add_up">HOW THE HOURS ADD UP</string>
+    <string name="booking_edit_end_after_start">Choose an end time after the start time.</string>
+
+    <!-- More rates (iOS OvertimeRateSheet) -->
+    <string name="booking_edit_rate_summary">This booking has %1$sh of overtime</string>
+    <string name="booking_edit_rate_summary_spans">This booking has %1$sh of overtime (%2$s)</string>
+    <string name="booking_edit_rate_summary_none">This booking has no overtime at these times.</string>
+    <string name="booking_edit_rate_span">%1$s – %2$s</string>
+    <string name="booking_edit_rate_from_org">From Org settings · follows any future change</string>
+    <string name="booking_edit_rate_figure">%1$sh → %2$sh</string>
+    <string name="booking_edit_rate_no_overtime">No overtime</string>
+    <string name="booking_edit_rate_custom_header">OR A CUSTOM RATE FOR THIS BOOKING</string>
+    <string name="booking_edit_rate_info">Signed timesheets keep their figures. Only this booking is re-priced.</string>
+    <string name="booking_edit_rate_use">Use ×%1$s</string>
+    <string name="booking_edit_rate_use_total">Use ×%1$s · %2$s</string>
+    <string name="booking_edit_rate_unavailable">Overtime rates are not available for this booking.</string>
+
+    <!-- Unpaid break warning (iOS UnpaidBreakWarningSheet) -->
+    <string name="booking_edit_heads_up">HEADS UP</string>
+    <string name="booking_edit_runs_through_lunch">This booking runs through lunch</string>
+    <string name="booking_edit_keep_break">Keep the break</string>
+    <string name="booking_edit_keep_break_detail">%1$d mins deducted, as set</string>
+    <string name="booking_edit_pay_full_day">Pay the full day</string>
+    <string name="booking_edit_pay_full_day_detail">Turns off the unpaid break for this booking</string>
+    <string name="booking_edit_choice_hours">%1$sh</string>
+    <string name="booking_edit_go_back">Go back and change the hours</string>
+
+    <!-- Delete (iOS confirmationDialog) -->
+    <string name="booking_delete_title">Delete this booking?</string>
+    <string name="booking_delete_confirm">Delete booking</string>
+    <string name="booking_delete_keep">Keep booking</string>
+    <string name="booking_delete_message">This removes it from the schedule, daily overview, warnings, weekly report, timesheets, and My Schedule.</string>
+
+    <!-- Outcomes on Daily Overview (owner question Q23: Android has no sounds, so a short message) -->
+    <string name="booking_saved">Booking saved</string>
+    <string name="booking_pending_sync">Saved on this phone. Pending sync — it will sync when the connection recovers.</string>
+    <string name="booking_deleted">Booking deleted</string>
+    <string name="booking_not_deleted">Booking not deleted</string>
+    <string name="booking_not_deleted_fallback">This booking could not be deleted.</string>
+    <!-- Kotlin-side texts (no rulebook words for these yet; proposal P38): a refusal with no message of its own. -->
+    <string name="booking_not_allowed">You can\'t change this booking.</string>
+    <string name="booking_unreadable">This booking couldn\'t be read.</string>
+    <string name="booking_not_saved">This change couldn\'t be saved.</string>
+</resources>
