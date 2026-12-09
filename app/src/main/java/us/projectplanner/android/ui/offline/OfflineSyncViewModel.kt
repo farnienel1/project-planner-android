@@ -82,7 +82,7 @@ class OfflineSyncViewModel @Inject constructor(
     fun acknowledge(ids: Set<String>) = control.acknowledge(ids)
 
     private val finishing = MutableStateFlow(false)
-    private val askAgain = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val askAgainEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /**
      * The sign-out flow with changes waiting (iOS `SignOutConfirmation`). It runs in this view model, which lives as
@@ -94,12 +94,12 @@ class OfflineSyncViewModel @Inject constructor(
 
         override val finishing: StateFlow<Boolean> = this@OfflineSyncViewModel.finishing.asStateFlow()
 
-        override val askAgain: Flow<Unit> = this@OfflineSyncViewModel.askAgain
+        override val askAgain: Flow<Unit> = askAgainEvents
 
         override fun syncNow() = finish {
             val left = control.syncBeforeSignOut(auth.user.first()?.uid)
             // Still waiting (offline or refused): ask again with the new count.
-            if (left > 0) askAgain.tryEmit(Unit) else signOut()
+            if (left > 0) askAgainEvents.tryEmit(Unit) else signOut()
         }
 
         override fun signOutAnyway() = finish {
