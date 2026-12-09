@@ -297,6 +297,28 @@ class BookingEditRulesTest {
         assertNull(engine.bookingDeleteSignedTimesheetWarning(tuesday, emptyList())!!.value)
     }
 
+    @Test fun aStoredTimesheetsPayRunIsTheRulebooks() = runTest {
+        // Known issue #57: how the person's sheets are read for the warning (iOS signedTimesheetCandidates).
+        assertEquals("timesheet_", engine.timesheetDocumentPrefix())
+        val run = engine.parsePayrunSnapshotSheet(
+            "timesheet_u1_1795392000",
+            obj("userId" to "u1", "weekStartKey" to "2026-11-23", "weekEndKey" to "2026-11-29", "operativeSignedAt" to ts(1795500000), "operativeSignedByName" to "Ann"),
+            "Europe/London",
+        )!!.value!!
+        assertEquals("u1", run.text("userId"))
+        assertEquals("2026-11-23", run.text("startDayKey"))
+        assertEquals("2026-11-29", run.text("endDayKey"))
+        // Stored as moments only: the days in the organisation's zone (16 and 22 Nov 00:00 in London).
+        val moments = engine.parsePayrunSnapshotSheet(
+            "timesheet_inv1_1794787200", obj("userId" to "inv1", "weekStart" to ts(1794787200), "weekEnd" to ts(1795305600)), "Europe/London",
+        )!!.value!!
+        assertEquals("2026-11-16", moments.text("startDayKey"))
+        assertEquals("2026-11-22", moments.text("endDayKey"))
+        // Not a timesheet id, or no userId: not a sheet.
+        assertNull(engine.parsePayrunSnapshotSheet("settings_x", obj("userId" to "u1", "weekStartKey" to "2026-11-23"), "Europe/London")!!.value)
+        assertNull(engine.parsePayrunSnapshotSheet("timesheet_u1_1795392000", obj("weekStartKey" to "2026-11-23"), "Europe/London")!!.value)
+    }
+
     // MARK: - Who is told
 
     private val roster = listOf(

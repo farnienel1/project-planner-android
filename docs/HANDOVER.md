@@ -2,7 +2,7 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-**Last updated:** 9 Dec 2026, late evening (wave 3 slice 3 done: editing and deleting existing bookings).
+**Last updated:** 9 Dec 2026, late evening (wave 3 slice 3 done; slice 3 follow-ups: signed-timesheet warning after delete, shared booking notice, "Pending sync" on booking rows).
 
 ## Where things stand
 
@@ -34,8 +34,9 @@ Read this first in every new chat. Update it before a chat gets long.
   2. `./gradlew :core:data:connectedDebugAndroidTest` (includes `ScheduleDataTest`, `BookingLeaveCheckTest`)
   3. `./gradlew :app:connectedDebugAndroidTest` (includes `BookingHoursEditorContentTest`, `DailyOverviewContentTest`, `MyScheduleEditContentTest`, `BookingEditorGridAndFirmContentTest`, `JobGridEditContentTest`, `ScheduleContentTest`, `BookingLeaveGateContentTest`)
   Then on screen, in the test organisation: edit a booking's times from each of the three places; delete one (and Undo while offline); edit someone with approved leave that day and see "Check these days".
-- **Still open from slice 3:** the signed-timesheet warning after a Daily Overview delete (known issue #57), a "Pending sync" mark on edited rows, Daily Overview moving to the shared `BookingEditNotice`, owner answers Q21–Q23. Waiting on web: P72 (reopen notice), P73 (PAYE note), P74 (slot chips), P75 (firm people), P76 (leave row detail and person). New bookings and leave requests wait on P51.
-- **Next in wave 3 (not waiting on web):** the slice 3 follow-ups above, then A22 Delete my account (Play requires it; online only, the owner's test account only).
+- **Wave 3 slice 3 follow-ups (branch `wave3-slice3-followups`, known issue #57 fixed):** (1) after a labour or manager schedule delete that went ahead on Daily Overview, My Schedule or the job grid, the "Booking deleted" alert with `bookingDeleteSignedTimesheetWarning` when the day is inside one of the person's signed timesheets (`SignedTimesheetSheets` in core:data reads the person's `settings` sheets by `userId` and by the `TIMESHEET_DOCUMENT_PREFIX` id range for every id from `resolveBookingPerson` / `personIdSet`, pay runs from `parsePayrunSnapshotSheet`, then `BookingEditor.deleteWarning`; firms are not checked, as iOS); (2) Daily Overview now uses the shared `BookingEditNotice` (same outcomes and words); (3) the rulebook's `OFFLINE_PENDING_SYNC_LABEL` ("Pending sync") on Daily Overview rows (queue or held Firestore write) and My Schedule rows (queue) edited offline and not yet sent, as iOS `PendingSyncIndicator`; the grid has no tile mark (iOS's is on the job page's day list, not built). Differences in known issue #61; no new proposal. Owner runs `BookingEditRulesTest` (core:rulebook) and `DailyOverviewContentTest`, `MyScheduleEditContentTest`, `JobGridEditContentTest` (app) on the emulator; JVM: `SignedTimesheetSheetsTest`, `BookingPendingSyncTest`, `BookingDeleteWarningTest`, `OverviewViewTest`.
+- **Still open from slice 3:** owner answers Q21–Q23 (and the #61 timing question); Replace, grouped bookings, the grid's day list and quick add are not built. Waiting on web: P72 (reopen notice), P73 (PAYE note), P74 (slot chips), P75 (firm people), P76 (leave row detail and person). New bookings and leave requests wait on P51.
+- **Next in wave 3 (not waiting on web):** A22 Delete my account (Play requires it; online only, the owner's test account only).
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## How the work is done (lessons from the 8–9 Dec chat)

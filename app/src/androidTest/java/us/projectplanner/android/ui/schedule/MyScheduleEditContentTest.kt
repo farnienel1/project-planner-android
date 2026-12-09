@@ -122,4 +122,38 @@ class MyScheduleEditContentTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.onNodeWithText("Booking deleted").assertIsDisplayed()
     }
+
+    /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */
+    @Test fun aDeleteOnASignedTimesheetIsTheBookingDeletedAlert() {
+        val warning = "This day is on a signed timesheet. If it has not been exported, it goes back to the person to review " +
+            "and sign again. An exported timesheet does not change."
+        show(ready(operative = false), BookingEditRouting.Notice(4, BookingEditRouting.Outcome.DeletedWithWarning(warning)))
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithTag("schedule.noticeOK").performClick()
+        assertEquals(listOf(4L), shown)
+    }
+
+    /** A row whose booking has a change in the queue shows the rulebook's "Pending sync" (iOS `PendingSyncIndicator`). */
+    private fun pending(operative: Boolean): MyScheduleUi.Ready {
+        val base = ready(operative)
+        return base.copy(
+            pendingLabel = "Pending sync",
+            days = base.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(pendingSync = true) }) },
+        )
+    }
+
+    @Test fun aRowWithAQueuedChangeShowsPendingSync() {
+        show(pending(operative = false))
+        rule.onNodeWithTag("schedule.booking.m1.pendingSync", useUnmergedTree = true).assertDoesNotExist()
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Operative-mode rows show it too (iOS passes `pendingSyncEntityId` there as well). */
+    @Test fun anOperativeRowWithAQueuedChangeShowsPendingSync() {
+        show(pending(operative = true))
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+    }
 }

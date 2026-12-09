@@ -124,6 +124,19 @@ class JobGridEditContentTest {
     }
 
     /** Edit booking could not open (no rulebook answer): the rules message alone, no "Booking not saved" title. */
+    /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */
+    @Test fun aDeleteOnASignedTimesheetIsTheBookingDeletedAlert() {
+        val shown = mutableListOf<Long>()
+        val warning = "This day is on a signed timesheet. If it has not been exported, it goes back to the person to review " +
+            "and sign again. An exported timesheet does not change."
+        notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.DeletedWithWarning(warning)), shown)
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.noticeText").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.noticeOK").performClick()
+        assertEquals(listOf(7L), shown)
+    }
+
     @Test fun noRulesIsTheRulesMessageWithNoSaveTitle() {
         rule.mainClock.autoAdvance = false
         notice(GridEditRouting.Outcome.RulesUnavailable, mutableListOf())
