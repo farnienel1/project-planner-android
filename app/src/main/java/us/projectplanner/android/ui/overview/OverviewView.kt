@@ -48,9 +48,23 @@ data class OverviewView(
      * model from the rulebook; empty on Home's card.
      */
     val editableRowIds: Set<String> = emptySet(),
+    /**
+     * The rows (their `id`) whose booking still has a change on this phone the server has not confirmed: they show
+     * [pendingLabel] (`OFFLINE_PENDING_SYNC_LABEL`, iOS `PendingSyncIndicator`). Worked out by the view model from the
+     * queue; empty on Home's card, and when the rulebook gave no label.
+     */
+    val pendingRowIds: Set<String> = emptySet(),
+    val pendingLabel: String? = null,
 ) {
     companion object {
-        fun from(state: DailyOverviewState.Ready, label: JsonObject, leave: List<LeaveRow>?, editableRowIds: Set<String> = emptySet()): OverviewView {
+        fun from(
+            state: DailyOverviewState.Ready,
+            label: JsonObject,
+            leave: List<LeaveRow>?,
+            editableRowIds: Set<String> = emptySet(),
+            pendingRowIds: Set<String> = emptySet(),
+            pendingLabel: String? = null,
+        ): OverviewView {
             val d = state.day
             return OverviewView(
                 dayKey = state.dayKey,
@@ -79,6 +93,8 @@ data class OverviewView(
                 offline = state.failedSources > 0,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 editableRowIds = editableRowIds,
+                pendingRowIds = if (pendingLabel == null) emptySet() else pendingRowIds,
+                pendingLabel = pendingLabel,
             )
         }
     }

@@ -143,6 +143,31 @@ class DailyOverviewContentTest {
         assertEquals(1, noticesShown)
     }
 
+    /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */
+    @Test fun aDeleteOnASignedTimesheetIsTheBookingDeletedAlert() {
+        val warning = "This day is on a signed timesheet. If it has not been exported, it goes back to the person to review " +
+            "and sign again. An exported timesheet does not change."
+        showEditable(OverviewUi.Ready(view()), BookingEditRouting.Outcome.DeletedWithWarning(warning))
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.noticeOK").performClick()
+        assertEquals(1, noticesShown)
+    }
+
+    /** A row whose booking still has a change on this phone shows the rulebook's "Pending sync" (iOS `PendingSyncIndicator`). */
+    @Test fun aRowWithAQueuedChangeShowsPendingSync() {
+        showEditable(OverviewUi.Ready(view().copy(editableRowIds = setOf("b1"), pendingRowIds = setOf("b1"), pendingLabel = "Pending sync")))
+        rule.onNodeWithTag("dailyOverview.row.b1").performScrollTo()
+        rule.onNodeWithTag("dailyOverview.row.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Pending sync", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun noQueuedChangeOrNoLabelShowsNoMark() {
+        showEditable(OverviewUi.Ready(view().copy(pendingRowIds = setOf("b1"), pendingLabel = null)))
+        rule.onNodeWithTag("dailyOverview.row.b1").performScrollTo()
+        rule.onNodeWithTag("dailyOverview.row.b1.pendingSync", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun noRulesSaysSoAndGuessesNothing() {
         show(OverviewUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()

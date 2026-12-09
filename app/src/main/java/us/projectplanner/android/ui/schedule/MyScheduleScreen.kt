@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.booking.BookingEditNotice
+import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
@@ -259,11 +260,11 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
     if (!day.hasBookings) {
         item { EmptyCard(stringResource(R.string.schedule_no_bookings_day), "schedule.empty") }
     } else {
-        for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions) }
+        for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
     if (day.onSite.isNotEmpty()) {
         item { SectionTitle(stringResource(R.string.schedule_projects_section)) }
-        for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker, actions) }
+        for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
 }
 
@@ -326,11 +327,11 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
         }
         if (day.attendance.isNotEmpty()) {
             item(key = "cap-a-${day.dayKey}") { Caption(stringResource(R.string.schedule_your_attendance)) }
-            for (b in day.attendance) item(key = "a-${day.dayKey}-${b.id}") { BookingRow(b, onMarker) }
+            for (b in day.attendance) item(key = "a-${day.dayKey}-${b.id}") { BookingRow(b, onMarker, pendingLabel = ui.pendingLabel) }
         }
         if (day.onSite.isNotEmpty()) {
             item(key = "cap-o-${day.dayKey}") { Caption(stringResource(R.string.schedule_on_site)) }
-            for (b in day.onSite) item(key = "o-${day.dayKey}-${b.id}") { BookingRow(b, onMarker) }
+            for (b in day.onSite) item(key = "o-${day.dayKey}-${b.id}") { BookingRow(b, onMarker, pendingLabel = ui.pendingLabel) }
         }
     }
 }
@@ -347,10 +348,11 @@ internal class RowActions(val onEdit: (ScheduleBookingUi) -> Unit, val onDelete:
 /**
  * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, OT chip, clash marker. With [actions] (the
  * manager view), a row the rulebook lets this person edit opens Edit booking from its title or the "Edit" link, and one
- * it lets them delete shows the trash. Operative-mode rows pass none and stay read only.
+ * it lets them delete shows the trash. Operative-mode rows pass none and stay read only. A row whose booking still has a
+ * change in the queue shows the "Pending sync" chip ([pendingLabel], the rulebook's word) in both views, as iOS.
  */
 @Composable
-internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit, actions: RowActions? = null) {
+internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit, actions: RowActions? = null, pendingLabel: String? = null) {
     val (icon, family) = iconFor(b.kind)
     val canEdit = actions != null && b.canEdit
     val canDelete = actions != null && b.canDelete
@@ -364,6 +366,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
             ) {
                 Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                if (b.pendingSync && pendingLabel != null) PendingSyncBadge(pendingLabel, tag = "schedule.booking.${b.id}.pendingSync")
                 b.overtime?.let {
                     Text(
                         stringResource(R.string.schedule_ot_chip, it),

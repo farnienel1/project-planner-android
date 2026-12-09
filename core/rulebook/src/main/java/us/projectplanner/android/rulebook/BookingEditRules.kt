@@ -336,6 +336,24 @@ suspend fun RulebookEngine.revisedPayrollLineTimesError(startTime: String, endTi
 suspend fun RulebookEngine.bookingDeleteSignedTimesheetWarning(dayKey: String, sheets: List<JsonObject>): Answered<String>? =
     optionalText("bookingDeleteSignedTimesheetWarning", JsonPrimitive(dayKey), JsonArray(sheets))
 
+/**
+ * `parsePayrunSnapshotSheet(docId, data, timeZone)`: a stored `settings/timesheet_*` document's pay run as `{ userId,
+ * startDayKey, endDayKey, status, documentId, signedOff, revisionDraft? }`; [Answered.value] null when it is not a
+ * readable timesheet (not a `timesheet_` id, no `userId`, no start day). iOS:
+ * `CanonicalBusinessEngine.parsePayrunSnapshotSheet(docId:data:)` (Rulebook+PayrunSnapshot.swift), which passes the
+ * organisation zone; web `signedTimesheetCandidatesFromDocs` reads each sheet's pay run with it for the delete warning.
+ */
+suspend fun RulebookEngine.parsePayrunSnapshotSheet(documentId: String, data: JsonObject, timeZone: String): Answered<JsonObject>? =
+    optionalObject("parsePayrunSnapshotSheet", JsonPrimitive(documentId), data, JsonPrimitive(timeZone))
+
+/**
+ * `TIMESHEET_DOCUMENT_PREFIX` (`timesheet_`): the start of every timesheet document id (`timesheetDocumentId`). Used
+ * only to ask Firestore for a person's sheets stored without `userId` (`timesheet_{id}_…`), as iOS
+ * `signedTimesheetCandidates` and web `personTimesheetDocs` do.
+ */
+suspend fun RulebookEngine.timesheetDocumentPrefix(): String? =
+    constant("TIMESHEET_DOCUMENT_PREFIX").valueOrNull().asText()?.takeIf { it.isNotEmpty() }
+
 // MARK: - Who is told (§13, §25)
 
 /**
