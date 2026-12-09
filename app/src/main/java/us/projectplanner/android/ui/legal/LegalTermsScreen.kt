@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.legal
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -212,7 +213,8 @@ fun LegalTermsScreen(
         }
     }
 
-    ui.error?.let { message ->
+    // Waits while the app lock is over the app (a save's answer can arrive then).
+    ui.error?.takeIf { !LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
             title = { Text(stringResource(R.string.legal_save_failed)) },

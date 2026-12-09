@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.offline
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,8 @@ import us.projectplanner.android.ui.nav.Routes
 @Composable
 fun NotSyncedHost(sync: OfflineSyncViewModel) {
     val open by sync.notSyncedOpen.collectAsStateWithLifecycle()
-    if (!open) return
+    // Waits while the app lock is over the app (a notification tap can open it then), so it never sits above the lock.
+    if (!open || LocalAppLockCovering.current) return
     val ui by sync.notSynced.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     // iOS `onAppear`: the banner has done its job.

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.notifications
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -240,7 +241,8 @@ internal fun MyNotificationsContent(
         }
     }
     val reason = if (edit.rulesUnavailable) stringResource(R.string.engine_failed) else edit.alert
-    if (reason != null) {
+    // Waits while the app lock is over the app (a save's answer can arrive then).
+    if (reason != null && !LocalAppLockCovering.current) {
         AlertDialog(
             onDismissRequest = actions.onDismissAlert,
             title = { Text(stringResource(R.string.my_notifications_not_saved_title)) },

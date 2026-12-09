@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.push
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -182,6 +183,8 @@ internal fun DropPushTaps(viewModel: PushTapViewModel = hiltViewModel(key = "pus
 @Composable
 internal fun NotificationPermissionPrompt() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    // The system's prompt waits until the app is unlocked (it would otherwise open over the lock screen).
+    if (LocalAppLockCovering.current) return
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {

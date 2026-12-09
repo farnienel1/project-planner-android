@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.offline
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -177,7 +178,8 @@ fun OfflineFrame(
                 .then(if (shows) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
         ) { content() }
     }
-    if (showingQueue) {
+    // The sheet and the refusal alert wait while the app lock is over the app, so they never sit above it.
+    if (showingQueue && !LocalAppLockCovering.current) {
         SyncQueueSheet(
             ui, pendingSyncLabel, onRetryNow, onRetry, onDiscard,
             onDismiss = { showingQueue = false },
@@ -187,7 +189,7 @@ fun OfflineFrame(
         )
     }
     // RULEBOOK §2: a refused replay is final; the person is told once (iOS `lastRefusalMessage`).
-    ui.refused.firstOrNull()?.let { refusal ->
+    ui.refused.firstOrNull()?.takeIf { !LocalAppLockCovering.current }?.let { refusal ->
         AlertDialog(
             onDismissRequest = { onAcknowledge(setOf(refusal.entry.id)) },
             title = { Text(stringResource(R.string.sync_refused_title)) },

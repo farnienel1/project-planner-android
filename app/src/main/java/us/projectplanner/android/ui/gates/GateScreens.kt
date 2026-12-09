@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.gates
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -322,7 +323,11 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
     } else {
         OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
     }
-    if (asking && waiting > 0) {
+    // The questions and "Finishing sync…" wait while the app lock is over the app ("ask again" can open one by itself).
+    val covered = LocalAppLockCovering.current
+    if (covered) {
+        // Nothing over the lock; `asking` and the sync keep their state for afterwards.
+    } else if (asking && waiting > 0) {
         AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text(stringResource(R.string.sign_out_waiting_title)) },
@@ -353,7 +358,7 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
             dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    if (finishing) {
+    if (finishing && !covered) {
         // The screen is covered so taps don't stack (iOS "Finishing sync…").
         Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.testTag("$tag.finishingSync")) {

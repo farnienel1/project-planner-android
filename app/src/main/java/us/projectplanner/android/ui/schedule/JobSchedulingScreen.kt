@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
@@ -318,7 +319,8 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
         }
         GridEditRouting.Outcome.RulesUnavailable, null -> null
     }
-    alert?.let { (title, text) ->
+    // Waits while the app lock is over the app (a save's answer can arrive then).
+    alert?.takeIf { !LocalAppLockCovering.current }?.let { (title, text) ->
         AlertDialog(
             onDismissRequest = onShown,
             title = { Text(title) },
