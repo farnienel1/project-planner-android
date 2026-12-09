@@ -47,6 +47,9 @@ import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.BookingLeaveGate
+import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.booking.followDeleteGate
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.concurrent.ConcurrentHashMap
@@ -240,6 +243,11 @@ class JobSchedulingViewModel @Inject constructor(
     /** Edit booking while it is open. */
     val editor: StateFlow<BookingEditorController?> = _editor
 
+    /** "Check these days" after Edit booking's Save, when the slot or times change (known issue #56). */
+    val leaveGate = BookingLeaveGate()
+
+    private val leaveCheck = BookingLeaveCheck(engine)
+
     private val _chooser = MutableStateFlow<GridChooserUi?>(null)
 
     /** The chooser while it is open (a tile with several bookings). */
@@ -288,7 +296,7 @@ class JobSchedulingViewModel @Inject constructor(
     /** A tile was tapped (iOS `handleSchedulingCellTap`). */
     fun tapTile(rowKey: String, dayKey: String) {
         // An editor already opening (its rules still loading) or open, or the chooser up: one at a time.
-        if (_editor.value != null || _chooser.value != null || opening.get()) return
+        if (_editor.value != null || _chooser.value != null || leaveGate.isOpen || opening.get()) return
         val (s, row, cell) = find(rowKey, dayKey) ?: return
         when (val tap = GridEditRouting.tap(cell.bookings.map(::keyOf), s.editable)) {
             GridEditRouting.Tap.Nothing -> Unit
@@ -388,9 +396,26 @@ class JobSchedulingViewModel @Inject constructor(
         if (request == null) return
         visits.scope.launch {
             val outcome = when (request) {
-                is BookingEditRequest.Save -> GridEditRouting.saveOutcome(
-                    bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
-                )
+                // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
+                // (iOS `saveScheduleLabourEdit` / `saveScheduleManagerEdit`, `leaveGate.runSingle`). The save posts its
+                // own alert once it has run.
+                is BookingEditRequest.Save -> {
+                    leaveGate.runSingle(
+                        check = leaveCheck,
+                        target = target,
+                        request = request,
+                        people = shown?.state?.let { LeavePeople(leave = it.leave, users = it.users, operatives = it.operatives) },
+                        timeZone = session.timeZone,
+                        rulesUnavailable = { post(GridEditRouting.Outcome.RulesUnavailable) },
+                    ) {
+                        visits.scope.launch {
+                            post(GridEditRouting.saveOutcome(
+                                bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                            ))
+                        }
+                    }
+                    return@launch
+                }
                 BookingEditRequest.Delete -> {
                     val stored = target.booking.stored
                     val summary = SyncSummaryBooking(

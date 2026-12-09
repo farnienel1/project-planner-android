@@ -81,4 +81,19 @@
     <string name="booking_not_allowed">You can\'t change this booking.</string>
     <string name="booking_unreadable">This booking couldn\'t be read.</string>
     <string name="booking_not_saved">This change couldn\'t be saved.</string>
+    <!-- Leave clash gate (known issue #56; iOS BookingConflictSheet / BookingConflictRowsView). The heading and each
+         row's label come from the rulebook (BOOKING_CONFLICTS_HEADING, ANNUAL_LEAVE_BOOKED_LABEL / _REQUESTED_LABEL). -->
+    <string name="leave_gate_title">Check these days</string>
+    <string name="leave_gate_cancel">Cancel</string>
+    <string name="leave_gate_book">Book</string>
+    <string name="leave_gate_legend_booked">Already booked</string>
+    <string name="leave_gate_legend_leave">Annual leave</string>
+    <!-- iOS / web `leaveConflictDetail`: the rulebook's FULL DAY slot as words (proposal P76: export it). -->
+    <string name="leave_gate_full_day">Full day</string>
+    <string name="leave_gate_row_title">%1$s · %2$s</string>
+    <string name="leave_gate_row_detail">%1$s · %2$s</string>
+    <string name="leave_gate_confirmed">%1$s · confirmed</string>
+    <string name="leave_gate_dropped">%1$s · day dropped</string>
+    <string name="leave_gate_drop_a11y">Drop %1$s for %2$s</string>
+    <string name="leave_gate_confirm_a11y">Confirm %1$s for %2$s</string>
 </resources>

@@ -44,6 +44,9 @@ import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.BookingLeaveGate
+import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -299,6 +302,11 @@ class MyScheduleViewModel @Inject constructor(
     /** Edit booking while it is open. */
     val editor: StateFlow<BookingEditorController?> = _editor
 
+    /** "Check these days" after Edit booking's Save, when the slot or times change (known issue #56). */
+    val leaveGate = BookingLeaveGate()
+
+    private val leaveCheck = BookingLeaveCheck(engine)
+
     private val _notice = MutableStateFlow<BookingEditRouting.Notice?>(null)
 
     /** What the last save or delete came to, until the screen has shown it (owner question Q23); a new id each time. */
@@ -324,8 +332,8 @@ class MyScheduleViewModel @Inject constructor(
      * `operativeBookingEditTarget` / `managerBookingEditTarget`).
      */
     fun openEditor(bookingId: String, labour: Boolean) {
-        // One step: only the first of two quick taps goes on, and never while an editor is open.
-        if (_editor.value != null || !opening.compareAndSet(false, true)) return
+        // One step: only the first of two quick taps goes on, and never while an editor or the leave question is open.
+        if (_editor.value != null || leaveGate.isOpen || !opening.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 open(bookingId, labour)
@@ -380,14 +388,25 @@ class MyScheduleViewModel @Inject constructor(
         editorScopes.remove(controller)?.cancel()
         if (request == null) return
         viewModelScope.launch {
-            post(
-                when (request) {
-                    is BookingEditRequest.Save -> BookingEditRouting.saveOutcome(
-                        bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
-                    )
-                    BookingEditRequest.Delete -> deleteNow(session, target.access, target.booking, target.dayKey, target.place)
-                },
-            )
+            when (request) {
+                // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
+                // (iOS MyScheduleView `onSave`, `leaveGate.runSingle`).
+                is BookingEditRequest.Save -> leaveGate.runSingle(
+                    check = leaveCheck,
+                    target = target,
+                    request = request,
+                    people = shown?.state?.let { LeavePeople(leave = it.leave, users = it.users, operatives = it.operatives) },
+                    timeZone = session.timeZone,
+                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
+                ) {
+                    viewModelScope.launch {
+                        post(BookingEditRouting.saveOutcome(
+                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                        ))
+                    }
+                }
+                BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place))
+            }
         }
     }
 

@@ -1,0 +1,39 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.text
+
+/**
+ * The roster and catalogue as the person rules take them (`BookingPersonInput`): accounts with their former and
+ * same-email ids (`rosterPeople`), and the `operatives` (and `managers`) rows (id, email). iOS: `bookingPersonInput`
+ * (PeopleModels.swift), `myScheduleClashMarkerMap` `people`. Null when the engine had no answer.
+ */
+internal suspend fun RulebookEngine.bookingPersonInput(
+    users: List<JsonObject>,
+    operatives: List<JsonObject>,
+    managers: List<JsonObject> = emptyList(),
+): JsonObject? {
+    val roster = rosterPeopleRows(users) ?: return null
+    return JsonObject(mapOf(
+        "accounts" to JsonArray(roster.map { user ->
+            JsonObject(mapOf(
+                "id" to (user["id"] ?: JsonNull),
+                "email" to (user.text("emailKey")?.let(::JsonPrimitive) ?: user["email"] ?: JsonNull),
+                "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
+                "aliasIds" to (user["sameEmailUserIds"] ?: JsonArray(emptyList())),
+            ))
+        }),
+        "operatives" to JsonArray(operatives.map(::personIdAndEmail)),
+        "managers" to JsonArray(managers.map(::personIdAndEmail)),
+    ))
+}
+
+private fun personIdAndEmail(row: JsonObject) = JsonObject(mapOf(
+    "id" to (row["id"] ?: JsonNull),
+    "email" to (row.text("emailKey")?.let(::JsonPrimitive) ?: row["email"] ?: JsonNull),
+))

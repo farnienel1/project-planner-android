@@ -55,6 +55,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
+import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -86,6 +87,8 @@ fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewMode
         }
         // Edit booking over the grid (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
+        // "Check these days" after Save, when the booking's slot or times change and they clash with leave (#56).
+        BookingLeaveGateHost(viewModel.leaveGate)
         GridNoticeHost(notice, viewModel::noticeShown, Modifier.align(Alignment.BottomCenter))
     }
     chooser?.let { c ->

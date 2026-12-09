@@ -97,6 +97,13 @@ sealed interface JobScheduleState {
         val organization: JsonObject? = null,
         /** Each day's working hours in effect (`dailyOverviewSettings.payrollPolicy`), by day key, for Edit booking. */
         val policies: Map<String, JsonElement> = emptyMap(),
+        /**
+         * Edit booking's leave clash check (`bookingLeaveConflicts`, known issue #56): the organisation's leave records as
+         * `parseHolidayDocuments` gave them (iOS `HolidayStore.bookings`), the `users` rows and the `operatives` rows.
+         */
+        val leave: List<JsonObject> = emptyList(),
+        val users: List<JsonObject> = emptyList(),
+        val operatives: List<JsonObject> = emptyList(),
     ) : JobScheduleState
 }
 
@@ -300,6 +307,9 @@ class JobScheduleData(
             managers = managers.items,
             organization = orgData,
             policies = dayKeys.associateWith(::policyOn),
+            leave = leave.items,
+            users = users.items,
+            operatives = operatives.items,
         )
     }
 
