@@ -109,8 +109,6 @@ object Routes {
     const val DATA_HEALTH = "dataHealth"
     /** The Home avatar's profile page (iOS `HomeProfileCardSheet`): My Profile with a gear to Settings. */
     const val HOME_PROFILE = "homeProfile"
-    /** Insurance & accreditations (not built on Android yet): arg `title`. */
-    const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
     /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
     const val HELP_TOPIC = "helpTopic"
     /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
@@ -119,6 +117,14 @@ object Routes {
     const val PERSON_LEAVE = "personLeave"
     /** A person's Annual leave report: arg `id` (users id). */
     const val LEAVE_REPORT = "leaveReport"
+    /**
+     * Insurance & accreditations (admins, `canManageOrganizationCompliance`): opened from Organisation settings ›
+     * Compliance, the Home insurance reminder and Getting started. Their `title` arg is not needed (the page's title is the
+     * rulebook's `ORG_COMPLIANCE_PAGE_TITLE`).
+     */
+    const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
+    /** A job's View page (who the job is hidden from, `JobTile.Visibility`): args `id` and `kind`. */
+    const val JOB_VISIBILITY = "jobVisibility"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */

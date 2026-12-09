@@ -62,7 +62,7 @@ sealed interface JobDetailState {
  * `canSeeVariations`, `effectivePermissions`, `jobTileBadges`).
  *
  * Left out (Swift-only on iOS, proposals): the progress bar, "% Complete" and days left (P19), and the Active users
- * tile, which iOS gates in Swift (admin flags, or a manager on the job by email).
+ * tile, which iOS gates in Swift (admin flags, or a manager on the job by email; known issue #32, proposal P32).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobDetailData(
