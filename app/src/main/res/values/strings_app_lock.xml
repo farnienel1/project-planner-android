@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App lock (parity A6): iOS `AppLockViews.swift`, `AppLockService.swift` and the Settings row in `SettingsView.swift`.
+     iOS's "Face ID" / "Touch ID" / "Passcode" are the phone's own kinds here (owner question Q26). -->
+<resources>
+    <!-- iOS `Biometry.displayName`. -->
+    <string name="app_lock_name_fingerprint">fingerprint</string>
+    <string name="app_lock_name_face">face unlock</string>
+    <string name="app_lock_name_biometrics">biometrics</string>
+    <string name="app_lock_name_screen_lock">screen lock</string>
+
+    <!-- AppLockView -->
+    <string name="app_lock_locked_title">Project Planner is locked</string>
+    <string name="app_lock_unlock_with">Unlock with %1$s</string>
+    <string name="app_lock_sign_out">Sign out</string>
+    <string name="app_lock_sign_out_title">Sign Out</string>
+    <string name="app_lock_sign_out_message">You\'ll need your email and password to sign back in.</string>
+
+    <!-- AppLockSignInOfferView -->
+    <string name="app_lock_offer_title">Lock the app with %1$s?</string>
+    <string name="app_lock_offer_body">Project Planner will ask for %1$s when you open it, or come back after 30 minutes away. You can change this any time in Settings.</string>
+    <string name="app_lock_offer_turn_on">Turn on %1$s</string>
+    <string name="app_lock_offer_not_now">Not now</string>
+
+    <!-- SettingsView.settingsHubAppLockRow -->
+    <string name="app_lock_settings_title">Lock with %1$s</string>
+    <string name="app_lock_settings_on">Asks for %1$s after 30 minutes away</string>
+    <string name="app_lock_settings_off">Ask for %1$s when opening the app</string>
+    <string name="app_lock_settings_needs_screen_lock">Set a screen lock on this phone to use this</string>
+
+    <!-- AppLockService.authenticate(reason:) -->
+    <string name="app_lock_reason_unlock">Unlock Project Planner</string>
+    <string name="app_lock_reason_turn_on">Turn on the app lock</string>
+    <string name="app_lock_reason_turn_off">Turn off the app lock</string>
+
+    <!-- AppLockService.lastError -->
+    <string name="app_lock_error_set_screen_lock">Set a screen lock on this phone first (Settings → Security).</string>
+    <string name="app_lock_error_no_screen_lock">This phone has no screen lock set, so it can\'t be unlocked here. Sign out and sign in with your password.</string>
+    <string name="app_lock_error_not_confirmed">Couldn\'t confirm it\'s you. Try again.</string>
+</resources>

@@ -13,6 +13,7 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.AuthResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.ui.applock.AppLockService
 import javax.inject.Inject
 
 data class SignInUi(
@@ -28,6 +29,7 @@ data class ResetUi(val busy: Boolean = false, val error: String? = null, val sen
 class SignInViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val engine: RulebookEngine,
+    private val appLock: AppLockService,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(SignInUi())
     val ui: StateFlow<SignInUi> = _ui.asStateFlow()
@@ -48,12 +50,16 @@ class SignInViewModel @Inject constructor(
             return
         }
         _ui.update { it.copy(busy = true, error = null) }
+        // A password typed just now: the app lock doesn't lock straight away and offers itself instead (iOS
+        // `noteInteractiveSignIn`). Said before the call, because Firebase reports the account before the call returns.
+        appLock.noteInteractiveSignIn()
         viewModelScope.launch {
             val error = when (val result = auth.signIn(current.email, current.password)) {
                 AuthResult.Done -> null
                 AuthResult.Offline -> offlineMessage()
                 is AuthResult.Failed -> result.message
             }
+            if (error != null) appLock.cancelInteractiveSignIn()
             // On success the session screen takes over and the form starts empty next time, as iOS's view does.
             _ui.update { if (error == null) SignInUi() else it.copy(busy = false, error = error) }
         }

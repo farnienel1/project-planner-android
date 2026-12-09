@@ -1,0 +1,187 @@
+package us.projectplanner.android.ui.applock
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.ui.settings.SettingsContent
+import us.projectplanner.android.ui.settings.ThemeChoice
+
+/** The app lock's screens (parity A6) against iOS `AppLockViews.swift` and the Settings row; the phone's prompt is faked. */
+@RunWith(AndroidJUnit4::class)
+class AppLockContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val fingerprint = AppLockState(uid = "alice", enabled = true, locked = true, biometry = Biometry.Fingerprint)
+
+    @Test fun lockScreenIsTheIphoneOne() {
+        var unlocks = 0
+        rule.setContent { AppLockContent(fingerprint, onUnlock = { unlocks++ }, onSignOut = {}) }
+        rule.onNodeWithTag("appLock.title").assertTextEquals("Project Planner is locked")
+        rule.onNodeWithText("Unlock with fingerprint").assertIsDisplayed()
+        rule.onNodeWithTag("appLock.unlock").assertIsEnabled().performClick()
+        assertEquals(1, unlocks)
+        rule.onNodeWithTag("appLock.error").assertDoesNotExist()
+    }
+
+    @Test fun lockScreenShowsTheLastErrorAndGreysOutWithoutAScreenLock() {
+        rule.setContent {
+            AppLockContent(fingerprint.copy(biometry = Biometry.Unavailable, lastError = AppLockError.NoScreenLock), onUnlock = {}, onSignOut = {})
+        }
+        rule.onNodeWithTag("appLock.error")
+            .assertTextEquals("This phone has no screen lock set, so it can't be unlocked here. Sign out and sign in with your password.")
+        rule.onNodeWithText("Unlock with screen lock").assertIsDisplayed()
+        rule.onNodeWithTag("appLock.unlock").assertIsNotEnabled()
+    }
+
+    @Test fun lockScreenSignOutAsksFirst() {
+        var signedOut = false
+        rule.setContent { AppLockContent(fingerprint, onUnlock = {}, onSignOut = { signedOut = true }) }
+        rule.onNodeWithTag("appLock.signOut").performClick()
+        rule.onNodeWithText("You'll need your email and password to sign back in.").assertIsDisplayed()
+        rule.onNodeWithTag("appLock.signOutCancel").performClick()
+        assertFalse(signedOut)
+        rule.onNodeWithTag("appLock.signOut").performClick()
+        rule.onNodeWithTag("appLock.signOutConfirm").performClick()
+        assertTrue(signedOut)
+    }
+
+    @Test fun privacyCoverIsTheLogoOnly() {
+        rule.setContent { AppPrivacyCover() }
+        rule.onNodeWithTag("appLock.privacyCover").assertIsDisplayed()
+        rule.onNodeWithTag("appLock.title").assertDoesNotExist()
+    }
+
+    @Test fun signInOfferIsTheIphoneSheet() {
+        var turnOn = 0
+        var notNow = 0
+        val offer = AppLockState(uid = "alice", biometry = Biometry.Fingerprint, showSignInOffer = true)
+        rule.setContent { AppLockSignInOfferContent(offer, onTurnOn = { turnOn++ }, onNotNow = { notNow++ }) }
+        rule.onNodeWithTag("appLockOffer.title").assertTextEquals("Lock the app with fingerprint?")
+        rule.onNodeWithTag("appLockOffer.body").assertTextEquals(
+            "Project Planner will ask for fingerprint when you open it, or come back after 30 minutes away. You can change this any time in Settings.",
+        )
+        rule.onNodeWithText("Turn on fingerprint").assertIsDisplayed()
+        rule.onNodeWithTag("appLockOffer.turnOn").performClick()
+        rule.onNodeWithTag("appLockOffer.notNow").performClick()
+        assertEquals(1, turnOn)
+        assertEquals(1, notNow)
+    }
+
+    @Test fun signInOfferButtonIsOffWhileChecking() {
+        val offer = AppLockState(uid = "alice", biometry = Biometry.Face, showSignInOffer = true, authenticating = true, lastError = AppLockError.NotConfirmed)
+        rule.setContent { AppLockSignInOfferContent(offer, onTurnOn = {}, onNotNow = {}) }
+        rule.onNodeWithTag("appLockOffer.turnOn").assertIsNotEnabled()
+        rule.onNodeWithTag("appLockOffer.error").assertTextEquals("Couldn't confirm it's you. Try again.")
+        rule.onNodeWithTag("appLockOffer.title").assertTextEquals("Lock the app with face unlock?")
+    }
+
+    private fun hub() = SettingsHub(
+        displayName = "Ada Admin", email = "ada@example.test", organizationName = "Acme Build",
+        permissionLevel = "operative", photoUrl = null, companyWide = false,
+        payeBanner = null, dataHealth = false, projectDocuments = 2, smallWorksDocuments = 1,
+    )
+
+    private fun showSettings(state: AppLockState, onChange: (Boolean) -> Unit = {}) = rule.setContent {
+        SettingsContent(AccountLoad.Ready(hub()), ThemeChoice.System, null, onOpen = { _, _ -> }, onSignOut = {}, appLock = state, onAppLockChange = onChange)
+    }
+
+    private fun scrollToRow() = rule.onNodeWithTag("settings.page").performScrollToNode(hasTestTag("settings.appLock"))
+
+    @Test fun settingsRowOffAsksWhenOpening() {
+        val changes = mutableListOf<Boolean>()
+        showSettings(AppLockState(uid = "alice", biometry = Biometry.Fingerprint)) { changes += it }
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockTitle", useUnmergedTree = true).assertTextEquals("Lock with fingerprint")
+        rule.onNodeWithTag("settings.appLockSubtitle", useUnmergedTree = true).assertTextEquals("Ask for fingerprint when opening the app")
+        rule.onNodeWithTag("settings.appLockToggle").assertIsOff().assertIsEnabled().performClick()
+        assertEquals(listOf(true), changes)
+    }
+
+    @Test fun settingsRowOnAsksAfterThirtyMinutes() {
+        showSettings(AppLockState(uid = "alice", enabled = true, biometry = Biometry.Fingerprint))
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockSubtitle", useUnmergedTree = true).assertTextEquals("Asks for fingerprint after 30 minutes away")
+        rule.onNodeWithTag("settings.appLockToggle").assertIsOn()
+    }
+
+    @Test fun settingsRowWithoutAScreenLockIsOff() {
+        showSettings(AppLockState(uid = "alice", biometry = Biometry.Unavailable))
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockTitle", useUnmergedTree = true).assertTextEquals("Lock with screen lock")
+        rule.onNodeWithTag("settings.appLockSubtitle", useUnmergedTree = true).assertTextEquals("Set a screen lock on this phone to use this")
+        rule.onNodeWithTag("settings.appLockToggle").assertIsNotEnabled()
+    }
+
+    @Test fun settingsRowShowsTheLastError() {
+        showSettings(AppLockState(uid = "alice", biometry = Biometry.Unavailable, lastError = AppLockError.NoScreenLockToTurnOn))
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockSubtitle", useUnmergedTree = true)
+            .assertTextEquals("Set a screen lock on this phone first (Settings → Security).")
+    }
+
+    /** The real service behind the switch, with the phone's prompt faked: a yes turns it on and saves it; a no springs back. */
+    @Test fun settingsToggleGoesThroughThePhonesCheck() {
+        val saved = mutableMapOf<String, Boolean>()
+        val store = object : AppLockStore {
+            override fun get(key: String) = saved[key] ?: false
+            override fun set(key: String, value: Boolean) {
+                saved[key] = value
+            }
+        }
+        var answer = DeviceAuthResult.Cancelled
+        val asked = mutableListOf<AuthReason>()
+        val device = object : DeviceLock {
+            override fun biometry() = Biometry.Fingerprint
+            override suspend fun authenticate(reason: AuthReason): DeviceAuthResult {
+                asked += reason
+                return answer
+            }
+        }
+        val lock = AppLockService(store, device) { 0L }
+        lock.activate("alice")
+        rule.setContent {
+            val state by lock.state.collectAsStateWithLifecycle()
+            val scope = rememberCoroutineScope()
+            SettingsContent(
+                AccountLoad.Ready(hub()), ThemeChoice.System, null, onOpen = { _, _ -> }, onSignOut = {},
+                appLock = state, onAppLockChange = { wanted -> scope.launch { lock.setEnabled(wanted) } },
+            )
+        }
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockToggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsOff()
+        assertEquals(listOf(AuthReason.TurnOn), asked)
+
+        answer = DeviceAuthResult.Success
+        rule.onNodeWithTag("settings.appLockToggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsOn()
+        rule.onNodeWithTag("settings.appLockSubtitle", useUnmergedTree = true).assertTextEquals("Asks for fingerprint after 30 minutes away")
+        assertEquals(true, saved["appLock.enabled.alice"])
+        assertEquals(true, saved["appLock.offered.alice"])
+    }
+}
