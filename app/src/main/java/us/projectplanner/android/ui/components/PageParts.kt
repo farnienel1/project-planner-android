@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -92,6 +93,8 @@ fun PPPage(
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     header: @Composable ColumnScope.() -> Unit = {},
+    /** iOS inline title (Settings): the title sits small in the bar, as the header below shows something else large. */
+    inlineTitle: Boolean = false,
     body: LazyListScope.() -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
@@ -105,10 +108,10 @@ fun PPPage(
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
                     actions()
                 }
-                Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
                 header()
             }
@@ -116,6 +119,12 @@ fun PPPage(
         body()
         item { Spacer(Modifier.height(32.dp)) }
     }
+}
+
+/** iOS inline navigation title on the navy bar: headline, white, one line. */
+@Composable
+private fun InlineTitle(title: String, tag: String) {
+    Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
 }
 
 /** Draws [state]: a spinner, "Couldn't load the rules — try again", or [ready] (with "Last updated" when offline). */

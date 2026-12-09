@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -81,6 +83,8 @@ private object LoginBrand {
     val textSecondary = Color.White.copy(alpha = 0.50f)
     val textMuted = Color.White.copy(alpha = 0.25f)
     val textDim = Color.White.copy(alpha = 0.18f)
+    /** iOS `LoginAutofillField` placeholder: white at 28 %. */
+    val placeholder = Color.White.copy(alpha = 0.28f)
     val errorText = Color(0xFFFF6B6B)
     val errorBase = Color(0xFFFF3C3C)
     val tileTop = Color(0xFF0D1B2E)
@@ -155,7 +159,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                             painterResource(if (showPassword) R.drawable.ic_eye else R.drawable.ic_eye_off),
                             contentDescription = stringResource(if (showPassword) R.string.hide_password else R.string.show_password),
                             tint = if (showPassword) LoginBrand.cyan else LoginBrand.textMuted,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -181,7 +185,9 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
 
-            Row(Modifier.fillMaxWidth().padding(bottom = 28.dp), horizontalArrangement = Arrangement.End) {
+            // iOS: the row sits 4 points higher (top −4) with 28 below the link; the link's own 4-point touch padding is
+            // taken off both sides so the text lands where the iPhone's does.
+            Row(Modifier.fillMaxWidth().pullUp(8.dp).padding(bottom = 24.dp), horizontalArrangement = Arrangement.End) {
                 LinkText(stringResource(R.string.forgot_password), Modifier.testTag("signIn.forgotPassword"), onForgotPassword)
             }
 
@@ -208,7 +214,8 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().testTag("signIn.organisationSetupNote"),
             )
-            Spacer(Modifier.height(16.dp))
+            // iOS: links 16 below the note, version 28 below the links (less the links' 4-point touch padding).
+            Spacer(Modifier.height(12.dp))
             val context = LocalContext.current
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 LinkText(stringResource(R.string.privacy_policy), Modifier.testTag("signIn.privacyPolicy")) {
@@ -218,7 +225,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                     openLink(context, TERMS_OF_SERVICE_URL)
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
             Text(
                 stringResource(R.string.sign_in_version, BuildConfig.VERSION_NAME),
                 color = LoginBrand.textDim,
@@ -334,7 +341,8 @@ private fun LoginField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
-        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+        // UITextField's default font: 17-point system.
+        textStyle = TextStyle(color = Color.White, fontSize = 17.sp),
         cursorBrush = SolidColor(LoginBrand.cyan),
         visualTransformation = visualTransformation,
         keyboardOptions = keyboardOptions,
@@ -343,7 +351,7 @@ private fun LoginField(
         modifier = modifier,
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, color = LoginBrand.textMuted, fontSize = 16.sp)
+                if (value.isEmpty()) Text(placeholder, color = LoginBrand.placeholder, fontSize = 17.sp, maxLines = 1)
                 inner()
             }
         },
@@ -386,6 +394,13 @@ private fun LinkText(text: String, modifier: Modifier = Modifier, onClick: () ->
         fontWeight = FontWeight.Medium,
         modifier = modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
     )
+}
+
+/** Lays the content out [by] higher and that much shorter (SwiftUI's negative padding). */
+private fun Modifier.pullUp(by: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val shift = by.roundToPx()
+    layout(placeable.width, (placeable.height - shift).coerceAtLeast(0)) { placeable.place(0, -shift) }
 }
 
 private fun openLink(context: android.content.Context, url: String) {

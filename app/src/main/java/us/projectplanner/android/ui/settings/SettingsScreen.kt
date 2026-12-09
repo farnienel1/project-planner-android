@@ -5,10 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,8 +28,8 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,7 +52,6 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsHub
-import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -98,64 +100,70 @@ internal fun SettingsContent(
         tag = "settings",
         onBack = null,
         header = { ready?.let { ProfileHeader(it, fallbackName) } },
+        inlineTitle = true,
     ) {
         stateItems(hub.asPageState(), "settings") { value ->
-            item { GroupTitle(stringResource(R.string.account_section_personal)) }
+            item { SettingsSectionTitle(stringResource(R.string.account_section_personal), top = 22.dp) }
             item { PersonalCard(value, appearance, onOpen) }
             if (value.companyWide) {
-                item { GroupTitle(stringResource(R.string.account_section_company_wide)) }
+                item { SettingsSectionTitle(stringResource(R.string.account_section_company_wide), top = 22.dp) }
                 value.payeBanner?.let { banner -> item { PayeBanner(banner) { onOpen(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "payRuns")) } } }
                 item { OrganisationCard(value.organizationName) { onOpen(Routes.ORGANISATION_SETTINGS, emptyMap()) } }
                 item {
                     Text(
                         stringResource(R.string.account_org_hub_caption, value.organizationName),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = SettingsText.Footnote,
                         color = PPInk.Ink3,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).testTag("settings.orgHubCaption"),
                     )
                 }
             }
             if (value.dataHealth) {
-                item { GroupTitle(stringResource(R.string.account_section_data_health)) }
+                item { SettingsSectionTitle(stringResource(R.string.account_section_data_health), top = 22.dp) }
                 item {
-                    SettingsCard {
+                    HubCard {
                         val title = stringResource(R.string.account_data_health)
                         FamilyMenuRow(title, Icons.Rounded.Checklist, PPFamily.Trade, "settings.dataHealth", { onOpen(Routes.DATA_HEALTH, mapOf("title" to title)) }, stringResource(R.string.account_data_health_subtitle))
                     }
                 }
             }
-            item { GroupTitle(stringResource(R.string.account_section_support)) }
+            item { SettingsSectionTitle(stringResource(R.string.account_section_support), top = 22.dp) }
             item {
-                SettingsCard {
+                HubCard {
                     FamilyMenuRow(stringResource(R.string.account_help_support), Icons.AutoMirrored.Rounded.Help, PPFamily.Sites, "settings.questionmarkCircleFill", { onOpen(Routes.HELP, emptyMap()) }, stringResource(R.string.account_help_support_subtitle))
-                    CardDivider(60.dp)
+                    CardDivider(HUB_DIVIDER_INSET)
                     FamilyMenuRow(stringResource(R.string.account_privacy_terms), Icons.Rounded.Description, PPFamily.System, "settings.docTextFill", { onOpen(Routes.PRIVACY_TERMS, emptyMap()) }, stringResource(R.string.account_privacy_terms_subtitle))
                 }
             }
         }
         // Sign out and the footers are there whatever the rows' state, as before (iOS shows them to everyone).
         item {
-            Column(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                SignOutButton("settings", onSignOut)
-                Spacer(Modifier.height(16.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // iOS `PPSignOutButtonStyle`: full width, 52 tall, 22 above. The button itself is the gates' shared one.
+                SignOutButton("settings", onSignOut, Modifier.padding(top = 22.dp).fillMaxWidth().heightIn(min = 52.dp))
+                // iOS `PPVersionFooter`: caption, tertiary, 16 above.
                 Text(
                     text = stringResource(R.string.settings_footer, BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Ink3,
+                    style = SettingsText.Caption,
+                    color = SettingsColor.Tertiary,
+                    modifier = Modifier.padding(top = 16.dp).testTag("settings.version"),
                 )
-                Text(
-                    text = rulesLabel ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Ink3,
-                    modifier = Modifier.padding(top = 2.dp).testTag("settings.rulesVersion"),
-                )
+                // `rulebookVersionLabel()`, shown only when it has text, as iOS.
+                rulesLabel?.takeIf { it.isNotEmpty() }?.let { label ->
+                    Text(
+                        text = label,
+                        style = SettingsText.Caption,
+                        color = SettingsColor.Tertiary,
+                        modifier = Modifier.padding(top = 2.dp).testTag("settings.rulesVersion"),
+                    )
+                }
                 val projects = ready?.projectDocuments
                 val smallWorks = ready?.smallWorksDocuments
                 if (projects != null && smallWorks != null) {
                     Text(
                         stringResource(R.string.account_job_document_counts, projects, smallWorks),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PPInk.Ink3,
+                        style = SettingsText.Caption2,
+                        color = SettingsColor.Tertiary,
                         modifier = Modifier.padding(top = 4.dp).testTag("settings.jobDocumentCounts"),
                     )
                 }
@@ -164,84 +172,118 @@ internal fun SettingsContent(
     }
 }
 
+/** The PPRowDivider inset: 14 margin + 31 tile + 13 gap. */
+private val HUB_DIVIDER_INSET = 58.dp
+
+/** iOS `PPGroupedCard` on the Settings hub: the card colour, radius 22, no margin below (the next title has 22 above). */
+@Composable
+private fun HubCard(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(PPInk.Card), content = content)
+}
+
+/** iOS `settingsHubProfileCard`: 64-point avatar, `PPNavyPageTitle` (name, organisation) and the role pill. */
 @Composable
 private fun ProfileHeader(hub: SettingsHub, fallbackName: String) {
     val name = hub.displayName ?: hub.email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: fallbackName
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("settings.profileHeader"), verticalAlignment = Alignment.CenterVertically) {
         RemotePhoto(hub.photoUrl, 64.dp, Modifier.border(1.dp, PPColor.OnNavyStroke, CircleShape)) { InitialsAvatar(name, 64.dp) }
         Spacer(Modifier.width(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("settings.name"))
-            Text(hub.organizationName, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // `PPNavyPageTitle`: large rounded title, one line; subheadline medium under it, 2 apart.
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    name,
+                    style = SettingsText.LargeTitle,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("settings.name"),
+                )
+                Text(
+                    hub.organizationName,
+                    style = SettingsText.Subheadline,
+                    fontWeight = FontWeight.Medium,
+                    color = PPColor.OnNavySecondary,
+                    maxLines = 2,
+                    modifier = Modifier.testTag("settings.organisation"),
+                )
+            }
             val role = when (hub.permissionLevel) {
                 "admin" -> R.string.account_role_admin
                 "manager" -> R.string.account_role_manager
                 "operative" -> R.string.account_role_operative
                 else -> null
             }
-            role?.let {
-                Row(
-                    Modifier.clip(CircleShape).background(PPColor.OnNavyFill).border(1.dp, PPColor.OnNavyStroke, CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 4.dp).testTag("settings.role"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(stringResource(it), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-                }
-            }
+            role?.let { RolePill(stringResource(it)) }
         }
+    }
+}
+
+/** iOS `PPOnNavyPill` with `checkmark.shield.fill`: 26 tall, 10 in, caption semibold, glass fill and hairline. */
+@Composable
+private fun RolePill(text: String) {
+    Row(
+        Modifier.height(26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
+            .padding(horizontal = 10.dp).testTag("settings.role"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(text, style = SettingsText.Caption, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
     }
 }
 
 @Composable
 private fun PersonalCard(hub: SettingsHub, appearance: ThemeChoice, onOpen: (String, Map<String, String>) -> Unit) {
-    SettingsCard {
+    HubCard {
         val switchTitle = stringResource(R.string.account_switch_organisation)
         FamilyMenuRow(switchTitle, Icons.Rounded.Apartment, PPFamily.Plan, "settings.building2Fill", { onOpen(Routes.SWITCH_ORGANISATION, mapOf("title" to switchTitle)) }, hub.organizationName)
-        CardDivider(60.dp)
+        CardDivider(HUB_DIVIDER_INSET)
         FamilyMenuRow(stringResource(R.string.account_my_profile), Icons.Rounded.Person, PPFamily.People, "settings.personFill", { onOpen(Routes.MY_PROFILE, emptyMap()) }, stringResource(R.string.account_my_profile_subtitle))
-        CardDivider(60.dp)
+        CardDivider(HUB_DIVIDER_INSET)
         FamilyMenuRow(stringResource(R.string.account_appearance), Icons.Rounded.Contrast, PPFamily.System, "settings.circleLefthalfFilled", { onOpen(Routes.APPEARANCE, emptyMap()) }, stringResource(appearance.label))
-        CardDivider(60.dp)
+        CardDivider(HUB_DIVIDER_INSET)
         val passwordTitle = stringResource(R.string.account_sign_in_password)
         FamilyMenuRow(passwordTitle, Icons.Rounded.Key, PPFamily.People, "settings.keyFill", { onOpen(Routes.SIGN_IN_PASSWORD, mapOf("title" to passwordTitle)) }, stringResource(R.string.account_sign_in_password_subtitle))
-        CardDivider(60.dp)
+        CardDivider(HUB_DIVIDER_INSET)
         FamilyMenuRow(stringResource(R.string.account_my_notifications), Icons.Rounded.Notifications, PPFamily.Trade, "settings.navigationLink", { onOpen(Routes.MY_NOTIFICATIONS, emptyMap()) }, stringResource(R.string.account_my_notifications_subtitle))
-        CardDivider(60.dp)
+        CardDivider(HUB_DIVIDER_INSET)
         val deleteTitle = stringResource(R.string.account_delete_account)
         FamilyMenuRow(deleteTitle, Icons.Rounded.Delete, PPFamily.Alert, "settings.deleteMyAccount", { onOpen(Routes.DELETE_MY_ACCOUNT, mapOf("title" to deleteTitle)) }, stringResource(R.string.account_delete_account_subtitle))
     }
 }
 
-/** iOS `PayePaydayBannerText`: amber, tappable, opens Payment runs & timesheets. */
+/** iOS `PayePaydayBannerText`: amber warning triangle, subheadline text, `PPColor.well`, radius 10, 10 below. Opens Payment runs & timesheets. */
 @Composable
 private fun PayeBanner(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = PPInk.Amber,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(PPInk.AmberTint).clickable(role = Role.Button, onClick = onClick).padding(14.dp).testTag("settings.payePaydayBanner"),
-    )
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp).fillMaxWidth().clip(shape).background(SettingsColor.Well)
+            .clickable(role = Role.Button, onClick = onClick).padding(10.dp).testTag("settings.payePaydayBanner"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPColor.WarningAmber, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = SettingsText.Subheadline, color = PPInk.Ink, modifier = Modifier.weight(1f))
+    }
 }
 
-/** The navy "Organisation Settings Hub" card. */
+/** The navy "Organisation Settings Hub" card (iOS `settingsHubOrganisationPromoCard`): 36-point tile, headline, footnote. */
 @Composable
 private fun OrganisationCard(organizationName: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPColor.Navy).border(0.5.dp, PPColor.OnNavyStroke, shape)
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(PPColor.Navy).border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
             .clickable(role = Role.Button, onClick = onClick).padding(16.dp).testTag("settings.building2Fill2"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FamilyTile(Icons.Rounded.Apartment, PPFamily.Plan, 40.dp)
+        FamilyTile(Icons.Rounded.Apartment, PPFamily.Plan, 36.dp)
         Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.account_org_hub_card), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(organizationName, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, textAlign = TextAlign.Start)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(stringResource(R.string.account_org_hub_card), style = SettingsText.Headline, color = Color.White)
+            Text(organizationName, style = SettingsText.Footnote, color = PPColor.OnNavySecondary, textAlign = TextAlign.Start)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPColor.OnNavySecondary)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(20.dp))
     }
 }
