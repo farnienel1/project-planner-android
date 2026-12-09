@@ -58,6 +58,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.StickySaveBar
+import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.settings.WithSaveBar
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
@@ -159,45 +160,48 @@ internal fun MyNotificationsContent(
     actions: NotificationActions = NotificationActions(),
 ) {
     val rows = (toggles as? AccountLoad.Ready)?.value
-    WithSaveBar(
-        bar = {
-            if (!rows.isNullOrEmpty()) {
-                StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save")
-            }
-        },
-    ) {
-        PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = onBack) {
-            stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
-                item { GroupTitle(stringResource(R.string.my_notifications_section)) }
-                if (list.isEmpty()) {
-                    item {
-                        SettingsCard(tag = "settingsNotificationsHub.empty") {
-                            Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
-                        }
-                    }
-                } else {
-                    item {
-                        SettingsCard {
-                            list.forEachIndexed { index, row ->
-                                if (index > 0) CardDivider(16.dp)
-                                EditableSwitchRow(
-                                    title = row.label,
-                                    subtitle = row.description,
-                                    on = edit.shown(row),
-                                    enabled = !edit.saving,
-                                    tag = "settingsNotificationsHub.row.${row.key}.toggle",
-                                    onChange = { actions.onFlip(row, it) },
-                                )
+    // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while a switch is flipped and not saved.
+    UnsavedLeaveGuard(dirty = !rows.isNullOrEmpty() && edit.dirty(rows), onLeave = onBack) { back ->
+        WithSaveBar(
+            bar = {
+                if (!rows.isNullOrEmpty()) {
+                    StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save")
+                }
+            },
+        ) {
+            PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
+                stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
+                    item { GroupTitle(stringResource(R.string.my_notifications_section)) }
+                    if (list.isEmpty()) {
+                        item {
+                            SettingsCard(tag = "settingsNotificationsHub.empty") {
+                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
                             }
                         }
+                    } else {
+                        item {
+                            SettingsCard {
+                                list.forEachIndexed { index, row ->
+                                    if (index > 0) CardDivider(16.dp)
+                                    EditableSwitchRow(
+                                        title = row.label,
+                                        subtitle = row.description,
+                                        on = edit.shown(row),
+                                        enabled = !edit.saving,
+                                        tag = "settingsNotificationsHub.row.${row.key}.toggle",
+                                        onChange = { actions.onFlip(row, it) },
+                                    )
+                                }
+                            }
+                        }
+                        edit.pendingLabel?.let { label ->
+                            item { SaveNoteLine(label, ok = true, tag = "settingsNotificationsHub.message") }
+                        }
+                        if (edit.savedOffline) {
+                            item { SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = "settingsNotificationsHub.message") }
+                        }
+                        item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                     }
-                    edit.pendingLabel?.let { label ->
-                        item { SaveNoteLine(label, ok = true, tag = "settingsNotificationsHub.message") }
-                    }
-                    if (edit.savedOffline) {
-                        item { SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = "settingsNotificationsHub.message") }
-                    }
-                    item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                 }
             }
         }

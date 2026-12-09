@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.profile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
 
 /** My Profile's editor state (text-field glue only; what is written is the rulebook's). */
@@ -69,5 +71,19 @@ class ProfileEditTest {
         assertEquals(SensitiveDraft(typed = "12345"), edit.typed(SensitiveDraft(removed = true), "1234567"))
         assertEquals(SensitiveDraft(typed = "", removed = true), edit.typed(SensitiveDraft(removed = true), ""))
         assertEquals("1234567", ProfileEdit().typed(SensitiveDraft(), "1234567").typed)
+    }
+
+    // iOS `LinkedRowCopyResult.errorMessage`: only a failed or unanswered copy replaces "Mobile number saved.".
+    @Test fun onlyAFailedOrUnansweredRowCopyLeavesANote() {
+        assertEquals(ProfileNote.RowCopyFailed(null), LinkedRowCopyResult.RulesUnavailable.rowCopyNote())
+        assertEquals(ProfileNote.RowCopyFailed("denied"), LinkedRowCopyResult.Failed("denied").rowCopyNote())
+        listOf(
+            LinkedRowCopyResult.NotOperative,
+            LinkedRowCopyResult.NoRow,
+            LinkedRowCopyResult.RowGone("r"),
+            LinkedRowCopyResult.NothingToWrite("r"),
+            LinkedRowCopyResult.Written("r"),
+            LinkedRowCopyResult.PendingSync("r"),
+        ).forEach { assertNull(it.toString(), it.rowCopyNote()) }
     }
 }

@@ -33,11 +33,18 @@ internal object JsCalls {
         }
         val args = call.args.toString()
         // Own exports only: "toString" or "constructor" must not count as rulebook functions.
-        return "(function(){try{if(!Object.prototype.hasOwnProperty.call(ProjectPlannerCanonical,$name))" +
+        val head = "(function(){try{if(!Object.prototype.hasOwnProperty.call(ProjectPlannerCanonical,$name))" +
             "return {$MISSING:true};var f=ProjectPlannerCanonical[$name];" +
-            "if(typeof f!=='function')return {$MISSING:true};" +
-            "var r=f.apply(null,$args);return JSON.stringify(r===undefined?null:r);}" +
-            "catch(e){return {$THREW:String(e&&e.message||e)}}})()"
+            "if(typeof f!=='function')return {$MISSING:true};"
+        val tail = "return JSON.stringify(r===undefined?null:r);}catch(e){return {$THREW:String(e&&e.message||e)}}})()"
+        if (call.mapKeys.isEmpty()) return head + "var r=f.apply(null,$args);" + tail
+        // iOS `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`: each named key of the input object whose value is a
+        // plain object becomes `new Map(Object.entries(value))`; nothing else changes.
+        val keys = JsonArray(call.mapKeys.map { JsonPrimitive(it) }).toString()
+        return head + "var a=$args;var i=a[0];var k=$keys;" +
+            "if(i&&typeof i==='object'&&!Array.isArray(i)){for(var n=0;n<k.length;n++){var v=i[k[n]];" +
+            "if(v&&typeof v==='object'&&!Array.isArray(v))i[k[n]]=new Map(Object.entries(v));}}" +
+            "var r=f.apply(null,a);" + tail
     }
 
     /**

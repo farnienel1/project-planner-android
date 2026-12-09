@@ -91,4 +91,10 @@ class OwnAccountRulesTest {
         assertNull(fields["projects"])
         assertTrue("updatedAt" in fields)
     }
+
+    // `myWorksEmptyActionLabel(kind)`: "Choose small works" for smallWorks, else "Choose projects" (myWorks.ts).
+    @Test fun theEmptyMyListButtonLabelIsTheRulebooks() = runTest {
+        assertEquals("Choose projects", engine.myWorksEmptyActionLabel("projects"))
+        assertEquals("Choose small works", engine.myWorksEmptyActionLabel("smallWorks"))
+    }
 }

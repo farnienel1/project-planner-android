@@ -78,4 +78,19 @@ class MyProfileEditContentTest {
         }
         rule.onNodeWithText("Could not save your mobile number: Missing or insufficient permissions.").assertIsDisplayed()
     }
+
+    // iOS `LinkedRowCopyResult.errorMessage`: the number is saved, the Operatives row copy is not.
+    @Test fun aFailedRowCopySaysSoInsteadOfSaved() {
+        rule.setContent {
+            MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(mobileNote = ProfileNote.RowCopyFailed("Missing or insufficient permissions.")))
+        }
+        rule.onNodeWithText("Saved. Updating your Operatives record failed: Missing or insufficient permissions.").assertIsDisplayed()
+    }
+
+    @Test fun anUnansweredRowCopySaysTheRulesCouldNotBeRead() {
+        rule.setContent {
+            MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(mobileNote = ProfileNote.RowCopyFailed(null)))
+        }
+        rule.onNodeWithText("Saved. Updating your Operatives record failed: the rules could not be read on this phone.").assertIsDisplayed()
+    }
 }

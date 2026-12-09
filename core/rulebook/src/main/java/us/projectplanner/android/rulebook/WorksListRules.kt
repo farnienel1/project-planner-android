@@ -47,6 +47,13 @@ suspend fun RulebookEngine.myWorksTabLabel(kind: String): String? =
 suspend fun RulebookEngine.myWorksEmptyTitle(kind: String): String? =
     call("myWorksEmptyTitle", args(JsonPrimitive(kind)), memo = true).valueOrNull().string()
 
+/**
+ * `myWorksEmptyActionLabel(kind)`: "Choose projects" / "Choose small works", the empty My list's button that opens the
+ * ⚙ picker. iOS: `CanonicalBusinessEngine.myWorksEmptyActionLabel` (`ProjectsView` / `SmallWorksView.myListEmptyState`).
+ */
+suspend fun RulebookEngine.myWorksEmptyActionLabel(kind: String): String? =
+    call("myWorksEmptyActionLabel", args(JsonPrimitive(kind)), memo = true).valueOrNull().string()
+
 /** `myWorksPicksPath(organizationId, uid)`: where the person's My lists are stored. */
 suspend fun RulebookEngine.myWorksPicksPath(organizationId: String, uid: String): String? =
     call("myWorksPicksPath", args(JsonPrimitive(organizationId), JsonPrimitive(uid))).valueOrNull().string()

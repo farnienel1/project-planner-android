@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -225,12 +227,24 @@ internal fun WorksListContent(
                         )
                     }
                     rows.isEmpty() -> item {
-                        Text(
-                            if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.empty"),
-                        )
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.empty"),
+                            )
+                            // iOS `myListEmptyState`: the rulebook's `myWorksEmptyActionLabel` ("Choose projects") in a
+                            // brand capsule opens the ⚙ My list picker.
+                            if (ui.tab == "mine" && ui.hasMine && ui.myEmptyAction.isNotEmpty()) {
+                                Button(
+                                    onClick = onOpenPicker,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+                                    modifier = Modifier.padding(bottom = 28.dp).testTag("${kind.tag}.myList.choose"),
+                                ) { Text(ui.myEmptyAction, fontWeight = FontWeight.SemiBold) }
+                            }
+                        }
                     }
                     else -> items(rows, key = { it.id }) { row ->
                         JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }

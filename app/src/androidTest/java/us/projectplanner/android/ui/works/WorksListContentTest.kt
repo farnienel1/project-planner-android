@@ -31,7 +31,8 @@ class WorksListContentTest {
         query: String = "",
         tabHasJobs: Boolean = !rows.isNullOrEmpty(),
     ) = WorksUi.Ready(
-        tab = tab, hasMine = true, myTabLabel = "My Projects", myEmptyTitle = "No projects in your list yet", mineCount = mineCount,
+        tab = tab, hasMine = true, myTabLabel = "My Projects", myEmptyTitle = "No projects in your list yet",
+        myEmptyAction = "Choose projects", mineCount = mineCount,
         counts = mapOf("all" to 3, "active" to 1, "upcoming" to 1, "completed" to 1), rows = rows, query = query, tabHasJobs = tabHasJobs,
         showClient = showClient, offline = false,
     )
@@ -150,5 +151,22 @@ class WorksListContentTest {
     @Test fun aRefusedMyListSaveSaysWhy() {
         show(ready(tab = "mine").copy(pickerNote = PickerNote.Failed("Missing or insufficient permissions.")))
         rule.onNodeWithText("Could not save your list. Missing or insufficient permissions.").assertIsDisplayed()
+    }
+
+    // iOS `myListEmptyState`: the empty My list has the rulebook's `myWorksEmptyActionLabel` button, which opens the ⚙.
+    @Test fun anEmptyMyListHasTheChooseButton() {
+        var opened = 0
+        rule.setContent {
+            WorksListContent(WorksKind.Projects, ready(tab = "mine", rows = emptyList(), mineCount = 0), onChoose = {}, onOpenPicker = { opened++ })
+        }
+        rule.onNodeWithText("No projects in your list yet").assertIsDisplayed()
+        rule.onNodeWithTag("projects.myList.choose").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Choose projects").assertIsDisplayed()
+        assertEquals(1, opened)
+    }
+
+    @Test fun anEmptyOtherTabHasNoChooseButton() {
+        show(ready(tab = "active", rows = emptyList()))
+        rule.onNodeWithTag("projects.myList.choose").assertDoesNotExist()
     }
 }

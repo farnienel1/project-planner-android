@@ -1,6 +1,19 @@
 package us.projectplanner.android.ui.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -168,53 +181,76 @@ internal fun ChangePasswordContent(
         PasswordProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
         null -> form.failure
     }
-    WithSaveBar(
-        bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
-    ) {
-        PPPage(title = title, tag = "changePassword", onBack = onBack) {
-            item { GroupTitle(stringResource(R.string.password_section)) }
-            item {
-                SettingsCard {
-                    Text(
-                        stringResource(R.string.password_intro),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PPInk.Ink3,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                    )
-                    SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
-                    CardDivider(16.dp)
-                    SecureRow(stringResource(R.string.password_new), stringResource(R.string.password_new_hint), form.new, !form.saving, "changePassword.new", actions.onNew)
-                    CardDivider(16.dp)
-                    SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
+    // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while any field is typed in.
+    UnsavedLeaveGuard(dirty = form.dirty, onLeave = onBack) { back ->
+        WithSaveBar(
+            bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
+        ) {
+            PPPage(title = title, tag = "changePassword", onBack = back) {
+                item { GroupTitle(stringResource(R.string.password_section)) }
+                item {
+                    SettingsCard {
+                        Text(
+                            stringResource(R.string.password_intro),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PPInk.Ink3,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        )
+                        SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
+                        CardDivider(16.dp)
+                        SecureRow(stringResource(R.string.password_new), stringResource(R.string.password_new_hint), form.new, !form.saving, "changePassword.new", actions.onNew)
+                        CardDivider(16.dp)
+                        SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
+                    }
                 }
-            }
-            problem?.let { text -> item { SaveNoteLine(text, ok = false, tag = "changePassword.error") } }
-            if (form.changed) {
-                item { SaveNoteLine(stringResource(R.string.password_changed), ok = true, tag = "changePassword.changed") }
+                problem?.let { text -> item { SaveNoteLine(text, ok = false, tag = "changePassword.error") } }
+                if (form.changed) {
+                    item { SaveNoteLine(stringResource(R.string.password_changed), ok = true, tag = "changePassword.changed") }
+                }
             }
         }
     }
 }
 
-/** iOS `labeledSecure`: a label above a password field with its placeholder. */
+/**
+ * iOS `labeledSecure`: a label above a password field with its placeholder, and `CustomSecureField`'s grey eye that
+ * shows or hides what was typed (`eye.slash` while hidden, `eye` while shown; each field on its own).
+ */
 @Composable
 private fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
+    var shown by rememberSaveable(tag) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            if (value.isEmpty()) {
-                Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty()) {
+                    Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                    modifier = Modifier.fillMaxWidth().testTag(tag),
+                )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                enabled = enabled,
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
-                modifier = Modifier.fillMaxWidth().testTag(tag),
-            )
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clickable(role = Role.Button) { shown = !shown }
+                    .testTag("$tag.eye"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (shown) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                    contentDescription = stringResource(if (shown) R.string.hide_password else R.string.show_password),
+                    tint = PPInk.Ink3,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

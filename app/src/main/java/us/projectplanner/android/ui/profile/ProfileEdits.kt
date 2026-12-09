@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.profile
 
+import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
 
 /*
@@ -52,6 +53,13 @@ sealed interface ProfileNote {
     data class Failed(val message: String) : ProfileNote
 
     /**
+     * The mobile number was saved, but the copy onto the person's own Operatives row was not (iOS
+     * `LinkedRowCopyResult.errorMessage`): "Saved. Updating your Operatives record failed: …". [reason] is Firestore's
+     * text; null when the rulebook did not answer ("the rules could not be read on this phone").
+     */
+    data class RowCopyFailed(val reason: String?) : ProfileNote
+
+    /**
      * The rulebook refused the values with a reason code (`missing_user`, …) that has no wording here: the page says
      * only "Could not save …". [code] is kept for tests, never shown.
      */
@@ -96,4 +104,15 @@ data class ProfileEdit(
         val cut = maxLength?.let { if (text.length > it) text.take(it) else text } ?: text
         return SensitiveDraft(typed = cut, removed = if (cut.isNotEmpty()) false else current.removed)
     }
+}
+
+/**
+ * The line a linked Operatives row copy leaves under the mobile number (iOS `LinkedRowCopyResult.errorMessage`, shown
+ * instead of "Mobile number saved."): only a failed or unanswered copy says anything; every other outcome (written,
+ * nothing to write, no row of theirs, row gone, not an operative, Pending sync) keeps the save's own line.
+ */
+fun LinkedRowCopyResult.rowCopyNote(): ProfileNote? = when (this) {
+    LinkedRowCopyResult.RulesUnavailable -> ProfileNote.RowCopyFailed(null)
+    is LinkedRowCopyResult.Failed -> ProfileNote.RowCopyFailed(message)
+    else -> null
 }

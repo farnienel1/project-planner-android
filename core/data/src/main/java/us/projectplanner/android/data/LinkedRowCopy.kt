@@ -1,0 +1,242 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.LinkedRosterRow
+import us.projectplanner.android.rulebook.LinkedRowActor
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.linkedRosterRowFor
+import us.projectplanner.android.rulebook.linkedRosterRowProfileFields
+import us.projectplanner.android.rulebook.text
+
+/** What the stored-row read found (iOS `storedOperativeRow`: the row, nil when gone, or a thrown error). */
+sealed interface StoredRowRead {
+    /** The row as stored, as the rulebook takes documents ([FirestoreJson.document]). */
+    data class Found(val data: JsonObject) : StoredRowRead
+
+    /** The row is gone: a profile save never creates it again (RULEBOOK §1). */
+    data object Gone : StoredRowRead
+
+    data class Failed(val message: String) : StoredRowRead
+}
+
+/** The two Firestore reads the copy needs (iOS `LinkedRowCopyIO.emailClaims` / `.storedRow`); tests pass fakes. */
+interface LinkedRowReads {
+    /**
+     * iOS `FirebaseBackend.linkedRowEmailClaims` / web `linkedRowEmailClaims`: `organizations/{orgId}/userEmails/{email}`'s
+     * `userId` for each email. A claim that can't be read is left out; null when none could be read (the rulebook then
+     * reads the claim from the users documents).
+     */
+    suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>?
+
+    /** iOS `FirebaseBackend.storedOperativeRow`: `organizations/{orgId}/operatives/{rowId}` as stored. */
+    suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead
+}
+
+/**
+ * The reads through [DocumentReader] (server, else this phone's copy; iOS `getDocument()` does the same). Data reads
+ * only: the claim's `userId` text is read as iOS and web read it (the rulebook has no reader for `userEmails`, proposal P61).
+ */
+class FirestoreLinkedRowReads(private val reader: DocumentReader) : LinkedRowReads {
+    override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? {
+        if (organizationId.isBlank() || emails.isEmpty()) return null
+        val claims = LinkedHashMap<String, String>()
+        var readAny = false
+        for (email in emails) {
+            // A "/" would make another path; such a claim can't be read, as on iOS where the read throws.
+            if ('/' in email) continue
+            when (val read = reader.serverThenCache("organizations/$organizationId/userEmails/$email")) {
+                is DocumentRead.Found -> {
+                    readAny = true
+                    (read.data[USER_ID] as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { claims[email] = it }
+                }
+                DocumentRead.Missing -> readAny = true
+                is DocumentRead.Failed -> Unit
+            }
+        }
+        return if (readAny) claims else null
+    }
+
+    override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead {
+        if (organizationId.isBlank() || rowId.isBlank() || '/' in rowId) return StoredRowRead.Gone
+        return when (val read = reader.serverThenCache(operativeRowPath(organizationId, rowId))) {
+            is DocumentRead.Found -> StoredRowRead.Found(FirestoreJson.document(read.data))
+            DocumentRead.Missing -> StoredRowRead.Gone
+            is DocumentRead.Failed -> StoredRowRead.Failed(read.error.message ?: read.error.toString())
+        }
+    }
+
+    private companion object {
+        const val USER_ID = "userId"
+    }
+}
+
+/**
+ * What My Profile hands the copy, all from the live documents through rulebook readers ([AccountData.profile]):
+ *
+ * @param profile the person's `users/{uid}` as `parseUserDocument` reads it (names, email, organisation, ghost,
+ *   `permissions.operativeMode`, trade, pay); the new mobile number goes over its `mobileNumber`.
+ * @param roster the organisation's `users` documents as `parseUserDocument` reads them (unfolded, as iOS
+ *   `unfoldedOrganizationUsers`).
+ * @param rows the organisation's `operatives` rows as `parseOperativeDocument` reads them.
+ * @param privatePay `securitySwitchOn(platformConfig, org, "privatePay")`, and true while `platformConfig/app` has not
+ *   been read (iOS `SecuritySwitchContext.privatePay || !hasRead`: no pay key is written before the switch is known).
+ */
+data class LinkedRowInputs(
+    val profile: JsonObject,
+    val roster: List<JsonObject>,
+    val rows: List<JsonObject>,
+    val privatePay: Boolean,
+)
+
+/** What the copy did (iOS `LinkedRowCopyResult`). */
+sealed interface LinkedRowCopyResult {
+    /** Not in operative mode: no row is kept in step (web `syncLinkedOperative`'s guard). */
+    data object NotOperative : LinkedRowCopyResult
+
+    /** `linkedRosterRowFor` answered null: no row is theirs. */
+    data object NoRow : LinkedRowCopyResult
+
+    /** The row it named is gone: never created again. */
+    data class RowGone(val rowId: String) : LinkedRowCopyResult
+
+    /** The row already matches the profile. */
+    data class NothingToWrite(val rowId: String) : LinkedRowCopyResult
+
+    data class Written(val rowId: String) : LinkedRowCopyResult
+
+    /** The server did not confirm in time; Firestore holds the write and sends it (Pending sync). */
+    data class PendingSync(val rowId: String) : LinkedRowCopyResult
+
+    /** The rulebook did not answer: nothing was written. */
+    data object RulesUnavailable : LinkedRowCopyResult
+
+    /** A read or the write failed; [message] is Firestore's or the rulebook's. */
+    data class Failed(val message: String) : LinkedRowCopyResult
+}
+
+/**
+ * The profile → own Operatives row copy after My Profile saved the mobile number (RULEBOOK §11, §16; iOS
+ * `UserStore.linkedRowCopy` with `FirebaseBackend+LinkedRosterRow`; web `userStore.syncLinkedOperative`). Same order as
+ * iOS: operative mode only → the `userEmails` claims for the signed-in email and the person's email →
+ * `linkedRosterRowFor` (actor `self`) → the stored row (gone → nothing) → `linkedRosterRowProfileFields` → one partial
+ * update of `organizations/{orgId}/operatives/{rowId}` with `writeMetadataFields(uid, 'android')` and the server
+ * `updatedAt` ([FirestoreWriter.update]). Nothing here decides which row or which fields.
+ *
+ * Web `firestore.rules` (`operatives/{operativeId}`) accepts it from the person: the stored row's email is their
+ * signed-in email (which `linkedRosterRowFor` requires for a self save), and the changed keys are within
+ * `LINKED_ROW_SELF_FIELDS` plus `updatedAt`, `updatedBy`, `updatedFrom` (`updatedFrom` may be `'android'`).
+ *
+ * The copy never undoes the profile save; a failed or unanswered copy is reported on the page.
+ */
+class LinkedRowCopier(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val reads: LinkedRowReads,
+) {
+    /** My Profile's copy (actor `self`) of [mobileNumber], already saved on `users/{uid}`. */
+    suspend fun copyOwnMobile(session: Session, inputs: LinkedRowInputs, mobileNumber: String): LinkedRowCopyResult {
+        // Web and iOS: `user.permissions.operativeMode` (here `parseUserDocument`'s permissions, a rulebook answer).
+        val operativeMode = (inputs.profile[PERMISSIONS] as? JsonObject)?.flag(OPERATIVE_MODE) == true
+        if (!operativeMode) return LinkedRowCopyResult.NotOperative
+        val organizationId = session.organizationId
+        val uid = session.uid
+        val signedIn = session.email?.trim()?.lowercase().orEmpty()
+
+        val trimmed = mobileNumber.trim()
+        val profileData = JsonObject(inputs.profile + (MOBILE_NUMBER to (if (trimmed.isEmpty()) JsonNull else JsonPrimitive(trimmed))))
+        val profile = document(uid, profileData)
+        // Every users document of the organisation but the person's own, then the saved profile (iOS `linkedRowCopy`).
+        val users = inputs.roster
+            .filter { !(it.text(ID) ?: "").equals(uid, ignoreCase = true) }
+            .map { document(it.text(ID).orEmpty(), it) } + profile
+        // The rows as iOS `catalogueOperativeRow` and web pass them: `{ id, data: { id, email, linkedUserId, isActive } }`.
+        val rows = inputs.rows.mapNotNull { row ->
+            val id = row.text(ID)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            document(id, JsonObject(mapOf(
+                ID to JsonPrimitive(id),
+                EMAIL to (row[EMAIL] ?: JsonNull),
+                LINKED_USER_ID to (row[LINKED_USER_ID] ?: JsonNull),
+                IS_ACTIVE to (row[IS_ACTIVE] ?: JsonNull),
+            )))
+        }
+
+        val claims = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL))))
+        val rowId = when (val answer = engine.linkedRosterRowFor(
+            organizationId = organizationId,
+            user = profile,
+            rows = rows,
+            users = users,
+            emailClaims = claims,
+            actor = LinkedRowActor.SELF,
+            signedInEmail = signedIn,
+            // Web passes the previous email on a staff save only (Edit User); My Profile passes none.
+            previousEmail = null,
+        )) {
+            null -> return LinkedRowCopyResult.RulesUnavailable
+            LinkedRosterRow.None -> return LinkedRowCopyResult.NoRow
+            is LinkedRosterRow.Row -> answer.id
+        }
+        val stored = when (val read = reads.storedRow(organizationId, rowId)) {
+            StoredRowRead.Gone -> return LinkedRowCopyResult.RowGone(rowId)
+            is StoredRowRead.Failed -> return LinkedRowCopyResult.Failed(read.message)
+            is StoredRowRead.Found -> read.data
+        }
+        val answer = engine.linkedRosterRowProfileFields(profileData, stored, LinkedRowActor.SELF, inputs.privatePay)
+            ?: return LinkedRowCopyResult.RulesUnavailable
+        val write = RulebookWrite.fromAnswer(answer)?.nullsRemoved() ?: return LinkedRowCopyResult.RulesUnavailable
+        if (write.isEmpty) return LinkedRowCopyResult.NothingToWrite(rowId)
+        return when (val result = writer.update(
+            path = operativeRowPath(organizationId, rowId),
+            write = write,
+            uid = uid,
+            trigger = SyncWriteTrigger.USER_ACTION,
+            withMetadata = true,
+        )) {
+            WriteResult.Saved -> LinkedRowCopyResult.Written(rowId)
+            WriteResult.PendingSync -> LinkedRowCopyResult.PendingSync(rowId)
+            WriteResult.NothingToWrite -> LinkedRowCopyResult.NothingToWrite(rowId)
+            WriteResult.RulesUnavailable -> LinkedRowCopyResult.RulesUnavailable
+            is WriteResult.Refused -> LinkedRowCopyResult.Failed(result.message)
+            is WriteResult.Failed -> LinkedRowCopyResult.Failed(result.message)
+            // A trigger the rulebook refuses is a programming mistake; nothing was written.
+            WriteResult.NotAllowed -> LinkedRowCopyResult.Failed(NOT_SENT)
+        }
+    }
+
+    companion object {
+        private const val ID = "id"
+        private const val EMAIL = "email"
+        private const val LINKED_USER_ID = "linkedUserId"
+        private const val IS_ACTIVE = "isActive"
+        private const val MOBILE_NUMBER = "mobileNumber"
+        private const val PERMISSIONS = "permissions"
+        private const val OPERATIVE_MODE = "operativeMode"
+        private const val NOT_SENT = "This change couldn't be sent."
+
+        private fun document(id: String, data: JsonObject) = JsonObject(mapOf(ID to JsonPrimitive(id), "data" to data))
+
+        /**
+         * iOS `LinkedRosterRowContext.claimEmails` (web `linkedRowEmailClaims`'s keys): trimmed, lower case, no blanks, no
+         * repeats, in order. Text tidying for the document ids, not a rule.
+         */
+        fun claimEmails(emails: List<String?>): List<String> =
+            emails.mapNotNull { it?.trim()?.lowercase()?.takeIf(String::isNotEmpty) }.distinct()
+
+        /** iOS `applyLinkedOperativeRowWrite`: a `null` in `set` (none expected) is deleted, never written as null. */
+        private fun RulebookWrite.nullsRemoved(): RulebookWrite {
+            val nulls = set.filterValues { it is JsonNull }.keys
+            if (nulls.isEmpty()) return this
+            return RulebookWrite(JsonObject(set - nulls), (remove + nulls).distinct())
+        }
+    }
+}
+
+/** `organizations/{orgId}/operatives/{rowId}` (the path iOS and web write; plumbing). */
+internal fun operativeRowPath(organizationId: String, rowId: String) = "organizations/$organizationId/operatives/$rowId"

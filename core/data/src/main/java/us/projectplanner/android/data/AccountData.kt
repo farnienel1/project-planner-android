@@ -112,6 +112,11 @@ data class MyProfile(
     val utrSaved: String = "",
     /** The live `users/{uid}` document as stored: the `before` of `userProfileWriteFields` when the mobile is saved. */
     val storedUser: JsonObject = JsonObject(emptyMap()),
+    /**
+     * What the copy of a saved mobile number onto the person's own Operatives row reads ([LinkedRowCopier]); null
+     * while the organisation's users have not been read (then no copy is made, and the page says why).
+     */
+    val linkedRow: LinkedRowInputs? = null,
 ) {
     /** The unmasked billing values never reach a log: [vatSaved] and [utrSaved] print as `***`. */
     override fun toString(): String =
@@ -247,7 +252,7 @@ class AccountData(
         .flatMapLatest { path -> if (path == null) flowOf(null) else listener.listenDocument(path) }
 
     val profile: Flow<AccountLoad<MyProfile>> = combine(
-        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser),
+        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser, org.users, config),
     ) { it.toList() }
         .mapLatest { values -> buildProfile(values) }
         .distinctUntilChanged()
@@ -260,6 +265,8 @@ class AccountData(
         val pay = values[3] as PayProfileRead
         val billing = values[4] as PlannedRows?
         val live = values[5] as JsonObject
+        val roster = values[6] as Live
+        val cfg = values[7] as JsonObject?
         if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
         if (billing == null) return unavailable
@@ -310,6 +317,12 @@ class AccountData(
         val exportLabel = engine.sensitiveExportOptionLabel() ?: return unavailable
 
         val orgName = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
+
+        // The linked Operatives row copy's inputs (iOS `UserStore.linkedRowCopy`): the parsed person, the parsed roster
+        // and rows, and `privatePay` as iOS passes it (`SecuritySwitchContext.privatePay || !hasRead`: on until
+        // `platformConfig/app` is known, so no pay key is written before then).
+        val privatePay = cfg == null || (engine.securitySwitchOn(cfg, session.organizationId, "privatePay") ?: return unavailable)
+        val linkedRow = (roster as? Live.Rows)?.let { LinkedRowInputs(profile = user, roster = it.items, rows = operatives.items, privatePay = privatePay) }
         return AccountLoad.Ready(
             MyProfile(
                 displayName = user.text("displayName")?.trim()?.ifEmpty { null },
@@ -329,6 +342,7 @@ class AccountData(
                 vatSaved = vatSaved,
                 utrSaved = utrSaved,
                 storedUser = live,
+                linkedRow = linkedRow,
             ),
             offline = doc.failedSources > 0 || billing.failedSources > 0,
         )
