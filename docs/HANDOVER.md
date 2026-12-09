@@ -2,7 +2,7 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-**Last updated:** 9 Dec 2026, late evening (wave 3 slice 3 done: editing and deleting existing bookings).
+**Last updated:** 9 Dec 2026, late evening (wave 3 slice 3 done: editing and deleting existing bookings; A22 Delete my account in a draft PR).
 
 ## Where things stand
 
@@ -35,7 +35,8 @@ Read this first in every new chat. Update it before a chat gets long.
   3. `./gradlew :app:connectedDebugAndroidTest` (includes `BookingHoursEditorContentTest`, `DailyOverviewContentTest`, `MyScheduleEditContentTest`, `BookingEditorGridAndFirmContentTest`, `JobGridEditContentTest`, `ScheduleContentTest`, `BookingLeaveGateContentTest`)
   Then on screen, in the test organisation: edit a booking's times from each of the three places; delete one (and Undo while offline); edit someone with approved leave that day and see "Check these days".
 - **Still open from slice 3:** the signed-timesheet warning after a Daily Overview delete (known issue #57), a "Pending sync" mark on edited rows, Daily Overview moving to the shared `BookingEditNotice`, owner answers Q21–Q23. Waiting on web: P72 (reopen notice), P73 (PAYE note), P74 (slot chips), P75 (firm people), P76 (leave row detail and person). New bookings and leave requests wait on P51.
-- **Next in wave 3 (not waiting on web):** the slice 3 follow-ups above, then A22 Delete my account (Play requires it; online only, the owner's test account only).
+- **Next in wave 3 (not waiting on web):** the slice 3 follow-ups above, then A22 Delete my account (below).
+- **A22 Delete my account (branch `wave3-delete-account`, draft PR):** Settings › Delete my account and the gates (deactivated, subscription lapsed, no organisation, not on Android, customer terms; never organisation deleted) open iOS's page. The rulebook decides what it offers (`accountDeletionPath`, `ACCOUNT_HANDOVER_REQUIRED_MESSAGE`, `ACCOUNT_DELETE_WITH_COMPANY_MESSAGE`, `organizationDeleteConfirmationError`, `ORGANIZATION_DELETE_CONFIRMATION`; wrappers in `AccountDeletionRules.kt`); a press reauthenticates with Firebase and calls the same web route as iOS (`POST https://projectplanner.us/api/account/delete`, `AccountDeleter` + `FirebaseAccountDeletionBackend` in core:data). The server does every deletion; Android writes nothing to Firestore. On `{ ok: true }` the queue is cleared and the person signed out. Online only (`account.delete`). Swift-only parts (response rewording, the "deleted after all?" probe, the support-account check) are proposal P77 and known issue #62. **Owner Q25:** go-ahead to try it against the live service, with a throwaway account in the test organisation only (it really deletes that login). Owner runs `AccountDeletionRulesTest` (core:rulebook) and `DeleteMyAccountContentTest`, `GateScreensTest` (app) on the emulator; JVM: `AccountDeleterTest` (core:data), `DeleteAccountFormTest` (app).
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## How the work is done (lessons from the 8–9 Dec chat)

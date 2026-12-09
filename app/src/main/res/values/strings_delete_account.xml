@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Delete my account (parity A22). Wording copied from iOS DeleteMyAccountView (the same sentences as web
+     ACCOUNT_DELETE_COPY.body). The handover and delete-with-company sentences are the rulebook's, never here. -->
+<resources>
+    <string name="delete_account_title">Delete your account?</string>
+    <string name="delete_account_consequence_1">1. This permanently deletes your Project Planner login. You will not be able to sign in again.</string>
+    <string name="delete_account_consequence_2">2. Timesheets, invoices and other company records stay with the organisation. Your name on those records becomes “Deleted user”.</string>
+    <string name="delete_account_consequence_3">3. This does not cancel your organisation’s subscription. An admin must manage billing separately.</string>
+    <string name="delete_account_type_company">Type the company name: %1$s</string>
+    <string name="delete_account_type_delete">Type DELETE</string>
+    <string name="delete_account_type_delete_hint" translatable="false">DELETE</string>
+    <string name="delete_account_password">Current password</string>
+    <string name="delete_account_button">Delete my account</string>
+    <string name="delete_account_deleting">Deleting…</string>
+</resources>

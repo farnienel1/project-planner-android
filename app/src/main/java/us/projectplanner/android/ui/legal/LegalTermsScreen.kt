@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
+import us.projectplanner.android.ui.theme.PPColor
 
 /** iOS system colours (light) on this screen, which iOS draws with the standard (not navy) bar. */
 private object TermsColor {
@@ -86,6 +87,7 @@ fun LegalTermsScreen(
     isSuperAdmin: Boolean,
     onAccepted: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: (() -> Unit)? = null,
     viewModel: LegalTermsViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(session.uid) { viewModel.keepFor(session.uid) }
@@ -176,9 +178,20 @@ fun LegalTermsScreen(
                     }
                 }
                 item {
-                    // A way out without accepting (iOS `GateAccountActions`; switch organisation and delete come later).
+                    // A way out without accepting (iOS `GateAccountActions(showsSwitchOrganisation: false)`): Sign Out, and
+                    // Delete my account (parity A22).
                     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SignOutButton("policyAcceptance", onSignOut)
+                        onDeleteAccount?.let {
+                            TextButton(onClick = it, modifier = Modifier.testTag("policyAcceptance.deleteMyAccount")) {
+                                Text(
+                                    stringResource(R.string.delete_account_button),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                                )
+                            }
+                        }
                     }
                 }
             }

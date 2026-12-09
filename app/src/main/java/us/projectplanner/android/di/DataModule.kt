@@ -9,7 +9,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
@@ -200,6 +202,14 @@ object DataModule {
         store.changes,
         replayer,
     )
+
+    /**
+     * Delete my account (parity A22): the rulebook's `accountDeletionPath` and checks, Firebase reauthentication, and
+     * the web account-deletion service iOS calls (`POST /api/account/delete`). Android writes nothing to Firestore.
+     */
+    @Provides @Singleton
+    fun provideAccountDeleter(engine: RulebookEngine): AccountDeleter =
+        AccountDeleter(engine, FirebaseAccountDeletionBackend(Firebase.auth))
 
     /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
     @Provides @Singleton

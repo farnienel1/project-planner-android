@@ -1,0 +1,388 @@
+package us.projectplanner.android.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.R
+import us.projectplanner.android.data.AccountDeleter
+import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.DeletionOutcome
+import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import java.util.UUID
+import javax.inject.Inject
+
+/**
+ * Delete my account (A22, iOS `DeleteMyAccountView`), from Settings and from the gates (iOS `GateAccountActions`).
+ * What the page offers is the rulebook's `accountDeletionPath` for the open organisation (`AccountDeleter.start`); a
+ * press goes through `AccountDeleter.delete` (rulebook checks, Firebase reauthentication, web `POST
+ * /api/account/delete`). Online only: `account.delete` is not in the rulebook's offline table, so `offlineAvailability`
+ * answers online only and the page shows `OFFLINE_ONLINE_ONLY_MESSAGE`. After the server deletes the login this phone's
+ * queue is cleared and the person is signed out (iOS `finishDeletedLogin`).
+ */
+@HiltViewModel
+class DeleteMyAccountViewModel @Inject constructor(
+    private val deleter: AccountDeleter,
+    private val gate: OfflineGate,
+    private val connectivity: Connectivity,
+    private val engine: RulebookEngine,
+    private val auth: AuthRepository,
+    private val offlineSync: OfflineSyncControl,
+) : ViewModel() {
+    private val formState = MutableStateFlow(DeleteAccountForm())
+    val form: StateFlow<DeleteAccountForm> = formState.asStateFlow()
+
+    private val blockedState = MutableStateFlow<String?>(null)
+
+    /** The rulebook's online-only message while offline; null when the button may be used. */
+    val blocked: StateFlow<String?> = blockedState.asStateFlow()
+
+    private var uid: String? = null
+
+    /** What the rulebook said before anything was typed; kept so a new visit starts from it. */
+    private var start: DeletionStart? = null
+    private var startJob: Job? = null
+    private var visit: String? = null
+    private var discards = 0
+
+    /**
+     * From Settings: asks `accountDeletionPath` once the organisation's users and its document have answered from the
+     * server (or failed and are retrying), as iOS asks once with what its stores hold.
+     */
+    fun openForSession(session: Session, shared: SessionDataViewModel) {
+        if (uid != null) return
+        uid = session.uid
+        watchOffline()
+        val org = shared.organization(session)
+        startJob = viewModelScope.launch {
+            val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }
+                .first { (u, o) ->
+                    val usersKnown = u is Live.RulesUnavailable || (u is Live.Rows && (!u.fromCache || u.failedSources > 0))
+                    val orgKnown = o.documents.isNotEmpty() || !o.fromCache || o.failedSources > 0
+                    usersKnown && orgKnown
+                }
+            val answer = if (users !is Live.Rows) {
+                DeletionStart.RulesUnavailable
+            } else {
+                deleter.start(
+                    uid = session.uid,
+                    viewer = session.user,
+                    viewerDocument = session.userDocument,
+                    roster = users.items,
+                    organizationId = session.organizationId,
+                    organizationName = session.organizationName,
+                    organization = orgRows.documents.firstOrNull()?.data,
+                )
+            }
+            start = answer
+            formState.update { it.withStart(answer) }
+        }
+    }
+
+    /**
+     * From a gate (deactivated, subscription lapsed, no organisation, terms): no roster is loaded there, so nothing is
+     * asked before the press; the server decides and its answers (hand over, company names) shape the page, as iOS
+     * when it has no organisation loaded.
+     */
+    fun openForGate(userId: String) {
+        if (uid != null) return
+        uid = userId
+        watchOffline()
+        start = DeletionStart.Delete
+        formState.update { it.withStart(DeletionStart.Delete) }
+    }
+
+    private fun watchOffline() {
+        viewModelScope.launch {
+            connectivity.isOnline.collect { online ->
+                blockedState.value = when (val g = gate.gate(AccountDeleter.ACTION, online)) {
+                    ActionGate.Enabled -> null
+                    is ActionGate.Disabled -> g.message
+                    ActionGate.RulesUnavailable -> if (online) null else engine.offlineOnlineOnlyMessage()
+                }
+            }
+        }
+    }
+
+    /** As Change password: a new visit starts with an empty form; rotation keeps the visit and what was typed. */
+    fun enter(visit: String) {
+        if (this.visit == visit) return
+        if (this.visit != null) discard()
+        this.visit = visit
+    }
+
+    /** Leaving the page: typed passwords and names do not stay in memory. A delete already sent still finishes. */
+    fun discard() {
+        discards++
+        val known = start
+        formState.value = if (known == null) DeleteAccountForm() else DeleteAccountForm().withStart(known)
+    }
+
+    fun confirmationChanged(text: String) = formState.update { it.copy(confirmation = text) }
+
+    fun passwordChanged(text: String) = formState.update { it.copy(password = text) }
+
+    fun companyNameChanged(orgId: String, text: String) = formState.update { it.copy(typedNames = it.typedNames + (orgId to text)) }
+
+    fun delete() {
+        val id = uid ?: return
+        val pressed = formState.value
+        if (!pressed.canPress || blockedState.value != null) return
+        formState.update { it.copy(deleting = true, message = null, pressRulesUnavailable = false) }
+        val generation = discards
+        viewModelScope.launch {
+            val outcome = deleter.delete(id, pressed.confirmation, pressed.password, pressed.companies, pressed.typedNames)
+            if (outcome == DeletionOutcome.Deleted) {
+                // iOS `finishDeletedLogin`: nothing queued here replays as anyone, then sign out. Whether the remembered
+                // organisation survives is the rulebook's sign-out rule, as for every sign-out.
+                formState.value = DeleteAccountForm()
+                offlineSync.clearOnSignOut()
+                auth.signOut()
+                return@launch
+            }
+            if (generation != discards) return@launch
+            formState.update { it.after(outcome) }
+        }
+    }
+}
+
+/** What the fields and the button call. No-ops by default (a page drawn for a test). */
+data class DeleteAccountActions(
+    val onConfirmation: (String) -> Unit = {},
+    val onPassword: (String) -> Unit = {},
+    val onCompanyName: (String, String) -> Unit = { _, _ -> },
+    val onDelete: () -> Unit = {},
+)
+
+/** Settings › Personal › Delete my account (iOS `NavigationLink { DeleteMyAccountView() }`). */
+@Composable
+fun DeleteMyAccountScreen(session: Session, shared: SessionDataViewModel, viewModel: DeleteMyAccountViewModel, onBack: () -> Unit) {
+    LaunchedEffect(session) { viewModel.openForSession(session, shared) }
+    DeleteMyAccountPage(viewModel, onBack)
+}
+
+/** A gate's Delete my account (iOS `GateAccountActions` sheet); back closes it. */
+@Composable
+fun GateDeleteMyAccountScreen(uid: String, viewModel: DeleteMyAccountViewModel, onClose: () -> Unit) {
+    LaunchedEffect(uid) { viewModel.openForGate(uid) }
+    DeleteMyAccountPage(viewModel, onClose)
+}
+
+@Composable
+private fun DeleteMyAccountPage(viewModel: DeleteMyAccountViewModel, onBack: () -> Unit) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(visit) { viewModel.enter(visit) }
+    val form by viewModel.form.collectAsStateWithLifecycle()
+    val blocked by viewModel.blocked.collectAsStateWithLifecycle()
+    DeleteMyAccountContent(
+        form, blocked,
+        onBack = {
+            viewModel.discard()
+            onBack()
+        },
+        actions = DeleteAccountActions(viewModel::confirmationChanged, viewModel::passwordChanged, viewModel::companyNameChanged, viewModel::delete),
+    )
+}
+
+/** iOS `DeleteMyAccountView` for one state (tests). */
+@Composable
+internal fun DeleteMyAccountContent(
+    form: DeleteAccountForm,
+    blocked: String?,
+    onBack: () -> Unit,
+    actions: DeleteAccountActions = DeleteAccountActions(),
+) {
+    val editable = !form.deleting
+    PPPage(title = stringResource(R.string.delete_account_title), tag = "deleteMyAccount", onBack = onBack) {
+        item {
+            SettingsCard(Modifier.padding(top = 8.dp), tag = "deleteMyAccount.consequences") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    listOf(R.string.delete_account_consequence_1, R.string.delete_account_consequence_2, R.string.delete_account_consequence_3)
+                        .forEach { Text(stringResource(it), style = SettingsText.Subheadline, color = PPInk.Ink) }
+                }
+            }
+        }
+        if (form.loading) item { LoadingRow("deleteMyAccount.loading") }
+        if (form.rulesUnavailable) item { RedLine(stringResource(R.string.engine_failed), "deleteMyAccount.rulesUnavailable") }
+        form.handover?.let { text -> item { RedLine(text, "deleteMyAccount.handoverRequired") } }
+        if (form.companies.isNotEmpty()) {
+            form.companyMessage?.let { text ->
+                item {
+                    Text(
+                        text,
+                        style = SettingsText.Subheadline,
+                        color = PPInk.Ink,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.deleteWithCompany"),
+                    )
+                }
+            }
+            item {
+                SettingsCard {
+                    form.companies.forEachIndexed { index, company ->
+                        if (index > 0) CardDivider(16.dp)
+                        PlainRow(
+                            label = stringResource(R.string.delete_account_type_company, company.orgName),
+                            placeholder = company.orgName,
+                            value = form.typedNames[company.orgId].orEmpty(),
+                            enabled = editable,
+                            capitalise = false,
+                            tag = "deleteMyAccount.companyName.${company.orgId}",
+                        ) { actions.onCompanyName(company.orgId, it) }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsCard(Modifier.padding(top = 4.dp)) {
+                PlainRow(
+                    label = stringResource(R.string.delete_account_type_delete),
+                    placeholder = stringResource(R.string.delete_account_type_delete_hint),
+                    value = form.confirmation,
+                    enabled = editable,
+                    capitalise = true,
+                    tag = "deleteMyAccount.confirmation",
+                    onChange = actions.onConfirmation,
+                )
+                CardDivider(16.dp)
+                SecureRow(
+                    stringResource(R.string.delete_account_password), stringResource(R.string.delete_account_password),
+                    form.password, editable, "deleteMyAccount.password", actions.onPassword,
+                )
+            }
+        }
+        form.message?.let { text -> item { RedLine(text, "deleteMyAccount.message") } }
+        if (form.pressRulesUnavailable) item { RedLine(stringResource(R.string.engine_failed), "deleteMyAccount.pressRulesUnavailable") }
+        blocked?.let { text ->
+            item {
+                Text(
+                    text,
+                    style = SettingsText.Footnote,
+                    color = PPInk.Ink3,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.offline"),
+                )
+            }
+        }
+        if (form.showsDelete && !form.rulesUnavailable) {
+            item { DeleteButton(form.deleting, enabled = form.canPress && blocked == null, onClick = actions.onDelete) }
+        }
+    }
+}
+
+@Composable
+private fun RedLine(text: String, tag: String) {
+    Text(
+        text,
+        style = SettingsText.Subheadline,
+        color = PPColor.DangerLight,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
+    )
+}
+
+/** iOS: full width, 52 tall, white semibold on red, radius 16; a white spinner and "Deleting…" while it sends. */
+@Composable
+private fun DeleteButton(deleting: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .padding(top = 16.dp)
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (enabled || deleting) PPColor.DangerLight else PPColor.DangerLight.copy(alpha = 0.45f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .testTag("deleteMyAccount.submit"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (deleting) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+            Text(
+                stringResource(if (deleting) R.string.delete_account_deleting else R.string.delete_account_button),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
+        }
+    }
+}
+
+/** iOS `labeledField` with a plain text field (no autocorrect; DELETE in capitals). */
+@Composable
+private fun PlainRow(
+    label: String,
+    placeholder: String,
+    value: String,
+    enabled: Boolean,
+    capitalise: Boolean,
+    tag: String,
+    onChange: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                enabled = enabled,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = if (capitalise) KeyboardCapitalization.Characters else KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                ),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                modifier = Modifier.fillMaxWidth().testTag(tag),
+            )
+        }
+    }
+}
