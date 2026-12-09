@@ -3,6 +3,10 @@ package us.projectplanner.android.ui.schedule
 import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,17 +22,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -57,11 +76,26 @@ fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewMode
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's grid: never show it.
     val ui = if (shown == visit) latest else JobSchedulingUi.Loading
-    JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift)
+    val editor by viewModel.editor.collectAsStateWithLifecycle()
+    val chooser by viewModel.chooser.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize()) {
+        // While Edit booking is open the grid underneath is hidden from TalkBack (the editor also takes every touch).
+        Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile)
+        }
+        // Edit booking over the grid (iOS presents it as a sheet); its own back closes it first.
+        editor?.let { BookingHoursEditor(it) }
+        GridNoticeHost(notice, viewModel::noticeShown, Modifier.align(Alignment.BottomCenter))
+    }
+    chooser?.let { c ->
+        val job = (ui as? JobSchedulingUi.Ready)?.let { r -> listOf(r.jobNumber, r.siteName).filter(String::isNotBlank).joinToString(" ") }.orEmpty()
+        GridChooserSheet(c, job, onPick = viewModel::choose, onCancel = viewModel::closeChooser)
+    }
 }
 
 @Composable
-internal fun JobSchedulingContent(ui: JobSchedulingUi, onClose: () -> Unit, onShift: (Int) -> Unit) {
+internal fun JobSchedulingContent(ui: JobSchedulingUi, onClose: () -> Unit, onShift: (Int) -> Unit, onTile: (String, String) -> Unit = { _, _ -> }) {
     val state: PageState<JobSchedulingUi.Ready> = when (ui) {
         is JobSchedulingUi.Ready -> PageState.Ready(ui, ui.offline)
         JobSchedulingUi.RulesUnavailable -> PageState.RulesUnavailable
@@ -105,10 +139,10 @@ internal fun JobSchedulingContent(ui: JobSchedulingUi, onClose: () -> Unit, onSh
                 item { DayHeader(r) }
                 item { SectionTitle(stringResource(R.string.jobgrid_people)) }
                 if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
-                for (row in r.people) item(key = "p-${row.key}") { GridRowCard(row, r.todayKey) }
+                for (row in r.people) item(key = "p-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 if (r.subcontractors.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.jobgrid_subcontractors)) }
-                    for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey) }
+                    for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 }
                 item { Legend(r.legend) }
                 if (r.holidaysMissing) item {
@@ -133,7 +167,7 @@ private fun DayHeader(r: JobSchedulingUi.Ready) {
 }
 
 @Composable
-private fun GridRowCard(row: GridRowUi, todayKey: String) {
+private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, String) -> Unit) {
     PPCard(tag = "jobgrid.row.${row.key}") {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +178,12 @@ private fun GridRowCard(row: GridRowUi, todayKey: String) {
                 }
             }
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (tile in row.tiles) Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}"))
+                for (tile in row.tiles) {
+                    // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
+                    // `ScheduleGridTapGate`); an empty tile does nothing yet (quick add is a later slice).
+                    val tap = if (tile.opens) Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) } else Modifier
+                    Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}").then(tap))
+                }
             }
         }
     }
@@ -181,4 +220,121 @@ private fun Legend(legend: List<String>) {
         for (label in legend) Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
         Text(stringResource(R.string.jobgrid_leave_requested), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
     }
+}
+
+// MARK: - Edit booking (wave 3 slice 3 part C2)
+
+/** The chooser for a tile with several bookings (iOS `schedulingDayChooserSheet`). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GridChooserSheet(chooser: GridChooserUi, job: String, onPick: (String) -> Unit, onCancel: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onCancel, sheetState = state, modifier = Modifier.testTag("jobgrid.chooser")) {
+        GridChooserContent(chooser, job, onPick, onCancel)
+    }
+}
+
+/** The chooser for one state (tests). [job] is "C1 One" for the place lines. */
+@Composable
+internal fun GridChooserContent(chooser: GridChooserUi, job: String, onPick: (String) -> Unit, onCancel: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("jobgrid.chooser.cancel")) { Text(stringResource(R.string.jobgrid_chooser_cancel)) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(chooser.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The organisation day (a calendar key, no zone involved).
+                Text(ScheduleFormat.dayTitle(chooser.dayKey), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            }
+            Spacer(Modifier.width(72.dp))
+        }
+        chooser.headline?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        chooser.choices.forEachIndexed { index, choice ->
+            if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
+            val label = if (choice.start != null && choice.end != null) stringResource(R.string.jobgrid_chooser_times, choice.start, choice.end, choice.hours) else choice.hours
+            val place = stringResource(
+                when (choice.collection) {
+                    BookingCollection.LABOUR -> R.string.jobgrid_chooser_labour
+                    BookingCollection.MANAGER_SCHEDULE -> R.string.jobgrid_chooser_manager
+                    else -> R.string.jobgrid_chooser_subcontractor
+                },
+                job,
+            )
+            val tap = if (choice.editable) Modifier.clickable(role = Role.Button) { onPick(choice.key) } else Modifier
+            Row(
+                Modifier.fillMaxWidth().then(tap).padding(horizontal = 16.dp, vertical = 12.dp).testTag("jobgrid.chooser.${choice.key}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(place, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                }
+                if (choice.editable) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
+            }
+        }
+        Text(stringResource(R.string.jobgrid_chooser_footer), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+    }
+}
+
+/**
+ * The grid's save alerts (iOS `ScheduleBookingSaveAlert.forEdit`): "Booking saved", "Booking saved — Pending sync",
+ * "Booking not saved". A delete shows as on Daily Overview: a short message (owner question Q23, suggested), or the
+ * "Booking not deleted" alert.
+ */
+@Composable
+internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val snackbar = remember { SnackbarHostState() }
+    val outcome = posted?.outcome
+    val onShown = { posted?.let { onShownId(it.id) }; Unit }
+    val deleted = (outcome as? GridEditRouting.Outcome.Deleted)?.outcome
+    val message = when (outcome) {
+        // Edit booking could not open: the rules message alone, no save title.
+        GridEditRouting.Outcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        else -> (deleted as? BookingEditRouting.Outcome.Message)?.let { messageText(it) }
+    }
+    LaunchedEffect(posted) {
+        when {
+            deleted is BookingEditRouting.Outcome.Silent -> onShown()
+            message != null -> {
+                snackbar.showSnackbar(message)
+                onShown()
+            }
+        }
+    }
+    SnackbarHost(snackbar, modifier.padding(16.dp).testTag("jobgrid.notice"))
+    val alert: Pair<String, String>? = when (outcome) {
+        GridEditRouting.Outcome.Saved -> stringResource(R.string.jobgrid_edit_saved_title) to stringResource(R.string.jobgrid_edit_saved_message)
+        GridEditRouting.Outcome.PendingSync -> stringResource(R.string.jobgrid_edit_pending_title) to stringResource(R.string.booking_pending_sync)
+        is GridEditRouting.Outcome.NotSaved -> stringResource(R.string.jobgrid_edit_not_saved_title) to
+            (if (outcome.reason.kind == BookingEditRouting.MessageKind.NOT_SAVED) stringResource(R.string.jobgrid_edit_not_saved_fallback) else messageText(outcome.reason))
+        is GridEditRouting.Outcome.Deleted -> when (deleted) {
+            is BookingEditRouting.Outcome.NotDeleted -> stringResource(R.string.booking_not_deleted) to (deleted.text ?: stringResource(R.string.booking_not_deleted_fallback))
+            is BookingEditRouting.Outcome.DeletedWithWarning -> stringResource(R.string.booking_deleted) to deleted.warning
+            else -> null
+        }
+        GridEditRouting.Outcome.RulesUnavailable, null -> null
+    }
+    alert?.let { (title, text) ->
+        AlertDialog(
+            onDismissRequest = onShown,
+            title = { Text(title) },
+            text = { Text(text, modifier = Modifier.testTag("jobgrid.noticeText")) },
+            confirmButton = {
+                TextButton(onClick = onShown, modifier = Modifier.testTag("jobgrid.noticeOK")) { Text(stringResource(R.string.ok)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun messageText(m: BookingEditRouting.Outcome.Message): String = when (m.kind) {
+    BookingEditRouting.MessageKind.SAVED -> stringResource(R.string.booking_saved)
+    BookingEditRouting.MessageKind.PENDING_SYNC -> stringResource(R.string.booking_pending_sync)
+    BookingEditRouting.MessageKind.DELETED -> stringResource(R.string.booking_deleted)
+    BookingEditRouting.MessageKind.NOT_ALLOWED -> stringResource(R.string.booking_not_allowed)
+    BookingEditRouting.MessageKind.UNREADABLE -> stringResource(R.string.booking_unreadable)
+    BookingEditRouting.MessageKind.RULES_UNAVAILABLE -> stringResource(R.string.engine_failed)
+    BookingEditRouting.MessageKind.NOT_SAVED -> stringResource(R.string.booking_not_saved)
+    BookingEditRouting.MessageKind.TEXT -> m.text ?: stringResource(R.string.booking_not_saved)
 }

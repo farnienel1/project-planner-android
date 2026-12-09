@@ -1,0 +1,148 @@
+{
+ "docs": {
+  "sub": {
+   "subcontractorId": "firm-1",
+   "projectId": "job-1",
+   "date": {
+    "seconds": 1796774400,
+    "nanoseconds": 0
+   },
+   "status": "Confirmed",
+   "timeSlot": "FULL DAY",
+   "bookedContactIds": [
+    "c-ann"
+   ],
+   "bookedBy": "u1"
+  },
+  "subRemoved": {
+   "subcontractorId": "firm-1",
+   "projectId": "job-1",
+   "date": {
+    "seconds": 1796774400,
+    "nanoseconds": 0
+   },
+   "status": "Confirmed",
+   "timeSlot": "FULL DAY",
+   "bookedContactIds": [
+    "c-ann"
+   ],
+   "bookedBy": "u1",
+   "isBreakRemoved": true
+  },
+  "mgr": {
+   "userId": "m1",
+   "date": {
+    "seconds": 1796774400,
+    "nanoseconds": 0
+   },
+   "locationType": "project",
+   "locationId": "job-1",
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "08:00",
+   "workEndTime": "16:30",
+   "isBreakRemoved": false
+  }
+ },
+ "parseSub": {
+  "id": "s-sub",
+  "subcontractorId": "firm-1",
+  "projectId": "job-1",
+  "dateMs": 1796774400000,
+  "dayKey": "2026-12-09",
+  "timeSlot": "FULL DAY",
+  "workStartTime": null,
+  "workEndTime": null,
+  "isBreakRemoved": false,
+  "bookedBy": "u1",
+  "status": "Confirmed",
+  "bookedContactIds": [
+   "c-ann"
+  ],
+  "bookedOperativeNames": [],
+  "createdAtMs": null,
+  "updatedAtMs": null,
+  "jobCollection": null,
+  "idsAreUuid": false
+ },
+ "parseMgr": {
+  "ok": true,
+  "booking": {
+   "id": "m-mgr",
+   "userId": "m1",
+   "dateMs": 1796774400000,
+   "timeSlot": "CUSTOM_HOURS",
+   "locationType": "project",
+   "isBreakRemoved": false,
+   "locationId": "job-1",
+   "workStartTime": "08:00",
+   "workEndTime": "16:30",
+   "jobCollection": "projects"
+  },
+  "repairs": []
+ },
+ "parseSubRemoved": {
+  "id": "s-subRemoved",
+  "subcontractorId": "firm-1",
+  "projectId": "job-1",
+  "dateMs": 1796774400000,
+  "dayKey": "2026-12-09",
+  "timeSlot": "FULL DAY",
+  "workStartTime": null,
+  "workEndTime": null,
+  "isBreakRemoved": true,
+  "bookedBy": "u1",
+  "status": "Confirmed",
+  "bookedContactIds": [
+   "c-ann"
+  ],
+  "bookedOperativeNames": [],
+  "createdAtMs": null,
+  "updatedAtMs": null,
+  "jobCollection": null,
+  "idsAreUuid": false
+ },
+ "managerSlots": [
+  "AM",
+  "PM",
+  "FULL_DAY",
+  "CUSTOM_HOURS"
+ ],
+ "managerKinds": {
+  "AM": "AM",
+  "PM": "PM",
+  "FULL_DAY": "FULL_DAY",
+  "CUSTOM_HOURS": "CUSTOM"
+ },
+ "subWriteTimes": {
+  "set": {
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "07:30",
+   "workEndTime": "17:00",
+   "isBreakRemoved": true
+  },
+  "remove": []
+ },
+ "deleteAction": {
+  "sub": "booking.delete_subcontractor",
+  "labour": "booking.delete"
+ },
+ "subCellOne": {
+  "tone": "standard",
+  "standardHours": 0,
+  "overtimeHours": 0,
+  "halfLabel": null,
+  "totalHours": 0,
+  "bookingCount": 1,
+  "hoursText": "",
+  "countText": null,
+  "headline": "07:30–16:00",
+  "caption": null,
+  "standardText": null,
+  "overtimeText": null,
+  "overtimeLines": [],
+  "times": [
+   "07:30–16:00"
+  ],
+  "timesText": "07:30–16:00"
+ }
+}

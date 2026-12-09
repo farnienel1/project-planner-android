@@ -41,6 +41,15 @@ data class BookingEditorUi(
     val saveLabel: String? = null,
     val breakWarning: BreakWarning? = null,
     val confirmDelete: Boolean = false,
+    /** The job grid's START / FINISH wheels, always open side by side (iOS `showsInlineWheels`). */
+    val inlineWheels: Boolean = false,
+    /** One colour for the whole bar, no legend (iOS `forceSolidBlueTimeline`, subcontractor bookings). */
+    val solidTimeline: Boolean = false,
+    /**
+     * The trash is greyed out with this text under it (iOS `deleteDisabledReason`): the rulebook's
+     * `OFFLINE_ONLINE_ONLY_MESSAGE` while offline for an online-only delete (`booking.delete_subcontractor`).
+     */
+    val deleteDisabledReason: String? = null,
 )
 
 enum class TimeField { START, END }

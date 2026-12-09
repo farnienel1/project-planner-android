@@ -6,6 +6,7 @@ import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditTarget
 
 /**
@@ -63,8 +64,8 @@ internal object MyScheduleEditing {
             policy = policy,
             organization = organization,
             canDelete = canDelete,
-            showsSlotChips = false,
-            allowsRateOverride = labour,
+            // iOS MyScheduleView: no slot choice, no PAYE note; the overtime rate on labour rows only.
+            options = BookingEditOptions(showsSlotChips = false, showsRate = labour),
         )
     }
 

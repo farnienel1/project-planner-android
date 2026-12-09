@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.booking.BookingEditRequest
+import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
@@ -139,8 +140,8 @@ class MyScheduleEditorTest {
         assertEquals("J100 High St", t.subtitle)
         assertEquals("Ollie Op", t.personName)
         assertEquals("OO", t.initials)
-        assertFalse(t.showsSlotChips)
-        assertTrue(t.allowsRateOverride)
+        assertFalse(t.options.showsSlotChips)
+        assertTrue(t.options.showsRate)
     }
 
     @Test fun aLabourRowWithNoJobSaysProjectBooking() {
@@ -151,8 +152,8 @@ class MyScheduleEditorTest {
         val t = target("custom", collection = BookingCollection.MANAGER_SCHEDULE, name = "Mia Man", place = "Office")
         assertEquals("Wed 9 Dec · Office", t.subtitle)
         assertEquals("MM", t.initials)
-        assertFalse(t.showsSlotChips)
-        assertFalse(t.allowsRateOverride)
+        assertFalse(t.options.showsSlotChips)
+        assertFalse(t.options.showsRate)
     }
 
     @Test fun noNameFoundShowsBooking() {
@@ -185,6 +186,21 @@ class MyScheduleEditorTest {
         assertEquals(before.startText to before.endText, c.ui.value.startText to c.ui.value.endText)
     }
 
+    /**
+     * Chips off (`BookingEditOptions.showsSlotChips` false): a stored AM booking opens as Custom on the rulebook's AM window
+     * (`halfDayWindows.am`, 07:30–12:00), and an untouched Save sends nothing (the stored slot stays AM).
+     */
+    @Test fun aStoredAmOpensAsCustomOnItsTimesAndAnUntouchedSaveSendsNothing() = runTest {
+        val c = editor(target("am"))
+        advanceUntilIdle()
+        val ui = c.ui.value
+        assertEquals(BookingEditRouting.CUSTOM, ui.selectedSlot)
+        assertEquals("07:30" to "12:00", ui.startText to ui.endText)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(JsonObject(emptyMap()), (requests.single() as BookingEditRequest.Save).next)
+    }
+
     @Test fun aLabourBookingShowsTheRulebooksRateCard() = runTest {
         val c = editor(target("custom"))
         advanceUntilIdle()
@@ -193,7 +209,7 @@ class MyScheduleEditorTest {
     }
 
     @Test fun withoutTheRateOptionThereIsNoRateCardAndTheRuleIsNotAsked() = runTest {
-        val c = editor(target("custom").copy(allowsRateOverride = false))
+        val c = editor(target("custom").copy(options = BookingEditOptions(showsSlotChips = false, showsRate = false)))
         advanceUntilIdle()
         assertNull(c.ui.value.rateCard)
         c.openRateSheet()
@@ -210,7 +226,7 @@ class MyScheduleEditorTest {
     }
 
     @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {
-        val c = editor(target("custom").copy(allowsRateOverride = false))
+        val c = editor(target("custom").copy(options = BookingEditOptions(showsSlotChips = false, showsRate = false)))
         advanceUntilIdle()
         c.setBreak(false)
         c.save()

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -241,7 +242,14 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 ui.rulesUnavailable || ui.loading -> Spacer(Modifier.width(48.dp))
                 ui.canDelete -> IconButton(
                     onClick = actions.onDelete,
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(PPColor.OnNavyFill).testTag("bookingEditor.delete"),
+                    // Offline and online only: greyed out, with the rulebook's message in the sheet (iOS 50 %).
+                    enabled = ui.deleteDisabledReason == null,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .alpha(if (ui.deleteDisabledReason == null) 1f else 0.5f)
+                        .clip(CircleShape)
+                        .background(PPColor.OnNavyFill)
+                        .testTag("bookingEditor.delete"),
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.booking_edit_delete_a11y), tint = Color(0xFFFF6B70))
                 }
@@ -328,10 +336,13 @@ private fun TheDayCard(ui: BookingEditorUi) {
         }
         ui.timeline?.let { timeline ->
             TimelineBar(timeline, onNavy = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                LegendDot(stringResource(R.string.booking_edit_legend_standard), PPColor.BrandLight)
-                LegendDot(stringResource(R.string.booking_edit_legend_overtime), PPColor.WarningAmber)
-                if (ui.legendShowsBreak) LegendDot(stringResource(R.string.booking_edit_legend_break), Color.White.copy(alpha = 0.55f))
+            // A solid bar (subcontractor bookings) has no legend.
+            if (!ui.solidTimeline) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LegendDot(stringResource(R.string.booking_edit_legend_standard), PPColor.BrandLight)
+                    LegendDot(stringResource(R.string.booking_edit_legend_overtime), PPColor.WarningAmber)
+                    if (ui.legendShowsBreak) LegendDot(stringResource(R.string.booking_edit_legend_break), Color.White.copy(alpha = 0.55f))
+                }
             }
         }
     }
@@ -404,9 +415,16 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                         Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (ui.canDelete) ui.deleteDisabledReason?.let { reason ->
+                    Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.deleteDisabled")) {
+                        Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Text(stringResource(R.string.booking_edit_hours), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (ui.slotChips.isNotEmpty()) SlotChips(ui, actions)
-                HoursCard(ui, actions)
+                if (ui.inlineWheels) InlineHoursCard(ui, actions) else HoursCard(ui, actions)
                 ui.breakCard?.let { card ->
                     BreakCardView(card, actions)
                     if (card.removedNote) RemovedNote()
@@ -488,6 +506,26 @@ private fun HoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
     }
 }
 
+/** The job grid's hours (iOS `showsInlineWheels`): START and FINISH, each with its wheel always open. */
+@Composable
+private fun InlineHoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
+    EditorCard(Modifier.testTag("bookingEditor.inlineHours")) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InlineWheel(stringResource(R.string.booking_edit_start), ui.startText, ui.startMinutes, actions.onStart, "start", Modifier.weight(1f))
+            InlineWheel(stringResource(R.string.booking_edit_finish), ui.endText, ui.endMinutes, actions.onEnd, "end", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (Int) -> Unit, tag: String, modifier: Modifier) {
+    Column(modifier.testTag("bookingEditor.inline.$tag")) {
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("bookingEditor.inline.$tag.value"))
+        QuarterHourWheels(title = "", minutes = minutes, onChange = onChange, tagPrefix = tag)
+    }
+}
+
 @Composable
 private fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
@@ -510,24 +548,26 @@ private fun TimeTile(title: String, value: String, active: Boolean, tag: String,
 
 /** The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. */
 @Composable
-private fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit) {
+private fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null) {
+    // Two wheels side by side (the inline hours) need their own tags; the tiles' single wheel keeps the plain ones.
+    val tag = if (tagPrefix == null) "bookingEditor" else "bookingEditor.$tagPrefix"
     val hour = minutes / 60
     val minute = minutes % 60
     // Opens scrolled to the hour shown (one row above it in view), like the iPhone's wheel.
     val hourScroll = rememberScrollState()
     val rowPx = with(LocalDensity.current) { WHEEL_ROW.roundToPx() }
     LaunchedEffect(title) { hourScroll.scrollTo((hour - 1).coerceAtLeast(0) * rowPx) }
-    Column(Modifier.padding(top = 10.dp).testTag("bookingEditor.wheels")) {
-        Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.padding(top = 10.dp).testTag("$tag.wheels")) {
+        if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f).height(WHEEL_ROW * 4).verticalScroll(hourScroll)) {
                 (0..23).forEach { h ->
-                    WheelItem(h.toString().padStart(2, '0'), h == hour, "bookingEditor.hour.$h") { onChange(h * 60 + minute) }
+                    WheelItem(h.toString().padStart(2, '0'), h == hour, "$tag.hour.$h") { onChange(h * 60 + minute) }
                 }
             }
             Column(Modifier.weight(1f)) {
                 BookingEditorController.QUARTERS.forEach { m ->
-                    WheelItem(m.toString().padStart(2, '0'), m == minute, "bookingEditor.minute.$m") { onChange(hour * 60 + m) }
+                    WheelItem(m.toString().padStart(2, '0'), m == minute, "$tag.minute.$m") { onChange(hour * 60 + m) }
                 }
             }
         }
