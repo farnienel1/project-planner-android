@@ -76,6 +76,9 @@ private object LeavePalette {
     /** iOS `AnnualLeavePalette.leave` (the balance hero) and `redTint` (a balance over). */
     val Leave = Color(0xFFE0457E)
     val RedTint = Color(0xFFFBE8E7)
+    /** iOS `AnnualLeavePalette.leaveTint` and `soft` (light). */
+    val LeaveTint = Color(0xFFFCE8F0)
+    val Soft = Color(0xFFEEF3F9)
 }
 
 @Composable
@@ -192,7 +195,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
     if (ui.waiting.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
     } else {
-        items(ui.waiting, key = { "waiting." + it.id }) { LeaveCard(it, "leave.waiting.${it.id}") }
+        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}") }
     }
     item { SectionTitle(stringResource(R.string.leave_team_calendar_title)) }
     item {
@@ -481,6 +484,44 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
 }
 
 private val dayCount = DecimalFormat("0.#")
+
+/**
+ * iOS `teamRequestCard` (read only): initials, name, a violet "Cancellation" tag, the dates and day count in a soft box,
+ * and a left stripe (amber for a request, violet for a cancellation). No Approve / Decline yet (decisions are wave 4);
+ * no trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
+ */
+@Composable
+private fun WaitingCard(row: LeaveRow, tag: String) {
+    val cancellation = row.status == "cancellation"
+    val name = row.name.orEmpty()
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(Color.White)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(if (cancellation) LeavePalette.Violet else LeavePalette.Amber))
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(LeavePalette.LeaveTint), contentAlignment = Alignment.Center) {
+                    Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.Leave)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                if (cancellation) {
+                    Text(
+                        stringResource(R.string.leave_cancellation_tag),
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.Violet,
+                        modifier = Modifier.clip(CircleShape).background(LeavePalette.VioletTint).padding(horizontal = 8.dp, vertical = 4.dp).testTag("$tag.cancellation"),
+                    )
+                }
+            }
+            Text(
+                listOfNotNull(row.dates, row.timeSlot.ifBlank { null }, row.days?.let { stringResource(R.string.leave_days, dayCount.format(it)) }).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Soft).padding(10.dp).testTag("$tag.dates"),
+            )
+        }
+    }
+}
 
 @Composable
 internal fun LeaveCard(row: LeaveRow, tag: String) {

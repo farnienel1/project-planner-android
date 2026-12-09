@@ -2,7 +2,7 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-**Last updated:** 9 Dec 2026, morning (People and Pay merged; handover to a new chat).
+**Last updated:** 9 Dec 2026, afternoon (wave 1 writes merged; wave 2 starting).
 
 ## Where things stand
 
@@ -19,6 +19,9 @@ Read this first in every new chat. Update it before a chat gets long.
 - **Web proposals for the morning:** one combined prompt, `docs/reports/MORNING_PROMPT_P20_P35.md` (PART A web, PART B iOS). Items 57, 58 and 62 are questions for the owner.
 - **Next: wave 1 for writes** (the write layer through the rulebook's write builders plus `writeMetadataFields(uid, 'android')`, the offline outbox, notifications). **The first write needs the owner's go-ahead**: ask before starting. Meanwhile, sync the rulebook when web ships the morning prompt's items (`scripts/sync-rulebook-from-web.sh --github`, its own "Sync rulebook x.y.z" PR), then switch each waiting screen to the new exports (each known issue names its proposal).
 - **Wave 1 writes plan (9 Dec):** `docs/reports/WAVE1_WRITES_PLAN.md` — six slices (write layer, offline awareness, outbox, sync list / Not synced / sign-out, mark as read, push), proposals P37–P40 and owner questions Q1–Q4. Nothing is built until the owner answers Q1.
+- **Wave 1 writes merged (9 Dec afternoon, PRs #34–#39):** write layer (`FirestoreWriter`), offline awareness and banner, the outbox and replay, the sync list and sign-out warning, mark as read with the Home bell, push tap routing with the channel and Android 13+ prompt. Owner ran both emulator suites and the on-screen checks: all passed. **Not built:** the push token write and its sign-out removal (P41), offline mark as read (Q2 / P39). Open proposals P37–P42 are in `docs/reports/WAVE1_WRITES_PLAN.md`; owner questions Q2–Q4 unanswered.
+- **Owner's way of testing (9 Dec):** install from Terminal (`./gradlew :app:installDebug`), not Android Studio's ▶ (it reused an old build after a branch switch). `JAVA_HOME` is now in his `~/.zshrc`. If the emulator says "connect to the internet", stop it in Device Manager and Cold Boot. One emulator session per wave, not per PR.
+- **Next: wave 2** (finish what's started, read only), in bigger PRs of related pages: A8 Switch organisation, A11/A12 Home, A2–A5 sign-in and gates, A17/A20/A23 Settings pages, A37/A39 works and job, A61/A62 leave (most leave gaps wait on P20).
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
 
 ## How the work is done (lessons from the 8–9 Dec chat)

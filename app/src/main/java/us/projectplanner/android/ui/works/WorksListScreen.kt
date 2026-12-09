@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,9 +28,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -55,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -212,12 +224,13 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
         Text(stringResource(kind.title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("${kind.tag}.title"))
         Text(stringResource(kind.subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
         val ready = ui as? WorksUi.Ready ?: return@Column
+        // iOS `WorksDashboardStatsRow`: Active is always the projects green, on both lists.
         Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Tile(kind, "active", ready, R.string.works_active, kind.accent, Modifier.weight(1f), onChoose)
-            Tile(kind, "upcoming", ready, R.string.works_upcoming, Palette.Blue, Modifier.weight(1f), onChoose)
-            Tile(kind, "completed", ready, R.string.works_completed, Palette.Slate, Modifier.weight(1f), onChoose)
+            Tile(kind, "active", ready, R.string.works_active, Palette.Proj, Palette.ProjTint, Modifier.weight(1f), onChoose)
+            Tile(kind, "upcoming", ready, R.string.works_upcoming, Palette.Blue, Palette.BlueTint, Modifier.weight(1f), onChoose)
+            Tile(kind, "completed", ready, R.string.works_completed, Palette.Slate, Palette.SlateTint, Modifier.weight(1f), onChoose)
         }
-        SearchField(kind, query, onSearch, Modifier.padding(top = 8.dp))
+        SearchField(kind, query, onSearch, Modifier.padding(top = 8.dp)) { FilterMenu(kind, ready, onChoose) }
         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (ready.hasMine) Chip(kind, "mine", "${ready.myTabLabel} · ${ready.mineCount ?: "…"}", ready.tab, onChoose)
             Chip(kind, "all", stringResource(R.string.works_chip, stringResource(R.string.works_all), ready.counts["all"] ?: 0), ready.tab, onChoose)
@@ -228,31 +241,71 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
     }
 }
 
-/** A status tile (iOS `WorksDashboardStatsRow`): tapping it shows that tab; tapping it again shows All. */
+/**
+ * A status tile (iOS `WorksDashboardStatsRow`): radius 19, a 4-point rail, the tint and a faint stroke when selected.
+ * Tapping it shows that tab; tapping it again shows All.
+ */
 @Composable
-private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes label: Int, colour: Color, modifier: Modifier, onChoose: (String) -> Unit) {
+private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes label: Int, colour: Color, tint: Color, modifier: Modifier, onChoose: (String) -> Unit) {
     val selected = ui.tab == tab
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(19.dp)
     Row(
         modifier
             .height(IntrinsicSize.Min)
             .clip(shape)
-            .background(Color.White)
-            .then(if (selected) Modifier.border(2.dp, colour, shape) else Modifier)
+            .background(if (selected) tint else Color.White)
+            .border(1.dp, if (selected) colour.copy(alpha = 0.32f) else Palette.Line, shape)
             .clickable(role = Role.Tab) { onChoose(if (selected) "all" else tab) }
             .testTag("${kind.tag}.tile.$tab"),
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp)) {
-            Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
-            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2, maxLines = 1)
+            Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour, maxLines = 1)
+            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2, maxLines = 2)
         }
     }
 }
 
-/** iOS `WorksDashboardSearchRow` (without its filter menu: the chips below do that). What it keeps is `worksListSearch`'s. */
+/**
+ * The search row's filter menu (iOS `ProjectsView` / `SmallWorksView` `Menu` with
+ * `line.3.horizontal.decrease.circle`): the same tabs as the chips, with the rulebook's counts (`worksTabCounts`, and
+ * My list's length). Choosing one only picks the tab, as a chip does.
+ */
 @Composable
-private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Unit, modifier: Modifier) {
+private fun FilterMenu(kind: WorksKind, ui: WorksUi.Ready, onChoose: (String) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val label = stringResource(R.string.works_filter_menu)
+    Box {
+        // IconButton keeps Android's 48dp touch target around the 24dp icon.
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("${kind.tag}.menu")) {
+            Icon(Icons.Rounded.FilterList, contentDescription = label, tint = kind.accent, modifier = Modifier.size(24.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val all = stringResource(R.string.works_all)
+            val active = stringResource(R.string.works_active)
+            val upcoming = stringResource(R.string.works_upcoming)
+            val completed = stringResource(R.string.works_completed)
+            val entries = buildList {
+                if (ui.hasMine) add("mine" to "${ui.myTabLabel} · ${ui.mineCount ?: "…"}")
+                add("all" to "$all · ${ui.counts["all"] ?: 0}")
+                add("active" to "$active · ${ui.counts["active"] ?: 0}")
+                add("upcoming" to "$upcoming · ${ui.counts["upcoming"] ?: 0}")
+                add("completed" to "$completed · ${ui.counts["completed"] ?: 0}")
+            }
+            entries.forEach { (tab, title) ->
+                DropdownMenuItem(
+                    text = { Text(title) },
+                    onClick = { open = false; onChoose(tab) },
+                    modifier = Modifier.testTag("${kind.tag}.menu.$tab"),
+                )
+            }
+        }
+    }
+}
+
+/** iOS `WorksDashboardSearchRow`, with the filter menu at its end. What it keeps is `worksListSearch`'s. */
+@Composable
+private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Unit, modifier: Modifier, trailing: @Composable () -> Unit = {}) {
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier
@@ -275,6 +328,8 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
                 modifier = Modifier.fillMaxWidth().testTag("${kind.tag}.search"),
             )
         }
+        Spacer(Modifier.width(10.dp))
+        trailing()
     }
 }
 
@@ -305,6 +360,8 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .alpha(if (row.status == "completed") 0.72f else 1f)
+            // iOS: black 6 %, radius 10, 6 points down.
+            .shadow(6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
             .clip(shape)
             .background(Color.White)
             .border(1.dp, Palette.Line, shape)
@@ -315,27 +372,27 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1)
+                    // iOS `WorksDashboardWrap`: the number and the type chip wrap rather than clip.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1, modifier = Modifier.align(Alignment.CenterVertically))
                         if (row.type.isNotBlank()) {
-                            Spacer(Modifier.width(8.dp))
                             Text(
                                 row.type,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = typeColour,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(typeTint).padding(horizontal = 9.dp, vertical = 3.dp),
+                                modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(typeTint).padding(horizontal = 9.dp, vertical = 3.dp),
                             )
                         }
                     }
-                    Text(row.siteName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    Text(row.siteName, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (showClient) row.client?.let { Meta(it, emphasise = true) }
-                        row.address?.let { Meta(it, emphasise = false) }
-                        if (showClient) row.manager?.let { Meta(it, emphasise = true) }
-                        row.dates?.let { Meta(it, emphasise = false) }
+                        if (showClient) row.client?.let { Meta(Icons.Rounded.Apartment, it, emphasise = true) }
+                        row.address?.let { Meta(Icons.Rounded.LocationOn, it, emphasise = false) }
+                        if (showClient) row.manager?.let { Meta(Icons.Rounded.Person, it, emphasise = true) }
+                        row.dates?.let { Meta(Icons.Rounded.CalendarToday, it, emphasise = false) }
                     }
                 }
                 Spacer(Modifier.width(13.dp))
@@ -343,16 +400,16 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                 ProgressRing(row.progress, if (row.status == "completed") Palette.Slate else typeColour, Modifier.testTag("${kind.tag}.row.${row.id}.progress"))
             }
             Box(Modifier.padding(top = 13.dp).fillMaxWidth().height(1.dp).background(Palette.Line))
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.deadline?.let { label ->
                         val (colour, tint) = Palette.tone(row.deadlineTone)
                         Tag(label, colour, tint, Modifier.testTag("${kind.tag}.row.${row.id}.deadline.${row.deadlineTone}"))
                     }
-                    StatusTag(kind, row.status)
+                    StatusTag(row.status)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = kind.accent, maxLines = 1)
+                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = kind.accent, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
             }
         }
     }
@@ -370,19 +427,25 @@ private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
             drawArc(Palette.Soft2, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke))
             drawArc(colour, -90f, 360f * percent.coerceIn(0, 100) / 100f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
-        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colour, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = colour, maxLines = 1, softWrap = false)
+    }
+}
+
+/** iOS `metaRow`: a 15-point icon in ink3, then the text (ink semibold when emphasised, else ink2). */
+@Composable
+private fun Meta(icon: ImageVector, text: String, emphasise: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = Palette.Ink3, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasise) FontWeight.SemiBold else FontWeight.Normal, color = if (emphasise) Palette.Ink else Palette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun Meta(text: String, emphasise: Boolean) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasise) FontWeight.SemiBold else FontWeight.Normal, color = if (emphasise) Palette.Ink2 else Palette.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun StatusTag(kind: WorksKind, status: String) {
+private fun StatusTag(status: String) {
     val (label, colour, tint) = when (status) {
-        "active" -> Triple(R.string.works_active, kind.accent, kind.tint)
+        // iOS `statusColor`: Active is the projects green on both lists.
+        "active" -> Triple(R.string.works_active, Palette.Proj, Palette.ProjTint)
         "upcoming" -> Triple(R.string.works_upcoming, Palette.Blue, Palette.BlueTint)
         "inactive" -> Triple(R.string.works_inactive, Palette.Slate, Palette.SlateTint)
         "completed" -> Triple(R.string.works_completed, Palette.Slate, Palette.SlateTint)

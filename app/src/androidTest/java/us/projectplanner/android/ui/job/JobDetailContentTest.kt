@@ -20,9 +20,15 @@ import us.projectplanner.android.data.JobTile
 class JobDetailContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun ready(operativeMode: Boolean = false, location: String? = "1 High Street", description: String? = "Fit-out") = JobUi.Ready(
+    private fun ready(
+        operativeMode: Boolean = false,
+        location: String? = "1 High Street",
+        description: String? = "Fit-out",
+        daysLeft: Int? = 12,
+        daysCaption: String? = null,
+    ) = JobUi.Ready(
         smallWorks = false, jobNumber = "P-104", siteName = "High Street", client = if (operativeMode) null else "Acme", status = "active",
-        typeLabel = "CAT A", openTasks = 2, operativeMode = operativeMode,
+        typeLabel = "CAT A", openTasks = 2, progress = 37, daysLeft = daysLeft, daysCaption = daysCaption, operativeMode = operativeMode,
         tiles = listOf(
             JobTileUi(JobTile.Scheduling, 1, danger = true),
             JobTileUi(JobTile.Tasks, 2, danger = false),
@@ -48,6 +54,27 @@ class JobDetailContentTest {
         rule.onNodeWithText("My Tasks").assertIsDisplayed()
         rule.onNodeWithTag("job.tile.Deadlines").performClick()
         assertEquals(listOf(JobTile.Deadlines), opened)
+    }
+
+    /** P19 in 1.122.2: the hero's bar, "% Complete" and days stat are `worksCardProgress` / `worksCardDeadline`'s. */
+    @Test fun theHeroShowsTheRulebooksProgressAndDays() {
+        show(ready())
+        rule.onNodeWithTag("job.hero.progress").assertExists()
+        rule.onNodeWithText("37%").assertIsDisplayed()
+        rule.onNodeWithText("Complete").assertIsDisplayed()
+        rule.onNodeWithText("12").assertIsDisplayed()
+        rule.onNodeWithText("Days left").assertIsDisplayed()
+    }
+
+    @Test fun oneDayLeftIsSingular() {
+        show(ready(daysLeft = 1))
+        rule.onNodeWithText("Day left").assertIsDisplayed()
+    }
+
+    @Test fun noDayCountShowsTheRulebooksLabel() {
+        show(ready(daysLeft = null, daysCaption = "Completed"))
+        rule.onNodeWithText("—").assertIsDisplayed()
+        rule.onNodeWithText("Completed").assertIsDisplayed()
     }
 
     @Test fun theDetailsAndLocation() {
@@ -76,6 +103,15 @@ class JobDetailContentTest {
     @Test fun theLocationPage() {
         rule.setContent { JobLocationContent(ready(location = null), onBack = {}) }
         rule.onNodeWithTag("jobLocation.address").assertTextEquals("Site Location not available")
+        rule.onNodeWithTag("jobLocation.maps").assertDoesNotExist()
+    }
+
+    @Test fun theLocationPageHandsTheAddressToMaps() {
+        val opened = mutableListOf<Pair<String, Boolean>>()
+        rule.setContent { JobLocationContent(ready(), onBack = {}) { place, google -> opened += place to google } }
+        rule.onNodeWithTag("jobLocation.maps").performClick()
+        rule.onNodeWithTag("jobLocation.googleMaps").performClick()
+        assertEquals(listOf("1 High Street" to false, "1 High Street" to true), opened)
     }
 
     @Test fun thePinWhenThereIsNoAddress() {
