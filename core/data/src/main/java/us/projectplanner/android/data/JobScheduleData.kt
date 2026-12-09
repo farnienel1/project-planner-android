@@ -2,6 +2,9 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
@@ -58,6 +61,11 @@ sealed interface JobScheduleState {
         val subcontractors: List<GridRow>,
         /** `JOB_SCHEDULE_LEGEND`. */
         val legend: List<String>,
+        /**
+         * The week's bank holidays: loading (the marks are worked out without them meanwhile), loaded, or missing (worked
+         * out without them, with a notice). Loaded when nobody is on the grid (no marks are asked for).
+         */
+        val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : JobScheduleState
@@ -71,7 +79,8 @@ sealed interface JobScheduleState {
  * bookings are left out (`bookingOccupiesDay`). Rows: one per person, `scheduleRowPerson` (former ids, same-email
  * accounts and catalogue rows are one person); one per firm for subcontractor bookings. Tiles: `payrollHoursResult` →
  * `scheduleCellHours`, `payrollMultipliedHours` → `scheduleDayCell`; firms `subcontractorScheduleCell`; leave
- * `jobScheduleLeaveMarks`. Known issue #9: no bank holidays are passed as non-working days yet.
+ * `jobScheduleLeaveMarks`, with the region's bank holidays as non-working days ([bankHolidays], known issue #9; when they
+ * cannot be loaded the marks are worked out without them and [JobScheduleState.Ready.bankHolidayStatus] says so; they load on their own, so the grid never waits for Nager.Date).
  *
  * Not here (Swift-only on iPhone): the people and subcontractor counts and the day headcounts (iOS counts them in
  * Swift), the role badges (iOS `ScheduleWeekAccountRole`).
@@ -80,14 +89,22 @@ sealed interface JobScheduleState {
 class JobScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
+    bankHolidays: BankHolidays,
 ) {
     private val org = sources.org
     private val zone get() = sources.zone
 
+    /** The calendar years of the weeks opened so far. */
+    private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** The region's bank holidays, loaded on their own (starts with nothing known). */
+    private val holidays: Flow<BankHolidayYears> =
+        bankHolidays.watch(sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+
     fun week(jobId: String, dayKey: String): Flow<JobScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.bookings,
-            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight,
+            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, dayKey, values) }
@@ -97,8 +114,9 @@ class JobScheduleData(
     private suspend fun build(jobId: String, dayKey: String, values: List<Any?>): JobScheduleState {
         val lists = values.subList(0, 10).map { it as Live? }
         val now = values[10] as Long
+        val holidayYearsLoaded = values[11] as BankHolidayYears
         val unavailable = JobScheduleState.RulesUnavailable
-        if (lists.any { it is Live.RulesUnavailable }) return unavailable
+        if (lists.any { it is Live.RulesUnavailable } || holidayYearsLoaded.rulesUnavailable) return unavailable
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return JobScheduleState.Loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]; val firms = rows[4]
         val labour = rows[5]; val schedule = rows[6]; val subBookings = rows[7]; val leave = rows[8]; val jobs = rows[9]
@@ -148,7 +166,11 @@ class JobScheduleData(
                 "sameEmailUserIds" to (u["sameEmailUserIds"] ?: JsonArray(emptyList())),
             ))
         } + operatives.items.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
-        val marks = if (byRow.isEmpty()) emptyMap() else {
+        // The region's bank holidays for the week's calendar years (a week can cross the new year).
+        val years = dayKeys.map { it.take(4).toIntOrNull() ?: return unavailable }.distinct()
+        holidayYears.update { it + years }
+        val holidays = holidayYearsLoaded.takeUnless { byRow.isEmpty() }
+        val marks = if (holidays == null) emptyMap() else {
             val answer = engine.jobScheduleLeaveMarks(JsonObject(mapOf(
                 "people" to JsonArray(byRow.map { (key, value) ->
                     JsonObject(mapOf("key" to JsonPrimitive(key), "ids" to JsonArray(value.second.map { JsonPrimitive(it.personId) }.distinct())))
@@ -156,7 +178,7 @@ class JobScheduleData(
                 "holidays" to JsonArray(leave.items),
                 "dayKeys" to JsonArray(dayKeys.map(::JsonPrimitive)),
                 "timeZone" to JsonPrimitive(zone),
-                "nonWorkingDayKeys" to JsonArray(emptyList()),
+                "nonWorkingDayKeys" to JsonArray(holidays.dayKeys.map(::JsonPrimitive)),
                 "roster" to JsonArray(roster),
                 "day" to (settings.getValue(weekStart)["payrollPolicyState"] ?: JsonNull),
             ))) ?: return unavailable
@@ -221,6 +243,7 @@ class JobScheduleData(
             people = personRows,
             subcontractors = firmRows,
             legend = legend,
+            bankHolidayStatus = holidays?.status(years) ?: HolidayStatus.Loaded,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         )

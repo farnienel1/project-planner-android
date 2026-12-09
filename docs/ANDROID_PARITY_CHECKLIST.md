@@ -36,12 +36,12 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings). More rows follow `navigationPages` (P17 in rulebook 1.122.2); role tabs are not in the bar yet | 1 | P17 |
 | A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | 🟡 More sheet: the catalogue's sections; rows with a page key shown only when `navigationPages` gives that page, "Couldn't load the rules" with no answer. No quick create; other rows' gates are Swift-only | 1 | P17 |
 | A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
-| A12 | Home profile sheet, admin metrics customise sheet, add quick action | ⬜ | 2 | |
-| A13 | Getting started card, insurance reminder card | ⬜ | 6 | |
+| A12 | Home profile sheet, admin metrics customise sheet, add quick action | 🟡 read only: the Home avatar (photo or initials, `safeExternalUrl`) opens My Profile with a gear to Settings, as iOS `HomeProfileCardSheet`. Difference: iOS pushes Settings on top of the profile so Back returns to it; Android has no Settings page route (Settings is a tab), so the gear switches to the Settings tab and Back does not return to the profile. No metrics customise sheet or add quick action (they save settings) | 2 | |
+| A13 | Getting started card, insurance reminder card | 🟡 read only: admins (`canManageOrganizationCompliance`) get the insurance reminder (`orgComplianceReminder` over `orgComplianceCounts` of `parseOrgComplianceDocuments`, today from `orgComplianceTodayKey`) and the Getting started card when `onboardingCardVisible` says so (`onboardingChecklist`). The team count is Swift-only, so the checklist is never ready and the card stays hidden until P35 (known issue #35). No Hide (a write); Manage users opens "coming later"; the reminder and the Insurance & accreditations step open the read-only page (A47) | 6 | P35 |
 | A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot | 1 | |
 | A15 | Push registration and tap routing (deep links) | ⬜ | 1 | |
 | A16 | Offline banner, sync queue sheet, Not synced page | ⬜ | 1 | |
-| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Sign out. Switch organisation, password, delete account, Data health open "coming later" | 2 | |
+| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Data health (A25), Sign out. Switch organisation, password, delete account open "coming later" | 2 | |
 | A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 read only: photo, contact, organisation, pay and employment when private pay allows (`employmentTypeOnDay`), qualifications, masked VAT/UTR (`canViewSensitiveProfile`). No edits, no figures card | 3 | |
 | A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 read only: the rulebook's toggles for the role, shown switched off so they can't be changed. No saving, no check card, no sounds | 3 | |
 | A20 | Appearance (light / dark / system) | 🟡 Light only: Dark and System shown greyed, "coming later" (known issue #21) | 2 | |
@@ -49,7 +49,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A22 | Delete my account | ⬜ | 3 | (Play requires it) |
 | A23 | Help (topics, FAQ), Privacy & terms | 🟡 Help topics, steps, tips, FAQ with search; Privacy & terms | 2 | |
 | A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
-| A25 | Data health panel | ⬜ | 6 | |
+| A25 | Data health panel | 🟡 read only: the page shows the "Data check" panel while `dataCheckPanelVisible` is on, with `dataParitySummary` (organisation zone). Android has no data check yet, so the text is "has not run on this device yet" and there is no "Check now" (known issue #36) | 6 | |
 | A26 | Daily Overview (+ Historic, edit sheets, Book labour entry) | 🟡 read only | 3 | P14, P16, P18 |
 | A27 | My Schedule (manager view, custom hours, Book yourself in, operative week, clash markers, calendar export) | 🟡 read only: manager day view with week strip, operative week view, booking rows (`payrollHoursResult`, `bookingHoursLabel`, `slotInterval`), leave (`leaveDayKind`), clash markers (`myScheduleClashMarkers`). No booking, custom hours, day picker or calendar export | 3 | |
 | A28 | Book labour flow | ⬜ | 3 | P14 (who may book) |
@@ -71,7 +71,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A44 | Site map (OSM, info card, unplaced jobs) | 🟡 read only: the day's job list as info cards (`siteMapPins`, `jobWorkStatus`, `deadlineDayText`). List only, no map, no placement or "Show completed jobs" (known issue #25) | 7 | P28 |
 | A45 | Clients (list, detail, new, edit), Job types | ⬜ | 6 | |
 | A46 | Subcontractors (list, firm, editors, documents) | ⬜ | 6 | |
-| A47 | Insurance & accreditations (zip, share links) | 🟡 read only: Organisation settings › Compliance row (`orgComplianceHubSubtitle`, attention badge) and the page for whoever `canManageOrganizationCompliance` allows (`isOrganizationSuperAdmin` subject): stat chips (`orgComplianceCounts`), one block per `ORG_COMPLIANCE_SECTIONS` with rows in `orgComplianceSortedEntries` order (`parseOrgComplianceDocuments`, `orgComplianceExpiryStatus`, `orgComplianceCoverText`, `orgComplianceTodayKey`), View through Storage and `safeExternalUrl`. No upload, edit, replace, remove, zip or share links (known issue #33) | 6 | |
+| A47 | Insurance & accreditations (zip, share links) | 🟡 read only: Organisation settings › Compliance row (`orgComplianceHubSubtitle`, attention badge), the Home reminder and Getting started (A13) open the page for whoever `canManageOrganizationCompliance` allows (`isOrganizationSuperAdmin` subject): stat chips (`orgComplianceCounts`), one block per `ORG_COMPLIANCE_SECTIONS` with rows in `orgComplianceSortedEntries` order (`parseOrgComplianceDocuments`, `orgComplianceExpiryStatus`, `orgComplianceCoverText`, `orgComplianceTodayKey`), View through Storage and `safeExternalUrl`. No upload, edit, replace, remove, zip or share links (known issue #33) | 6 | |
 | A48 | Materials (week strip, cards, add / edit with catalogue search, history) | 🟡 read only: week strip, line cards, history (`parseMaterialLineDocument`, `organizationWeekDayKeys`, `materialSizeText`, `calendarDaysBetween`, `canViewMaterialOrderHistory`, `parseMaterialSendRecordDocument`, `materialSendLineText`). No add / edit / send, no nearest-day or "Required" line (known issue #24) | 4 | |
 | A49 | Send list (quote / order email, one-off emails, resend review, confirmation), WhatsApp | ⬜ | 4 | |
 | A50 | Material catalogue (browse, editor, detail, CSV import / export) | 🟡 read only: browse by category, search, detail (`parseMaterialCatalogueDocument`, `catalogueRecordFromItem`, `rankMaterialRecords`, `MATERIAL_ORDER_UNIT_DETAILS`). No editor, no CSV, no counts (known issue #24) | 4 | |
@@ -85,8 +85,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A58 | Managers tab, Operatives tab, user profile summary | ⬜ | 6 | P17 |
 | A59 | Qualifications (editor, organisation library, picker, My qualifications) | 🟡 read only: organisation library with chips and search, My qualifications (`qualificationSearchRecordFromItem`, `qualificationLibraryFilterChips`, `rankQualificationRecords`, `operativeRowsForPerson`, `personQualifications`). No editor or picker; no document reader (known issue #24) | 6 | |
 | A60 | Line managers picker, sensitive fields, trade type section | ⬜ | 6 | |
-| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: calendar (`leaveDayKind`), my records with days and status, leave year. No balance (P18), no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P18, P20 |
-| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
+| A61 | Annual leave: My leave (balance hero, calendar, book time off, upcoming, requests) | 🟡 read only: balance hero (`annualLeaveBalance`, `annualLeaveBalanceNotes`, `annualLeaveAdjustmentLabel`; hidden with a notice without bank holidays or adjustments; no ring, no Allowance tile when adjusted), calendar (`leaveDayKind`) with bank holidays (`bankHolidaysForRegion`), my records with days and status, leave year. No adjustments card, no booking (wave 3), no Upcoming / Requests filters (P20) | 2 read, 3 write | P20 |
+| A62 | Annual leave: Team (hero, waiting for you, decisions, team calendar, your team) | 🟡 read only: tab shown by `annualLeaveTeamTabVisible`, waiting count and list (`leaveDecisionQueue`), your team (`annualLeaveTeamPeople`), empty text. team hero (away today, waiting, people) and "Who is off, and when" calendar with day summary and bank holidays. No "soon" ring, days booked, search/sort or decisions | 2 read, 4 decide | P20 |
 | A63 | Person leave calendar, adjustments, half-day editor | 🟡 read only: opened from "Your team" (only people `annualLeaveTeamPeople` lists), month calendar (`leaveDayKind`), the person's records with days and status (`leaveRecordsForAccount`, `leaveDaysInRange`), link to the report for accounts `canViewAnnualLeaveAdjustments` allows. No balance hero (#15), no adjustments, day panel or half-day editor (writes), no Booked / Pending split, "Upcoming" list, role hint or trade pill (known issue #28) | 4 | P20 |
 | A64 | Annual leave report, entitlement editor | 🟡 read only: report opened from a Team person's calendar, for whoever `canViewAnnualLeaveAdjustments` allows: year pills (`leaveReportYears` over `annualLeaveReportYearMonths`, employment from the pay profile by `annualLeaveEmploymentInput`), summary and approved rows (`leaveReportRows`). No bank holidays yet (#9), no entitlement editor (write), not reachable from Edit User, first day worked out as iOS `joinDate` until P29 (known issue #28) | 6 | P18, P20, P29 |
 | A65 | Timesheets landing, My Timesheets hub, own timesheet, sign, money entry | ⬜ | 5 | P22 |
@@ -128,7 +128,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P12 (existing) | Sign-in form messages | Login |
 | P14 / P16 (existing) | Daily Overview texts, counts, sort orders; who may book labour | Daily Overview |
 | P17 (existing) | Which tabs and pages each person gets | Shell, menus |
-| P18 (existing) | Bank holiday region filter, day label, roster folding | Daily Overview, leave |
+| P18 (existing) | ~~Bank holiday region filter~~ (in 1.121.0, used by Android), ~~day label~~ (1.122.2), roster folding | Daily Overview, leave |
 | P19 (existing) | Works card progress ring, days left / over, job-type colour and label, manager name, list search | Works lists |
 | P20 (new, drafted for the morning) | Leave status texts, Upcoming / Your requests filters, display spans and row titles, team "away today" / "soon" (14 days), "Also off" conflicts, team calendar colours, `cancellationRequestedAt` in the leave reader (Android uses `catalogueOperativePaySubjects` for catalogue operatives on Team) | Annual leave |
 | P21 (new) | People lists: operative search ranking, roster badge choice and colours, delete-alert booking counts, email format check, `staffMaterialsAlwaysOn`, Managers / Operatives filters, duplicate qualification name check | Manage Users, Add / Edit user |
@@ -141,6 +141,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P29 (new, part 3) | Annual leave report's first day: `leaveReportFirstDayKey` in web `lib/canonical` (web uses the earliest of `employmentStartDate` and the person's earliest leave; iOS `joinDate` uses the catalogue row's start date, the `linkedUserId` row for an account with no email, else the account's creation). Android shows the current leave year only until then (known issue #28). Also for iOS: gate the report with `canViewAnnualLeaveAdjustments` instead of the Swift-only Edit User check | Leave |
 | P31 (new) | A job's View page: a `jobHiddenFromUser(job, userIds)` check (iOS ticks with an exact `hiddenOperativeUserIds.contains` in Swift; `visibleJobs` matches ids without case or `user:`), and the page's name search (known issue #31) | Job View |
 | P32 (new) | Active users: `jobActiveUsers(input)` (people booked on a job, grouped by person, days, hours by each day's policy, date range, day-by-day rows) and `canViewJobActiveUsers(viewer, job)` (iOS: admin, or a manager assigned to the job, in Swift) (known issue #32) | Job page |
+| P35 (new) | Home "Getting started": the "Invite your team" count. iOS (`GettingStartedHomeCard`) and web (`HomeScreen.tsx`) count the roster without the organisation's creator in app code and pass `pendingInvites: 0`; proposal: `onboardingChecklist` (or a new `onboardingTeamCount(roster, org)`) takes the roster rows and the organisation document and decides who counts. Until then Android passes no count, so the card never shows (known issue #35) | Home |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 
@@ -1770,7 +1771,7 @@ Gate: `canOpenJobScheduling`. Writes are gated by `ScheduleGridTapGate.canWriteB
     - Seven `SchedulingV2BookingCell`s, each with kind, leave band and dayLabel, from `scheduleDayCell` / `jobScheduleLeaveMarks`.
   - Subcontractor section only when somebody is booked (`ScheduleWeekGrid.showsSubcontractorSection`, `subcontractorScheduleCell`).
   - `SchedulingV2Legend` at the bottom.
-- [ ] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`).
+- [x] Bank holidays load per week (`resolvedBankHolidayRegion`). Leave marks stay hidden until they have loaded (`ScheduleLeaveMarksGate`). (Android: the grid waits for them; if they can't be loaded the marks are drawn without them, with a notice.)
 - [ ] **Cell tap** (lines 1654-1705)
   - More than one booking on the day opens a chooser sheet:
     - Detents medium and large. Title: name plus the full date.
@@ -3317,11 +3318,11 @@ Opened from: the bottom tab (back button posts `goBackToPreviousTab`), or as a s
 - [ ] Navy title "Annual leave".
 - [ ] Tabs "My leave" / "Team", only when `annualLeaveTeamTabVisible`. Team tab shows an amber badge with the count.
 - [ ] My leave tab:
-  - [ ] Adjustments read error (red) replaces the balance.
+  - [x] Adjustments read error (red) replaces the balance.
   - [ ] Otherwise `AnnualLeaveBalanceHero` (pending caption "Yours awaiting") and `AnnualLeaveAdjustmentsCard` (`showAuthor: false`).
   - [ ] "Book time off": request copy vs self-book copy, from `AnnualLeaveSelfBookPolicy.canSelfBookAnnualLeave` / `usesAnnualLeaveRequestFlow`.
   - [ ] No-line-manager notice: `AnnualLeaveApproval.showsNoLineManagerNotice`.
-  - [ ] Month navigator. Legend, with a bank holiday load-error note.
+  - [x] Month navigator. Legend, with a bank holiday load-error note.
   - [ ] Month grid, Monday first.
 - [ ] Day cell tap behaviour:
   - [ ] Weekend or bank holiday: tooltip sheet (height 220).
@@ -3464,15 +3465,15 @@ Opened from: Settings hub, "Annual leave" (admins). Inline title "Annual leave",
   - [ ] Selected: blue shadow.
   - [ ] Half day: diagonal split gradient.
   - [ ] Pending: amber tint plus amber stroke.
-  - [ ] Bank holiday: violet tint plus a 5pt dot.
+  - [x] Bank holiday: violet tint plus a 5pt dot.
   - [ ] Today: ink3 stroke, 2.5pt.
   - [ ] Initials inside the cell.
 - [ ] `AnnualLeaveBalanceHero`:
-  - [ ] Pink gradient card, radius 26, year capsule.
-  - [ ] Big number: days left, "day over", or days taken.
+  - [x] Pink gradient card, radius 26, year capsule.
+  - [x] Big number: days left, "day over", or days taken.
   - [ ] 86pt white ring.
-  - [ ] Tiles Taken / pending / Allowance.
-  - [ ] Carry-over line, adjustment label, `annualLeaveBalanceNotes`.
+  - [x] Tiles Taken / pending / Allowance (Android leaves Allowance out when the year has adjustments: iOS adds them in Swift).
+  - [x] Carry-over line, adjustment label, `annualLeaveBalanceNotes`.
 - [ ] Also: `FlowDayChips`, `notifyAnnualLeavePeerManagers`, `AnnualLeaveBankHolidayNote`.
 
 #### Leave chrome and decorations (`HolidayChrome.swift`, `AnnualLeaveCalendarDayDecorations.swift`, `AnnualLeaveUsageHeroView.swift`)
@@ -4579,7 +4580,7 @@ Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Pay
   - On success, clear the remembered org and local persistence, then sign out. Error copy is in the file.
   - Files: `Core/AccountDeletionClient.swift`, `P/AppBranding.swift`.
 - [ ] Insurance/accreditation share links: `/api/compliance/share-links` and `/revoke` with the ID token, no redirects, 7-day read-only links (`Core/OrgComplianceShareClient.swift`).
-- [ ] Bank holidays: Nager.Date `https://date.nager.at/api/v3/PublicHolidays/{year}/{countryCode}`, using the region from `BANK_HOLIDAY_REGIONS`. Cached per region and year as JSON in Application Support (`bank-holiday-cache-v4.json`, schema 4). Day keys are in the org time zone (`Core/BankHolidayService.swift`).
+- [x] Bank holidays: Nager.Date `https://date.nager.at/api/v3/PublicHolidays/{year}/{countryCode}`, using the region from `BANK_HOLIDAY_REGIONS`. (Android: `HttpNagerDateSource`, country from `bankHolidayNagerCountry`, rows filtered by `bankHolidaysForRegion`; saved per country and year in the app's cache folder.) Cached per region and year as JSON in Application Support (`bank-holiday-cache-v4.json`, schema 4). Day keys are in the org time zone (`Core/BankHolidayService.swift`).
 - [ ] Geocoding: the platform geocoder. The address is tidied first (`UKPostcodeText.tidyAddress`), with an in-memory cache plus device storage `geocode_cache_{lowercased address}` = "lat,lon". Site-map postcodes are stored under `pp.siteMap.postcodes.v1`.
 - [ ] Calendar export (`Views/ScheduleCalendarExport.swift`): the week's bookings go to the system calendar (EventKit write), or to Google Calendar, Gmail or Outlook via their app schemes and web URLs.
 - [ ] WhatsApp: the message text and `wa.me` number come only from `materialWhatsAppRows`. The button is hidden unless the script exports it (`Core/MaterialWhatsAppRulebook.swift`).

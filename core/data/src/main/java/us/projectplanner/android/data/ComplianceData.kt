@@ -17,7 +17,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageOrganizationCompliance
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
@@ -109,14 +108,9 @@ class ComplianceData(
 
     /** The stored document's rows, or null when the rulebook gave no path. */
     private val documentRows: Flow<PlannedRows?> = flow {
+        // No path: no answer, or an organisation id the rulebook refuses. Either way "Couldn't load the rules".
         val path = engine.orgComplianceDocumentPath(session.organizationId)
-        val stored = path?.value
-        when {
-            path == null -> emit(null)
-            // An organisation id the rulebook refuses: nothing can be stored under it.
-            stored == null -> emit(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
-            else -> emitAll(listener.listenDocument(stored))
-        }
+        if (path == null) emit(null) else emitAll(listener.listenDocument(path))
     }
 
     val page: Flow<SiteState<CompliancePage>> = listener.listenOrganization(session.organizationId)
@@ -165,7 +159,7 @@ class ComplianceData(
         val today = engine.orgComplianceTodayKey(now, session.timeZone) ?: return no
         val documents = engine.parseOrgComplianceDocuments(rows.documents.firstOrNull()?.data, session.organizationId) ?: return no
         val counts = engine.orgComplianceCounts(documents, today) ?: return no
-        val hubSubtitle = engine.orgComplianceHubSubtitle(counts) ?: return no
+        val hubSubtitle = engine.orgComplianceHubSubtitle(counts.raw) ?: return no
         val views = sections.map { section ->
             val key = section.text("key") ?: return no
             val stored = (documents[key] as? JsonArray)?.map { it as? JsonObject ?: return no } ?: emptyList()
@@ -197,13 +191,8 @@ class ComplianceData(
             )
         }
         return SiteState.Ready(
-            shell.copy(counts = counts.toCounts() ?: return no, hubSubtitle = hubSubtitle, sections = views),
+            shell.copy(counts = ComplianceCounts(counts.total, counts.expiringSoon, counts.expired, counts.attention), hubSubtitle = hubSubtitle, sections = views),
             offline = rows.failedSources > 0 || orgFailures > 0,
         )
-    }
-
-    private fun JsonObject.toCounts(): ComplianceCounts? {
-        fun n(key: String): Int? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toInt()
-        return ComplianceCounts(n("total") ?: return null, n("expiringSoon") ?: return null, n("expired") ?: return null, n("attention") ?: return null)
     }
 }

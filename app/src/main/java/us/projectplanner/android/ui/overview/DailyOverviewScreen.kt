@@ -244,6 +244,9 @@ private fun OverviewBody(view: OverviewView) {
     if (view.offline || view.fromCache) {
         Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"))
     }
+    if (view.holidaysMissing) {
+        Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
+    }
     if (view.unbookedNames.isNotEmpty()) {
         Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.DangerLight.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size))

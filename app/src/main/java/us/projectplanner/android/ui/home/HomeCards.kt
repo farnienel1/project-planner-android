@@ -1,0 +1,210 @@
+package us.projectplanner.android.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.R
+import us.projectplanner.android.data.HomeCardsState
+import us.projectplanner.android.rulebook.OnboardingChecklist
+import us.projectplanner.android.rulebook.OnboardingItem
+import us.projectplanner.android.rulebook.OrgComplianceReminder
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.settings.InitialsAvatar
+import us.projectplanner.android.ui.settings.RemotePhoto
+import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.theme.PPColor
+
+/** Where a Getting started item or the insurance card goes: a page with its arguments, or a main tab. */
+sealed interface HomeCardTarget {
+    data class Open(val route: String, val args: Map<String, String> = emptyMap()) : HomeCardTarget
+    data class Tab(val name: String) : HomeCardTarget
+}
+
+/**
+ * A Getting started item's screen, by the rulebook's `destination` (iOS `GettingStartedHomeCard.sheetContent`). The
+ * company details, working hours and payment runs open the Organisation settings pages; Projects opens its tab; Manage
+ * users and Insurance & accreditations are not built on Android yet (their page says so).
+ */
+internal fun onboardingTarget(destination: String, insuranceTitle: String): HomeCardTarget? = when (destination) {
+    "companyDetails" -> HomeCardTarget.Open(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "company"))
+    "workingHours" -> HomeCardTarget.Open(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "hours"))
+    "paymentRuns" -> HomeCardTarget.Open(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "payRuns"))
+    "manageUsers" -> HomeCardTarget.Open(Routes.MANAGE_USERS)
+    "projects" -> HomeCardTarget.Tab(MainTab.Projects.name)
+    "insuranceAccreditations" -> HomeCardTarget.Open(Routes.INSURANCE_ACCREDITATIONS, mapOf("title" to insuranceTitle))
+    else -> null
+}
+
+/**
+ * Home's admin cards for one state (tests drive it directly). Loading and "nothing to show" draw nothing, as iOS; no
+ * rulebook answer says "Couldn't load the rules — try again". The Getting started card sits at the top of the light sheet
+ * and the insurance reminder below it (iOS puts Quick actions between them; they are not built on Android yet).
+ */
+@Composable
+internal fun HomeCardsContent(state: HomeCardsState, onRetry: () -> Unit, onOpen: (HomeCardTarget) -> Unit) {
+    when (state) {
+        HomeCardsState.Loading -> Unit
+        HomeCardsState.RulesUnavailable -> Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("home.cards.rulesUnavailable"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.engine_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = PPInk.Ink2,
+                modifier = Modifier.weight(1f),
+            )
+            // Asks the rulebook again (the answer may have failed once, for example at the organisation's midnight).
+            TextButton(onClick = onRetry, modifier = Modifier.testTag("home.cards.retry")) {
+                Text(stringResource(R.string.try_again))
+            }
+        }
+        is HomeCardsState.Ready -> {
+            val insuranceTitle = stringResource(R.string.home_insurance_title)
+            state.gettingStarted?.let { checklist ->
+                GettingStartedCard(checklist, state.optionalLabel) { destination ->
+                    onboardingTarget(destination, insuranceTitle)?.let(onOpen)
+                }
+            }
+            state.insuranceReminder?.let { reminder ->
+                InsuranceReminderCard(reminder) {
+                    onOpen(HomeCardTarget.Open(Routes.INSURANCE_ACCREDITATIONS, mapOf("title" to insuranceTitle)))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * iOS `GettingStartedHomeCard`: title, subtitle, progress bar and "3 of 6 done", then the items (green tick and struck
+ * through when done, "· Optional"), each opening its screen. "Hide" writes the organisation document, so it is left out.
+ */
+@Composable
+private fun GettingStartedCard(checklist: OnboardingChecklist, optionalLabel: String, onItem: (String) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+            .padding(14.dp).testTag("home.gettingStarted"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(checklist.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.gettingStarted.title"))
+        Text(checklist.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        LinearProgressIndicator(
+            progress = { checklist.progress.toFloat().coerceIn(0f, 1f) },
+            color = PPColor.BrandLight,
+            trackColor = PPInk.Line,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = checklist.progressLabel }.testTag("home.gettingStarted.progress"),
+        )
+        Text(checklist.progressLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
+        checklist.items.forEach { item -> GettingStartedItem(item, optionalLabel) { onItem(item.destination) } }
+    }
+}
+
+@Composable
+private fun GettingStartedItem(item: OnboardingItem, optionalLabel: String, onClick: () -> Unit) {
+    val label = stringResource(if (item.done) R.string.home_getting_started_item_done else R.string.home_getting_started_item_open, item.title)
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = label }
+            .testTag("home.gettingStarted.${item.key}"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            if (item.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (item.done) PPInk.Green else PPInk.Ink3,
+            modifier = Modifier.size(20.dp).testTag("home.gettingStarted.${item.key}.${if (item.done) "done" else "open"}"),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (item.optional) stringResource(R.string.home_getting_started_item_optional, item.title, optionalLabel) else item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (item.done) PPInk.Ink3 else PPInk.Ink,
+                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+            )
+            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS `OrgComplianceHomeReminderCard`: an orange shield, the rulebook's title and detail, a chevron. */
+@Composable
+private fun InsuranceReminderCard(reminder: OrgComplianceReminder, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val hint = stringResource(R.string.home_insurance_reminder_hint)
+    Row(
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+            .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick).padding(14.dp).testTag("home.orgComplianceReminder"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Orange, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(reminder.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.orgComplianceReminder.title"))
+            Text(reminder.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("home.orgComplianceReminder.detail"))
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS `.orange` (system orange). */
+private val Orange = Color(0xFFFF9500)
+
+/**
+ * The header's 40dp avatar (iOS `ProfilePhotoAvatar` over initials on blue, with a faint white ring): opens the profile
+ * page. Initials until the photo loads, as iOS.
+ */
+@Composable
+internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.home_profile_open)
+    val name = avatar?.name.orEmpty()
+    Row(
+        modifier.size(40.dp).clip(CircleShape).border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("home.profile"),
+    ) {
+        RemotePhoto(avatar?.photoUrl, 40.dp) {
+            InitialsAvatar(name, 40.dp, SolidColor(PPInk.Blue))
+        }
+    }
+}

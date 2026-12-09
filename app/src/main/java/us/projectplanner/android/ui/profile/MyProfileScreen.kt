@@ -1,6 +1,18 @@
 package us.projectplanner.android.ui.profile
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,19 +78,40 @@ class MyProfileViewModel @Inject constructor(private val config: PlatformConfigR
 }
 
 @Composable
-fun MyProfileScreen(session: Session, shared: SessionDataViewModel, viewModel: MyProfileViewModel, onBack: () -> Unit) {
+fun MyProfileScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: MyProfileViewModel,
+    onBack: () -> Unit,
+    onSettings: (() -> Unit)? = null,
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val profile by viewModel.profile.collectAsStateWithLifecycle()
-    MyProfileContent(profile, onBack)
+    MyProfileContent(profile, onBack, onSettings)
 }
 
 /**
  * iOS `SettingsProfileDetailView` without its writes: the photo's Change, the mobile number's editing, the VAT and
- * UTR editors and Save are left out (wave 3); the values are shown as stored.
+ * UTR editors and Save are left out (wave 3); the values are shown as stored. With [onSettings] it is the Home profile
+ * page (iOS `HomeProfileCardSheet`, `isSheetRoot`): a gear opens Settings.
  */
 @Composable
-internal fun MyProfileContent(profile: AccountLoad<MyProfile>, onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.account_my_profile), tag = "settingsProfileDetail", onBack = onBack) {
+internal fun MyProfileContent(profile: AccountLoad<MyProfile>, onBack: () -> Unit, onSettings: (() -> Unit)? = null) {
+    PPPage(
+        title = stringResource(R.string.account_my_profile),
+        tag = "settingsProfileDetail",
+        onBack = onBack,
+        actions = {
+            if (onSettings != null) {
+                val label = stringResource(R.string.home_profile_settings)
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onSettings)
+                        .semantics { contentDescription = label }.testTag("homeProfileCard.settings"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+            }
+        },
+    ) {
         stateItems(profile.asPageState(), "settingsProfileDetail") { p ->
             val name = p.displayName ?: p.email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: ""
             item { GroupTitle(stringResource(R.string.profile_section_image)) }

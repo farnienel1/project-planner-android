@@ -5,12 +5,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 // The organisation's insurance & accreditations, read only (RULEBOOK §31, web `lib/canonical/orgCompliance.ts`). iOS:
 // `Rulebook+OrgCompliance.swift` (`CanonicalBusinessEngine.orgCompliance…`). Who may open it, the sections, every
 // entry's status, the order, the counts and the texts are the rulebook's; Kotlin only passes inputs and returns answers.
 // A null return means the engine had no answer: the screen says "Couldn't load the rules — try again".
+// `canManageOrganizationCompliance`, `orgComplianceDocumentPath`, `parseOrgComplianceDocuments`,
+// `orgComplianceTodayKey`, `orgComplianceCounts` and `orgComplianceReminder` are wrapped in `HomeCardsRules.kt`.
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 
@@ -20,38 +21,6 @@ private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.ma
 
 private suspend fun RulebookEngine.answer(function: String, vararg values: JsonElement): JsonElement? =
     call(function, args(*values)).valueOrNull()
-
-/**
- * `canManageOrganizationCompliance(user)`: admins and super admins only. [subject] is the users document with
- * `organizationSuperAdmin` added ([withOrganizationSuperAdmin]), as iOS passes `AppUser.permissionSubject`.
- * iOS: `CanonicalBusinessEngine.canManageOrganizationCompliance`.
- */
-suspend fun RulebookEngine.canManageOrganizationCompliance(subject: JsonObject): Boolean? =
-    (answer("canManageOrganizationCompliance", subject) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-
-/** `orgComplianceDocumentPath(organizationId)`: `organizations/{id}/orgCompliance/documents`, or null for a bad id. iOS: `FirebaseBackend.orgComplianceRef`. */
-suspend fun RulebookEngine.orgComplianceDocumentPath(organizationId: String): Answered<String>? =
-    when (val v = answer("orgComplianceDocumentPath", JsonPrimitive(organizationId))) {
-        null -> null
-        JsonNull -> Answered(null)
-        else -> v.asText()?.let { Answered(it) }
-    }
-
-/**
- * `parseOrgComplianceDocuments(data, { organizationId })`: `{ insurance, trade, quality }` lists of entries (a stored
- * entry whose file is not this organisation's is dropped). [data] null reads as no documents.
- * iOS: `CanonicalBusinessEngine.parseOrgComplianceDocuments`.
- */
-suspend fun RulebookEngine.parseOrgComplianceDocuments(data: JsonObject?, organizationId: String): JsonObject? =
-    answer(
-        "parseOrgComplianceDocuments",
-        data ?: JsonNull,
-        JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId))),
-    ) as? JsonObject
-
-/** `orgComplianceTodayKey(nowMs, timeZone)`: the organisation's day. iOS: `CanonicalBusinessEngine.orgComplianceTodayKey`. */
-suspend fun RulebookEngine.orgComplianceTodayKey(nowMs: Long, timeZone: String): String? =
-    answer("orgComplianceTodayKey", JsonPrimitive(nowMs), JsonPrimitive(timeZone)).asText()
 
 /**
  * `orgComplianceExpiryStatus(expiresOn, todayKey)` for many entries in one trip: `{ status, tone, daysToExpiry, label }`
@@ -67,10 +36,6 @@ suspend fun RulebookEngine.orgComplianceExpiryStatuses(expiries: List<String?>, 
 /** `orgComplianceSortedEntries(entries, todayKey)`: expired, expiring soon, valid, no expiry; then date; then name. iOS: same name. */
 suspend fun RulebookEngine.orgComplianceSortedEntries(entries: List<JsonObject>, todayKey: String): List<JsonObject>? =
     answer("orgComplianceSortedEntries", JsonArray(entries), JsonPrimitive(todayKey)).objects()
-
-/** `orgComplianceCounts(documents, todayKey)`: `{ total, expiringSoon, expired, attention }`. iOS: `CanonicalBusinessEngine.orgComplianceCounts`. */
-suspend fun RulebookEngine.orgComplianceCounts(documents: JsonObject, todayKey: String): JsonObject? =
-    answer("orgComplianceCounts", documents, JsonPrimitive(todayKey)) as? JsonObject
 
 /** `orgComplianceHubSubtitle(counts)`: "4 documents · 2 need attention". iOS: `CanonicalBusinessEngine.orgComplianceHubSubtitle`. */
 suspend fun RulebookEngine.orgComplianceHubSubtitle(counts: JsonObject?): String? =

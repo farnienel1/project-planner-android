@@ -26,6 +26,8 @@ import us.projectplanner.android.ui.orgsettings.OrgSettingsHubScreen
 import us.projectplanner.android.ui.orgsettings.OrgSettingsPageScreen
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.profile.MyProfileScreen
+import us.projectplanner.android.ui.settings.DataHealthScreen
+import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.settings.AppearanceScreen
 import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.ui.deadlines.DeadlineDetailScreen
@@ -150,6 +152,11 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
         Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.HOME_PROFILE -> MyProfileScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onSettings = { nav.showTab(MainTab.Settings.name) },
+        )
+        Routes.DATA_HEALTH -> DataHealthScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
         Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)

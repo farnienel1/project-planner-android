@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.int
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,8 +41,8 @@ class ComplianceAndJobViewContractTest {
     }
 
     @Test fun pathSectionsAndTexts() = runTest {
-        assertEquals("organizations/org1/orgCompliance/documents", engine.orgComplianceDocumentPath(org)?.value)
-        assertEquals(null, engine.orgComplianceDocumentPath("bad/id")?.value)
+        assertEquals("organizations/org1/orgCompliance/documents", engine.orgComplianceDocumentPath(org))
+        assertEquals(null, engine.orgComplianceDocumentPath("bad/id"))
         val texts = engine.orgComplianceTexts()
         assertNotNull(texts)
         texts!!
@@ -85,8 +84,8 @@ class ComplianceAndJobViewContractTest {
         assertEquals("Gas Safe registration", docs.getValue("trade").jsonArray.first().jsonObject.text("title"))
         assertEquals(listOf("c", "b", "a"), engine.orgComplianceSortedEntries(insurance, today)!!.map { it.text("id") })
         val counts = engine.orgComplianceCounts(docs, today)!!
-        assertEquals(listOf(4, 1, 1, 2), listOf("total", "expiringSoon", "expired", "attention").map { counts.getValue(it).jsonPrimitive.int })
-        assertEquals("4 documents · 2 need attention", engine.orgComplianceHubSubtitle(counts))
+        assertEquals(listOf(4, 1, 1, 2), listOf(counts.total, counts.expiringSoon, counts.expired, counts.attention))
+        assertEquals("4 documents · 2 need attention", engine.orgComplianceHubSubtitle(counts.raw))
         assertEquals("PI, PL, trade and ISO certificates", engine.orgComplianceHubSubtitle(null))
         assertEquals(0, engine.parseOrgComplianceDocuments(null, org)!!.getValue("quality").jsonArray.size)
     }
