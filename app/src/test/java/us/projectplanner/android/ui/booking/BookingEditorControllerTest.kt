@@ -125,32 +125,61 @@ class BookingEditorControllerTest {
         assertEquals(BookingEditRouting.CUSTOM, c.ui.value.selectedSlot)
     }
 
-    @Test fun onASaturdayOnlyCustomIsOffered() = runTest {
+    /** `allowedTimeSlotsOnDay` on a Saturday: ["CUSTOM"]. Only Custom: no chip row, as iOS (display only). */
+    @Test fun onASaturdayThereIsNoChipRow() = runTest {
         val c = editor("custom", dayKey = SATURDAY)
         advanceUntilIdle()
-        assertEquals(listOf(BookingEditRouting.CUSTOM), c.ui.value.slotChips)
+        assertEquals(emptyList<String>(), c.ui.value.slotChips)
+        assertEquals(BookingEditRouting.CUSTOM, c.ui.value.selectedSlot)
     }
 
-    /** Known issue #58: a stored AM on a day the rulebook does not offer AM opens as Custom (iOS adds the AM chip in Swift). */
-    @Test fun aStoredSlotTheRulebookDoesNotOfferOpensAsCustom() = runTest {
+    /**
+     * Known issue #58: a stored AM on a day the rulebook does not offer AM opens as Custom (iOS adds the AM chip in Swift),
+     * on the rulebook's AM window (`halfDayWindows.am` 450–720 through `formatClockMinutes`: 07:30–12:00), not a full day.
+     */
+    @Test fun aStoredSlotTheRulebookDoesNotOfferOpensAsCustomOnItsOwnWindow() = runTest {
         val c = editor("am")
         advanceUntilIdle()
         val ui = c.ui.value
         assertEquals(listOf(BookingEditRouting.FULL_DAY, BookingEditRouting.CUSTOM), ui.slotChips)
         assertEquals(BookingEditRouting.CUSTOM, ui.selectedSlot)
-        // No stored times: `customHoursPrefillForDays` for the Wednesday (07:30–16:00).
-        assertEquals("07:30" to "16:00", ui.startText to ui.endText)
+        assertEquals("07:30" to "12:00", ui.startText to ui.endText)
+    }
 
-        // Saved untouched: the rulebook's unpaid-break warning first (`customHoursBreakWarning`), then, keeping the break,
-        // nothing about the slot, times or break is sent.
+    @Test fun anUntouchedSaveAsksNothingAndSendsNothing() = runTest {
+        val c = editor("am")
+        advanceUntilIdle()
         c.save()
         advanceUntilIdle()
-        assertEquals(true, c.ui.value.breakWarning != null)
-        assertEquals(emptyList<BookingEditRequest?>(), requests)
-        c.keepBreak()
-        advanceUntilIdle()
+        assertEquals(null, c.ui.value.breakWarning)
         val save = requests.single() as BookingEditRequest.Save
         assertEquals(JsonObject(emptyMap()), save.next)
+        assertEquals(null, save.rate)
+    }
+
+    /** 08:00–16:30 with the break on is a time `customHoursBreakWarning` warns about; untouched, it is not asked. */
+    @Test fun noLunchQuestionForAnUntouchedBookingThatCoversLunch() = runTest {
+        val c = editor("custom")
+        advanceUntilIdle()
+        assertEquals("08:00" to "16:30", c.ui.value.startText to c.ui.value.endText)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(null, c.ui.value.breakWarning)
+        assertEquals(JsonObject(emptyMap()), (requests.single() as BookingEditRequest.Save).next)
+    }
+
+    @Test fun aMovedWheelOverLunchIsAskedAboutFirst() = runTest {
+        val c = editor("custom")
+        advanceUntilIdle()
+        c.setStart(7 * 60 + 30)
+        c.save()
+        advanceUntilIdle()
+        // 07:30–16:30 with the break on: `customHoursBreakWarning` answers its text, and nothing is saved yet.
+        assertEquals(
+            "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+            c.ui.value.breakWarning?.message,
+        )
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
     }
 
     // MARK: - Untouched times are never re-saved

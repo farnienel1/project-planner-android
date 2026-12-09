@@ -373,6 +373,8 @@
   "07:30-16:00-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
   "07:30-16:00-true": null,
   "08:00-16:30-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
-  "08:00-16:30-true": null
+  "08:00-16:30-true": null,
+  "07:30-16:30-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+  "07:30-16:30-true": null
  }
 }
