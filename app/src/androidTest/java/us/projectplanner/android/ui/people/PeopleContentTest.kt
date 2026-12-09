@@ -64,7 +64,7 @@ class PeopleContentTest {
         rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, { tabs += it }, { segments += it }, { opened += it }) }
         rule.onNodeWithText("Manage Users").assertIsDisplayed()
         rule.onNodeWithTag("manageUsers.count").assertTextEquals("2")
-        rule.onNodeWithTag("manageUsers.segment.pending.count").assertTextEquals("1")
+        rule.onNodeWithTag("manageUsers.segment.pending.count", useUnmergedTree = true).assertTextEquals("1")
         rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
         rule.onNodeWithTag("manageUsers.tab.admins").performClick()
         assertEquals(listOf(RoleTab.Admins), tabs)
