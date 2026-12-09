@@ -329,4 +329,16 @@ The cloud session cannot start the emulator. Each slice lists exact commands, on
 - **Q11 — My list offline (P59).** Should the My list Save work offline (as the iPhone does today) or be online only? Recommended: allowed offline; it only touches your own list.
 - **Q12 — profile photo.** Until P58, Android shows your photo but has no Change button. OK? Recommended: yes.
 
-⏳ Waiting on the owner's answers to Q6–Q12 · Next: slice 1 (own account writes) once Q6 is yes · Your move: answer Q6 and Q7, and send P51–P59 to a web session.
+### Owner's answers (9 Dec 2026: "action all items")
+
+The owner accepted every recommendation:
+- **Q6:** yes. Slices 1, 2 and 3 go ahead without waiting for web.
+- **Q7:** yes. The Firestore emulator runs web's rules, read in place and never copied.
+- **Q8:** yes. Wait for P51.
+- **Q9:** yes. One web prompt, P51, P53, P55 and P56 first.
+- **Q11:** yes. My list may be saved offline.
+- **Q12:** yes. No photo Change button until P58.
+
+**Q10 is still open.** It needs names that only the owner has, and slices 3–7 need it before any on-device check. Slices 1–2 don't: they touch only the signed-in person's own documents and the Firestore emulator.
+
+⏳ Waiting on Q10 (test jobs and people) · Next: slice 1 (own account writes) · Your move: name the test job and operatives for Q10, and send P51–P59 to a web session.
