@@ -69,6 +69,18 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: ./gradlew --console=plain :core:rulebook:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest
+      - name: Show the failed tests
+        # The reports are only in the artifact; print each failure's name and message in the log too.
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("core/*/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  for failure in list(case.iter("failure")) + list(case.iter("error")):
+                      print(f"::error::{case.get('classname')}.{case.get('name')}")
+                      print((failure.text or failure.get("message") or "")[:3000])
+          PY
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v7

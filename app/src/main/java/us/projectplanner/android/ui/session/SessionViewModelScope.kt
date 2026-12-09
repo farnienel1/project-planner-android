@@ -31,8 +31,9 @@ class SessionStores : ViewModel() {
         return stores.getOrPut(key) { ViewModelStore() }
     }
 
-    fun clearAll() {
-        stores.keys.toList().forEach(::clear)
+    /** Clears every session's store but [keep]'s (a gate's own scope, opened on the same screen). */
+    fun clearAll(keep: String? = null) {
+        stores.keys.filter { it != keep }.forEach(::clear)
     }
 
     fun clear(key: String) {
@@ -72,13 +73,15 @@ fun SessionViewModelScope(key: String, content: @Composable () -> Unit) {
 }
 
 /**
- * Shown on screens with no open session (signed out, a gate). Clears any session store a rotation left behind.
+ * Shown on screens with no open session (signed out, a gate). Clears any session store a rotation left behind, but
+ * not [keep]: the scope of the gate on screen now ([SessionViewModelScope] with that key), whose view models are
+ * created before this effect runs and must not be cleared under it.
  */
 @Composable
-fun ClearSessionViewModels() {
+fun ClearSessionViewModels(keep: String? = null) {
     val activityOwner = checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner" }
     val stores: SessionStores = viewModel(activityOwner)
-    LaunchedEffect(stores) { stores.clearAll() }
+    LaunchedEffect(stores, keep) { stores.clearAll(keep) }
 }
 
 /** Uses the Activity's factory (Hilt's), so `hiltViewModel()` works unchanged inside the scope. */

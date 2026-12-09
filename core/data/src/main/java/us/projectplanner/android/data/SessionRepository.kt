@@ -7,13 +7,16 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accessProbeFromReadError
 import us.projectplanner.android.rulebook.chooseSessionOrganization
 import us.projectplanner.android.rulebook.companyCountryCode
+import us.projectplanner.android.rulebook.displayOrganizationName
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.isHomeOrganization
 import us.projectplanner.android.rulebook.isVerifiedPlatformOwner
 import us.projectplanner.android.rulebook.legalPackNeedsAcceptance
 import us.projectplanner.android.rulebook.orgAccessProbeFromReads
 import us.projectplanner.android.rulebook.organizationDeletedMessage
 import us.projectplanner.android.rulebook.organizationDeletionState
 import us.projectplanner.android.rulebook.organizationIdFromValue
+import us.projectplanner.android.rulebook.organizationIdsMatch
 import us.projectplanner.android.rulebook.organizationTimeZone
 import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -48,14 +51,27 @@ sealed interface SessionGate {
     /** Neither the server nor this phone has a copy of the account or the organisation. */
     data object Unreadable : SessionGate
 
-    /** `isActive` is false on `users/{uid}`. */
-    data object Deactivated : SessionGate
+    /**
+     * `isActive` is false on `users/{uid}`. [organizationId] is the organisation chosen for the session (iOS
+     * `lastUsedOrganizationId`), left off its Switch organisation list; "" when none.
+     */
+    data class Deactivated(val organizationId: String) : SessionGate
 
     /** `organizationDeletionState(...).locked`, and not the platform owner. */
-    data class OrganizationDeleted(val organizationName: String, val message: String) : SessionGate
+    data class OrganizationDeleted(val organizationName: String, val message: String, val organizationId: String = "") : SessionGate
 
     /** `subscriptionAccess(...)` is not "open". iOS shows admins the same block (no billing screen). */
-    data class SubscriptionLapsed(val message: String) : SessionGate
+    data class SubscriptionLapsed(val message: String, val organizationId: String = "") : SessionGate
+
+    /**
+     * The chosen organisation is not the person's home organisation (`isHomeOrganization` false). Their rights there
+     * come from their membership, which iOS turns into a session profile in Swift (`loadDeviceSessionProfile`) with no
+     * rulebook function, so Android doesn't open it rather than use the home company's rights there (AGENTS.md rule 3;
+     * web proposal in parity A8). Reachable through a remembered switch (the switcher never starts one), and for every
+     * company when `users/{uid}` has no organisation id (known issue #40). Checked before every other gate: they read
+     * the person from the users document, which is not this organisation's.
+     */
+    data class OrganizationNotOnAndroid(val organizationName: String, val organizationId: String) : SessionGate
 
     /** No organisation chose itself. */
     data object NoOrganization : SessionGate
@@ -83,8 +99,8 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
- *  5. the gates: deactivated, deleted (`organizationDeletionState`), lapsed (`subscriptionAccess`), no organisation,
- *     then the customer terms (`legalPackNeedsAcceptance`).
+ *  5. the gates: not the home organisation (`isHomeOrganization`), deactivated, deleted (`organizationDeletionState`),
+ *     lapsed (`subscriptionAccess`), no organisation, then the customer terms (`legalPackNeedsAcceptance`).
  *
  * Every decision is a rulebook answer. A missing answer is [SessionGate.RulesUnavailable], never a guess.
  */
@@ -100,13 +116,74 @@ class SessionRepository(
 
     private fun <T> T?.orNoAnswer(): T = this ?: throw NoAnswer()
 
-    suspend fun open(user: SignedInUser): SessionGate = try {
-        build(user)
+    /**
+     * The session for [user]. [explicitOrganizationId] is a switch the person asked for (iOS
+     * `organizationSwitchTargetId`): the rulebook's `chooseSessionOrganization` puts it first, and remembers it.
+     */
+    suspend fun open(user: SignedInUser, explicitOrganizationId: String? = null): SessionGate = try {
+        build(user, explicitOrganizationId)
     } catch (_: NoAnswer) {
         SessionGate.RulesUnavailable
     }
 
-    private suspend fun build(user: SignedInUser): SessionGate {
+    /** Whether a switch to [organizationId] may start (iOS `switchActiveOrganization`'s checks before it changes anything). */
+    sealed interface SwitchCheck {
+        /** Start it: reopen the session with [organizationId] as the explicit choice. */
+        data class Allowed(val organizationId: String) : SwitchCheck
+
+        /** iOS `OrganizationSwitchError.organizationNotFound`: "That organisation could not be found." */
+        data object NotFound : SwitchCheck
+
+        /** iOS `OrganizationSwitchError.notAMember`: the rulebook would not open it for this person. */
+        data object NotAMember : SwitchCheck
+
+        /** Not the person's home organisation: see [SessionGate.OrganizationNotOnAndroid]. */
+        data object NotOnAndroid : SwitchCheck
+
+        /** The account or the organisation couldn't be read from the server. */
+        data object Unreadable : SwitchCheck
+
+        data object RulesUnavailable : SwitchCheck
+    }
+
+    /**
+     * Before a switch, as iOS `switchActiveOrganization`: the organisation must exist, the rulebook's
+     * `chooseSessionOrganization` must choose it with this person's probe (`orgAccessProbeFromReads`), and Android must be
+     * able to open it (`isHomeOrganization`). Reads only; nothing is remembered until the session opens.
+     */
+    suspend fun switchCheck(uid: String, organizationId: String): SwitchCheck = try {
+        checkSwitch(uid, organizationId)
+    } catch (_: NoAnswer) {
+        SwitchCheck.RulesUnavailable
+    }
+
+    private suspend fun checkSwitch(uid: String, target: String): SwitchCheck {
+        val id = engine.organizationIdFromValue(JsonPrimitive(target)).orNoAnswer()
+        if (id.isEmpty()) return SwitchCheck.NotFound
+        val userData = when (val read = reader.serverThenCache("users/$uid")) {
+            is DocumentRead.Found -> FirestoreJson.document(read.data)
+            DocumentRead.Missing -> JsonObject(emptyMap())
+            is DocumentRead.Failed -> return SwitchCheck.Unreadable
+        }
+        val organizationRead = reader.serverOnly("organizations/$id")
+        when (organizationRead) {
+            DocumentRead.Missing -> return SwitchCheck.NotFound
+            is DocumentRead.Failed -> return SwitchCheck.Unreadable
+            is DocumentRead.Found -> Unit
+        }
+        val documentOrganizationId = engine.organizationIdFromValue(userData["organizationId"] ?: JsonNull).orNoAnswer()
+        val choice = engine.chooseSessionOrganization(
+            explicitOrganizationId = id,
+            rememberedOrganizationId = store.rememberedOrganizationId(),
+            documentOrganizationId = documentOrganizationId,
+            probes = mapOf(id to probe(uid, id, organizationRead)),
+        ).orNoAnswer()
+        if (!engine.organizationIdsMatch(choice.organizationId, id).orNoAnswer()) return SwitchCheck.NotAMember
+        if (!engine.isHomeOrganization(userData, id).orNoAnswer()) return SwitchCheck.NotOnAndroid
+        return SwitchCheck.Allowed(id)
+    }
+
+    private suspend fun build(user: SignedInUser, explicitOrganizationId: String?): SessionGate {
         val uid = user.uid
 
         // 1. iOS `prepareRememberedOrganizationOwner`.
@@ -122,16 +199,16 @@ class SessionRepository(
         }
         val documentOrganizationId = engine.organizationIdFromValue(userData["organizationId"] ?: JsonNull).orNoAnswer()
 
-        // 3. iOS `applySessionOrganizationChoice` (no explicit switch yet: the switcher is a later slice).
+        // 3. iOS `applySessionOrganizationChoice`: an explicit switch, then the remembered, then the document company.
         val remembered = store.rememberedOrganizationId()
         val probes = linkedMapOf<String, String>()
-        for (raw in listOf(remembered, documentOrganizationId)) {
+        for (raw in listOf(explicitOrganizationId, remembered, documentOrganizationId)) {
             val id = engine.organizationIdFromValue(JsonPrimitive(raw.orEmpty())).orNoAnswer()
             if (id.isEmpty() || probes.containsKey(id)) continue
             probes[id] = probe(uid, id)
         }
         val choice = engine.chooseSessionOrganization(
-            explicitOrganizationId = null,
+            explicitOrganizationId = explicitOrganizationId,
             rememberedOrganizationId = remembered,
             documentOrganizationId = documentOrganizationId,
             probes = probes,
@@ -149,8 +226,18 @@ class SessionRepository(
         val timeZone = engine.organizationTimeZone(country).orNoAnswer()
         val person = engine.parseUserDocument(uid, userData, timeZone).orNoAnswer()
 
-        // 5. The gates, in iOS order. Deactivated comes first, even when the organisation couldn't be read.
-        if (person.flag("isActive") == false) return SessionGate.Deactivated
+        // 5. The gates. First, whether the users document is this organisation's at all (§14): every gate below reads
+        // the person from it (`isActive`, the permission level), so for another company it would judge them by their
+        // home company's document. An account whose users document has no organisation id has no home company, so
+        // every company stops here (known issue #40).
+        if (organizationId.isNotEmpty() && !engine.isHomeOrganization(userData, organizationId).orNoAnswer()) {
+            val stored = organization?.let { engine.parseOrganizationName(it).orNoAnswer() }
+            // The stored name when the organisation was read, else the rulebook's placeholder.
+            val name = engine.displayOrganizationName(stored).orNoAnswer()
+            return SessionGate.OrganizationNotOnAndroid(name, organizationId)
+        }
+        // Then iOS order. Deactivated comes first, even when the organisation couldn't be read.
+        if (person.flag("isActive") == false) return SessionGate.Deactivated(organizationId)
         when (organizationRead) {
             null -> return SessionGate.NoOrganization
             DocumentRead.Missing -> return SessionGate.OrganizationNotFound
@@ -166,7 +253,7 @@ class SessionRepository(
             .orNoAnswer()
         if (deletion.locked && !isPlatformOwner) {
             val message = engine.organizationDeletedMessage(deletion.eraseAfterMs, timeZone).orNoAnswer()
-            return SessionGate.OrganizationDeleted(name, message)
+            return SessionGate.OrganizationDeleted(name, message, organizationId)
         }
 
         val level = engine.permissionLevelOf(userData).orNoAnswer()
@@ -176,7 +263,7 @@ class SessionRepository(
             viewerIsPlatformOwner = isPlatformOwner,
             nowMs = now,
         ).orNoAnswer()
-        if (access != "open") return SessionGate.SubscriptionLapsed(engine.subscriptionLapsedMessage().orNoAnswer())
+        if (access != "open") return SessionGate.SubscriptionLapsed(engine.subscriptionLapsedMessage().orNoAnswer(), organizationId)
 
         val session = Session(
             uid = uid,
@@ -197,12 +284,15 @@ class SessionRepository(
         return SessionGate.Open(session)
     }
 
-    /** iOS `probeSessionOrganizationAccess`: 2.5-second server reads; a failed read is never proof of "denied". */
-    private suspend fun probe(uid: String, organizationId: String): String {
+    /**
+     * iOS `probeSessionOrganizationAccess`: 2.5-second server reads; a failed read is never proof of "denied".
+     * [organizationRead] is the organisation's server read when the caller already has it.
+     */
+    private suspend fun probe(uid: String, organizationId: String, organizationRead: DocumentRead? = null): String {
         var orgRead = "failed"
         var listed = false
         var isCreator = false
-        when (val read = reader.serverOnly("organizations/$organizationId")) {
+        when (val read = organizationRead ?: reader.serverOnly("organizations/$organizationId")) {
             is DocumentRead.Found -> {
                 orgRead = "loaded"
                 // Field reads only, as iOS `listedMemberRole`: whether this uid is in `members`, and the creator id.

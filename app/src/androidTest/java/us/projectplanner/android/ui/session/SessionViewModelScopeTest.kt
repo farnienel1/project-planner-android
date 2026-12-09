@@ -101,6 +101,33 @@ class SessionViewModelScopeTest {
     }
 
     @Test
+    fun aGatesOwnScopeIsNotClearedByTheGateClearing() {
+        // As AppRoot: a gate clears every session store but its own, whose view models are made before that runs.
+        var gate by mutableStateOf("gate/uid-a/deactivated/org-1")
+        var onGate by mutableStateOf(true)
+        rule.setContent {
+            if (onGate) {
+                ClearSessionViewModels(keep = gate)
+                SessionViewModelScope(gate) { seen = viewModel { TabProbe(createSavedStateHandle()) } }
+            }
+        }
+        rule.waitForIdle()
+        val first = checkNotNull(seen)
+        assertFalse("the gate's view models live while it is shown", first.cleared)
+        // Another gate: the first gate's view models end.
+        gate = "gate/uid-a/lapsed/org-1"
+        rule.waitForIdle()
+        assertTrue(first.cleared)
+        val second = checkNotNull(seen)
+        assertNotSame(first, second)
+        assertFalse(second.cleared)
+        // The gate leaves the screen (a session opens, a switch, a sign-out): its view models end too.
+        onGate = false
+        rule.waitForIdle()
+        assertTrue(second.cleared)
+    }
+
+    @Test
     fun rotationKeepsTheSameViewModels() {
         var disposed = false
         rule.setContent {

@@ -14,6 +14,10 @@ import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.FirestoreDocumentReader
+import us.projectplanner.android.data.FirestoreMembershipQueries
+import us.projectplanner.android.data.MembershipQueries
+import us.projectplanner.android.data.OrganizationMemberships
+import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.FirestorePlannedListener
 import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
@@ -65,6 +69,23 @@ object DataModule {
         legalPack: LegalPack,
     ): SessionRepository = SessionRepository(engine, reader, store, legalPack.version)
 
+    /** The reads that find a person's companies (iOS `fetchOrganizationsForCurrentUser`). */
+    @Provides @Singleton
+    fun provideMembershipQueries(): MembershipQueries = FirestoreMembershipQueries(Firebase.firestore)
+
+    /** The Switch organisation list (parity A8), one for the app so a short scan keeps what was known. */
+    @Provides @Singleton
+    fun provideOrganizationMemberships(
+        engine: RulebookEngine,
+        reader: DocumentReader,
+        queries: MembershipQueries,
+        store: SessionStore,
+    ): OrganizationMemberships = OrganizationMemberships(engine, reader, queries, store::rememberedOrganizationId)
+
+    /** One switch at a time, carried out by the app root (iOS `queueOrganizationSwitch`). */
+    @Provides @Singleton
+    fun provideOrganizationSwitcher(sessions: SessionRepository): OrganizationSwitcher = OrganizationSwitcher(sessions)
+
     @Provides @Singleton
     fun provideLegalPack(@ApplicationContext context: Context): LegalPack = LegalPack.load(context)
 
@@ -105,7 +126,8 @@ object DataModule {
 
     /** Where a tapped push opens (parity A15). */
     @Provides @Singleton
-    fun providePushTapResolver(engine: RulebookEngine): PushTapResolver = PushTapResolver(engine)
+    fun providePushTapResolver(engine: RulebookEngine, memberships: OrganizationMemberships): PushTapResolver =
+        PushTapResolver(engine, memberships)
 
     /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
     @Provides @Singleton

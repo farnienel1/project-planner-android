@@ -3,6 +3,24 @@ package us.projectplanner.android.ui.gates
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Business
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,8 +58,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.res.pluralStringResource
 
 /**
- * The full-screen gates (iOS `AccountDeactivatedView`, `OrganizationDeletedView`, `SubscriptionLapsedView`,
- * `NoOrganisationView`): a message and Sign Out. Switch organisation and Delete my account come with their own slices.
+ * A plain gate: a message, optional Try again, and Sign Out. Used for "Organization not found" (iOS shows it as its
+ * error line, with no gate view of its own). The iPhone's gate views are below.
  */
 @Composable
 fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit, onRetry: (() -> Unit)? = null) {
@@ -70,25 +89,37 @@ fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit) {
     }
 }
 
+/** Opening the session; while switching organisation, iOS `AppLaunchSplashView` "Loading your jobs". */
 @Composable
-fun OpeningScreen() {
+fun OpeningScreen(switching: Boolean = false) {
     Centered {
         CircularProgressIndicator()
         Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.loading_account), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(if (switching) R.string.switch_org_loading_jobs else R.string.loading_account),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (switching) FontWeight.SemiBold else null,
+            color = if (switching) PPInk.Ink3 else Color.Unspecified,
+            modifier = Modifier.testTag(if (switching) "switchingOrganisation" else "opening"),
+        )
     }
 }
 
-/** iOS `ForcedUpdateView`. Covers everything; there is nothing else to do but update. */
+/** iOS `ForcedUpdateView`: `arrow.down.app`, "Update required", the body, and the store button. Covers everything. */
 @Composable
 fun ForcedUpdateScreen() {
     val context = LocalContext.current
-    Centered {
-        Text(stringResource(R.string.update_required), style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("forcedUpdate.title"))
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.update_body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = {
+    GateLayout(
+        icon = Icons.Outlined.SystemUpdate,
+        iconTint = PPInk.Blue,
+        iconSize = 48,
+        title = stringResource(R.string.update_required),
+        titleSize = 20,
+        titleTag = "forcedUpdate.title",
+        body = stringResource(R.string.update_body),
+        bodyTag = "forcedUpdate.body",
+    ) {
+        PrimaryGateButton(stringResource(R.string.open_play_store), "forcedUpdate.playStore", onClick = {
             val id = context.packageName
             try {
                 context.startActivity(Intent(Intent.ACTION_VIEW, "market://details?id=$id".toUri()))
@@ -99,7 +130,164 @@ fun ForcedUpdateScreen() {
                     // No store and no browser: the message still says what to do.
                 }
             }
-        }, modifier = Modifier.testTag("forcedUpdate.playStore")) { Text(stringResource(R.string.open_play_store)) }
+        })
+    }
+}
+
+/**
+ * iOS `AccountDeactivatedView`: `person.crop.circle.badge.xmark` and the message; a spinner while the person's other
+ * companies load, then the blue Switch organisation button when there are any ([hasOther]); then Sign Out. iOS also
+ * offers Delete my account here (not on Android yet: it calls the web account-deletion service, parity A4).
+ */
+@Composable
+fun AccountDeactivatedGate(hasOther: Boolean?, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+    GateLayout(
+        icon = Icons.Outlined.PersonOff,
+        title = stringResource(R.string.account_deactivated),
+        titleTag = "accountDeactivated.title",
+        bottom = { GateAccountActions("accountDeactivated", onSwitch = null, onSignOut = onSignOut) },
+    ) {
+        when (hasOther) {
+            null -> CircularProgressIndicator(Modifier.padding(top = 4.dp).size(24.dp).testTag("accountDeactivated.loading"))
+            true -> PrimaryGateButton(stringResource(R.string.gate_switch_organisation), "accountDeactivated.switchOrganisation", onSwitch)
+            false -> Unit
+        }
+    }
+}
+
+/**
+ * iOS `OrganizationDeletedView` (RULEBOOK §20): `building.2.crop.circle`, the organisation's name and
+ * `organizationDeletedMessage`; Switch organisation only when the person belongs to another company ([hasOther]),
+ * and Sign Out. Never Delete my account, Restore, billing or prices.
+ */
+@Composable
+fun OrganizationDeletedGate(name: String, message: String, hasOther: Boolean?, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+    GateLayout(
+        icon = Icons.Outlined.Business,
+        title = name,
+        titleTag = "organizationDeleted.title",
+        body = message,
+        bodyTag = "organizationDeleted.message",
+        bottom = { GateAccountActions("organizationDeleted", onSwitch = onSwitch.takeIf { hasOther == true }, onSignOut = onSignOut) },
+    )
+}
+
+/**
+ * iOS `SubscriptionLapsedView`: `exclamationmark.circle`, `SUBSCRIPTION_LAPSED_MESSAGE` (the same words for everyone,
+ * no detail, no link, no price), the blue Switch organisation button, then Sign Out (and, on iOS, Delete my account).
+ */
+@Composable
+fun SubscriptionLapsedGate(message: String, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+    GateLayout(
+        icon = Icons.Outlined.ErrorOutline,
+        title = message,
+        titleTag = "subscriptionLapsed.headline",
+        bottom = { GateAccountActions("subscriptionLapsed", onSwitch = null, onSignOut = onSignOut) },
+    ) {
+        PrimaryGateButton(stringResource(R.string.gate_switch_organisation), "subscriptionLapsed.switchOrganisation", onSwitch)
+    }
+}
+
+/** iOS `NoOrganisationView`: `building.2`, the title and body, then Switch organisation and Sign Out. */
+@Composable
+fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit) {
+    GateLayout(
+        icon = Icons.Outlined.Apartment,
+        title = stringResource(R.string.no_org_title),
+        titleTag = "noOrganisation.title",
+        body = stringResource(R.string.no_org_body),
+        bodyTag = "noOrganisation.body",
+        bottom = { GateAccountActions("noOrganisation", onSwitch = onSwitch, onSignOut = onSignOut) },
+    )
+}
+
+/**
+ * Android only ([us.projectplanner.android.data.SessionGate.OrganizationNotOnAndroid]): a company that isn't the
+ * person's home one can't be opened here yet. Switch organisation (back to their own) and Sign Out.
+ */
+@Composable
+fun OrganizationNotOnAndroidGate(name: String, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+    GateLayout(
+        icon = Icons.Outlined.Business,
+        title = name,
+        titleTag = "organizationNotOnAndroid.title",
+        body = stringResource(R.string.switch_org_not_on_android_message),
+        bodyTag = "organizationNotOnAndroid.body",
+        bottom = { GateAccountActions("organizationNotOnAndroid", onSwitch = onSwitch, onSignOut = onSignOut) },
+    )
+}
+
+/**
+ * iOS `GateAccountActions`: "Switch organisation" (15 semibold) when [onSwitch] is given, and "Sign Out" in red (it
+ * asks first). Delete my account is not here yet (parity A4).
+ */
+@Composable
+fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        onSwitch?.let {
+            TextButton(onClick = it, modifier = Modifier.testTag("$tag.switchOrganisation")) {
+                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+            }
+        }
+        SignOutButton(tag, onSignOut, asText = true)
+    }
+}
+
+/** The iPhone's gate layout: a 44pt outlined symbol, a 17 semibold title, a 15 muted body, [actions], and [bottom]. */
+@Composable
+private fun GateLayout(
+    icon: ImageVector,
+    title: String,
+    titleTag: String,
+    iconTint: Color = PPInk.Ink3,
+    iconSize: Int = 44,
+    titleSize: Int = 17,
+    body: String? = null,
+    bodyTag: String? = null,
+    bottom: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit = {},
+) {
+    Surface(Modifier.fillMaxSize(), color = PPInk.Page) {
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(1f))
+            Column(
+                Modifier.widthIn(max = 420.dp).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(iconSize.dp))
+                Text(
+                    title,
+                    fontSize = titleSize.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.Ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag(titleTag),
+                )
+                body?.let {
+                    Text(it, fontSize = 15.sp, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = bodyTag?.let { t -> Modifier.testTag(t) } ?: Modifier)
+                }
+                actions()
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.padding(bottom = 28.dp)) { bottom() }
+        }
+    }
+}
+
+/** iOS's blue gate button: full width, 16 semibold white on the brand blue, radius 14. */
+@Composable
+private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    ) {
+        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp))
     }
 }
 
@@ -109,13 +297,20 @@ fun ForcedUpdateScreen() {
  * the iOS limit under "Finishing sync…"; Sync now asks again if changes are still waiting.
  */
 @Composable
-fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
+fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false) {
     val queue = LocalSignOutQueue.current
     val waiting by queue.waiting.collectAsStateWithLifecycle()
     val finishing by queue.finishing.collectAsStateWithLifecycle()
     var asking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(queue) { queue.askAgain.collect { asking = true } }
-    OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
+    if (asText) {
+        // iOS `GateAccountActions`: "Sign Out", 15 semibold, red.
+        TextButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) {
+            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.DangerLight)
+        }
+    } else {
+        OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
+    }
     if (asking && waiting > 0) {
         AlertDialog(
             onDismissRequest = { asking = false },
