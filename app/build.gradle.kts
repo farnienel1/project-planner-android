@@ -56,6 +56,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     debugImplementation(libs.firebase.appcheck.debug)
     releaseImplementation(libs.firebase.appcheck.playintegrity)
+    // Push (wave 1 slice 6): shows pushes on the default channel and hands a tapped push's data to the app.
+    implementation(libs.firebase.messaging)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

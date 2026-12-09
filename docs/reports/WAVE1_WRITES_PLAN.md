@@ -74,6 +74,9 @@ Each slice: independent review, fast tests here, emulator tests listed for the o
 - Android 13+ notification permission asked at the same moment iOS asks, with the same wording.
 - Tapping a push: `pushPayloadFields` → `notificationDestination`, switching organisation first when `notificationOrganizationSwitch` says so.
 - [Likely] No web or Firebase change is needed: web's `functions/index.js` sends with `sendEachForMulticast` and a plain `notification` block, which Android phones receive. To be proved on the owner's test organisation (push cannot be tested on the Firebase emulator).
+- **Built in slice 6 (PR for `wave1-slice6-push`):** the Firebase Messaging library, the default channel, the Android 13+ prompt (the system's own, once, when the signed-in app first shows, as iOS `ensureSystemNotificationAuthorizationIfNeeded`) and tap routing (`PushTapResolver`). A tap marks nothing read (iOS marks read only on an inbox row tap). In the foreground a push is not shown, as iOS shows no banner for a remote push while the app is open.
+- **Not built: writing and removing the token (waits on P41).** [Certain] The rulebook has no write builder for `pushTokens`: iOS decides the stored list in Swift (`LaunchStartupPolicy.nextStoredPushTokens`: newest first, at most 8, the replaced token and failed tokens dropped; `PushTokenDeviceMemory.tokensReplacedBy` / `tokensToRemoveOnSignOut`). Rule 0 forbids a Kotlin copy, even as a stopgap. Until P41 ships and is synced, no push reaches an Android phone.
+- **Known gap:** Android cannot switch company yet, so a tap on a push from another company opens the app where it is and routes nothing (iOS switches first, `notificationOrganizationSwitch`).
 
 ## Web proposals this plan raises (for a web session; Android never works around them)
 
@@ -81,6 +84,7 @@ Each slice: independent review, fast tests here, emulator tests listed for the o
 - **P38** — sign-out "queued changes" wording and the late-refusal message (`lateRefusalMessage`) are Swift-only. Proposal: rulebook texts.
 - **P39** — marking a notification read has no `OFFLINE_ACTIONS` id, so it is online only by the rulebook's default. Proposal: the owner decides; web adds `notifications.mark_read` either way so it is explicit.
 - **P40** — which writes carry write metadata is said in prose (tombstones and notification read are exceptions). Proposal: each write builder's answer says it, so no app decides.
+- **P41** — the push-token write lives only in Swift: `LaunchStartupPolicy.nextStoredPushTokens(existing, current, failed)` (newest first, cap `pushTokenStoredLimit` = 8), `PushTokenDeviceMemory.tokensReplacedBy(current, previous)` and `tokensToRemoveOnSignOut(current, previous)`, and the `{ pushTokens, pushTokenUpdatedAt }` write shape. Proposal: web adds them to `lib/canonical/pushTokens.ts` as a write builder (e.g. `pushTokenWriteFields({ existing, currentToken, previousToken, failedTokens })` → `{ set: { pushTokens } }` plus the timestamp field, null when unchanged) and `pushTokenSignOutRemovals({ currentToken, previousToken })`, with the iOS fixtures. Android's token write and sign-out removal wait on it.
 
 ## Emulator tests the owner will run on the Mac (per slice)
 

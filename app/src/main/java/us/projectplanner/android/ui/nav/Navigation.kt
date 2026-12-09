@@ -80,7 +80,13 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator: 
  * above it are open.
  */
 @Composable
-fun PageHost(selectTab: (String) -> Unit, tabs: @Composable () -> Unit, page: @Composable (Page) -> Unit) {
+fun PageHost(
+    selectTab: (String) -> Unit,
+    tabs: @Composable () -> Unit,
+    page: @Composable (Page) -> Unit,
+    /** Always composed under the navigator, whatever page is open (push taps route from here). */
+    always: @Composable () -> Unit = {},
+) {
     val stack = rememberSaveable(saver = listSaver<SnapshotStateList<Page>, String>(
         save = { list -> list.map { it.encode() } },
         restore = { saved -> mutableStateListOf(*saved.map(Page::decode).toTypedArray()) },
@@ -88,6 +94,7 @@ fun PageHost(selectTab: (String) -> Unit, tabs: @Composable () -> Unit, page: @C
     val holder = rememberSaveableStateHolder()
     val navigator = remember(stack, holder) { Navigator(stack, selectTab, holder::removeState) }
     CompositionLocalProvider(LocalNavigator provides navigator) {
+        always()
         val top = stack.lastOrNull()
         if (top == null) {
             // The tabs keep their saved state (selected tab, scroll) while a page covers them.

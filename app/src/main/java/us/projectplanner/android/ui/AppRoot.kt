@@ -40,6 +40,8 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.push.NotificationPermissionPrompt
+import us.projectplanner.android.ui.push.PushTapRouting
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
@@ -163,7 +165,9 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                     }
                 },
                 page = { page -> PageRegistry(page, session) },
+                always = { PushTapRouting(session) },
             )
+            NotificationPermissionPrompt()
         }
     }
 }

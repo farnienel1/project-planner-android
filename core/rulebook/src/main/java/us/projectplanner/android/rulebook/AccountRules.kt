@@ -260,3 +260,33 @@ suspend fun RulebookEngine.notificationReadWriteFields(wasRead: Boolean): Notifi
             else -> null
         }
     }
+
+// MARK: Push taps (§13, wave 1 slice 6)
+
+/**
+ * `pushPayloadFields(row)` (RULEBOOK 1.16.0 §13, `PUSH_PAYLOAD_KEYS`): the payload fields of a tapped push, the same
+ * shape on every platform. [raw] is whatever the tap carried (a push's data keys arrive as the launch intent's
+ * extras); the rulebook keeps only its own keys and drops empty or malformed ones. iOS:
+ * `CanonicalBusinessEngine.pushPayloadFields` (`NotificationDeepLink.payloadFields`). Null: no answer.
+ */
+suspend fun RulebookEngine.pushPayloadFields(raw: Map<String, String>): Map<String, String>? {
+    val answer = answer("pushPayloadFields", JsonObject(raw.mapValues { JsonPrimitive(it.value) })) as? JsonObject
+        ?: return null
+    return answer.mapValues { (_, value) -> value.asText() ?: return null }
+}
+
+/**
+ * `notificationOrganizationSwitch({ rowOrganizationId, openOrganizationId, membershipIds })`: the company to open
+ * before routing a tap, or `Answered(null)` to route in the open one. iOS:
+ * `CanonicalBusinessEngine.notificationOrganizationSwitch` (`NotificationDeepLink.organizationToOpen`). Null: no answer.
+ */
+suspend fun RulebookEngine.notificationOrganizationSwitch(
+    rowOrganizationId: String?,
+    openOrganizationId: String?,
+    membershipIds: List<String>,
+): Answered<String>? =
+    optionalText("notificationOrganizationSwitch", JsonObject(mapOf(
+        "rowOrganizationId" to str(rowOrganizationId),
+        "openOrganizationId" to str(openOrganizationId),
+        "membershipIds" to JsonArray(membershipIds.map(::JsonPrimitive)),
+    )))
