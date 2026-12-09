@@ -37,4 +37,11 @@ class PushTapInboxTest {
         inbox.taken(inbox.taps.value!!)
         assertNull(inbox.taps.value)
     }
+
+    @Test fun aTapWhileSignedOutIsDropped() {
+        val inbox = PushTapInbox()
+        inbox.offer(Bundle().apply { putString("type", "a") })
+        inbox.drop()
+        assertNull(inbox.taps.value)
+    }
 }

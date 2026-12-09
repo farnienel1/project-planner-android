@@ -40,6 +40,7 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.push.DropPushTaps
 import us.projectplanner.android.ui.push.NotificationPermissionPrompt
 import us.projectplanner.android.ui.push.PushTapRouting
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
@@ -97,7 +98,10 @@ private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel(), sync: Off
 private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
     when (val s = ui) {
         SessionUi.Checking -> OpeningScreen()
-        SessionUi.SignedOut -> SignedOutFlow()
+        SessionUi.SignedOut -> {
+            DropPushTaps()
+            SignedOutFlow()
+        }
         is SessionUi.SignedIn -> when (val gate = s.gate) {
             SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
             SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)

@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
@@ -26,6 +28,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.notifications.InboxTarget
 import us.projectplanner.android.ui.notifications.inboxTarget
 import javax.inject.Inject
@@ -43,8 +46,15 @@ class PushTapInbox @Inject constructor() {
 
     fun offer(extras: Bundle?) {
         if (extras == null) return
-        val raw = extras.keySet().mapNotNull { key -> extras.getString(key)?.let { key to it } }.toMap()
+        // Firebase also adds number extras (`google.sent_time`); only text values can be payload fields.
+        @Suppress("DEPRECATION")
+        val raw = extras.keySet().mapNotNull { key -> (extras.get(key) as? String)?.let { key to it } }.toMap()
         if (raw.isNotEmpty()) pending.value = raw
+    }
+
+    /** Nobody is signed in: a tap waiting now is dropped, never routed for whoever signs in next (iOS routes no tap without a user). */
+    fun drop() {
+        pending.value = null
     }
 
     /** Takes [raw] off the inbox, unless a newer tap has replaced it. */
@@ -63,10 +73,28 @@ class PushTapViewModel @Inject constructor(
 ) : ViewModel() {
     /** Each tap, once, for [session]; a tap from another company, or with no rulebook answer, routes nothing. */
     fun routes(session: Session): Flow<PushRoute> = inbox.taps.filterNotNull().mapNotNull { raw ->
+        val outcome = resolver.resolve(raw, session)
+        // Taken only once resolved: a screen change mid-way leaves the tap for the next collector.
         inbox.taken(raw)
-        (resolver.resolve(raw, session) as? PushTapResolver.Outcome.Route)?.let { PushRoute(inboxTarget(it.destination)) }
+        (outcome as? PushTapResolver.Outcome.Route)?.let { PushRoute(pushTarget(it.destination)) }
     }
+
+    val taps: StateFlow<Map<String, String>?> = inbox.taps
+
+    /** See [PushTapInbox.drop]. */
+    fun drop() = inbox.drop()
 }
+
+/**
+ * The page for a push's `notificationDestination`: the inbox's table, plus the inbox itself ("notifications"), which
+ * iOS opens for a push it has no other page for (a tap from inside the inbox needs no such page).
+ */
+internal fun pushTarget(destination: kotlinx.serialization.json.JsonObject?): InboxTarget? =
+    if (destination?.get("kind")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } == "notifications") {
+        InboxTarget.Open(Routes.NOTIFICATIONS)
+    } else {
+        inboxTarget(destination)
+    }
 
 /** iOS `ContentView.routeNotificationTap`: Home first, then the page the notice points to. */
 @Composable
@@ -82,6 +110,13 @@ internal fun PushTapRouting(session: Session, viewModel: PushTapViewModel = hilt
             }
         }
     }
+}
+
+/** While signed out, a tapped push is dropped (see [PushTapInbox.drop]). */
+@Composable
+internal fun DropPushTaps(viewModel: PushTapViewModel = hiltViewModel(key = "push.signedOut")) {
+    val taps by viewModel.taps.collectAsStateWithLifecycle()
+    LaunchedEffect(taps) { if (taps != null) viewModel.drop() }
 }
 
 /**

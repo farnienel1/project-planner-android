@@ -19,8 +19,9 @@ class PushTapResolver(private val engine: RulebookEngine) {
         data class Route(val destination: JsonObject?) : Outcome
 
         /**
-         * The notice belongs to another company. iOS switches company first; Android cannot switch company yet, so the
-         * app opens where it is and routes nothing (never another company's notice inside this one).
+         * The notice names another company. iOS switches to it first when the person belongs to it (their real
+         * company list), else routes in the open one. Android has no company list or switching yet (parity A15, known
+         * gap), so it routes nothing: never another company's notice inside this one.
          */
         data class OtherCompany(val organizationId: String) : Outcome
 
@@ -36,13 +37,16 @@ class PushTapResolver(private val engine: RulebookEngine) {
         if (fields["type"].isNullOrEmpty()) return Outcome.NotAPush
         val rowOrganization = fields["organizationId"]
         if (rowOrganization != null) {
-            // The push was addressed to this account for that company (the server sends a notice's push only to its
-            // recipient there), so the person belongs to it; whether that means a switch is the rulebook's answer.
+            // Android has no company list yet (iOS `fetchOrganizationsForCurrentUser`), so the payload's company is
+            // passed as the only membership: the rulebook then answers only whether it is another company than the
+            // open one. Not a membership answer; see Outcome.OtherCompany.
             val switch = engine.notificationOrganizationSwitch(rowOrganization, session.organizationId, listOf(rowOrganization))
                 ?: return Outcome.RulesUnavailable
             switch.value?.let { return Outcome.OtherCompany(it) }
         }
-        val row = JsonObject(fields.mapValues { JsonPrimitive(it.value) })
+        // A push's `userId` is its recipient, never the person the notice is about: iOS `route` asks with
+        // `deepLinkUserId` only for a push, so the recipient is left out here.
+        val row = JsonObject((fields - "userId").mapValues { JsonPrimitive(it.value) })
         return Outcome.Route(engine.notificationDestination(row, session.permissionLevel))
     }
 }

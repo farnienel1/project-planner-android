@@ -29,7 +29,8 @@ class PushTapResolverTest {
         },
         "notificationDestination" to { a ->
             val type = a[0].jsonObject["type"]?.jsonPrimitive?.content
-            if (type == "holiday_request_approved") JsonObject(mapOf("kind" to JsonPrimitive("annualLeave"))) else JsonNull
+            if (a[0].jsonObject["deepLinkUserId"] != null) JsonObject(mapOf("kind" to JsonPrimitive("overtimeUser")))
+            else if (type == "holiday_request_approved") JsonObject(mapOf("kind" to JsonPrimitive("annualLeave"))) else JsonNull
         },
     )
 
@@ -49,6 +50,18 @@ class PushTapResolverTest {
     @Test fun aPushFromTheOpenCompanyRoutesToItsPage() = runTest {
         val outcome = resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org1", "from" to "x"), session)
         assertEquals(PushTapResolver.Outcome.Route(JsonObject(mapOf("kind" to JsonPrimitive("annualLeave")))), outcome)
+    }
+
+    @Test fun theRecipientIsNeverTakenForThePersonTheNoticeIsAbout() = runTest {
+        // iOS `route` asks with `deepLinkUserId` only for a push; the payload's `userId` is the recipient.
+        assertEquals(
+            PushTapResolver.Outcome.Route(JsonObject(mapOf("kind" to JsonPrimitive("annualLeave")))),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "userId" to "u1"), session),
+        )
+        assertEquals(
+            PushTapResolver.Outcome.Route(JsonObject(mapOf("kind" to JsonPrimitive("overtimeUser")))),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "userId" to "u1", "deepLinkUserId" to "u7"), session),
+        )
     }
 
     @Test fun aPushWithNoKnownPageOpensHome() = runTest {

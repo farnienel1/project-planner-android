@@ -20,8 +20,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A tapped push opens the app with the push's data as extras. Only on a fresh start: after a rotation or a
-        // restore the same intent comes back and must not route again.
-        if (savedInstanceState == null) pushTaps.offer(intent.extras)
+        // restore, or when Recents reopens the app with the old intent, the same push must not route again.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) pushTaps.offer(intent.extras)
         // Every screen starts with the navy header (iOS Midnight), so the status bar text is always light.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
