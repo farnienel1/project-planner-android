@@ -3,21 +3,28 @@ package us.projectplanner.android.ui.legal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,16 +42,37 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
-import us.projectplanner.android.ui.theme.PPColor
 
-private val Accepted = Color(0xFF2E9E4F)
+/** iOS system colours (light) on this screen, which iOS draws with the standard (not navy) bar. */
+private object TermsColor {
+    val GroupedBackground = Color(0xFFF2F2F7)
+    val SecondaryBackground = Color(0xFFF2F2F7)
+    val Label = Color.Black
+    val Secondary = Color(0x993C3C43)
+    val Orange = Color(0xFFFF9500)
+    val Green = Color(0xFF34C759)
+    val Gray = Color(0xFF8E8E93)
+}
+
+/** iOS text styles at the default size. */
+private object TermsText {
+    val Title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    val Headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val Subheadline = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
+    val Footnote = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val Caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+}
 
 /** iOS `PolicyAcceptanceView`: every document accepted (and, for a super admin, the authority tick) before Home. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,73 +91,95 @@ fun LegalTermsScreen(
     val canWelcome = pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
 
     Scaffold(
+        containerColor = TermsColor.GroupedBackground,
         topBar = {
+            // iOS: inline title "Customer terms" on the standard bar.
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.legal_nav_title)) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = PPColor.Navy, titleContentColor = Color.White),
+                title = { Text(stringResource(R.string.legal_nav_title), style = TermsText.Headline, modifier = Modifier.testTag("policyAcceptance.title")) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = TermsColor.GroupedBackground,
+                    scrolledContainerColor = TermsColor.GroupedBackground,
+                    titleContentColor = TermsColor.Label,
+                ),
             )
         },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.legal_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.legal_intro, orgName), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(pack.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            pack.toolboxTalkDisclaimer?.let { disclaimer ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("policyAcceptance.page"),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
                 item {
-                    Text(
-                        disclaimer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(PPColor.WarningAmber.copy(alpha = 0.12f)).padding(12.dp),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.legal_title), style = TermsText.Title2, color = TermsColor.Label)
+                        Text(stringResource(R.string.legal_intro, orgName), style = TermsText.Subheadline, color = TermsColor.Secondary)
+                        Text(pack.summary, style = TermsText.Caption, color = TermsColor.Secondary)
+                    }
                 }
-            }
-            items(pack.documents, key = { it.id }) { document ->
-                DocumentCard(document, accepted = document.id in ui.accepted, onAccept = { viewModel.accept(document.id) })
-            }
-            if (isSuperAdmin) {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.legal_authorised, orgName), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = ui.authorisedToBind,
-                            onCheckedChange = viewModel::setAuthorised,
-                            modifier = Modifier.testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
+                item { CustomerLegalWebLinks() }
+                pack.toolboxTalkDisclaimer?.let { disclaimer ->
+                    item {
+                        Text(
+                            disclaimer,
+                            style = TermsText.Footnote,
+                            color = TermsColor.Label,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(TermsColor.Orange.copy(alpha = 0.12f)).padding(12.dp).testTag("policyAcceptance.disclaimer"),
                         )
                     }
                 }
-            }
-            item {
-                Button(
-                    onClick = { viewModel.welcome(session, isSuperAdmin, onAccepted) },
-                    enabled = canWelcome,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("policyAcceptance.saving"),
-                ) {
-                    Text(
-                        stringResource(if (ui.saving) R.string.legal_saving else R.string.legal_welcome),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(vertical = 6.dp),
-                    )
+                items(pack.documents, key = { it.id }) { document ->
+                    DocumentCard(document, accepted = document.id in ui.accepted, onAccept = { viewModel.accept(document.id) })
+                }
+                if (isSuperAdmin) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(TermsColor.SecondaryBackground).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.legal_authorised, orgName), style = TermsText.Footnote, color = TermsColor.Label, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = ui.authorisedToBind,
+                                onCheckedChange = viewModel::setAuthorised,
+                                modifier = Modifier.testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
+                            )
+                        }
+                    }
+                }
+                item {
+                    // iOS: headline, white, 16 padding, blue (gray while it can't be pressed), radius 12.
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (canWelcome) LegalBlue else TermsColor.Gray)
+                            .clickable(enabled = canWelcome, role = Role.Button) { viewModel.welcome(session, isSuperAdmin, onAccepted) }
+                            .padding(16.dp)
+                            .testTag("policyAcceptance.saving"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(stringResource(if (ui.saving) R.string.legal_saving else R.string.legal_welcome), style = TermsText.Headline, color = Color.White)
+                    }
+                }
+                item {
+                    // A way out without accepting (iOS `GateAccountActions`; switch organisation and delete come later).
+                    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        SignOutButton("policyAcceptance", onSignOut)
+                    }
                 }
             }
-            item {
-                // A way out without accepting (iOS `GateAccountActions`; switch organisation and delete come later).
-                Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    SignOutButton("policyAcceptance", onSignOut)
+            if (ui.saving) {
+                // iOS: "Saving acceptance…" with a spinner at the bottom while the acceptance saves.
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("policyAcceptance.savingToast"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = TermsColor.Gray)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.legal_saving_acceptance), style = TermsText.Subheadline, color = TermsColor.Secondary)
                 }
             }
         }
@@ -140,43 +190,55 @@ fun LegalTermsScreen(
             onDismissRequest = viewModel::dismissError,
             title = { Text(stringResource(R.string.legal_save_failed)) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::dismissError) { Text(stringResource(R.string.ok)) } },
+            confirmButton = { TextButton(onClick = viewModel::dismissError, modifier = Modifier.testTag("policyAcceptance.ok")) { Text(stringResource(R.string.ok)) } },
         )
     }
 }
 
+/** iOS `LegalDocumentCard`: collapsible header, intro and body, then the accept button or the green "Accepted". */
 @Composable
 private fun DocumentCard(document: LegalDocument, accepted: Boolean, onAccept: () -> Unit) {
     var expanded by rememberSaveable(document.id) { mutableStateOf(true) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+            .background(TermsColor.SecondaryBackground).padding(14.dp).testTag("legalDocumentCard.card.${document.id}"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(document.title, style = MaterialTheme.typography.titleMedium)
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.testTag("legalDocumentCard.header.${document.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(document.title, style = TermsText.Headline, color = TermsColor.Label)
                 Text(
                     stringResource(if (document.acknowledgeOnly) R.string.legal_acknowledgement else R.string.legal_agreement),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = TermsText.Caption,
+                    color = TermsColor.Secondary,
                 )
             }
-            Text(if (expanded) "▲" else "▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = TermsColor.Secondary,
+            )
         }
         if (expanded) {
-            Text(document.intro, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            document.sections.forEach { section ->
-                Text(section.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                section.paragraphs.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                section.bullets.forEach { Text("•  $it", style = MaterialTheme.typography.bodySmall) }
-            }
+            Text(document.intro, style = TermsText.Subheadline, color = TermsColor.Secondary)
+            LegalDocumentBody(document, TermsColor.Label)
         }
         if (accepted) {
-            Text("✓  " + stringResource(R.string.legal_accepted), color = Accepted, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("legalDocumentCard.accepted.${document.id}")) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TermsColor.Green, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.legal_accepted), style = TermsText.Subheadline, fontWeight = FontWeight.SemiBold, color = TermsColor.Green)
+            }
         } else {
-            Button(onClick = onAccept, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().testTag("legalDocumentCard.${document.id}")) {
-                Text(document.acceptLabel, style = MaterialTheme.typography.titleSmall)
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LegalBlue)
+                    .clickable(role = Role.Button, onClick = onAccept).padding(vertical = 10.dp).testTag("legalDocumentCard.${document.id}"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(document.acceptLabel, style = TermsText.Subheadline, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
             }
         }
     }

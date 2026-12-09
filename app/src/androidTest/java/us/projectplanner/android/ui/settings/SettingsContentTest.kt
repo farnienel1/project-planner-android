@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -62,6 +63,30 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.rulesVersion").assertIsDisplayed()
     }
 
+    @Test fun headerIsTheIphoneProfileCard() {
+        show(AccountLoad.Ready(hub(admin = true)))
+        // iOS: inline "Settings" in the bar; the navy header carries the name, the organisation and the role pill.
+        rule.onNodeWithTag("settings.title").assertTextEquals("Settings")
+        rule.onNodeWithTag("settings.name").assertTextEquals("Ada Admin")
+        rule.onNodeWithTag("settings.organisation").assertTextEquals("Acme Build")
+        rule.onNodeWithTag("settings.role", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun companyWideCaptionNamesTheOrganisation() {
+        show(AccountLoad.Ready(hub(admin = true)))
+        scrollTo("settings.orgHubCaption")
+        rule.onNodeWithTag("settings.orgHubCaption")
+            .assertTextEquals("Tap to manage how Acme Build runs — affects everyone in your team.")
+    }
+
+    @Test fun footersAreVersionRulesAndDocumentCounts() {
+        show(AccountLoad.Ready(hub(admin = false)))
+        scrollTo("settings.jobDocumentCounts")
+        rule.onNodeWithTag("settings.version").assertIsDisplayed()
+        rule.onNodeWithTag("settings.rulesVersion").assertTextEquals("Rules 1.0.0")
+        rule.onNodeWithTag("settings.jobDocumentCounts").assertTextEquals("Projects 2 · Small works 1")
+    }
+
     @Test fun noRulesSaysSo() {
         show(AccountLoad.RulesUnavailable)
         rule.onNodeWithTag("settings.rulesUnavailable").assertIsDisplayed()
@@ -74,5 +99,8 @@ class SettingsContentTest {
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsNotEnabled()
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertDoesNotExist()
         rule.onNodeWithTag("appearanceSettings.darkLater").assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.footer").assertTextEquals(
+            "Light keeps the usual white screens. Dark uses black and white. Match system follows your phone appearance setting.",
+        )
     }
 }
