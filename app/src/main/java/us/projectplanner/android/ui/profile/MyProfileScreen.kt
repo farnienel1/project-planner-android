@@ -59,23 +59,161 @@ import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.OwnSave
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.maskSensitiveValue
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
+import us.projectplanner.android.rulebook.sensitiveValueMax
+import us.projectplanner.android.ui.settings.SaveNoteLine
+import us.projectplanner.android.ui.settings.SettingsText
+import us.projectplanner.android.ui.settings.StickySaveBar
+import us.projectplanner.android.ui.settings.WithSaveBar
+import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
 
-/** My Profile, read only (A18). The answers are [AccountData.profile]'s. */
+/**
+ * My Profile (A18): what [AccountData.profile] shows, and the mobile number and billing details editors (wave 3
+ * slice 1). The writes are [OwnAccountWriter]'s, each through a rulebook write builder.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MyProfileViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class MyProfileViewModel @Inject constructor(
+    private val config: PlatformConfigRepository,
+    private val writer: OwnAccountWriter,
+) : ViewModel() {
     private val data = MutableStateFlow<AccountData?>(null)
+    private var session: Session? = null
+    private var engine: RulebookEngine? = null
 
     val profile: StateFlow<AccountLoad<MyProfile>> = data
         .flatMapLatest { it?.profile ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
+    private val editState = MutableStateFlow(ProfileEdit())
+    val edit: StateFlow<ProfileEdit> = editState.asStateFlow()
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        this.session = session
+        engine = shared.engine
         data.value = accountData(session, shared, config, viewModelScope)
+        viewModelScope.launch {
+            val max = shared.engine.sensitiveValueMax()
+            editState.update { it.copy(maxLength = max) }
+        }
+    }
+
+    fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
+
+    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = null) }
+
+    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = null) }
+
+    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = null) }
+
+    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = null) }
+
+    /**
+     * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
+     * write ([OwnAccountWriter]); a refused one keeps its draft and says why.
+     */
+    fun save() {
+        val s = session ?: return
+        val e = engine ?: return
+        val p = (profile.value as? AccountLoad.Ready)?.value ?: return
+        val start = editState.value
+        if (start.saving || !start.dirty(p)) return
+        editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
+        viewModelScope.launch {
+            var mobileDraft = start.mobile
+            var vat = start.vat
+            var utr = start.utr
+            var queued = start.queued
+            var mobileNote: ProfileNote? = null
+            var billingNote: ProfileNote? = null
+            try {
+                if (start.mobileDirty(p)) {
+                    val next = start.mobileShown(p).trim()
+                    val result = writer.saveMobileNumber(s, p.storedUser, next)
+                    mobileNote = note(e, result)
+                    if (result.kept()) {
+                        mobileDraft = null
+                        if (result == OwnSave.Queued) queued = queued.copy(mobile = next)
+                    }
+                }
+                if (start.billingDirty(p)) {
+                    val vatValue = start.vat.valueToSave(start.vatSaved(p))
+                    val utrValue = start.utr.valueToSave(start.utrSaved(p))
+                    val result = writer.saveBillingDetails(s, vatNumber = vatValue, utrNumber = utrValue)
+                    billingNote = note(e, result)
+                    if (result.kept()) {
+                        vat = SensitiveDraft()
+                        utr = SensitiveDraft()
+                        if (result == OwnSave.Queued) {
+                            queued = queued.copy(
+                                vat = vatValue,
+                                vatMasked = if (vatValue.isEmpty()) "" else e.maskSensitiveValue(vatValue).orEmpty(),
+                                utr = utrValue,
+                                utrMasked = if (utrValue.isEmpty()) "" else e.maskSensitiveValue(utrValue).orEmpty(),
+                            )
+                        }
+                    }
+                }
+            } finally {
+                val m = mobileDraft
+                val v = vat
+                val u = utr
+                val q = queued
+                val mn = mobileNote
+                val bn = billingNote
+                editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
+            }
+        }
+    }
+
+    /** The change is kept (saved, held by Firestore, or queued): the draft is cleared. */
+    private fun OwnSave.kept(): Boolean =
+        this == OwnSave.Saved || this == OwnSave.NothingToSave || this == OwnSave.PendingSync || this == OwnSave.Queued
+
+    private suspend fun note(engine: RulebookEngine, result: OwnSave): ProfileNote = when (result) {
+        OwnSave.Saved, OwnSave.NothingToSave -> ProfileNote.Saved
+        OwnSave.PendingSync -> engine.offlinePendingSyncLabel()?.let { ProfileNote.PendingSync(it) } ?: ProfileNote.Saved
+        OwnSave.Queued -> ProfileNote.SavedOffline
+        OwnSave.RulesUnavailable -> ProfileNote.RulesUnavailable
+        is OwnSave.OnlineOnly -> ProfileNote.Failed(result.message)
+        is OwnSave.Failed -> ProfileNote.Failed(result.message)
+        is OwnSave.Invalid -> if (result.code == TOO_LONG) {
+            engine.sensitiveValueMax()?.let { ProfileNote.TooLong(it) } ?: ProfileNote.RulesUnavailable
+        } else ProfileNote.Failed(result.code)
+    }
+
+    private companion object {
+        /** `sensitiveProfileWriteFields`'s reason code for a value over `SENSITIVE_VALUE_MAX`. */
+        const val TOO_LONG = "too_long"
     }
 }
+
+/** What the page's editors call. No-ops by default (a page drawn for a test that does not edit). */
+data class ProfileActions(
+    val onMobile: (String) -> Unit = {},
+    val onVat: (String) -> Unit = {},
+    val onUtr: (String) -> Unit = {},
+    val onVatRemoved: (Boolean) -> Unit = {},
+    val onUtrRemoved: (Boolean) -> Unit = {},
+    val onSave: () -> Unit = {},
+)
 
 @Composable
 fun MyProfileScreen(
@@ -87,16 +225,52 @@ fun MyProfileScreen(
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val profile by viewModel.profile.collectAsStateWithLifecycle()
-    MyProfileContent(profile, onBack, onSettings)
+    val edit by viewModel.edit.collectAsStateWithLifecycle()
+    MyProfileContent(
+        profile, onBack, onSettings, edit,
+        ProfileActions(
+            onMobile = viewModel::mobileChanged,
+            onVat = viewModel::vatChanged,
+            onUtr = viewModel::utrChanged,
+            onVatRemoved = viewModel::vatRemoved,
+            onUtrRemoved = viewModel::utrRemoved,
+            onSave = viewModel::save,
+        ),
+    )
 }
 
 /**
- * iOS `SettingsProfileDetailView` without its writes: the photo's Change, the mobile number's editing, the VAT and
- * UTR editors and Save are left out (wave 3); the values are shown as stored. With [onSettings] it is the Home profile
- * page (iOS `HomeProfileCardSheet`, `isSheetRoot`): a gear opens Settings.
+ * iOS `SettingsProfileDetailView`: the photo (no Change button until web proposal P58, owner answer Q12), the person's
+ * details with the mobile number editable, the billing details editors (only when `canViewSensitiveProfile`), and the
+ * sticky Save. With [onSettings] it is the Home profile page (iOS `HomeProfileCardSheet`, `isSheetRoot`): a gear opens
+ * Settings.
  */
 @Composable
-internal fun MyProfileContent(profile: AccountLoad<MyProfile>, onBack: () -> Unit, onSettings: (() -> Unit)? = null) {
+internal fun MyProfileContent(
+    profile: AccountLoad<MyProfile>,
+    onBack: () -> Unit,
+    onSettings: (() -> Unit)? = null,
+    edit: ProfileEdit = ProfileEdit(),
+    actions: ProfileActions = ProfileActions(),
+) {
+    val ready = (profile as? AccountLoad.Ready)?.value
+    WithSaveBar(
+        bar = {
+            if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save")
+        },
+    ) {
+        ProfilePage(profile, onBack, onSettings, edit, actions)
+    }
+}
+
+@Composable
+private fun ProfilePage(
+    profile: AccountLoad<MyProfile>,
+    onBack: () -> Unit,
+    onSettings: (() -> Unit)?,
+    edit: ProfileEdit,
+    actions: ProfileActions,
+) {
     PPPage(
         title = stringResource(R.string.account_my_profile),
         tag = "settingsProfileDetail",
@@ -135,7 +309,8 @@ internal fun MyProfileContent(profile: AccountLoad<MyProfile>, onBack: () -> Uni
                         ValueRow(stringResource(R.string.profile_email), it, "settingsProfileDetail.email")
                     }
                     CardDivider()
-                    ValueRow(stringResource(R.string.profile_mobile), p.mobile, "settingsProfileDetail.mobileNumber")
+                    MobileRow(edit.mobileShown(p), enabled = !edit.saving, onChange = actions.onMobile)
+                    edit.mobileNote?.let { NoteLine(it, mobile = true, tag = "settingsProfileDetail.mobileNumberMessage") }
                     CardDivider()
                     if (p.organizationName != null) {
                         ValueRow(stringResource(R.string.profile_organisation), p.organizationName, "settingsProfileDetail.organisation")
@@ -163,13 +338,137 @@ internal fun MyProfileContent(profile: AccountLoad<MyProfile>, onBack: () -> Uni
                 item { GroupTitle(stringResource(R.string.profile_section_billing)) }
                 item {
                     SettingsCard {
-                        ValueRow(stringResource(R.string.profile_vat), p.vat, "settingsProfileDetail.vatNumber")
+                        SensitiveEditor(
+                            label = stringResource(R.string.profile_vat),
+                            placeholder = stringResource(R.string.profile_vat_hint),
+                            saved = edit.vatSaved(p),
+                            masked = edit.vatMasked(p),
+                            draft = edit.vat,
+                            enabled = !edit.saving,
+                            tag = "settingsProfileDetail.vatNumber",
+                            onType = actions.onVat,
+                            onRemoved = actions.onVatRemoved,
+                        )
                         CardDivider()
-                        ValueRow(stringResource(R.string.profile_utr), p.utr, "settingsProfileDetail.utrNumber")
+                        SensitiveEditor(
+                            label = stringResource(R.string.profile_utr),
+                            placeholder = stringResource(R.string.profile_utr_hint),
+                            saved = edit.utrSaved(p),
+                            masked = edit.utrMasked(p),
+                            draft = edit.utr,
+                            enabled = !edit.saving,
+                            tag = "settingsProfileDetail.utrNumber",
+                            onType = actions.onUtr,
+                            onRemoved = actions.onUtrRemoved,
+                        )
+                        edit.billingNote?.let { NoteLine(it, mobile = false, tag = "settingsProfileDetail.billingMessage") }
                     }
                 }
                 item { SettingsFooter(stringResource(R.string.profile_billing_footer, p.exportOptionLabel)) }
             }
         }
+    }
+}
+
+/** iOS `mobileRow`: "Mobile number" with the number editable at the end of the row. */
+@Composable
+private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (value.isEmpty()) {
+                Text(stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.End)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                enabled = enabled,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink3, textAlign = TextAlign.End),
+                modifier = Modifier.fillMaxWidth().testTag("settingsProfileDetail.mobileNumber"),
+            )
+        }
+    }
+}
+
+/**
+ * iOS `SensitiveFieldEditor`: the saved value masked (`maskSensitiveValue`) with Show / Hide and Remove, or "Will be
+ * removed" with Undo, and a field that replaces it ("Saved: •••• 1234 — type to replace").
+ */
+@Composable
+private fun SensitiveEditor(
+    label: String,
+    placeholder: String,
+    saved: String,
+    masked: String,
+    draft: SensitiveDraft,
+    enabled: Boolean,
+    tag: String,
+    onType: (String) -> Unit,
+    onRemoved: (Boolean) -> Unit,
+) {
+    var revealed by rememberSaveable(tag) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = SettingsText.Caption2, color = PPInk.Ink3, modifier = Modifier.weight(1f))
+            if (saved.isNotEmpty() && !draft.removed) {
+                Text(if (revealed) saved else masked, style = SettingsText.Footnote, color = PPInk.Ink, modifier = Modifier.testTag("sensitiveField.$tag.value"))
+                Spacer(Modifier.width(8.dp))
+                SmallLink(stringResource(if (revealed) R.string.profile_sensitive_hide else R.string.profile_sensitive_show), PPColor.BrandLight, "sensitiveField.$tag.toggle") { revealed = !revealed }
+                Spacer(Modifier.width(8.dp))
+                SmallLink(stringResource(R.string.profile_sensitive_remove), PPInk.Red, "sensitiveField.$tag.remove", enabled) { onRemoved(true) }
+            } else if (draft.removed && saved.isNotEmpty()) {
+                Text(stringResource(R.string.profile_sensitive_will_remove), style = SettingsText.Footnote, color = PPInk.Ink3)
+                Spacer(Modifier.width(8.dp))
+                SmallLink(stringResource(R.string.profile_sensitive_undo), PPColor.BrandLight, "sensitiveField.$tag.undo", enabled) { onRemoved(false) }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            if (draft.typed.isEmpty()) {
+                val hint = if (saved.isNotEmpty() && !draft.removed && masked.isNotEmpty()) {
+                    stringResource(R.string.profile_sensitive_saved_hint, masked)
+                } else placeholder
+                Text(hint, style = SettingsText.Footnote, color = PPInk.Ink3)
+            }
+            BasicTextField(
+                value = draft.typed,
+                onValueChange = onType,
+                enabled = enabled,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                textStyle = SettingsText.Footnote.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
+                modifier = Modifier.fillMaxWidth().testTag("sensitiveField.$tag.input"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmallLink(text: String, colour: Color, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(
+        text,
+        style = SettingsText.Caption,
+        fontWeight = FontWeight.SemiBold,
+        color = if (enabled) colour else PPInk.Ink3,
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
+    )
+}
+
+/** The line under the mobile number or the billing details after a save. */
+@Composable
+private fun NoteLine(note: ProfileNote, mobile: Boolean, tag: String) {
+    when (note) {
+        ProfileNote.Saved -> SaveNoteLine(stringResource(if (mobile) R.string.profile_mobile_saved else R.string.profile_billing_saved), ok = true, tag = tag)
+        is ProfileNote.PendingSync -> SaveNoteLine(note.label, ok = true, tag = tag)
+        ProfileNote.SavedOffline -> SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = tag)
+        is ProfileNote.TooLong -> SaveNoteLine(stringResource(R.string.profile_billing_too_long, note.max), ok = false, tag = tag)
+        ProfileNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
+        is ProfileNote.Failed -> SaveNoteLine(
+            stringResource(if (mobile) R.string.profile_mobile_not_saved else R.string.profile_billing_not_saved, note.message),
+            ok = false,
+            tag = tag,
+        )
     }
 }

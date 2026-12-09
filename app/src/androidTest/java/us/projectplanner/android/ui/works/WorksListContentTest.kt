@@ -134,4 +134,21 @@ class WorksListContentTest {
         show(WorksUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
+
+    @Test fun theGearBesideMyListOpensThePicker() {
+        var opened = 0
+        rule.setContent { WorksListContent(WorksKind.Projects, ready(tab = "mine"), onChoose = {}, onOpenPicker = { opened++ }) }
+        rule.onNodeWithTag("projects.myList.picker").assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun noGearOnOtherTabs() {
+        show(ready(tab = "all"))
+        rule.onNodeWithTag("projects.myList.picker").assertDoesNotExist()
+    }
+
+    @Test fun aRefusedMyListSaveSaysWhy() {
+        show(ready(tab = "mine").copy(pickerNote = PickerNote.Failed("Missing or insufficient permissions.")))
+        rule.onNodeWithText("Could not save your list. Missing or insufficient permissions.").assertIsDisplayed()
+    }
 }

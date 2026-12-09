@@ -14,10 +14,25 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import us.projectplanner.android.data.MyWorksPicker
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorksListData
 import us.projectplanner.android.data.WorksListState
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.myWorksPicksAfterToggle
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.WorksCard
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.worksListSearch
@@ -48,6 +63,8 @@ sealed interface WorksUi {
         val tabHasJobs: Boolean,
         val showClient: Boolean,
         val offline: Boolean,
+        /** What the last ⚙ My list save said, shown under the chips; null for nothing. */
+        val pickerNote: PickerNote? = null,
     ) : WorksUi
 }
 
@@ -114,24 +131,187 @@ data class WorkRow(
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WorksListViewModel @Inject constructor() : ViewModel() {
+class WorksListViewModel @Inject constructor(
+    private val writer: OwnAccountWriter,
+    private val gate: OfflineGate,
+    private val connectivity: Connectivity,
+) : ViewModel() {
     private val data = MutableStateFlow<Pair<RulebookEngine, WorksListData>?>(null)
     /** The tab the person picked; null = the rulebook's default (`defaultWorksListTab`). */
     private val picked = MutableStateFlow<String?>(null)
     private val query = MutableStateFlow("")
+    private val note = MutableStateFlow<PickerNote?>(null)
+    private var session: Session? = null
+    private var kind: String = ""
 
     val ui: StateFlow<WorksUi> = data
         .flatMapLatest { opened ->
             if (opened == null) flowOf(WorksUi.Loading)
-            else combine(opened.second.list, picked, query) { state, tab, text -> Triple(state, tab, text) }
-                .mapLatest { (state, tab, text) -> present(opened.first, state, tab, text) }
+            else combine(opened.second.list, picked, query, note) { state, tab, text, said -> Shown(state, tab, text, said) }
+                .mapLatest { shown -> present(opened.first, shown.state, shown.tab, shown.text, shown.note) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WorksUi.Loading)
 
+    private data class Shown(val state: WorksListState, val tab: String?, val text: String, val note: PickerNote?)
+
+    private val sheetState = MutableStateFlow<PickerSheet?>(null)
+
+    /** The ⚙ My list picker while open (A38); null when closed. */
+    val sheet: StateFlow<PickerSheet?> = sheetState.asStateFlow()
+
+    /** The saved list's latest picker inputs (`myWorksPickerRows`, `myWorksIds`); null while not known. */
+    private var latestPicker: MyWorksPicker? = null
+    private var blocked: String? = null
+    private var shownJob: Job? = null
+    private val pickLock = Mutex()
+
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
-        data.value = shared.engine to WorksListData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope)
+        this.session = session
+        this.kind = kind
+        val opened = WorksListData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope)
+        data.value = shared.engine to opened
+        val engine = shared.engine
+        viewModelScope.launch {
+            opened.list.collect { state -> pickerChanged(engine, (state as? WorksListState.Ready)?.picker) }
+        }
+        viewModelScope.launch {
+            // My list is online only until web proposal P59 gives it an offline action id (`works.my_list` is unknown,
+            // so `offlineAvailability` answers online only).
+            connectivity.isOnline.collect { online ->
+                blocked = when (val g = gate.gate(OwnAccountWriter.MY_LIST_ACTION, online)) {
+                    ActionGate.Enabled -> null
+                    is ActionGate.Disabled -> g.message
+                    ActionGate.RulesUnavailable -> if (online) null else engine.offlineOnlineOnlyMessage()
+                }
+                sheetState.update { it?.copy(blocked = blocked) }
+            }
+        }
     }
+
+    /** The ⚙ next to My list: opens the picker on the rows as they are now (a snapshot, as iOS takes them). */
+    fun openPicker() {
+        val engine = data.value?.first ?: return
+        note.value = null
+        val start = PickerSheet(kind = kind, blocked = blocked)
+        sheetState.value = latestPicker?.let { start.startedFrom(it) } ?: start
+        refreshShown(engine)
+    }
+
+    fun closePicker() {
+        shownJob?.cancel()
+        sheetState.value = null
+    }
+
+    /** A tick: the rulebook's `myWorksPicksAfterToggle` gives the new list; the tick is kept to replay later. */
+    fun togglePick(jobId: String, picked: Boolean) {
+        val engine = data.value?.first ?: return
+        if (sheetState.value?.ready != true) return
+        viewModelScope.launch {
+            // One tick at a time, each on the list the one before gave (and never during a replay).
+            pickLock.withLock {
+                val before = sheetState.value ?: return@withLock
+                val next = engine.myWorksPicksAfterToggle(before.ids, jobId, picked)
+                sheetState.update { open ->
+                    when {
+                        open == null -> null
+                        next == null -> open.copy(shown = null)
+                        else -> open.copy(ids = next, toggles = open.toggles + (jobId to picked))
+                    }
+                }
+            }
+        }
+    }
+
+    fun pickerChip(tab: String) {
+        val engine = data.value?.first ?: return
+        sheetState.update { it?.copy(chip = tab) }
+        refreshShown(engine)
+    }
+
+    fun pickerSearch(text: String) {
+        val engine = data.value?.first ?: return
+        sheetState.update { it?.copy(search = text) }
+        refreshShown(engine)
+    }
+
+    /**
+     * iOS `MyWorksPickerSheet.save`: hands the list to [OwnAccountWriter.saveMyWorksPicks] (`myWorksPicksWriteFields`,
+     * set-merge on `myWorksPicksPath`) and closes at once; the outcome shows on the list.
+     */
+    fun savePicker() {
+        val s = session ?: return
+        val engine = data.value?.first ?: return
+        val open = sheetState.value ?: return
+        if (!open.ready || open.blocked != null) return
+        closePicker()
+        viewModelScope.launch {
+            note.value = when (val result = writer.saveMyWorksPicks(s, open.kind, open.ids)) {
+                OwnSave.Saved, OwnSave.NothingToSave -> null
+                OwnSave.PendingSync -> engine.offlinePendingSyncLabel()?.let { PickerNote.PendingSync(it) }
+                OwnSave.Queued -> null
+                OwnSave.RulesUnavailable -> PickerNote.RulesUnavailable
+                is OwnSave.OnlineOnly -> PickerNote.Failed(result.message)
+                is OwnSave.Failed -> PickerNote.Failed(result.message)
+                is OwnSave.Invalid -> PickerNote.Failed(result.code)
+            }
+        }
+    }
+
+    /**
+     * The saved list changed (first answer from the server, or saved elsewhere). An open sheet that was waiting starts
+     * now; one already started keeps its rows and replays the person's ticks on the new stored list (iOS
+     * `MyWorksPickerGate.ids`), so Save never writes the pre-fill over a list saved on another device.
+     */
+    private suspend fun pickerChanged(engine: RulebookEngine, picker: MyWorksPicker?) = pickLock.withLock {
+        val previous = latestPicker
+        latestPicker = picker
+        val open = sheetState.value ?: return@withLock
+        if (picker == null) return@withLock
+        if (!open.ready) {
+            sheetState.value = open.startedFrom(picker)
+            refreshShown(engine)
+            return@withLock
+        }
+        val withCounts = open.copy(counts = picker.counts, tabIds = picker.tabIds, startsFromPrefill = picker.startsFromPrefill)
+        if (previous?.storedIds == picker.storedIds) {
+            sheetState.value = withCounts
+            refreshShown(engine)
+            return@withLock
+        }
+        var ids: List<String>? = picker.storedIds
+        for ((jobId, tick) in open.toggles) {
+            ids = ids?.let { engine.myWorksPicksAfterToggle(it, jobId, tick) }
+        }
+        val replayed = ids
+        sheetState.value = if (replayed == null) withCounts.copy(shown = null) else withCounts.copy(ids = replayed)
+        refreshShown(engine)
+    }
+
+    /** The rows the chip keeps, then `worksListSearch` (iOS `MyWorksPickerFilter.shownJobs`). */
+    private fun refreshShown(engine: RulebookEngine) {
+        shownJob?.cancel()
+        shownJob = viewModelScope.launch {
+            val open = sheetState.value ?: return@launch
+            val inChip = open.inChip()
+            val kept = engine.worksListSearch(inChip.map { it.job }, open.search)
+            val shown = kept?.let { jobs ->
+                val byId = inChip.associateBy { it.id }
+                jobs.mapNotNull { job -> (job["id"] as? JsonPrimitive)?.content?.let(byId::get) }
+            }
+            sheetState.update { it?.copy(shown = shown) }
+        }
+    }
+
+    private fun PickerSheet.startedFrom(picker: MyWorksPicker): PickerSheet = copy(
+        ready = true,
+        rows = picker.rows.mapNotNull(PickerRow::from),
+        ids = picker.storedIds,
+        toggles = emptyList(),
+        startsFromPrefill = picker.startsFromPrefill,
+        counts = picker.counts,
+        tabIds = picker.tabIds,
+    )
 
     fun choose(tab: String) {
         picked.value = tab
@@ -141,7 +321,7 @@ class WorksListViewModel @Inject constructor() : ViewModel() {
         query.value = text
     }
 
-    private suspend fun present(engine: RulebookEngine, state: WorksListState, chosen: String?, text: String): WorksUi = when (state) {
+    private suspend fun present(engine: RulebookEngine, state: WorksListState, chosen: String?, text: String, said: PickerNote?): WorksUi = when (state) {
         WorksListState.Loading -> WorksUi.Loading
         WorksListState.RulesUnavailable -> WorksUi.RulesUnavailable
         is WorksListState.Ready -> {
@@ -170,7 +350,19 @@ class WorksListViewModel @Inject constructor() : ViewModel() {
                 tabHasJobs = !jobs.isNullOrEmpty(),
                 showClient = !state.operativeMode,
                 offline = state.failedSources > 0,
+                pickerNote = said,
             )
         }
     }
+}
+
+/** What the last ⚙ My list save said on the list. */
+sealed interface PickerNote {
+    /** The rulebook's "Pending sync": Firestore holds the list until the server answers. */
+    data class PendingSync(val label: String) : PickerNote
+
+    data object RulesUnavailable : PickerNote
+
+    /** "Could not save your list. …" with Firestore's or the rulebook's reason. */
+    data class Failed(val message: String) : PickerNote
 }

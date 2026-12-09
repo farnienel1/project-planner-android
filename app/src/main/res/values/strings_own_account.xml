@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wave 3 slice 1: the person's own account writes. Texts copied from iOS (Swift strings); every rule is the rulebook's. -->
+
+    <!-- The sticky Save bar (iOS SettingsStickySaveBar). -->
+    <string name="own_save">Save</string>
+    <string name="own_saving">Saving…</string>
+
+    <!-- My Profile (iOS SettingsProfileDetailView). -->
+    <string name="profile_mobile_hint">Add your mobile number</string>
+    <string name="profile_mobile_saved">Mobile number saved.</string>
+    <string name="profile_mobile_not_saved">Could not save your mobile number: %1$s</string>
+    <string name="profile_billing_saved">Billing details saved.</string>
+    <string name="profile_billing_not_saved">Could not save billing details: %1$s</string>
+    <string name="profile_billing_too_long">UTR and VAT number can be up to %1$d characters each.</string>
+    <string name="profile_vat_hint">VAT number (if registered)</string>
+    <string name="profile_utr_hint">UTR number</string>
+    <string name="profile_sensitive_saved_hint">Saved: %1$s — type to replace</string>
+    <string name="profile_sensitive_show">Show</string>
+    <string name="profile_sensitive_hide">Hide</string>
+    <string name="profile_sensitive_remove">Remove</string>
+    <string name="profile_sensitive_will_remove">Will be removed</string>
+    <string name="profile_sensitive_undo">Undo</string>
+    <string name="profile_saved_offline">Saved on this phone. It will be sent when you\'re back online.</string>
+
+    <!-- My notifications (iOS SettingsNotificationsHubView). -->
+    <string name="my_notifications_not_saved_title">Not saved</string>
+    <string name="my_notifications_not_saved">Your notification settings were not saved. %1$s</string>
+    <string name="own_ok">OK</string>
+
+    <!-- Change password (iOS ChangePasswordView). -->
+    <string name="password_section">Change password</string>
+    <string name="password_intro">Enter your current password and choose a new one.</string>
+    <string name="password_current">Current password</string>
+    <string name="password_current_hint">Enter your current password</string>
+    <string name="password_new">New password</string>
+    <string name="password_new_hint">Enter your new password</string>
+    <string name="password_confirm">Confirm new password</string>
+    <string name="password_confirm_hint">Confirm your new password</string>
+    <string name="password_mismatch">The new passwords do not match.</string>
+    <string name="password_changed">Password changed successfully</string>
+
+    <!-- The ⚙ My list picker (iOS MyWorksPickerSheet). -->
+    <string name="works_picker_open_projects">Choose projects for your list</string>
+    <string name="works_picker_open_small_works">Choose small works for your list</string>
+    <string name="works_picker_intro_projects">Tick the projects you want on your list. Your list is the same on the web and on iPhone.</string>
+    <string name="works_picker_intro_small_works">Tick the small works you want on your list. Your list is the same on the web and on iPhone.</string>
+    <string name="works_picker_prefill">Couldn\'t reach the server. Your list starts from the jobs you manage; saving replaces a list saved on another device.</string>
+    <string name="works_picker_none_projects">No projects found.</string>
+    <string name="works_picker_none_small_works">No small works found.</string>
+    <string name="works_picker_search_projects">Search projects…</string>
+    <string name="works_picker_search_small_works">Search small works…</string>
+    <string name="works_picker_cancel">Cancel</string>
+    <string name="works_picker_save">Save</string>
+    <string name="works_picker_not_saved">Could not save your list. %1$s</string>
+</resources>

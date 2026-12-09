@@ -2,8 +2,10 @@ package us.projectplanner.android.data
 
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,23 @@ sealed interface AuthResult {
     data object Offline : AuthResult
 
     data class Failed(val message: String) : AuthResult
+}
+
+/** What Change password came to (parity A21). */
+sealed interface PasswordChangeResult {
+    data object Changed : PasswordChangeResult
+
+    /** No internet. The page shows the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`. */
+    data object Offline : PasswordChangeResult
+
+    /**
+     * The session is no longer valid (iOS `isSessionExpiredOrInvalidCredential`: invalid or expired token, or a recent
+     * sign-in needed): the person has been signed out and is told [message] (iOS `sessionExpiredMessage`).
+     */
+    data class SessionExpired(val message: String) : PasswordChangeResult
+
+    /** Firebase refused it (for example a wrong current password); [message] is Firebase's sentence. */
+    data class Failed(val message: String) : PasswordChangeResult
 }
 
 /**
@@ -54,6 +73,33 @@ class AuthRepository(private val auth: FirebaseAuth) {
         AuthResult.Done
     }
 
+    /**
+     * Change password (parity A21), as iOS `FirebaseBackend.changePassword`: reauthenticate with the email and the
+     * current password, then Firebase Auth `updatePassword`. Online only (`account.password`): the page asks first.
+     * The new password's length is the rulebook's (`passwordPolicyError`), checked by the page before this is called;
+     * anything else is whatever Firebase Auth enforces, and its sentence is shown. An expired session signs out.
+     */
+    suspend fun changePassword(currentPassword: String, newPassword: String): PasswordChangeResult {
+        val user = auth.currentUser ?: return PasswordChangeResult.Failed(NOT_SIGNED_IN)
+        val email = user.email ?: return PasswordChangeResult.Failed(NOT_SIGNED_IN)
+        return try {
+            user.reauthenticate(EmailAuthProvider.getCredential(email, currentPassword)).await()
+            user.updatePassword(newPassword).await()
+            PasswordChangeResult.Changed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: FirebaseNetworkException) {
+            PasswordChangeResult.Offline
+        } catch (e: Exception) {
+            if (isSessionExpired(e)) {
+                auth.signOut()
+                PasswordChangeResult.SessionExpired(SESSION_EXPIRED)
+            } else {
+                PasswordChangeResult.Failed(e.localizedMessage?.trim()?.ifEmpty { null } ?: CHANGE_PASSWORD_FAILED)
+            }
+        }
+    }
+
     fun signOut() = auth.signOut()
 
     private suspend fun guard(fallback: String, block: suspend () -> AuthResult): AuthResult = try {
@@ -67,6 +113,27 @@ class AuthRepository(private val auth: FirebaseAuth) {
     }
 
     companion object {
+        /**
+         * iOS `isSessionExpiredOrInvalidCredential` (FIRAuthErrorDomain 17017 invalid user token, 17021 user token
+         * expired, 17014 requires recent login), by the Android SDK's codes for the same answers.
+         */
+        fun isSessionExpired(error: Exception): Boolean {
+            if (error is FirebaseAuthRecentLoginRequiredException) return true
+            val code = (error as? FirebaseAuthException)?.errorCode ?: return false
+            return code in SESSION_EXPIRED_CODES
+        }
+
+        private val SESSION_EXPIRED_CODES = setOf("ERROR_INVALID_USER_TOKEN", "ERROR_USER_TOKEN_EXPIRED", "ERROR_REQUIRES_RECENT_LOGIN")
+
+        /** iOS `FirebaseBackend.sessionExpiredMessage`. */
+        const val SESSION_EXPIRED = "Your session has expired. Please sign in again with your current email and password."
+
+        /** iOS `changePassword` with no signed-in user ("No user signed in"). */
+        const val NOT_SIGNED_IN = "No user signed in"
+
+        /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
+        const val CHANGE_PASSWORD_FAILED = "Couldn't change your password. Try again."
+
         /** iOS `SignInAuthError.accountDoesNotExist`. */
         const val ACCOUNT_DOES_NOT_EXIST = "This account does not exist."
 

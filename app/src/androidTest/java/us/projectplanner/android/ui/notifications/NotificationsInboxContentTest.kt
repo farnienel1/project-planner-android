@@ -2,7 +2,10 @@ package us.projectplanner.android.ui.notifications
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -39,10 +42,44 @@ class NotificationsInboxContentTest {
         rule.onNodeWithTag("notifications.empty").assertIsDisplayed()
     }
 
-    @Test fun myNotificationTogglesAreReadOnly() {
-        val toggles = listOf(NotificationToggle("bookedOntoJob", "Booked onto a job", "When you are booked", on = false))
-        rule.setContent { MyNotificationsContent(AccountLoad.Ready(toggles), onBack = {}) }
+    private val toggle = NotificationToggle("bookedOntoJob", "Booked onto a job", "When you are booked", on = false)
+
+    @Test fun myNotificationTogglesCanBeFlipped() {
+        val flips = mutableListOf<Pair<String, Boolean>>()
+        rule.setContent {
+            MyNotificationsContent(
+                AccountLoad.Ready(listOf(toggle)), onBack = {},
+                actions = NotificationActions(onFlip = { row, on -> flips += row.key to on }),
+            )
+        }
         rule.onNodeWithText("Booked onto a job").assertIsDisplayed()
-        rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsNotEnabled()
+        rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsEnabled().assertIsOff().performClick()
+        assertEquals(listOf("bookedOntoJob" to true), flips)
+        rule.onNodeWithTag("settingsNotificationsHub.save").assertIsNotEnabled()
+    }
+
+    @Test fun aFlippedSwitchShowsTheDraftAndSaveIsOn() {
+        var saved = 0
+        val edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true))
+        rule.setContent {
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = edit, actions = NotificationActions(onSave = { saved++ }))
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsOn()
+        rule.onNodeWithTag("settingsNotificationsHub.save").assertIsEnabled().performClick()
+        assertEquals(1, saved)
+    }
+
+    @Test fun aRefusedSaveShowsNotSaved() {
+        val edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true), alert = "Missing or insufficient permissions.")
+        rule.setContent { MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = edit) }
+        rule.onNodeWithText("Not saved").assertIsDisplayed()
+        rule.onNodeWithText("Your notification settings were not saved. Missing or insufficient permissions.").assertIsDisplayed()
+    }
+
+    @Test fun aQueuedSaveSaysSo() {
+        val edit = NotificationsEdit(queued = mapOf("bookedOntoJob" to true), savedOffline = true)
+        rule.setContent { MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = edit) }
+        rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsOn()
+        rule.onNodeWithTag("settingsNotificationsHub.message").assertIsDisplayed()
     }
 }

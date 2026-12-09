@@ -110,6 +110,24 @@ class AccountDataTest {
         assertEquals(null, operative.payeBanner)
     }
 
+    /**
+     * Known issue #22 (wave 3 slice 1): My notifications follow the live `users/{uid}` document, not the copy taken at
+     * sign-in, so a switch saved here or on another device shows its new value.
+     */
+    @Test fun myNotificationsFollowTheLiveUserDocument() = runTest(timeout = 120.seconds) {
+        val liveDoc = doc("ollie", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie",
+            "surname" to "Op", "passwordSet" to true, "notificationPreferences" to mapOf("bookedOntoJob" to true))
+        val docs = stored() + ("users/ollie" to listOf(liveDoc))
+        val (data, _) = account("ollie", docs)
+        // The sign-in copy (off) may show first; the live document's value (on) follows. Times out if it never does.
+        val live = data.notificationToggles.first { load ->
+            (load as? AccountLoad.Ready)?.value?.firstOrNull { it.key == "bookedOntoJob" }?.on == true
+        }
+        assertTrue(live is AccountLoad.Ready)
+        val user = data.storedUser.first { (it["notificationPreferences"] as? JsonObject)?.get("bookedOntoJob") == JsonPrimitive(true) }
+        assertEquals("Ollie", user.text("firstName"))
+    }
+
     @Test fun myNotificationsAreTheRulebooksKeysWithStoredValues() = runTest(timeout = 120.seconds) {
         val toggles = ready(account("ollie").first.notificationToggles.first { it !is AccountLoad.Loading })
         assertTrue("some toggles", toggles.isNotEmpty())

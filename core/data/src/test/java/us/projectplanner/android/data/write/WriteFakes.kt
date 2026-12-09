@@ -53,6 +53,16 @@ internal class FakeSink : WriteSink {
         finish = onComplete
         answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
     }
+    /** Each `set`: the path, its fields and whether it merged. A set is also listed in [written]. */
+    val sets = mutableListOf<Triple<String, Map<String, Any?>, Boolean>>()
+    override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) {
+        throwing?.let { throw it }
+        onUpdate?.invoke(path)
+        written += path to fields
+        sets += Triple(path, fields, merge)
+        finish = onComplete
+        answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
+    }
     override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code
 }
 

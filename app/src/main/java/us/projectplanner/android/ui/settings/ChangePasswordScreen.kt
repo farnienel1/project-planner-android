@@ -1,0 +1,220 @@
+package us.projectplanner.android.ui.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.R
+import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.PasswordChangeResult
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.passwordPolicyError
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import javax.inject.Inject
+
+/**
+ * Sign-in & password (A21, iOS `ChangePasswordView`): the current password, a new one twice, and Save. The new
+ * password's length rule is the rulebook's `passwordPolicyError` (iOS `CanonicalBusinessEngine.passwordPolicyError`);
+ * Firebase checks the current one (`reauthenticate`) and sets the new one (`updatePassword`). Online only
+ * (`account.password`): offline the Save bar shows the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`.
+ */
+@HiltViewModel
+class ChangePasswordViewModel @Inject constructor(
+    private val auth: AuthRepository,
+    private val gate: OfflineGate,
+    private val connectivity: Connectivity,
+) : ViewModel() {
+    private var session: Session? = null
+    private var engine: RulebookEngine? = null
+
+    private val formState = MutableStateFlow(PasswordForm())
+    val form: StateFlow<PasswordForm> = formState.asStateFlow()
+
+    private val blockedState = MutableStateFlow<String?>(null)
+
+    /** The rulebook's online-only message while offline; null when Save may be used. */
+    val blocked: StateFlow<String?> = blockedState.asStateFlow()
+
+    private val closeState = MutableStateFlow(false)
+
+    /** True two seconds after the password changed: the page closes (iOS `asyncAfter(.now() + 2) { dismiss() }`). */
+    val close: StateFlow<Boolean> = closeState.asStateFlow()
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (this.session != null) return
+        this.session = session
+        val e = shared.engine
+        engine = e
+        viewModelScope.launch {
+            connectivity.isOnline.collect { online ->
+                blockedState.value = when (val g = gate.gate(OwnAccountWriter.PASSWORD_ACTION, online)) {
+                    ActionGate.Enabled -> null
+                    is ActionGate.Disabled -> g.message
+                    ActionGate.RulesUnavailable -> if (online) null else e.offlineOnlineOnlyMessage()
+                }
+            }
+        }
+    }
+
+    fun currentChanged(text: String) = formState.update { it.copy(current = text, problem = null, failure = null, changed = false) }
+
+    fun newChanged(text: String) = formState.update { it.copy(new = text, problem = null, failure = null, changed = false) }
+
+    fun confirmChanged(text: String) = formState.update { it.copy(confirm = text, problem = null, failure = null, changed = false) }
+
+    fun save() {
+        val s = session ?: return
+        val e = engine ?: return
+        val start = formState.value
+        if (start.saving || !start.dirty || blockedState.value != null) return
+        viewModelScope.launch {
+            val policy = if (start.new.isEmpty()) null else e.passwordPolicyError(start.new, s.email)
+            when (val check = start.check(policy)) {
+                is PasswordCheck.Problem -> formState.update { it.copy(problem = check.problem) }
+                PasswordCheck.Incomplete -> Unit
+                PasswordCheck.Send -> send(e, start)
+            }
+        }
+    }
+
+    private suspend fun send(engine: RulebookEngine, start: PasswordForm) {
+        formState.update { it.copy(saving = true, problem = null, failure = null) }
+        val result = auth.changePassword(start.current, start.new)
+        when (result) {
+            PasswordChangeResult.Changed -> {
+                formState.value = PasswordForm(changed = true)
+                delay(CLOSE_AFTER_MS)
+                closeState.value = true
+            }
+            PasswordChangeResult.Offline -> formState.update {
+                it.copy(saving = false, failure = engine.offlineOnlineOnlyMessage())
+            }
+            is PasswordChangeResult.SessionExpired -> formState.update { it.copy(saving = false, failure = result.message) }
+            is PasswordChangeResult.Failed -> formState.update { it.copy(saving = false, failure = result.message) }
+        }
+    }
+
+    private companion object {
+        const val CLOSE_AFTER_MS = 2_000L
+    }
+}
+
+/** What the fields and Save call. No-ops by default (a page drawn for a test). */
+data class PasswordActions(
+    val onCurrent: (String) -> Unit = {},
+    val onNew: (String) -> Unit = {},
+    val onConfirm: (String) -> Unit = {},
+    val onSave: () -> Unit = {},
+)
+
+@Composable
+fun ChangePasswordScreen(session: Session, shared: SessionDataViewModel, viewModel: ChangePasswordViewModel, title: String, onBack: () -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val form by viewModel.form.collectAsStateWithLifecycle()
+    val blocked by viewModel.blocked.collectAsStateWithLifecycle()
+    val close by viewModel.close.collectAsStateWithLifecycle()
+    LaunchedEffect(close) { if (close) onBack() }
+    ChangePasswordContent(
+        title, form, blocked, onBack,
+        PasswordActions(viewModel::currentChanged, viewModel::newChanged, viewModel::confirmChanged, viewModel::save),
+    )
+}
+
+/** iOS `ChangePasswordView` for one state (tests). */
+@Composable
+internal fun ChangePasswordContent(
+    title: String,
+    form: PasswordForm,
+    blocked: String?,
+    onBack: () -> Unit,
+    actions: PasswordActions = PasswordActions(),
+) {
+    val problem = when (val p = form.problem) {
+        is PasswordProblem.Policy -> p.message
+        PasswordProblem.Mismatch -> stringResource(R.string.password_mismatch)
+        PasswordProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
+        null -> form.failure
+    }
+    WithSaveBar(
+        bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
+    ) {
+        PPPage(title = title, tag = "changePassword", onBack = onBack) {
+            item { GroupTitle(stringResource(R.string.password_section)) }
+            item {
+                SettingsCard {
+                    Text(
+                        stringResource(R.string.password_intro),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PPInk.Ink3,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    )
+                    SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
+                    CardDivider(16.dp)
+                    SecureRow(stringResource(R.string.password_new), stringResource(R.string.password_new_hint), form.new, !form.saving, "changePassword.new", actions.onNew)
+                    CardDivider(16.dp)
+                    SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
+                }
+            }
+            problem?.let { text -> item { SaveNoteLine(text, ok = false, tag = "changePassword.error") } }
+            if (form.changed) {
+                item { SaveNoteLine(stringResource(R.string.password_changed), ok = true, tag = "changePassword.changed") }
+            }
+        }
+    }
+}
+
+/** iOS `labeledSecure`: a label above a password field with its placeholder. */
+@Composable
+private fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            if (value.isEmpty()) {
+                Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                enabled = enabled,
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                modifier = Modifier.fillMaxWidth().testTag(tag),
+            )
+        }
+    }
+}

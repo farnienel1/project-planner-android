@@ -1,0 +1,93 @@
+package us.projectplanner.android.ui.profile
+
+import us.projectplanner.android.data.MyProfile
+
+/*
+ * My Profile's editors as plain state (wave 3 slice 1, A18), so the glue is tested on the JVM. Text-field state only,
+ * after iOS `SettingsProfileDetailView` (`mobileDraft`, `savedMobile`) and `SensitiveFieldDraft`: which fields a save
+ * writes and what a value may hold are the rulebook's (`userProfileWriteFields`, `sensitiveProfileWriteFields`).
+ */
+
+/** iOS `SensitiveFieldDraft` over a saved value: what was typed over it, and Remove. */
+data class SensitiveDraft(val typed: String = "", val removed: Boolean = false) {
+    /** iOS `valueToSave`: what was typed (trimmed), else blank after Remove (blank clears), else the saved value. */
+    fun valueToSave(saved: String): String {
+        val replacement = typed.trim()
+        if (replacement.isNotEmpty()) return replacement
+        return if (removed) "" else saved
+    }
+
+    fun isDirty(saved: String): Boolean = valueToSave(saved) != saved
+}
+
+/**
+ * Values this visit queued offline (they are not in Firestore's copy yet, so the live document still shows the old
+ * ones): the editors start from these until the page closes. Masks are the rulebook's (`maskSensitiveValue`).
+ */
+data class QueuedValues(
+    val mobile: String? = null,
+    val vat: String? = null,
+    val vatMasked: String? = null,
+    val utr: String? = null,
+    val utrMasked: String? = null,
+)
+
+/** What the last save said, worded by the page. */
+sealed interface ProfileNote {
+    /** "Mobile number saved." / "Billing details saved." */
+    data object Saved : ProfileNote
+
+    /** The rulebook's "Pending sync": Firestore holds it. */
+    data class PendingSync(val label: String) : ProfileNote
+
+    /** Queued on the phone while offline. */
+    data object SavedOffline : ProfileNote
+
+    /** "UTR and VAT number can be up to N characters each." with the rulebook's `SENSITIVE_VALUE_MAX`. */
+    data class TooLong(val max: Int) : ProfileNote
+
+    data object RulesUnavailable : ProfileNote
+
+    /** Not saved; [message] is Firestore's or the rulebook's. */
+    data class Failed(val message: String) : ProfileNote
+}
+
+/** My Profile's editors: the drafts, what was queued, and the notes. */
+data class ProfileEdit(
+    /** The mobile number as typed; null while it follows the stored one. */
+    val mobile: String? = null,
+    val vat: SensitiveDraft = SensitiveDraft(),
+    val utr: SensitiveDraft = SensitiveDraft(),
+    val queued: QueuedValues = QueuedValues(),
+    val saving: Boolean = false,
+    val mobileNote: ProfileNote? = null,
+    val billingNote: ProfileNote? = null,
+    /** `SENSITIVE_VALUE_MAX`: typing stops there (iOS `SensitiveFieldEditor`); null while unknown (Save still asks). */
+    val maxLength: Int? = null,
+) {
+    fun savedMobile(p: MyProfile): String = queued.mobile ?: p.mobileSaved
+
+    fun mobileShown(p: MyProfile): String = mobile ?: savedMobile(p)
+
+    /** iOS `mobileDirty`: the trimmed draft differs from the saved number. */
+    fun mobileDirty(p: MyProfile): Boolean = mobile != null && mobile.trim() != savedMobile(p)
+
+    fun vatSaved(p: MyProfile): String = queued.vat ?: p.vatSaved
+
+    fun utrSaved(p: MyProfile): String = queued.utr ?: p.utrSaved
+
+    fun vatMasked(p: MyProfile): String = queued.vatMasked ?: p.vat
+
+    fun utrMasked(p: MyProfile): String = queued.utrMasked ?: p.utr
+
+    /** Only when the rulebook lets the person see their billing details (`canViewSensitiveProfile`). */
+    fun billingDirty(p: MyProfile): Boolean = p.billingVisible && (vat.isDirty(vatSaved(p)) || utr.isDirty(utrSaved(p)))
+
+    fun dirty(p: MyProfile): Boolean = mobileDirty(p) || billingDirty(p)
+
+    /** Typing in a billing field, cut at [maxLength] as iOS cuts it; typing something undoes a Remove. */
+    fun typed(current: SensitiveDraft, text: String): SensitiveDraft {
+        val cut = maxLength?.let { if (text.length > it) text.take(it) else text } ?: text
+        return SensitiveDraft(typed = cut, removed = if (cut.isNotEmpty()) false else current.removed)
+    }
+}

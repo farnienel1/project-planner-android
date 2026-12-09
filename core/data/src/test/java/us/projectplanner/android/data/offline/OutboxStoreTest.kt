@@ -132,4 +132,24 @@ class OutboxStoreTest {
         assertEquals("not json", file.keptAside)
         assertEquals(listOf("a"), s.entries.value.map { it.id })
     }
+
+    /** A later whole-document write (billing details) replaces the queued one; it never joins a partial update. */
+    @Test fun aLaterWholeDocumentWriteReplacesTheQueuedOne() = runTest {
+        val s = store()
+        s.enqueue(wholeDocumentEntry(id = "a", fields = mapOf("vatNumber" to "GB1", "utrNumber" to "1")))
+        s.enqueue(wholeDocumentEntry(id = "b", fields = mapOf("vatNumber" to "GB2", "utrNumber" to "")))
+        val only = s.entries.value.single()
+        assertEquals("a", only.id)
+        val p = only.partial()
+        assertTrue(p.replacesDocument)
+        assertEquals(mapOf("vatNumber" to JsonPrimitive("GB2"), "utrNumber" to JsonPrimitive("")), p.set)
+        assertEquals(listOf("updatedAt"), p.serverTimeFields)
+    }
+
+    @Test fun aWholeDocumentWriteAndAPartialUpdateStaySeparate() = runTest {
+        val s = store()
+        s.enqueue(partialEntry(id = "a", path = "users/u1/private/taxIds", withMetadata = false))
+        s.enqueue(wholeDocumentEntry(id = "b"))
+        assertEquals(listOf("a", "b"), s.entries.value.map { it.id })
+    }
 }
