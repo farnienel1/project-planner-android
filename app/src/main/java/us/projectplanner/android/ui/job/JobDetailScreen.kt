@@ -1,29 +1,44 @@
 package us.projectplanner.android.ui.job
 
+import android.widget.Toast
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.net.toUri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Visibility
@@ -36,9 +51,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -51,8 +69,6 @@ import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.InfoRow
-import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -153,34 +169,75 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
             item { TileGrid(job, onOpenTile) }
             item { SectionTitle(stringResource(R.string.job_details)) }
             item {
+                // iOS `detailSummaryCard`: icon rows in the Home families (plan, people, trade, system, sites).
                 PPCard(tag = "job.details") {
                     if (!job.operativeMode) {
-                        InfoRow(stringResource(R.string.job_client), job.client, tag = "job.details.client")
-                        InfoRow(stringResource(R.string.job_manager), job.managers, tag = "job.details.manager")
+                        DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPInk.Blue to PPInk.BlueTint, "job.details.client")
+                        RowDivider()
+                        DetailRow(stringResource(R.string.job_manager), job.managers ?: "—", Icons.Rounded.HowToReg, PPInk.Violet to PPInk.VioletTint, "job.details.manager")
+                        RowDivider()
                     }
-                    InfoRow(stringResource(R.string.job_timeline), job.timeline, tag = "job.details.timeline")
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("job.details.description")) {
-                        Text(stringResource(R.string.job_description), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
-                        Text(
-                            job.description ?: stringResource(R.string.job_no_description),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (job.description == null) PPInk.Ink3 else PPInk.Ink,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    RowDivider(start = 14.dp)
-                    MenuRow(
-                        title = stringResource(R.string.job_location),
-                        subtitle = job.location ?: stringResource(R.string.job_location_hint),
-                        icon = Icons.Rounded.LocationOn,
-                        tag = "job.location",
+                    DetailRow(stringResource(R.string.job_timeline), job.timeline ?: "—", Icons.Rounded.CalendarMonth, PPInk.Amber to PPInk.AmberTint, "job.details.timeline")
+                    RowDivider()
+                    DetailRow(
+                        stringResource(R.string.job_description),
+                        job.description ?: stringResource(R.string.job_no_description),
+                        Icons.Rounded.Description,
+                        PPInk.Slate to PPInk.SlateTint,
+                        "job.details.description",
+                        valueColour = if (job.description == null) PPInk.Ink3 else PPInk.Ink,
+                        multiline = true,
+                    )
+                    RowDivider()
+                    DetailRow(
+                        stringResource(R.string.job_location),
+                        job.location ?: stringResource(R.string.job_location_hint),
+                        Icons.Rounded.LocationOn,
+                        PPInk.Green to PPInk.GreenTint,
+                        "job.location",
+                        valueColour = PPColor.BrandLight,
                         onClick = onOpenLocation,
-                        tint = PPInk.Green,
-                        tile = PPInk.GreenTint,
-                        titleColor = PPColor.BrandLight,
                     )
                 }
             }
+        }
+    }
+}
+
+/** iOS `PPDetailRowLabel`: icon tile, a small title over the value, an optional chevron; at least 60 points tall. */
+@Composable
+private fun DetailRow(
+    title: String,
+    value: String,
+    icon: ImageVector,
+    colours: Pair<Color, Color>,
+    tag: String,
+    valueColour: Color = PPInk.Ink,
+    multiline: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
+    ) {
+        IconTile(icon, colours.first, colours.second)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyLarge,
+                color = valueColour,
+                maxLines = if (multiline) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        if (onClick != null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
         }
     }
 }
@@ -203,15 +260,53 @@ private fun Hero(job: JobUi.Ready) {
                 )
             }
         }
-        Column(Modifier.padding(top = 16.dp).testTag("job.hero.openTasks")) {
-            Text("${job.openTasks}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
-            Text(
+        ProgressBar(job.progress, Modifier.padding(top = 18.dp).testTag("job.hero.progress"))
+        // iOS `detailHeroCard`: "% Complete", days left, open tasks, with hairlines between.
+        Row(Modifier.padding(top = 16.dp).fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            HeroStat(stringResource(R.string.works_progress, job.progress), stringResource(R.string.job_complete), "job.hero.complete", Modifier.weight(1f))
+            StatDivider()
+            HeroStat(
+                job.daysLeft?.toString() ?: "—",
+                job.daysLeft?.let { pluralStringResource(R.plurals.job_days_left, it) } ?: job.daysCaption ?: pluralStringResource(R.plurals.job_days_left, 2),
+                "job.hero.daysLeft",
+                Modifier.weight(1f),
+            )
+            StatDivider()
+            HeroStat(
+                "${job.openTasks}",
                 stringResource(if (job.openTasks == 1) R.string.job_open_task else R.string.job_open_tasks),
-                style = MaterialTheme.typography.bodyMedium,
-                color = PPColor.OnNavySecondary,
+                "job.hero.openTasks",
+                Modifier.weight(1f),
             )
         }
     }
+}
+
+/** iOS `PPOnNavyProgressBar`: a 6-point capsule, the glow-to-white fill at least 6 points wide. */
+@Composable
+private fun ProgressBar(percent: Int, modifier: Modifier) {
+    val fraction = percent.coerceIn(0, 100) / 100f
+    BoxWithConstraints(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(PPColor.OnNavyFill)) {
+        Box(
+            Modifier.width(maxOf(6.dp, maxWidth * fraction)).fillMaxHeight().clip(CircleShape)
+                .background(Brush.horizontalGradient(listOf(PPColor.Glow, Color.White))),
+        )
+    }
+}
+
+/** iOS `PPStat`: the value over its caption. */
+@Composable
+private fun HeroStat(value: String, label: String, tag: String, modifier: Modifier) {
+    Column(modifier.testTag(tag)) {
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** iOS `PPStatDivider`: a one-point hairline. */
+@Composable
+private fun StatDivider() {
+    Box(Modifier.width(1.dp).fillMaxHeight().background(PPColor.OnNavyStroke))
 }
 
 @Composable
@@ -262,9 +357,13 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
     }
 }
 
-/** The Site Location page (iOS `siteLocationSection`): the address text only, no map yet. */
+/**
+ * The Site Location page (iOS `siteLocationSection`): the address (or the pin), and buttons that hand it to the phone's
+ * maps app and to Google Maps (iOS "Apple Maps" / "Google Maps"). No map preview: iOS draws it from a pin-or-geocode
+ * choice made in Swift (proposal P49) and Android has no maps SDK or key.
+ */
 @Composable
-internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit) {
+internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
     PPPage(title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
         stateItems(ui.pageState(), "jobLocation") { job ->
             item {
@@ -278,19 +377,54 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit) {
                         job.location ?: stringResource(R.string.job_site_location_unavailable),
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (job.location == null) PPInk.Ink3 else PPInk.Ink,
-                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp).testTag("jobLocation.address"),
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (job.location == null) 16.dp else 10.dp).testTag("jobLocation.address"),
                     )
+                    job.location?.let { place ->
+                        Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MapsButton(stringResource(R.string.job_open_maps), Icons.Rounded.Map, filled = true, tag = "jobLocation.maps") { onOpenMaps(place, false) }
+                            MapsButton(stringResource(R.string.job_google_maps), Icons.Rounded.Public, filled = false, tag = "jobLocation.googleMaps") { onOpenMaps(place, true) }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** iOS's two map buttons: brand fill with white text, or a light grey fill with brand text; radius 8. */
+@Composable
+private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: String, onClick: () -> Unit) {
+    val colour = if (filled) Color.White else PPColor.BrandLight
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (filled) PPColor.BrandLight else PPInk.SlateTint)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = colour, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colour)
+    }
+}
+
+/**
+ * Hands [place] (the text the page shows) to a maps app: the phone's own (`geo:` search) or Google Maps on the web
+ * (iOS's web fallback URL). Platform behaviour only; nothing is decided about the place.
+ */
+internal fun openMaps(context: Context, place: String, google: Boolean) {
+    val web = Intent(Intent.ACTION_VIEW, "https://www.google.com/maps/search/?api=1&query=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val intent = if (google) web else Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = runCatching { context.startActivity(intent) }.isSuccess ||
+        (!google && runCatching { context.startActivity(web) }.isSuccess)
+    // Never a silent tap: say so when no app on the phone can open maps.
+    if (!opened) Toast.makeText(context, R.string.job_maps_unavailable, Toast.LENGTH_SHORT).show()
+}
+
 @Composable
 fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel: JobDetailViewModel, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobLocationContent(ui, onBack)
+    val context = LocalContext.current
+    JobLocationContent(ui, onBack) { place, google -> openMaps(context, place, google) }
 }
 
 /** A Manage section Android has not built yet: its name and a line saying so, never a blank. */

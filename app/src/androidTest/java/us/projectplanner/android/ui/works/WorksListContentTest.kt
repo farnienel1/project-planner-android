@@ -102,6 +102,16 @@ class WorksListContentTest {
         assertEquals(listOf("upcoming", "mine"), chosen)
     }
 
+    /** iOS's search-row filter menu: the same tabs as the chips, with the rulebook's counts. */
+    @Test fun theSearchRowMenuPicksTabs() {
+        show(ready())
+        rule.onNodeWithTag("projects.menu").performClick()
+        rule.onNodeWithTag("projects.menu.mine").assertIsDisplayed()
+        rule.onNodeWithTag("projects.menu.completed").performClick()
+        rule.onNodeWithTag("projects.menu.completed").assertDoesNotExist()
+        assertEquals(listOf("completed"), chosen)
+    }
+
     @Test fun aSelectedTileGoesBackToAll() {
         show(ready(tab = "active"))
         rule.onNodeWithTag("projects.tile.active").performClick()

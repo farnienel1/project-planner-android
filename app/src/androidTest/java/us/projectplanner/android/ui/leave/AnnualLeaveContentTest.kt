@@ -27,7 +27,7 @@ class AnnualLeaveContentTest {
         LeaveDayCell(key, d, if (d == 11) "approvedFull" else if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6))
     }
     private val mine = LeaveRow("h1", null, "11 Dec 2026 – 15 Dec 2026", "FULL DAY", "approved", 3.0)
-    private val waiting = LeaveRow("h2", "Ollie Op", "18 Dec 2026", "AM", "pending", null)
+    private val waiting = LeaveRow("h2", "Ollie Op", "18 Dec 2026", "AM", "pending", 0.5)
 
     private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(TeamPersonRow("ollie", "Ollie Op", "operative"))) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
@@ -83,9 +83,16 @@ class AnnualLeaveContentTest {
         show(ready(page = LeavePage.Team))
         rule.onNodeWithText("Waiting for you").assertIsDisplayed()
         rule.onNodeWithTag("leave.waiting.h2").assertIsDisplayed()
-        rule.onNodeWithText("Pending approval").assertIsDisplayed()
+        // iOS `teamRequestCard`: the dates, slot and day count (`leaveDaysInRange`) in the soft box; no status word.
+        rule.onNodeWithTag("leave.waiting.h2.dates", useUnmergedTree = true).assertTextEquals("18 Dec 2026 · AM · 0.5 days")
+        rule.onNodeWithTag("leave.waiting.h2.cancellation", useUnmergedTree = true).assertDoesNotExist()
         scrollTo("leave.person.ollie")
         rule.onNodeWithTag("leave.person.ollie").assertIsDisplayed()
+    }
+
+    @Test fun aCancellationRequestIsTaggedAsOne() {
+        show(ready(page = LeavePage.Team).copy(waiting = listOf(waiting.copy(status = "cancellation"))))
+        rule.onNodeWithTag("leave.waiting.h2.cancellation", useUnmergedTree = true).assertTextEquals("Cancellation")
     }
 
     /** A63: tapping a person on "Your team" opens their leave calendar. */

@@ -18,11 +18,14 @@ import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.canSeeVariations
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.flag
-import us.projectplanner.android.rulebook.jobManagerIds
+import us.projectplanner.android.rulebook.jobManagerDisplayNames
+import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.jobTileBadges
 import us.projectplanner.android.rulebook.jobTypeDisplayName
 import us.projectplanner.android.rulebook.jobWorkStatus
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.worksCardDeadline
+import us.projectplanner.android.rulebook.worksCardProgress
 
 /** A Manage tile on a job's page, in the iPhone's order (`ProjectDetailView.DetailTile`). */
 enum class JobTile { Scheduling, Visibility, Tasks, Materials, HealthSafety, Deadlines, SiteAudit, Variations }
@@ -48,8 +51,12 @@ sealed interface JobDetailState {
         val tiles: List<JobTile>,
         /** `jobTileBadges`: `tentativeBookings`, `openTasks`, `activeUsers`. */
         val badges: Map<String, Int>,
-        /** The names of every manager `jobManagerIds` gives, from the managers list. */
+        /** `jobManagerDisplayNames(job, roster)`: the job's current managers, in order (the Details "Manager" row). */
         val managerNames: List<String>,
+        /** `worksCardProgress`: the hero's bar and "% Complete", 0–100. */
+        val progress: Int,
+        /** `worksCardDeadline`: `kind` (`remaining`, `completed`, `inactive`, `none`), `days` and `label`, the hero's days stat. */
+        val deadline: JsonObject,
         val operativeMode: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
@@ -61,8 +68,12 @@ sealed interface JobDetailState {
  * their badges are the rulebook's (`jobWorkStatus`, `jobTypeDisplayName`, `canScheduleOperatives`, `canCreateJob`,
  * `canSeeVariations`, `effectivePermissions`, `jobTileBadges`).
  *
- * Left out (Swift-only on iOS, proposals): the progress bar, "% Complete" and days left (P19), and the Active users
- * tile, which iOS gates in Swift (admin flags, or a manager on the job by email; known issue #32, proposal P32).
+ * The hero's bar, "% Complete" and days stat are the job card's (`worksCardProgress`, `worksCardDeadline`, P19 in
+ * 1.122.2), and the Manager row is `jobManagerDisplayNames`. iOS has no wrapper for these yet (P19 Part B hand-off): it
+ * still works them out in Swift (`WorksListProgress`, `heroDaysLeftStat`, `managerDisplayName`; known issue #45).
+ *
+ * Left out (Swift-only on iOS, proposal): the Active users tile, which iOS gates in Swift (admin flags, or a manager on
+ * the job by email; known issue #32, proposal P32).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobDetailData(
@@ -140,10 +151,10 @@ class JobDetailData(
             "people" to JsonArray(users.items + operatives.items.map(::idEmail) + managers.items.map(::idEmail)),
         ))) ?: return no
 
-        val managersById = managers.items.associateBy { it.text("id")?.lowercase() }
-        val managerNames = (engine.jobManagerIds(job) ?: return no)
-            .mapNotNull { id -> managersById[id.lowercase()]?.text("name")?.takeIf { it.isNotBlank() } }
-            .ifEmpty { listOfNotNull(job.text("managerName")?.takeIf { it.isNotBlank() }) }
+        // The same roster the job cards name managers from (`WorksListData`): the managers catalogue and every users row.
+        val managerNames = engine.jobManagerDisplayNames(job, jobManagerRoster(managers.items, users.items, session.organizationId)) ?: return no
+        val progress = engine.worksCardProgress(job, now, session.timeZone) ?: return no
+        val deadline = engine.worksCardDeadline(job, now, session.timeZone) ?: return no
 
         return JobDetailState.Ready(
             job = job,
@@ -153,6 +164,8 @@ class JobDetailData(
             tiles = tiles,
             badges = badges,
             managerNames = managerNames,
+            progress = progress,
+            deadline = deadline,
             operativeMode = operative,
             fromCache = rows.any { it.fromCache } || board.fromCache,
             failedSources = rows.sumOf { it.failedSources } + board.failedSources,

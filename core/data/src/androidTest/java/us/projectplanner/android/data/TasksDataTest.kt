@@ -162,7 +162,12 @@ class TasksDataTest {
         )
         assertEquals(1, state.badges["tentativeBookings"])
         assertEquals(2, state.badges["openTasks"])
+        // `jobManagerDisplayNames` over the managers catalogue and the users (the job cards' roster).
         assertEquals(listOf("Mo Manager"), state.managerNames)
+        // P19: 1–20 Dec, today 8 Dec in London → 7 of 19 days, and 12 days left.
+        assertEquals(37, state.progress)
+        assertEquals("remaining", state.deadline.text("kind"))
+        assertEquals("12 days left", state.deadline.text("label"))
     }
 
     @Test fun anOperativesJobPageHasTheirTiles() = runTest(timeout = 120.seconds) {
