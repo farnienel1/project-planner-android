@@ -22,6 +22,12 @@ import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.offline.AndroidConnectivity
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
@@ -62,6 +68,15 @@ object DataModule {
     @Provides @Singleton
     fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
         FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending)
+
+    /** The phone's connection (parity A16), one listener for the whole app. */
+    @Provides @Singleton
+    fun provideConnectivity(@ApplicationContext context: Context): Connectivity =
+        AndroidConnectivity(context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
+    @Provides @Singleton
+    fun provideOfflineGate(engine: RulebookEngine): OfflineGate = OfflineGate(engine)
 
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
