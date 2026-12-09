@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingOccupiesDay
@@ -55,12 +56,31 @@ sealed interface MyScheduleState {
         val places: Map<String, String>,
         val fromCache: Boolean,
         val failedSources: Int,
+        /**
+         * What Edit booking opens from a manager-view row (iOS `operativeBookingEditTarget` / `managerBookingEditTarget`):
+         * the person's stored labour and manager schedule bookings by document id, as rulebook JSON.
+         */
+        val labourDocuments: Map<String, JsonObject> = emptyMap(),
+        val managerDocuments: Map<String, JsonObject> = emptyMap(),
+        /** The loaded job each booking names (`bookingJobId`), by booking id: `canWriteBooking`'s job. */
+        val bookingJobs: Map<String, JsonObject> = emptyMap(),
+        /** The managers list rows (`canWriteBooking`). */
+        val managers: List<JsonObject> = emptyList(),
+        /** The viewer as the read plans take them (`JobAccessViewer`); null only in tests. */
+        val viewer: JsonObject? = null,
+        /** The organisation document (Edit booking's overtime rate); null only in tests. */
+        val organization: JsonObject? = null,
+        /** The working hours in effect on each day of the week (`dailyOverviewSettings(...).payrollPolicy`). */
+        val policies: Map<String, JsonObject> = emptyMap(),
+        /** The roster rows (Edit booking's header name, [MyScheduleData.personName]). */
+        val users: List<JsonObject> = emptyList(),
+        val operatives: List<JsonObject> = emptyList(),
     ) : MyScheduleState
 }
 
 /**
- * My Schedule, read only (RULEBOOK §6, §10): the signed-in person's own bookings and leave for a week. iOS:
- * `MyScheduleView` (`ManagerScheduleContentView`, `OperativeScheduleContentView`).
+ * My Schedule (RULEBOOK §6, §10): the signed-in person's own bookings and leave for a week, and what Edit booking opens
+ * from. iOS: `MyScheduleView` (`ManagerScheduleContentView`, `OperativeScheduleContentView`).
  *
  * Whose bookings: labour bookings filed under one of the account's booking ids (`bookingIdsForAccount`, iOS
  * `WorkAccess.signedInOperativeIds`), and manager schedule bookings under one of its ids (`personIdSet`, iOS
@@ -132,15 +152,18 @@ class MyScheduleData(
 
         // Where each booking is (display only): the job's number and site name, or the location's name.
         val places = HashMap<String, String>()
+        val bookingJobs = HashMap<String, JsonObject>()
         for (b in mineLabour) {
             val jobId = sources.jobIdOf(b, "bookings") ?: return unavailable
             val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
             places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: PROJECT_BOOKING
+            if (job != null) bookingJobs[b.text("id").orEmpty()] = job
         }
         for (b in mineSchedule) {
             val jobId = sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable
             val job = jobId.value?.let { id -> jobs.items.firstOrNull { sources.sameId(it.text("id"), id) ?: return unavailable } }
             places[b.text("id").orEmpty()] = job?.let(::jobLabel) ?: locationLabel(b)
+            if (job != null) bookingJobs[b.text("id").orEmpty()] = job
         }
 
         // Leave: my records (`leaveRecordsForAccount`), the day's kind and record (`leaveDayKind`).
@@ -181,7 +204,36 @@ class MyScheduleData(
             places = places,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            labourDocuments = storedOf(bookings, mineLabour),
+            managerDocuments = storedOf(managerBookings, mineSchedule),
+            bookingJobs = bookingJobs,
+            managers = managers.items,
+            viewer = read.viewer,
+            organization = orgData,
+            policies = (listOf(dayBefore) + dayKeys).mapNotNull { key -> (policyOn(key) as? JsonObject)?.let { key to it } }.toMap(),
+            users = users.items,
+            operatives = operatives.items,
         )
+    }
+
+    /**
+     * Edit booking's header name for one of the person's bookings (iOS `MyScheduleView`): a labour booking's operative
+     * (`operativeId` in the Operatives list, else the account with that id, web Book labour #262); a manager schedule
+     * booking's account (`userId`, else the signed-in person when it is theirs), its name, else its email. Null when none
+     * is found (the screen then says "Booking"); ids compared with `normalizeDocumentId`. Display only.
+     */
+    suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String>? {
+        fun nameOf(row: JsonObject?, key: String): String? = row?.text(key)?.trim()?.ifEmpty { null }
+        if (labour) {
+            val id = booking.text("operativeId")
+            val operative = state.operatives.firstOrNull { sources.sameId(it.text("id"), id) ?: return null }
+            val account = if (operative == null) state.users.firstOrNull { sources.sameId(it.text("id"), id) ?: return null } else null
+            return Maybe(nameOf(operative, "name") ?: nameOf(account, "displayName"))
+        }
+        val id = booking.text("userId")
+        val account = state.users.firstOrNull { sources.sameId(it.text("id"), id) ?: return null }
+            ?: session.user.takeIf { sources.sameId(session.uid, id) ?: return null }
+        return Maybe(nameOf(account, "displayName") ?: nameOf(account, "email"))
     }
 
     /**
@@ -257,6 +309,12 @@ class MyScheduleData(
     /** `clashScanDays` for today (iOS `warningScanWindow(...).clashDayKeys`). */
     private suspend fun scanDays(orgData: JsonObject, bookedDayKeys: List<String>, now: Long): JsonObject? =
         clashScanDaysFor(engine, orgData, bookedDayKeys, now, zone)
+
+    /** The stored documents of [mine] (the reader's rows), by document id. */
+    private fun storedOf(list: Live.Rows, mine: List<JsonObject>): Map<String, JsonObject> {
+        val ids = mine.mapNotNull { it.text("id") }.toSet()
+        return list.stored.filter { it.id in ids }.associate { it.id to it.data }
+    }
 
     private class Seven(rows: List<Live.Rows>) {
         val a = rows[0]; val b = rows[1]; val c = rows[2]; val d = rows[3]; val e = rows[4]; val f = rows[5]; val g = rows[6]
