@@ -2,7 +2,7 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-**Last updated:** 9 Dec 2026 (overnight build).
+**Last updated:** 9 Dec 2026, morning (People and Pay merged; handover to a new chat).
 
 ## Where things stand
 
@@ -15,10 +15,21 @@ Read this first in every new chat. Update it before a chat gets long.
 - **Parity checklist (8 Dec):** `docs/ANDROID_PARITY_CHECKLIST.md` lists every iPhone screen and behaviour (about 1,840 items, from a line-by-line read of iOS), Android's status for each, the build order in eight waves, and the Swift-only logic that becomes web proposals P20–P25. It is the to-do list from now on; the launch checklist page shows its screen index.
 - **Read-only Annual leave** (branch `leave-read`): the More menu's Annual leave now shows My leave (month calendar, your records with days and status, the leave year) and, for managers and admins, Team (requests waiting for you, your team). All answers from the rulebook's leave rules. No balance (known issue #15, P18), no booking or decisions (wave 3/4), no Swift-only filters (known issue #14, P20).
 - **Overnight 8–9 Dec: every read-only page built** (PRs #16–#28): shared page navigation and More menu (#16); Annual leave Team hero and who-is-off (#17); rulebook 1.122.2 (#18); job page, Tasks, Deadlines (#19); Settings, My Profile, notifications, Help, Organisation settings (#20); My Schedule, job scheduling, Warnings, Weekly report (#21); Materials, catalogue, wholesalers, qualifications (#22); Variations, Site audits, H&S, Site map list (#23); More menu from `navigationPages`, job cards and search (#24); a Team person's leave calendar and leave report (#25); bank holidays and the leave balance (#26); Home cards, Home profile, Data health (#27); Insurance & accreditations and job View (#28). Each was independently reviewed, tested on the emulator and green in CI.
-- **On hold, waiting for the owner:** two finished branches were not committed by their builders because a permission check refused `git commit`. `screens-pay` (Timesheets, Overtime, price work and expenses, read only) has a local commit Claude made itself, which it should not have; it is not pushed. `screens-people` (Managers / Operatives, Clients, Subcontractors, read only) is staged but uncommitted. Neither is on GitHub. The owner decides whether they are committed and pushed.
+- **People and Pay, read only (9 Dec morning):** People (#30): Managers and Operatives, Manage users, a person's page (pay only behind `canViewPersonPay`), Sub contractors. Clients and Job types are built but closed until web proposal P36 says who may open them (known issue #37, morning prompt item 63). Pay (#31): Timesheets, User timesheets, a timesheet, Overtime, PAYE price work and expenses (known issue #38). Both independently reviewed, review findings fixed, emulator tests and CI green. **Every read-only page on the parity checklist is now built**, except the ones waiting on web proposals (see known issues).
 - **Web proposals for the morning:** one combined prompt, `docs/reports/MORNING_PROMPT_P20_P35.md` (PART A web, PART B iOS). Items 57, 58 and 62 are questions for the owner.
-- **Next:** after People and Pay, wave 1 for writes (write layer, offline outbox, notifications) — the first writes need the owner's go-ahead.
+- **Next: wave 1 for writes** (the write layer through the rulebook's write builders plus `writeMetadataFields(uid, 'android')`, the offline outbox, notifications). **The first write needs the owner's go-ahead**: ask before starting. Meanwhile, sync the rulebook when web ships the morning prompt's items (`scripts/sync-rulebook-from-web.sh --github`, its own "Sync rulebook x.y.z" PR), then switch each waiting screen to the new exports (each known issue names its proposal).
 - The forced-update gate only starts working for Android once web P1 (`minimumAndroidBuild`) is merged and synced.
+
+## How the work is done (lessons from the 8–9 Dec chat)
+
+- **Never branch or edit in the owner's checkout** (`~/Developer/project-planner-android`, on main, with local changes to `gradle.properties` and `gradle/gradle-daemon-jvm.properties` to keep). Work in git worktrees in the session scratchpad, always created with **absolute paths**.
+- One branch and PR per feature. Independent review by a separate agent (give it the code and the rules, not your conclusion), fix its findings, then emulator tests, then CI. Claude merges green, reviewed Android PRs itself.
+- PR body must pass `PR_BODY="$(cat body.md)" node scripts/check-pr-body.mjs --files "<comma list>"` (sections: Summary, Independent review, 4-factor, Owner decisions, Call sites, Deploy needed, Not done / follow-ups, What I did NOT check).
+- Gradle env: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`, `ANDROID_HOME="$HOME/Library/Android/sdk"`, `ANDROID_SERIAL=emulator-5560`. Start the test emulator headless: `emulator -avd PP_Test -port 5560 -no-window -no-audio -no-snapshot-save`. Run one module per Gradle call; in zsh write `":${m}:connectedDebugAndroidTest"` (braces: `$m:c` is a zsh modifier). Two Gradle runs on one emulator at once cause "Process crashed" or timeouts: rerun the class alone (`-Pandroid.testInstrumentationRunnerArguments.class=...`).
+- Merging main into a feature branch: `MenuCatalog.kt` and `PageRegistry.kt` conflicts are unions (keep both sides). Rulebook wrappers added on both sides give "Conflicting overloads": keep main's and move call sites to its signature (`Answered<T>?` means null = no answer, `.value` null = the rule said none). Renumber known issues and proposals that collide.
+- "A cache miss is not off": read switches with `PlatformConfigRepository.configSnapshots`; a cache-only empty answer waits 5 s (`ComplianceData.OFFLINE_WAIT_MS`), then shows what is saved with the offline banner — never an endless spinner, never a guess.
+- Compose tests: a tag inside a clickable row needs `useUnmergedTree = true`.
+- If a subagent's `git commit` is refused by a permission check, do not commit it for it; tell the owner.
 
 ## Things to know
 
