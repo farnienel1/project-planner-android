@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationOrganizationSwitch
+import us.projectplanner.android.rulebook.organizationIdsMatch
 import us.projectplanner.android.rulebook.pushPayloadFields
 
 /**
@@ -13,15 +14,15 @@ import us.projectplanner.android.rulebook.pushPayloadFields
  * `notificationDestination` (iOS `NotificationDeepLink.route`). A tap writes nothing: iOS marks a notice read only
  * when its inbox row is tapped.
  */
-class PushTapResolver(private val engine: RulebookEngine) {
+class PushTapResolver(private val engine: RulebookEngine, private val memberships: MembershipIdSource) {
     sealed interface Outcome {
         /** Open Home, then [destination] (`notificationDestination`; null: Home only, as iOS when no route is found). */
         data class Route(val destination: JsonObject?) : Outcome
 
         /**
-         * The notice names another company. iOS switches to it first when the person belongs to it (their real
-         * company list), else routes in the open one. Android has no company list or switching yet (parity A15, known
-         * gap), so it routes nothing: never another company's notice inside this one.
+         * The notice is from [organizationId], another company the person belongs to (`notificationOrganizationSwitch`
+         * over their real company list, iOS `fetchOrganizationsForCurrentUser`). As iOS: switch to it first, then route
+         * the same tap once that company is open (iOS `pendingAfterOrganizationSwitch`). Never routed inside this one.
          */
         data class OtherCompany(val organizationId: String) : Outcome
 
@@ -37,10 +38,11 @@ class PushTapResolver(private val engine: RulebookEngine) {
         if (fields["type"].isNullOrEmpty()) return Outcome.NotAPush
         val rowOrganization = fields["organizationId"]
         if (rowOrganization != null) {
-            // Android has no company list yet (iOS `fetchOrganizationsForCurrentUser`), so the payload's company is
-            // passed as the only membership: the rulebook then answers only whether it is another company than the
-            // open one. Not a membership answer; see Outcome.OtherCompany.
-            val switch = engine.notificationOrganizationSwitch(rowOrganization, session.organizationId, listOf(rowOrganization))
+            // As iOS ContentView: the company list is read only when the notice is not from the open company. A notice
+            // from a company the person is not in routes here (the rulebook answers null).
+            val sameCompany = engine.organizationIdsMatch(rowOrganization, session.organizationId) ?: return Outcome.RulesUnavailable
+            val ids = if (sameCompany) emptyList() else memberships.membershipIds(session) ?: return Outcome.RulesUnavailable
+            val switch = engine.notificationOrganizationSwitch(rowOrganization, session.organizationId, ids)
                 ?: return Outcome.RulesUnavailable
             switch.value?.let { return Outcome.OtherCompany(it) }
         }

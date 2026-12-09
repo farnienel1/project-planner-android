@@ -21,7 +21,16 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.auth.PasswordResetScreen
 import us.projectplanner.android.ui.auth.SignInScreen
 import us.projectplanner.android.ui.auth.SignInViewModel
+import us.projectplanner.android.data.SignedInUser
+import us.projectplanner.android.ui.gates.AccountDeactivatedGate
 import us.projectplanner.android.ui.gates.AccountUnreadableScreen
+import us.projectplanner.android.ui.gates.NoOrganisationGate
+import us.projectplanner.android.ui.gates.OrganizationDeletedGate
+import us.projectplanner.android.ui.gates.OrganizationNotOnAndroidGate
+import us.projectplanner.android.ui.gates.SubscriptionLapsedGate
+import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
+import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
+import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.GateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
@@ -58,6 +67,8 @@ import us.projectplanner.android.ui.works.WorksListScreen
  *
  * Then the customer terms (`legalPackNeedsAcceptance`, iOS `PolicyAcceptanceView`) before Home.
  *
+ * Each gate's Switch organisation opens the switcher (parity A8); a switch reopens the session, so every gate runs again.
+ *
  * Not here yet (docs/HANDOVER.md): iOS's second-trial block (`rejectTrialBlockedOrganizationIfNeeded`), which is
  * Swift-only and needs a rulebook export first (proposal P13).
  */
@@ -89,6 +100,7 @@ private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel
 private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel(), sync: OfflineSyncViewModel = hiltViewModel()) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val open = (ui as? SessionUi.SignedIn)?.gate is SessionGate.Open
+    // A switch clears the old organisation's view models too (iOS discards every store before it bootstraps again).
     if (!open && ui != SessionUi.Checking) ClearSessionViewModels()
     // Every sign-out button counts the changes a sign-out would discard (iOS `SignOutConfirmation`).
     CompositionLocalProvider(LocalSignOutQueue provides sync.signOutQueue) { SessionScreens(ui, viewModel, sync) }
@@ -98,6 +110,7 @@ private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel(), sync: Off
 private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
     when (val s = ui) {
         SessionUi.Checking -> OpeningScreen()
+        SessionUi.Switching -> OpeningScreen(switching = true)
         SessionUi.SignedOut -> {
             DropPushTaps()
             SignedOutFlow()
@@ -105,16 +118,31 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
         is SessionUi.SignedIn -> when (val gate = s.gate) {
             SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
             SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
-            SessionGate.Deactivated ->
-                GateScreen(stringResource(R.string.account_deactivated), null, "accountDeactivated", viewModel::signOut)
-            is SessionGate.OrganizationDeleted ->
-                GateScreen(gate.organizationName, gate.message, "organizationDeleted", viewModel::signOut)
-            is SessionGate.SubscriptionLapsed ->
-                GateScreen(gate.message, null, "subscriptionLapsed", viewModel::signOut)
+            // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
+            is SessionGate.Deactivated -> GateWithSwitch(s.user, "deactivated", gate.organizationId, excludedId = gate.organizationId) { switch ->
+                val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others/${s.user.uid}/${gate.organizationId}")
+                LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
+                val hasOther by others.hasOther.collectAsStateWithLifecycle()
+                AccountDeactivatedGate(hasOther, onSwitch = switch, onSignOut = viewModel::signOut)
+            }
+            is SessionGate.OrganizationDeleted -> GateWithSwitch(s.user, "deleted", gate.organizationId, activeName = gate.organizationName) { switch ->
+                val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others/${s.user.uid}/${gate.organizationId}")
+                LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
+                val hasOther by others.hasOther.collectAsStateWithLifecycle()
+                OrganizationDeletedGate(gate.organizationName, gate.message, hasOther, onSwitch = switch, onSignOut = viewModel::signOut)
+            }
+            is SessionGate.SubscriptionLapsed -> GateWithSwitch(s.user, "lapsed", gate.organizationId) { switch ->
+                SubscriptionLapsedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut)
+            }
             SessionGate.OrganizationNotFound ->
                 GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
-            SessionGate.NoOrganization ->
-                GateScreen(stringResource(R.string.no_org_title), stringResource(R.string.no_org_body), "noOrganisation", viewModel::signOut)
+            SessionGate.NoOrganization -> GateWithSwitch(s.user, "noOrganisation", null) { switch ->
+                NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut)
+            }
+            is SessionGate.OrganizationNotOnAndroid ->
+                GateWithSwitch(s.user, "notOnAndroid", gate.organizationId, activeName = gate.organizationName) { switch ->
+                    OrganizationNotOnAndroidGate(gate.organizationName, onSwitch = switch, onSignOut = viewModel::signOut)
+                }
             is SessionGate.LegalTerms -> LegalTermsScreen(
                 session = gate.session,
                 isSuperAdmin = gate.isSuperAdmin,
@@ -123,6 +151,33 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
             )
             is SessionGate.Open -> MainNavigation(gate.session, sync, onSignOut = viewModel::signOut)
         }
+    }
+}
+
+/**
+ * A gate with iOS's Switch organisation sheet ("Close" on the leading side): [content] gets the action that opens it.
+ * The sheet's view model is keyed to the person and the gate's organisation; a chosen company reopens the session
+ * through [us.projectplanner.android.data.OrganizationSwitcher], so every gate runs again for it.
+ */
+@Composable
+private fun GateWithSwitch(
+    user: SignedInUser,
+    gateKey: String,
+    organizationId: String?,
+    activeName: String? = null,
+    excludedId: String? = null,
+    content: @Composable (openSwitch: () -> Unit) -> Unit,
+) {
+    var showing by rememberSaveable(user.uid, gateKey, organizationId) { mutableStateOf(false) }
+    if (showing) {
+        BackHandler { showing = false }
+        val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch/${user.uid}/$gateKey/${organizationId.orEmpty()}")
+        // On the deactivated gate the company is left off; elsewhere it is the open ("Active") one.
+        val active = organizationId?.takeIf { excludedId == null }
+        LaunchedEffect(vm) { vm.open(user.uid, active, activeName, excludedId) }
+        SwitchOrganisationScreen(vm, onClose = { showing = false })
+    } else {
+        content { showing = true }
     }
 }
 

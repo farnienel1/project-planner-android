@@ -22,10 +22,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.mapNotNull
 import us.projectplanner.android.R
+import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.PushTapResolver
+import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
@@ -52,10 +57,25 @@ class PushTapInbox @Inject constructor() {
         if (raw.isNotEmpty()) pending.value = raw
     }
 
+    /**
+     * A tap from another of the person's companies, kept while the app switches to it (iOS
+     * `NotificationDeepLink.pendingAfterOrganizationSwitch`). Routed once, by the next session that opens.
+     */
+    private val afterSwitch = MutableStateFlow<Map<String, String>?>(null)
+
     /** Nobody is signed in: a tap waiting now is dropped, never routed for whoever signs in next (iOS routes no tap without a user). */
     fun drop() {
         pending.value = null
+        afterSwitch.value = null
     }
+
+    /** Keeps [raw] to route after the switch it started. */
+    fun routeAfterSwitch(raw: Map<String, String>) {
+        afterSwitch.value = raw
+    }
+
+    /** The tap kept for after a switch, once (iOS `routePendingNotificationTapIfReady`). */
+    fun takeAfterSwitch(): Map<String, String>? = afterSwitch.getAndUpdate { null }
 
     /** Takes [raw] off the inbox, unless a newer tap has replaced it. */
     fun taken(raw: Map<String, String>) {
@@ -70,13 +90,36 @@ data class PushRoute(val target: InboxTarget?)
 class PushTapViewModel @Inject constructor(
     private val inbox: PushTapInbox,
     private val resolver: PushTapResolver,
+    private val switcher: OrganizationSwitcher,
 ) : ViewModel() {
-    /** Each tap, once, for [session]; a tap from another company, or with no rulebook answer, routes nothing. */
-    fun routes(session: Session): Flow<PushRoute> = inbox.taps.filterNotNull().mapNotNull { raw ->
-        val outcome = resolver.resolve(raw, session)
-        // Taken only once resolved: a screen change mid-way leaves the tap for the next collector.
-        inbox.taken(raw)
-        (outcome as? PushTapResolver.Outcome.Route)?.let { PushRoute(pushTarget(it.destination)) }
+    /**
+     * Each tap, once, for [session]. A tap from another of the person's companies switches to it first and is routed
+     * by the session that opens next (iOS `pendingAfterOrganizationSwitch`), only if that session is the company's;
+     * a refused switch, or no rulebook answer, routes nothing.
+     */
+    fun routes(session: Session): Flow<PushRoute> = flow {
+        // A tap kept across a switch is tried once here. If this session is still not its company, it is dropped, so a
+        // switch that lands elsewhere never loops.
+        inbox.takeAfterSwitch()?.let { raw ->
+            val outcome = resolver.resolve(raw, session)
+            (outcome as? PushTapResolver.Outcome.Route)?.let { emit(PushRoute(pushTarget(it.destination))) }
+        }
+        emitAll(inbox.taps.filterNotNull().mapNotNull { raw ->
+            val outcome = resolver.resolve(raw, session)
+            // Taken only once resolved: a screen change mid-way leaves the tap for the next collector.
+            inbox.taken(raw)
+            when (outcome) {
+                is PushTapResolver.Outcome.Route -> PushRoute(pushTarget(outcome.destination))
+                is PushTapResolver.Outcome.OtherCompany -> {
+                    // Kept before the switch starts (it ends this session); dropped again if the switch is refused.
+                    inbox.routeAfterSwitch(raw)
+                    val check = switcher.request(session.uid, outcome.organizationId)
+                    if (check !is SessionRepository.SwitchCheck.Allowed) inbox.takeAfterSwitch()
+                    null
+                }
+                else -> null
+            }
+        })
     }
 
     val taps: StateFlow<Map<String, String>?> = inbox.taps

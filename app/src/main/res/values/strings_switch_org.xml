@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Switch organisation and the gate account actions (iOS SwitchOrganisationView, GateAccountActions, the gate views).
+     iOS wording exactly, except the lines marked Android-only. -->
+<resources>
+    <string name="switch_org_title">Switch organisation</string>
+    <string name="switch_org_intro_title">Work across teams</string>
+    <string name="switch_org_intro_body">Choose which organisation you want to use in the app. Your schedule, projects, and settings will update to match.</string>
+    <string name="switch_org_loading">Loading organisations…</string>
+    <string name="switch_org_empty_title">No organisations found</string>
+    <string name="switch_org_empty_body">If you were invited to another organisation, pull to refresh or sign out and sign in again.</string>
+    <string name="switch_org_section">Your organisations</string>
+    <string name="switch_org_web_note">New organisations are set up by your company administrator.</string>
+    <string name="switch_org_active">Active</string>
+    <!-- iOS SubscriptionLapsedCopy.phrase -->
+    <string name="switch_org_subscription_inactive">subscription is not active</string>
+    <string name="switch_org_role_admin">Admin</string>
+    <string name="switch_org_role_manager">Manager</string>
+    <string name="switch_org_role_member">Member</string>
+    <!-- iOS OrganizationSwitchError -->
+    <string name="switch_org_not_found">That organisation could not be found.</string>
+    <string name="switch_org_not_a_member">You are not a member of that organisation.</string>
+    <!-- Android-only: another company's rights need a rulebook function first (parity A8, web proposal). -->
+    <string name="switch_org_not_on_android">Not available on Android yet</string>
+    <string name="switch_org_not_on_android_message">This organisation can\'t be opened on Android yet. Use your own organisation here, or the iPhone app or the website for this one.</string>
+    <!-- iOS AppLaunchSplashView -->
+    <string name="switch_org_loading_jobs">Loading your jobs</string>
+    <!-- Gate account actions (iOS GateAccountActions) -->
+    <string name="gate_switch_organisation">Switch organisation</string>
+</resources>

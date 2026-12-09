@@ -27,6 +27,11 @@ class PushTapResolverTest {
             val member = input["membershipIds"]!!.jsonArray.any { it.jsonPrimitive.content.equals(row, ignoreCase = true) }
             if (row.isEmpty() || row.equals(open, ignoreCase = true) || !member) JsonNull else JsonPrimitive(row)
         },
+        "organizationIdsMatch" to { a ->
+            val l = (a[0] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty().trim()
+            val r = (a[1] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty().trim()
+            JsonPrimitive(l.isNotEmpty() && l.equals(r, ignoreCase = true))
+        },
         "notificationDestination" to { a ->
             val type = a[0].jsonObject["type"]?.jsonPrimitive?.content
             if (a[0].jsonObject["deepLinkUserId"].let { it != null && it !is JsonNull }) JsonObject(mapOf("kind" to JsonPrimitive("overtimeUser")))
@@ -45,7 +50,12 @@ class PushTapResolverTest {
         userDocument = JsonObject(emptyMap()),
     )
 
-    private fun resolver(engine: CannedEngine = CannedEngine(rules)) = PushTapResolver(engine)
+    /** The person's companies (iOS `fetchOrganizationsForCurrentUser`); null: no rulebook answer. */
+    private var companies: List<String>? = listOf("org1", "org2")
+    private var listReads = 0
+    private val memberships = MembershipIdSource { listReads++; companies }
+
+    private fun resolver(engine: CannedEngine = CannedEngine(rules)) = PushTapResolver(engine, memberships)
 
     @Test fun aPushFromTheOpenCompanyRoutesToItsPage() = runTest {
         val outcome = resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org1", "from" to "x"), session)
@@ -68,9 +78,32 @@ class PushTapResolverTest {
         assertEquals(PushTapResolver.Outcome.Route(null), resolver().resolve(mapOf("type" to "something_new"), session))
     }
 
-    @Test fun aPushFromAnotherCompanyRoutesNothingHere() = runTest {
+    @Test fun aPushFromAnotherOfThePersonsCompaniesSwitchesFirst() = runTest {
         assertEquals(
             PushTapResolver.Outcome.OtherCompany("org2"),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org2"), session),
+        )
+    }
+
+    @Test fun aPushFromACompanyThePersonIsNotInRoutesInTheOpenOne() = runTest {
+        // As iOS: `notificationOrganizationSwitch` answers null for a company outside the person's list.
+        assertEquals(
+            PushTapResolver.Outcome.Route(JsonObject(mapOf("kind" to JsonPrimitive("annualLeave")))),
+            resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org9"), session),
+        )
+    }
+
+    @Test fun theCompanyListIsReadOnlyForAnotherCompany() = runTest {
+        resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "ORG1"), session)
+        assertEquals(0, listReads)
+        resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org2"), session)
+        assertEquals(1, listReads)
+    }
+
+    @Test fun withoutACompanyListNothingIsRouted() = runTest {
+        companies = null
+        assertEquals(
+            PushTapResolver.Outcome.RulesUnavailable,
             resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org2"), session),
         )
     }

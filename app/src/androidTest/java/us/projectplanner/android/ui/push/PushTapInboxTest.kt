@@ -38,6 +38,21 @@ class PushTapInboxTest {
         assertNull(inbox.taps.value)
     }
 
+    @Test fun aTapKeptForASwitchIsRoutedOnce() {
+        // iOS `pendingAfterOrganizationSwitch`: the next session tries it once, then it is gone (no switch loop).
+        val inbox = PushTapInbox()
+        inbox.routeAfterSwitch(mapOf("type" to "a", "organizationId" to "org2"))
+        assertEquals(mapOf("type" to "a", "organizationId" to "org2"), inbox.takeAfterSwitch())
+        assertNull(inbox.takeAfterSwitch())
+    }
+
+    @Test fun signingOutDropsATapKeptForASwitch() {
+        val inbox = PushTapInbox()
+        inbox.routeAfterSwitch(mapOf("type" to "a"))
+        inbox.drop()
+        assertNull(inbox.takeAfterSwitch())
+    }
+
     @Test fun aTapWhileSignedOutIsDropped() {
         val inbox = PushTapInbox()
         inbox.offer(Bundle().apply { putString("type", "a") })
