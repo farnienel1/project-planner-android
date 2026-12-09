@@ -2,8 +2,10 @@ package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import java.util.concurrent.atomic.AtomicReference
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.syncWriteAllowed
@@ -34,8 +36,27 @@ interface WriteSink {
      */
     fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit)
 
+    /**
+     * Runs [body] in one Firestore transaction (every read before any write, as Firestore requires) and calls
+     * [onComplete] once with null when it committed, else the error. Firestore may run [body] more than once when
+     * another device wrote the same documents meanwhile; [body] reads again each time. A transaction is never queued
+     * offline: it commits or fails.
+     */
+    fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit)
+
     /** The Firestore error code as text (`not-found`, `permission-denied`, …), or null when [error] has none. */
     fun errorCode(error: Throwable): String?
+}
+
+/** The reads and writes of one transaction ([WriteSink.runTransaction]). */
+interface TransactionScope {
+    /** The document at [path] as rulebook JSON ([us.projectplanner.android.data.FirestoreJson]), or null when it is missing. */
+    fun read(path: String): JsonObject?
+
+    /** A plain `set` of the whole document at [path] (never a merge). */
+    fun set(path: String, fields: Map<String, Any?>)
+
+    fun delete(path: String)
 }
 
 /** What one write came to. Screens show these; none of them is a guess. */
@@ -85,13 +106,19 @@ sealed interface WriteResult {
  *   Firestore's own queue, as iOS does (15 s is iOS `FirestoreWriteAck.defaultTimeoutSeconds`, a Swift constant:
  *   proposal P37);
  * - a refusal because the document is gone is the rulebook's (`editOfMissingDocumentIsRefused`) and shows
- *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`; the document is never re-created.
+ *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`; the document is never re-created;
+ * - [create] writes a new document whole (a plain `set`, never a merge: RULEBOOK §2 "A create always writes a new
+ *   document id … never a merge onto an existing document"), and [transaction] runs reads, a rulebook decision and
+ *   the writes it allows as one (a booking delete with its tombstone, a Replace: RULEBOOK §2 "Offline delete",
+ *   "Offline Replace"). Both pass [createGuard] first: until web P51, no new booking or leave document is written
+ *   ([CreateGuard.UntilP51], known issue #49).
  */
 class FirestoreWriter(
     private val engine: RulebookEngine,
     private val sink: WriteSink,
     val pending: PendingWrites,
     private val waitMillis: Long = DEFAULT_WAIT_MILLIS,
+    private val createGuard: CreateGuard = CreateGuard.UntilP51,
 ) {
     /**
      * Updates the existing document at [path] with [write]. An update never creates a document: Firestore refuses it
@@ -178,6 +205,90 @@ class FirestoreWriter(
         serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
     )
 
+    /**
+     * Writes a NEW document at [path] whole: a plain `set`, never a merge (RULEBOOK §2: a create always writes a new
+     * document id). [path] holds the new id the caller made. Refused with [WriteResult.NotAllowed], nothing written,
+     * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
+     * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
+     *
+     * The parameters are [setMerge]'s.
+     */
+    suspend fun create(
+        path: String,
+        fields: JsonObject,
+        uid: String,
+        trigger: String,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+        tokens: Map<String, Any?> = emptyMap(),
+        wait: Long? = waitMillis,
+        onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+    ): WriteResult {
+        return writeSet(
+            path = path, fields = fields, merge = false, uid = uid, trigger = trigger, withMetadata = withMetadata,
+            serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
+        )
+    }
+
+    /**
+     * True when a new document may be written at [path] ([CreateGuard]). A caller that got [WriteResult.NotAllowed] or
+     * [TransactionResult.NotAllowed] asks this to tell "waits for P51" from a trigger the rulebook refused.
+     */
+    fun createAllowed(path: String): Boolean = createGuard.allows(path)
+
+    /**
+     * True when an edit of [path] carrying [fields] must wait for P51 like a create ([CreateGuard.editWaitsOnP51]):
+     * a date-like field as an instant in a guarded collection.
+     */
+    fun editWaitsOnP51(path: String, fields: JsonObject): Boolean = CreateGuard.editWaitsOnP51(createGuard, path, fields)
+
+    /**
+     * Runs [body] as one Firestore transaction: it reads, asks the rulebook, and writes only what the rulebook allows
+     * ([TransactionWriter]). Nothing is half applied: every write of the body commits together or none does. The iOS
+     * twin is `db.runTransaction` in `FirebaseBackend+OfflineDelete.swift` / `+OfflineReplace.swift`.
+     *
+     * Only a trigger the rulebook allows runs (`syncWriteAllowed`); the write metadata is asked once before
+     * (`writeMetadataFields(uid, 'android')`). There is no bounded wait and no Pending sync: Firestore never holds a
+     * transaction for later, so it commits or fails. Firestore may run [body] again when another device changed the
+     * same documents meanwhile; the answer is the last run's.
+     */
+    suspend fun <T> transaction(uid: String, trigger: String, body: suspend TransactionWriter.() -> T): TransactionResult<T> {
+        val allowed = engine.syncWriteAllowed(trigger) ?: return TransactionResult.RulesUnavailable
+        if (!allowed) return TransactionResult.NotAllowed
+        val metadata = engine.writeMetadataFields(uid) ?: return TransactionResult.RulesUnavailable
+        val lastRun = AtomicReference<TransactionWriter?>(null)
+        val answer = AtomicReference<Any?>(null)
+        val done = CompletableDeferred<Throwable?>()
+        try {
+            sink.runTransaction(
+                { scope ->
+                    val run = TransactionWriter(scope, sink, metadata, createGuard)
+                    lastRun.set(run)
+                    // Firestore runs this on its own worker thread and needs the answer before it commits; the engine
+                    // answers on its own dispatcher, so waiting here blocks no screen.
+                    answer.set(runBlocking { run.body() })
+                },
+                { error -> done.complete(error) },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The transaction could not even start (a bad path): nothing was written.
+            done.complete(e)
+        }
+        val error = done.await()
+        when (lastRun.get()?.stopped) {
+            TransactionWriter.Stop.NO_ANSWER -> return TransactionResult.RulesUnavailable
+            TransactionWriter.Stop.NOT_ALLOWED -> return TransactionResult.NotAllowed
+            null -> Unit
+        }
+        if (error == null) {
+            @Suppress("UNCHECKED_CAST")
+            return TransactionResult.Committed(answer.get() as T)
+        }
+        return TransactionResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", sink.errorCode(error))
+    }
+
     private suspend fun writeSet(
         path: String,
         fields: JsonObject,
@@ -190,6 +301,9 @@ class FirestoreWriter(
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
     ): WriteResult {
+        // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
+        // new booking or leave request reaches Firestore through setMerge / setDocument either (known issue #49).
+        if (!createGuard.allows(path)) return WriteResult.NotAllowed
         val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
         if (!allowed) return WriteResult.NotAllowed
         if (fields.isEmpty()) return WriteResult.NothingToWrite
@@ -277,4 +391,75 @@ class FirestoreWriter(
         /** iOS `FirestoreWriteAck.defaultTimeoutSeconds` (15 s). A Swift constant, not a rulebook one (proposal P37). */
         const val DEFAULT_WAIT_MILLIS = 15_000L
     }
+}
+
+/** What one [FirestoreWriter.transaction] came to. */
+sealed interface TransactionResult<out T> {
+    /** It committed (or the body chose to write nothing); [value] is the body's answer. */
+    data class Committed<T>(val value: T) : TransactionResult<T>
+
+    /** The rulebook did not answer, before or inside the body: nothing was written. */
+    data object RulesUnavailable : TransactionResult<Nothing>
+
+    /** The trigger may not write, or a write was refused before it was made (see [TransactionWriter.create]). */
+    data object NotAllowed : TransactionResult<Nothing>
+
+    /** The server refused it or it could not run; [code] is the Firestore error code text, for the rulebook. */
+    data class Failed(val message: String, val code: String?) : TransactionResult<Nothing>
+}
+
+/**
+ * The reads and writes one transaction body may make, with the writer's discipline: every read before any write
+ * (Firestore's rule), a create is a whole new document checked by the [CreateGuard], and a dotted key is never set.
+ */
+class TransactionWriter internal constructor(
+    private val scope: TransactionScope,
+    private val sink: WriteSink,
+    private val metadata: JsonObject,
+    private val guard: CreateGuard,
+) {
+    internal enum class Stop { NO_ANSWER, NOT_ALLOWED }
+
+    /** Why this run ended before it wrote, if it did. */
+    @Volatile internal var stopped: Stop? = null
+        private set
+
+    /** The document at [path] as rulebook JSON, or null when it is missing. */
+    fun read(path: String): JsonObject? = scope.read(path)
+
+    /**
+     * A new document at [path], written whole (never a merge). With [withMetadata], `writeMetadataFields(uid,
+     * 'android')` and the server `updatedAt` are added; without, only [fields] and [serverTimeFields] are written (a
+     * booking's tombstone: RULEBOOK §2 "A tombstone carries only … no write metadata", with its server `deletedAt`).
+     * A path the [CreateGuard] refuses, or a dotted key, ends the transaction with nothing written.
+     */
+    fun create(
+        path: String,
+        fields: JsonObject,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+        tokens: Map<String, Any?> = emptyMap(),
+    ) {
+        if (!guard.allows(path) || (fields.keys + serverTimeFields).any { '.' in it }) stop(Stop.NOT_ALLOWED)
+        val out = LinkedHashMap<String, Any?>()
+        fields.forEach { (key, value) -> out[key] = FirestoreValues.convert(value, tokens) }
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        if (withMetadata) {
+            metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        scope.set(path, out)
+    }
+
+    fun delete(path: String) = scope.delete(path)
+
+    /** The rulebook did not answer: the transaction ends and nothing is written. */
+    fun noAnswer(): Nothing = stop(Stop.NO_ANSWER)
+
+    private fun stop(reason: Stop): Nothing {
+        stopped = reason
+        throw StoppedTransaction(reason.name)
+    }
+
+    private class StoppedTransaction(reason: String) : RuntimeException(reason)
 }

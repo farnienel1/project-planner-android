@@ -29,7 +29,7 @@ data class OutboxEntry(
     val lastError: String? = null,
 )
 
-/** How an entry is replayed. Bookings (create, edit, delete, Replace) join in wave 3 with their own operations. */
+/** How an entry is replayed. */
 object OutboxOperation {
     /**
      * A partial update of one existing document, from a rulebook write builder (iOS `OfflinePartialUpdatePayload`
@@ -37,6 +37,24 @@ object OutboxOperation {
      * [PartialUpdatePayload.replacesDocument].
      */
     const val PARTIAL_UPDATE = "partialUpdate"
+
+    /**
+     * A labour or manager schedule booking's create or edit ([BookingSavePayload]; iOS `saveBooking`,
+     * `saveManagerSiteBooking`). A create waits for web P51 ([us.projectplanner.android.data.write.CreateGuard]).
+     */
+    const val BOOKING_SAVE = "bookingSave"
+
+    /** A booking delete with its tombstone ([BookingDeletePayload]; iOS `deleteBooking`, `deleteManagerSiteBooking`). */
+    const val BOOKING_DELETE = "bookingDelete"
+
+    /** A Replace: the new booking and each replaced booking's delete, one item ([BookingReplacePayload]; iOS `replaceBooking`). */
+    const val BOOKING_REPLACE = "bookingReplace"
+
+    /**
+     * A new leave request document ([DocumentCreatePayload]; iOS `saveAnnualLeaveRequest` create). Waits for web P51
+     * like a booking create.
+     */
+    const val LEAVE_CREATE = "leaveCreate"
 }
 
 /**

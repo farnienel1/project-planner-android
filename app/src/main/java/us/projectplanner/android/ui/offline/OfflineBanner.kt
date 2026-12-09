@@ -55,23 +55,28 @@ private val FailedRed = Color(0xFFFF453A)
  * the status bar. No bottom divider, as the screens below start with their header.
  */
 @Composable
-fun OfflineBanner(ui: OfflineSyncUi, onOpenQueue: () -> Unit, modifier: Modifier = Modifier) {
+fun OfflineBanner(ui: OfflineSyncUi, onOpenQueue: () -> Unit, modifier: Modifier = Modifier, padStatusBar: Boolean = true) {
     val row = bannerRow(ui) ?: return
-    // The app's status bar text is white for the navy headers (MainActivity); on the pale banner it turns dark while
-    // the banner shows, as iOS's status bar adapts.
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = true
-        onDispose { controller?.isAppearanceLightStatusBars = false }
-    }
+    BannerLine(row, onOpenQueue, modifier, padStatusBar)
+}
+
+/**
+ * The red "Not synced" row (iOS `offlineStatusBanner.notSynced`): shown first, above the other row, while refused
+ * changes wait and notifications were off. Its text is the rulebook's (`OFFLINE_SYNC_RESULT_BANNER`).
+ */
+@Composable
+fun NotSyncedBanner(text: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    BannerLine(BannerRow(Icons.Rounded.Warning, FailedRed, text, "offlineBanner.notSynced"), onOpen, modifier, padStatusBar = true)
+}
+
+@Composable
+private fun BannerLine(row: BannerRow, onClick: () -> Unit, modifier: Modifier, padStatusBar: Boolean) {
     Row(
         modifier
             .fillMaxWidth()
             .background(row.tint.copy(alpha = 0.12f))  // iOS: the row's tint at 12 %
-            .statusBarsPadding()
-            .clickable(onClick = onOpenQueue)
+            .then(if (padStatusBar) Modifier.statusBarsPadding() else Modifier)
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(row.tag),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -91,6 +96,22 @@ fun OfflineBanner(ui: OfflineSyncUi, onOpenQueue: () -> Unit, modifier: Modifier
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
+    }
+}
+
+/**
+ * The app's status bar text is white for the navy headers (MainActivity); over a pale banner it turns dark while any
+ * banner shows, as iOS's status bar adapts. One effect for every banner, keyed on whether any shows, so one banner
+ * going while another stays never turns the text white over a pale row.
+ */
+@Composable
+private fun StatusBarOverBanner(bannerShows: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, bannerShows) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (bannerShows) controller?.isAppearanceLightStatusBars = true
+        onDispose { if (bannerShows) controller?.isAppearanceLightStatusBars = false }
     }
 }
 
@@ -137,12 +158,19 @@ fun OfflineFrame(
     onRetry: (String) -> Unit,
     onDiscard: (String) -> Unit,
     onAcknowledge: (Set<String>) -> Unit,
+    onUndo: (String) -> Unit = {},
+    onOpenNotSynced: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     var showingQueue by rememberSaveable { mutableStateOf(false) }
-    val shows = ui.showsBanner
+    val notSyncedBanner = ui.notSyncedBanner
+    val shows = ui.showsBanner || notSyncedBanner != null
+    // Whether a banner row is really drawn (the offline row draws nothing when it has no row to show).
+    StatusBarOverBanner(notSyncedBanner != null || (ui.showsBanner && bannerRow(ui) != null))
     Column(Modifier.fillMaxSize()) {
-        if (shows) OfflineBanner(ui, onOpenQueue = { showingQueue = true })
+        // iOS: the red "Not synced" row first, then the offline row.
+        if (notSyncedBanner != null) NotSyncedBanner(notSyncedBanner, onOpen = onOpenNotSynced)
+        if (ui.showsBanner) OfflineBanner(ui, onOpenQueue = { showingQueue = true }, padStatusBar = notSyncedBanner == null)
         Box(
             Modifier
                 .weight(1f)
@@ -150,7 +178,13 @@ fun OfflineFrame(
         ) { content() }
     }
     if (showingQueue) {
-        SyncQueueSheet(ui, pendingSyncLabel, onRetryNow, onRetry, onDiscard, onDismiss = { showingQueue = false })
+        SyncQueueSheet(
+            ui, pendingSyncLabel, onRetryNow, onRetry, onDiscard,
+            onDismiss = { showingQueue = false },
+            onUndo = onUndo,
+            // One sheet at a time: the sync list closes, then "Not synced" opens (iOS).
+            onOpenNotSynced = { showingQueue = false; onOpenNotSynced() },
+        )
     }
     // RULEBOOK §2: a refused replay is final; the person is told once (iOS `lastRefusalMessage`).
     ui.refused.firstOrNull()?.let { refusal ->
