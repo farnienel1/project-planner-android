@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -93,12 +94,25 @@ class DailyOverviewViewModel @Inject constructor(
     /** Edit booking while it is open (wave 3 slice 3 part C1). */
     val editor: StateFlow<BookingEditorController?> = _editor
 
-    private val _notice = MutableStateFlow<BookingEditRouting.Outcome?>(null)
+    private val _notice = MutableStateFlow<BookingEditRouting.Notice?>(null)
 
-    /** What the last save or delete came to, until the screen has shown it (owner question Q23). */
-    val notice: StateFlow<BookingEditRouting.Outcome?> = _notice
+    /**
+     * What the last save or delete came to, until the screen has shown it (owner question Q23). Each carries a new id,
+     * so the same message twice shows twice.
+     */
+    val notice: StateFlow<BookingEditRouting.Notice?> = _notice
 
-    private var editorScope: CoroutineScope? = null
+    private val noticeIds = java.util.concurrent.atomic.AtomicLong(0)
+
+    private fun post(outcome: BookingEditRouting.Outcome) {
+        _notice.value = BookingEditRouting.Notice(noticeIds.incrementAndGet(), outcome)
+    }
+
+    /** Set while a row's editor is being opened, so two quick taps open one editor. */
+    private val opening = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The open editor's own scope, by controller (cancelled when it closes). */
+    private val editorScopes = java.util.concurrent.ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
     /**
      * Whether this person may open Daily Overview: not in operative mode (`taskViewerRole`) and the `dailyOverview`
@@ -304,49 +318,64 @@ class DailyOverviewViewModel @Inject constructor(
      * survey row ("Site survey").
      */
     fun openEditor(rowId: String, siteSurveyPlace: String) {
-        if (_editor.value != null) return
+        // One step: only the first of two quick taps goes on, and never while an editor is open.
+        if (_editor.value != null || !opening.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val (session, state) = shown ?: return@launch
-            val edit = editRows(state).firstOrNull { it.row.text("id") == rowId } ?: return@launch
-            val viewer = state.viewer ?: return@launch
-            val access = BookingAccess(viewer, edit.job, state.managers)
-            // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
-            val policy = state.settings["payrollPolicy"] as? JsonObject
-            val organization = state.organization
-            val dayLabel = engine.timesheetChangeDayLabel(state.dayKey)
-            val remove = bookingEditor.removeAction(access, edit.booking, session.timeZone)
-            if (policy == null || organization == null || dayLabel == null) {
-                _notice.value = BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)
-                return@launch
+            try {
+                open(rowId, siteSurveyPlace)
+            } finally {
+                opening.set(false)
             }
-            val place = edit.place ?: siteSurveyPlace
-            val name = edit.row.text("name").orEmpty()
-            val target = BookingEditTarget(
-                booking = edit.booking,
-                access = access,
-                dayKey = state.dayKey,
-                personName = name,
-                initials = edit.row.text("initials").orEmpty(),
-                subtitle = if (dayLabel.isEmpty()) place else "$dayLabel · $place",
-                place = place,
-                policy = policy,
-                organization = organization,
-                canDelete = remove == BookingRemoveAction.DELETE,
-            )
-            val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
-            editorScope = scope
-            _editor.value = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(session, target, request) }
+        }
+    }
+
+    private suspend fun open(rowId: String, siteSurveyPlace: String) {
+        val (session, state) = shown ?: return
+        val edit = editRows(state).firstOrNull { it.row.text("id") == rowId } ?: return
+        val viewer = state.viewer ?: return
+        val access = BookingAccess(viewer, edit.job, state.managers)
+        // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
+        val policy = state.settings["payrollPolicy"] as? JsonObject
+        val organization = state.organization
+        val dayLabel = engine.timesheetChangeDayLabel(state.dayKey)
+        val remove = bookingEditor.removeAction(access, edit.booking, session.timeZone)
+        if (policy == null || organization == null || dayLabel == null) {
+            post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
+            return
+        }
+        val place = edit.place ?: siteSurveyPlace
+        val name = edit.row.text("name").orEmpty()
+        val target = BookingEditTarget(
+            booking = edit.booking,
+            access = access,
+            dayKey = state.dayKey,
+            personName = name,
+            initials = edit.row.text("initials").orEmpty(),
+            subtitle = if (dayLabel.isEmpty()) place else "$dayLabel · $place",
+            place = place,
+            policy = policy,
+            organization = organization,
+            canDelete = remove == BookingRemoveAction.DELETE,
+        )
+        val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
+        lateinit var controller: BookingEditorController
+        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        editorScopes[controller] = scope
+        // Never two editors: if one is already open, this one is dropped with its scope.
+        if (!_editor.compareAndSet(null, controller)) {
+            editorScopes.remove(controller)
+            scope.cancel()
         }
     }
 
     /** The editor closed (iOS sets `bookingEditTarget = nil` first), then the save or delete runs and its outcome shows. */
-    private fun finishEdit(session: Session, target: BookingEditTarget, request: BookingEditRequest?) {
-        _editor.value = null
-        editorScope?.cancel()
-        editorScope = null
+    private fun finishEdit(controller: BookingEditorController, session: Session, target: BookingEditTarget, request: BookingEditRequest?) {
+        // Only the open editor, once: a late second answer from it (or from one already closed) does nothing.
+        if (!_editor.compareAndSet(controller, null)) return
+        editorScopes.remove(controller)?.cancel()
         if (request == null) return
         viewModelScope.launch {
-            _notice.value = when (request) {
+            val outcome = when (request) {
                 is BookingEditRequest.Save -> BookingEditRouting.saveOutcome(
                     bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
                 )
@@ -367,12 +396,13 @@ class DailyOverviewViewModel @Inject constructor(
                     )
                 }
             }
+            post(outcome)
         }
     }
 
-    /** The screen has shown [notice]. */
-    fun noticeShown() {
-        _notice.value = null
+    /** The screen has shown the notice [id] (a newer one stays). */
+    fun noticeShown(id: Long) {
+        _notice.update { if (it?.id == id) null else it }
     }
 }
 

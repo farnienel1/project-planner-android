@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -127,6 +128,12 @@ class BookingHoursEditorContentTest {
         )
     }
 
+    @Test fun rateChipsAreNamedAsOnTheIPhone() {
+        show(ready)
+        rule.onNodeWithContentDescription("Organisation rate ×1.5").performScrollTo().assertIsSelected()
+        rule.onNodeWithContentDescription("Rate ×2").assertExists()
+    }
+
     @Test fun theBreakOffShowsTheRemovedNote() {
         show(ready.copy(breakCard = BreakCard(on = false, caption = "", removedNote = true)))
         rule.onNodeWithTag("bookingEditor.breakSwitch").performScrollTo().assertIsOff()
@@ -152,11 +159,13 @@ class BookingHoursEditorContentTest {
     }
 
     @Test fun noRulesSaysSoAndGuessesNothing() {
-        show(BookingEditorUi(personName = "Ollie Op", initials = "OO", subtitle = "", canDelete = false, rulesUnavailable = true))
+        // Even a booking the rulebook lets this person delete shows no trash without the rules: only the message and Cancel.
+        show(BookingEditorUi(personName = "Ollie Op", initials = "OO", subtitle = "", canDelete = true, rulesUnavailable = true))
         rule.onNodeWithTag("bookingEditor.rulesUnavailable").assertIsDisplayed()
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
         rule.onNodeWithTag("bookingEditor.save").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.saveTop").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.delete").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.theDay").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.cancel").performClick()
         assertEquals(listOf("cancel"), presses)

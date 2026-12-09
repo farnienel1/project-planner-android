@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,16 +69,19 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val siteSurvey = stringResource(R.string.overview_site_survey)
     Box(Modifier.fillMaxSize()) {
-        DailyOverviewContent(
-            ui,
-            onClose = onClose,
-            onToday = viewModel::goToToday,
-            onBack = { viewModel.shift(-1) },
-            onNext = { viewModel.shift(1) },
-            onEditRow = { viewModel.openEditor(it, siteSurvey) },
-            notice = notice,
-            onNoticeShown = viewModel::noticeShown,
-        )
+        // While Edit booking is open the day underneath is hidden from TalkBack (the editor also takes every touch).
+        Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+            DailyOverviewContent(
+                ui,
+                onClose = onClose,
+                onToday = viewModel::goToToday,
+                onBack = { viewModel.shift(-1) },
+                onNext = { viewModel.shift(1) },
+                onEditRow = { viewModel.openEditor(it, siteSurvey) },
+                notice = notice,
+                onNoticeShown = viewModel::noticeShown,
+            )
+        }
         // Edit booking over the day (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
     }
@@ -92,8 +96,8 @@ internal fun DailyOverviewContent(
     onBack: () -> Unit,
     onNext: () -> Unit,
     onEditRow: (String) -> Unit = {},
-    notice: BookingEditRouting.Outcome? = null,
-    onNoticeShown: () -> Unit = {},
+    notice: BookingEditRouting.Notice? = null,
+    onNoticeShown: (Long) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -156,8 +160,10 @@ internal fun DailyOverviewContent(
  * a snackbar, or iOS's "Booking not deleted" alert for a refused labour delete.
  */
 @Composable
-private fun BookingNotice(notice: BookingEditRouting.Outcome?, onShown: () -> Unit, modifier: Modifier) {
+private fun BookingNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> Unit, modifier: Modifier) {
     val snackbar = remember { SnackbarHostState() }
+    val notice = posted?.outcome
+    val onShown = { posted?.let { onShownId(it.id) }; Unit }
     val message = (notice as? BookingEditRouting.Outcome.Message)?.let { m ->
         when (m.kind) {
             BookingEditRouting.MessageKind.SAVED -> stringResource(R.string.booking_saved)
@@ -170,7 +176,7 @@ private fun BookingNotice(notice: BookingEditRouting.Outcome?, onShown: () -> Un
             BookingEditRouting.MessageKind.TEXT -> m.text ?: stringResource(R.string.booking_not_saved)
         }
     }
-    LaunchedEffect(notice) {
+    LaunchedEffect(posted) {
         when {
             notice == null -> Unit
             notice is BookingEditRouting.Outcome.Silent -> onShown()

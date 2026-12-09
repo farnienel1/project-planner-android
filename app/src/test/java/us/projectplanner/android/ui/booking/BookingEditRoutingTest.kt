@@ -36,48 +36,71 @@ class BookingEditRoutingTest {
         }
     })
 
+    private fun opened(slot: String = BookingEditRouting.CUSTOM, start: String = "07:30", end: String = "16:00", breakRemoved: Boolean = false) =
+        BookingEditRouting.Opened(slot, start, end, breakRemoved)
+
+    private val custom = BookingEditRouting.CUSTOM
+    private val fullDay = BookingEditRouting.FULL_DAY
+
     // MARK: - Custom hours
 
     @Test fun anUnchangedCustomBookingSendsNothing() {
-        assertEquals(obj(), BookingEditRouting.customNext(stored(), "07:30", "16:00", breakRemoved = false, customWord = "CUSTOM_HOURS", openedTimes = null))
+        assertEquals(obj(), BookingEditRouting.next(stored(), opened(), custom, "07:30", "16:00", false, "CUSTOM_HOURS"))
     }
 
     @Test fun onlyTheChangedTimeIsSent() {
         assertEquals(
             obj("workEndTime" to "18:00"),
-            BookingEditRouting.customNext(stored(), "07:30", "18:00", breakRemoved = false, customWord = "CUSTOM_HOURS", openedTimes = null),
+            BookingEditRouting.next(stored(), opened(), custom, "07:30", "18:00", false, "CUSTOM_HOURS"),
         )
     }
 
-    @Test fun theBreakSwitchSendsIsBreakRemovedOnlyWhenItChanged() {
+    @Test fun theBreakSwitchSendsIsBreakRemovedOnlyWhenItMoved() {
         // ON = deducted; Save writes isBreakRemoved = !on.
         assertEquals(
             obj("isBreakRemoved" to true),
-            BookingEditRouting.customNext(stored(), "07:30", "16:00", breakRemoved = true, customWord = "CUSTOM_HOURS", openedTimes = null),
+            BookingEditRouting.next(stored(), opened(), custom, "07:30", "16:00", true, "CUSTOM_HOURS"),
         )
         assertEquals(
             obj(),
-            BookingEditRouting.customNext(stored(breakRemoved = true), "07:30", "16:00", breakRemoved = true, customWord = "CUSTOM_HOURS", openedTimes = null),
+            BookingEditRouting.next(stored(breakRemoved = true), opened(breakRemoved = true), custom, "07:30", "16:00", true, "CUSTOM_HOURS"),
         )
     }
 
-    @Test fun aFullDayMovedOffItsTimesBecomesCustomHours() {
-        val fullDay = stored(kind = BookingEditRouting.FULL_DAY, slot = "FULL DAY", start = null, end = null)
+    /**
+     * Reviewer's case (RULEBOOK §1 "never re-save what you didn't change"): a stored 09:10–17:20 opens on the wheels'
+     * 08:00–16:30 (iOS `clampToQuarterHour`); toggling only the break sends only the break.
+     */
+    @Test fun untouchedWheelsNeverReSaveTheTimes() {
+        val offQuarter = stored(start = "09:10", end = "17:20")
         assertEquals(
-            obj("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00"),
-            BookingEditRouting.customNext(fullDay, "07:30", "17:00", breakRemoved = false, customWord = "CUSTOM_HOURS", openedTimes = null),
+            obj("isBreakRemoved" to true),
+            BookingEditRouting.next(offQuarter, opened(start = "08:00", end = "16:30"), custom, "08:00", "16:30", true, "CUSTOM_HOURS"),
+        )
+        // Moved: the whole slot group as the wheels show it.
+        assertEquals(
+            obj("workStartTime" to "08:00", "workEndTime" to "17:00"),
+            BookingEditRouting.next(offQuarter, opened(start = "08:00", end = "16:30"), custom, "08:00", "17:00", false, "CUSTOM_HOURS"),
         )
     }
 
-    @Test fun aChiplessSlotSavedAsOpenedKeepsItsSlotAndTimes() {
+    @Test fun aSlotTheRulebookDoesNotOfferOpensAsCustomAndKeepsItsSlotUntouched() {
+        // A stored Evening (no chip) opens as Custom on its own times; untouched, its slot and times stay.
         val evening = stored(kind = "EVENING", slot = "Evening", start = "17:00", end = "21:00")
-        val opened = "17:00" to "21:00"
-        assertEquals(obj(), BookingEditRouting.customNext(evening, "17:00", "21:00", false, "CUSTOM_HOURS", opened))
-        assertEquals(obj("isBreakRemoved" to true), BookingEditRouting.customNext(evening, "17:00", "21:00", true, "CUSTOM_HOURS", opened))
-        // Moved: custom hours with the new times.
+        val open = opened(start = "17:00", end = "21:00")
+        assertEquals(obj(), BookingEditRouting.next(evening, open, custom, "17:00", "21:00", false, "CUSTOM_HOURS"))
+        assertEquals(obj("isBreakRemoved" to true), BookingEditRouting.next(evening, open, custom, "17:00", "21:00", true, "CUSTOM_HOURS"))
         assertEquals(
             obj("timeSlot" to "CUSTOM_HOURS", "workEndTime" to "22:00"),
-            BookingEditRouting.customNext(evening, "17:00", "22:00", false, "CUSTOM_HOURS", opened),
+            BookingEditRouting.next(evening, open, custom, "17:00", "22:00", false, "CUSTOM_HOURS"),
+        )
+    }
+
+    @Test fun aFullDayMovedToCustomWritesTheCustomWordAndTimes() {
+        val stored = stored(kind = fullDay, slot = "FULL DAY", start = null, end = null)
+        assertEquals(
+            obj("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00"),
+            BookingEditRouting.next(stored, opened(slot = fullDay), custom, "07:30", "16:00", false, "CUSTOM_HOURS"),
         )
     }
 
@@ -86,29 +109,19 @@ class BookingEditRoutingTest {
     @Test fun choosingFullDayClearsTheClockTimes() {
         assertEquals(
             obj("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null),
-            BookingEditRouting.namedSlotNext(stored(), BookingEditRouting.FULL_DAY, "FULL DAY", breakRemoved = false),
+            BookingEditRouting.next(stored(), opened(), fullDay, "07:30", "16:00", false, "FULL DAY"),
         )
         // A manager schedule booking's own word for the slot.
         assertEquals(
             obj("timeSlot" to "FULL_DAY", "workStartTime" to null, "workEndTime" to null),
-            BookingEditRouting.namedSlotNext(stored(), BookingEditRouting.FULL_DAY, "FULL_DAY", breakRemoved = false),
+            BookingEditRouting.next(stored(), opened(), fullDay, "07:30", "16:00", false, "FULL_DAY"),
         )
     }
 
-    @Test fun theStoredSlotSavedAgainKeepsItsTimes() {
-        val fullDay = stored(kind = BookingEditRouting.FULL_DAY, slot = "FULL DAY", start = "07:30", end = "16:00")
-        assertEquals(obj(), BookingEditRouting.namedSlotNext(fullDay, BookingEditRouting.FULL_DAY, "FULL DAY", breakRemoved = false))
-        assertEquals(obj("isBreakRemoved" to true), BookingEditRouting.namedSlotNext(fullDay, BookingEditRouting.FULL_DAY, "FULL DAY", breakRemoved = true))
-    }
-
-    @Test fun aNamedSlotsBreak() {
-        val am = stored(kind = BookingEditRouting.AM, slot = "AM", breakRemoved = true)
-        // Full day keeps the switch.
-        assertEquals(true, BookingEditRouting.namedSlotBreakRemoved(am, BookingEditRouting.FULL_DAY, breakOn = false))
-        assertEquals(false, BookingEditRouting.namedSlotBreakRemoved(am, BookingEditRouting.FULL_DAY, breakOn = true))
-        // The stored AM keeps its stored break; a newly chosen AM / PM writes false.
-        assertEquals(true, BookingEditRouting.namedSlotBreakRemoved(am, BookingEditRouting.AM, breakOn = true))
-        assertEquals(false, BookingEditRouting.namedSlotBreakRemoved(am, BookingEditRouting.PM, breakOn = false))
+    @Test fun theSlotItOpenedOnSavedAgainSendsOnlyTheBreak() {
+        val stored = stored(kind = fullDay, slot = "FULL DAY", start = "07:30", end = "16:00")
+        assertEquals(obj(), BookingEditRouting.next(stored, opened(slot = fullDay), fullDay, "07:30", "16:00", false, "FULL DAY"))
+        assertEquals(obj("isBreakRemoved" to true), BookingEditRouting.next(stored, opened(slot = fullDay), fullDay, "07:30", "16:00", true, "FULL DAY"))
     }
 
     // MARK: - Rate

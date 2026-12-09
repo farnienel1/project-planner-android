@@ -11,20 +11,24 @@ import us.projectplanner.android.data.OvertimeRateChoice
 /**
  * Edit booking's routing, with no rulebook call (JVM-tested): which fields go to [us.projectplanner.android.data.BookingEditor]
  * as `next`, and which message a result shows. Every value placed in `next` is one the screen already holds (a slot word
- * the rulebook gave, the times on the wheels, the break switch); nothing is worked out here.
+ * the rulebook gave, the times on the wheels, the break switch). The only thing decided here is "what changed since the
+ * editor opened" (RULEBOOK §1 "Never re-save what you didn't change"): a field the person did not touch is never sent.
+ *
+ * Not decided here (known issue #58, proposal P74): iOS's Swift-only slot rules (`slotOffered`, a newly picked AM / PM
+ * writing `isBreakRemoved = false`, a chipless slot keeping its word). Android offers exactly `allowedTimeSlotsOnDay`'s
+ * slots plus Custom and sends the break only when the switch moved.
  *
  * iOS: `DailyOverviewView.saveOperativeBookingEdit` / `saveManagerBookingEdit` and `ScheduleBookingEditSave` build the
- * whole changed booking and the store writes only the fields that differ (`BookingWritePatch`); Android passes only
- * the changed fields (RULEBOOK §1 "Never re-save what you didn't change").
+ * whole changed booking and the store writes only the fields that differ (`BookingWritePatch`).
  */
 object BookingEditRouting {
-    /** The slot kinds `namedSlotKind` answers that Edit booking offers as chips (iOS `RulebookBookingSlot`). */
+    /** The slot kinds `namedSlotKind` answers that Edit booking can show as chips (iOS `RulebookBookingSlot`). */
     const val FULL_DAY = "FULL_DAY"
     const val AM = "AM"
     const val PM = "PM"
     const val CUSTOM = "CUSTOM"
 
-    /** The chip order (iOS `slotChoiceItems`: AM, PM, Full day, then Custom). */
+    /** The chip order (iOS `slotChoiceItems`: AM, PM, Full day, then Custom). Display order only. */
     val CHIP_ORDER = listOf(AM, PM, FULL_DAY)
 
     /** The booking as stored, as its document reader gives it. */
@@ -38,52 +42,40 @@ object BookingEditRouting {
         val rate: Double?,
     )
 
-    /**
-     * The `isBreakRemoved` a named slot saves (iOS `validateAndSave`): Full day keeps the switch; a newly chosen AM / PM
-     * writes false; the stored AM / PM keeps its stored value.
-     */
-    fun namedSlotBreakRemoved(stored: Stored, slotKind: String, breakOn: Boolean): Boolean = when (slotKind) {
-        FULL_DAY -> !breakOn
-        else -> if (slotKind == stored.slotKind) stored.breakRemoved else false
-    }
+    /** What the editor showed when it opened: the selected chip, the wheels ("HH:mm") and the break switch. */
+    data class Opened(val slot: String, val start: String, val end: String, val breakRemoved: Boolean)
 
     /**
-     * `next` for a named slot (iOS `labourNamedSlot` / `managerSiteNamedSlot`): a different slot is written with no clock
-     * times; the stored slot keeps its stored times. [slotWord] is the collection's own word for [slotKind]
-     * (`BOOKING_TIME_SLOTS` / `MANAGER_TIME_SLOTS`).
+     * `next` for a save: only what changed since the editor [opened].
+     * - A different named slot: its word ([slotWord], the collection's own from `BOOKING_TIME_SLOTS` /
+     *   `MANAGER_TIME_SLOTS`), and the stored clock times cleared.
+     * - Custom with the slot or a wheel moved: the custom word and the times, each only where it differs from [stored]
+     *   (the builder writes the slot group together).
+     * - Untouched slot and wheels: no `timeSlot`, `workStartTime` or `workEndTime` at all.
+     * - `isBreakRemoved` only when the switch moved.
      */
-    fun namedSlotNext(stored: Stored, slotKind: String, slotWord: String, breakRemoved: Boolean): JsonObject {
-        val out = LinkedHashMap<String, JsonElement>()
-        if (slotKind != stored.slotKind) {
-            out["timeSlot"] = JsonPrimitive(slotWord)
-            if (stored.start != null) out["workStartTime"] = JsonNull
-            if (stored.end != null) out["workEndTime"] = JsonNull
-        }
-        if (breakRemoved != stored.breakRemoved) out["isBreakRemoved"] = JsonPrimitive(breakRemoved)
-        return JsonObject(out)
-    }
-
-    /**
-     * `next` for custom hours (iOS `saveOperativeBookingEdit` without a named slot): the custom word and the times on
-     * the wheels. [openedTimes] is set only for a stored slot with no chip (Evening, Overtime, unknown: iOS
-     * `openedTimesForChiplessSlot`); saved with the times it opened on, it keeps its slot and stored times.
-     */
-    fun customNext(
+    fun next(
         stored: Stored,
+        opened: Opened,
+        slot: String,
         start: String,
         end: String,
         breakRemoved: Boolean,
-        customWord: String,
-        openedTimes: Pair<String, String>?,
+        slotWord: String,
     ): JsonObject {
         val out = LinkedHashMap<String, JsonElement>()
-        val keepsSlot = stored.slotKind != CUSTOM && openedTimes != null && openedTimes.first == start && openedTimes.second == end
-        if (!keepsSlot) {
-            if (stored.timeSlot != customWord) out["timeSlot"] = JsonPrimitive(customWord)
+        if (slot != CUSTOM) {
+            if (slot != opened.slot) {
+                out["timeSlot"] = JsonPrimitive(slotWord)
+                if (stored.start != null) out["workStartTime"] = JsonNull
+                if (stored.end != null) out["workEndTime"] = JsonNull
+            }
+        } else if (slot != opened.slot || start != opened.start || end != opened.end) {
+            if (stored.timeSlot != slotWord) out["timeSlot"] = JsonPrimitive(slotWord)
             if (stored.start != start) out["workStartTime"] = JsonPrimitive(start)
             if (stored.end != end) out["workEndTime"] = JsonPrimitive(end)
         }
-        if (breakRemoved != stored.breakRemoved) out["isBreakRemoved"] = JsonPrimitive(breakRemoved)
+        if (breakRemoved != opened.breakRemoved) out["isBreakRemoved"] = JsonPrimitive(breakRemoved)
         return JsonObject(out)
     }
 
@@ -116,6 +108,9 @@ object BookingEditRouting {
          */
         data class DeletedWithWarning(val warning: String) : Outcome
     }
+
+    /** One notice to show once (a new [id] each time, so two identical messages both show). */
+    data class Notice(val id: Long, val outcome: Outcome)
 
     enum class MessageKind { SAVED, PENDING_SYNC, DELETED, TEXT, NOT_ALLOWED, UNREADABLE, RULES_UNAVAILABLE, NOT_SAVED }
 

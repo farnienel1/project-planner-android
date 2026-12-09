@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.formatClockMinutes
 import us.projectplanner.android.rulebook.halfDayWindows
 import us.projectplanner.android.rulebook.isWeekendDayKey
 import us.projectplanner.android.rulebook.namedSlotKind
+import us.projectplanner.android.rulebook.overtimeMultiplierCreateFields
 import us.projectplanner.android.rulebook.overtimeMultiplierMoveFields
 import us.projectplanner.android.rulebook.overtimeMultiplierValidationError
 import us.projectplanner.android.rulebook.overtimeRateControl
@@ -55,6 +56,7 @@ import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.ui.booking.BookingEditRouting.CUSTOM
 import us.projectplanner.android.ui.overview.hoursText
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /** What opens Edit booking: a Daily Overview row's stored booking and what the screen already knows about it. */
@@ -99,13 +101,14 @@ sealed interface EditorMessage {
  * closes the editor and calls [us.projectplanner.android.data.BookingEditor] (iOS closes the sheet, then saves).
  *
  * Rulebook calls (each the iOS sheet's): `parseBookings` / `parseManagerSiteBookings`, `namedSlotKind`,
- * `allowedTimeSlotsOnDay` (`slotOffered`), `halfDayWindows` + `formatClockMinutes` (`namedSlotTimes`),
+ * `allowedTimeSlotsOnDay` (the chips: exactly its named slots plus Custom; iOS's Swift `slotOffered` also adds the stored
+ * slot, known issue #58, proposal P74), `halfDayWindows` + `formatClockMinutes` (`namedSlotTimes`),
  * `customHoursPrefillForDays` (`openingHoursAndMinutes`), `isWeekendDayKey`, `unpaidBreakAppliesOnDay`,
  * `bookingBreakText`, `payrollBreakOnDay`, `weekendBookingNotes`, `payrollHoursResult` (`PayrollHoursEngine.compute`,
  * per rate for the chips), `payrollMultipliedHours`, `bookingHoursCountText`, `saveHoursLabel`, `bookingHoursTiles`,
  * `bookingBreakDeductionText`, `bookingHoursBreakdownDays`, `overtimeRateControl`, `customHoursBreakWarning`,
  * `overtimeMultiplierValidationError`, `overtimeRateCreateControl` + `overtimeMultiplierMoveFields`
- * (`savedOtMultiplierOverride`), and the slot words `BOOKING_TIME_SLOTS` / `MANAGER_TIME_SLOTS`.
+ * (`savedOtMultiplierOverride`), `overtimeMultiplierCreateFields` (`pickedRate`), and the slot words `BOOKING_TIME_SLOTS` / `MANAGER_TIME_SLOTS`.
  *
  * Display arithmetic only, as iOS: the quarter-hour wheels (`BookingHMTimePickerSupport`) and the on-site hours
  * (finish − start on the wheels, "owner decision 2").
@@ -132,9 +135,8 @@ class BookingEditorController(
         val chips: List<String>,
         val wordOf: Map<String, String>,
         val namedTimes: Map<String, Pair<Int, Int>>,
-        val opening: Pair<Int, Int>,
-        /** iOS `openedTimesForChiplessSlot` (labour, a stored slot with no chip). */
-        val openedChipless: Pair<String, String>?,
+        /** What the editor opened with: `next` holds only what changed since ([BookingEditRouting.next]). */
+        val opened: BookingEditRouting.Opened,
         val weekend: Boolean,
         val breakApplies: Boolean,
         val breakText: JsonObject?,
@@ -195,14 +197,13 @@ class BookingEditorController(
                 load.value = Load.Failed
                 return@launch
             }
-            val slot = if (fixed.chips.isNotEmpty() && fixed.stored.slotKind in BookingEditRouting.CHIP_ORDER) fixed.stored.slotKind else CUSTOM
-            val times = fixed.namedTimes[slot] ?: fixed.opening
+            val opened = fixed.opened
             inputs.value = Inputs(
-                slot = slot,
-                start = times.first,
-                end = times.second,
+                slot = opened.slot,
+                start = minutesOf(opened.start) ?: 0,
+                end = minutesOf(opened.end) ?: 0,
                 // iOS `initialBreakIncluded`: the booking's own stored break.
-                breakOn = !fixed.stored.breakRemoved,
+                breakOn = !opened.breakRemoved,
                 rate = fixed.stored.rate,
             )
             load.value = Load.Ready(fixed)
@@ -234,14 +235,13 @@ class BookingEditorController(
         val dayBreak = engine.payrollBreakOnDay(policy, day, timeZone) ?: return null
         val notes = engine.weekendBookingNotes(policy, listOf(day), timeZone) ?: return null
 
-        // iOS `slotOffered`: the day's allowed slots, plus the slot the booking stores. No chips for a stored Evening,
-        // Overtime or unknown slot.
+        // The chips: exactly the named slots `allowedTimeSlotsOnDay` offers that day, then Custom (the free-times
+        // editor, always shown). A stored slot the rulebook does not offer opens as Custom on its own times (known issue
+        // #58: iOS's Swift `slotOffered` also offers the stored slot; proposal P74).
         val allowed = engine.allowedTimeSlotsOnDay(day, timeZone) ?: return null
         val allowedKinds = allowed.map { engine.namedSlotKind(it) ?: return null }
-        val named = if (kind in BookingEditRouting.CHIP_ORDER || kind == CUSTOM) {
-            BookingEditRouting.CHIP_ORDER.filter { it == kind || it in allowedKinds }
-        } else emptyList()
-        val chips = if (named.isEmpty()) emptyList() else named + CUSTOM
+        val named = BookingEditRouting.CHIP_ORDER.filter { it in allowedKinds }
+        val chips = named + CUSTOM
 
         // The words this collection stores for each slot.
         val words = engine.constantStrings(if (labour) "BOOKING_TIME_SLOTS" else "MANAGER_TIME_SLOTS") ?: return null
@@ -277,9 +277,8 @@ class BookingEditorController(
         }
 
         // iOS `openingHoursAndMinutes`: the booking's own times, else `customHoursPrefillForDays`, else the standard day.
-        // A manager schedule booking opens on its own times only when it is custom hours (`hoursEditChoice`).
         val opening = when {
-            storedTimes != null && (labour || kind == CUSTOM) -> storedTimes
+            storedTimes != null -> storedTimes
             !labour -> dayWindow
             else -> {
                 val prefill = engine.customHoursPrefillForDays(policy, listOf(day), timeZone) ?: return null
@@ -289,14 +288,16 @@ class BookingEditorController(
                 if (start != null && end != null) quarterHour(start, START_FALLBACK) to quarterHour(end, END_FALLBACK) else dayWindow
             }
         }
-        val openedChipless = if (labour && chips.isEmpty()) clock(opening.first) to clock(opening.second) else null
+        // Opens on the stored slot's chip when the rulebook offers it, else on Custom.
+        val openSlot = if (kind in named) kind else CUSTOM
+        val openTimes = namedTimes[openSlot] ?: opening
+        val opened = BookingEditRouting.Opened(openSlot, clock(openTimes.first), clock(openTimes.second), stored.breakRemoved)
         return Fixed(
             stored = stored,
             chips = chips,
             wordOf = wordOf,
             namedTimes = namedTimes,
-            opening = opening,
-            openedChipless = openedChipless,
+            opened = opened,
             weekend = weekend,
             breakApplies = breakApplies,
             breakText = breakText.value,
@@ -490,7 +491,14 @@ class BookingEditorController(
 
     private fun ready(): Fixed? = (load.value as? Load.Ready)?.fixed
 
-    fun cancel() = onDone(null)
+    private val finished = AtomicBoolean(false)
+
+    /** Hands the editor's answer over once: a second tap on Delete, Save or Cancel after the first does nothing. */
+    private fun finish(request: BookingEditRequest?) {
+        if (finished.compareAndSet(false, true)) onDone(request)
+    }
+
+    fun cancel() = finish(null)
 
     fun selectSlot(slot: String) {
         val f = ready() ?: return
@@ -518,7 +526,7 @@ class BookingEditorController(
     /** iOS `syncSlotWithTimes`: wheels moved off a named slot's times make it custom hours. */
     private fun synced(i: Inputs): Inputs {
         val f = ready() ?: return i
-        if (f.chips.isEmpty() || i.slot == CUSTOM) return i
+        if (i.slot == CUSTOM) return i
         val times = f.namedTimes[i.slot] ?: return i
         return if (times.first != i.start || times.second != i.end) i.copy(slot = CUSTOM) else i
     }
@@ -536,13 +544,43 @@ class BookingEditorController(
 
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
-    fun pickRate(rate: Double?) = inputs.update { it.copy(rate = rate) }
+    /** A rate chip (iOS `pickedRate`): the pick as `overtimeMultiplierCreateFields` leaves it (the organisation's rate is null). */
+    fun pickRate(rate: Double?) {
+        scope.launch {
+            val picked = picked(rate) ?: return@launch
+            inputs.update { it.copy(rate = picked.rate) }
+        }
+    }
+
+    private data class Picked(val rate: Double?)
+
+    private suspend fun picked(value: Double?): Picked? {
+        if (value == null) return Picked(null)
+        val create = engine.overtimeRateCreateControl(target.organization, target.dayKey, timeZone)
+        val org = create?.dbl("organizationMultiplier")
+        val fields = org?.let { engine.overtimeMultiplierCreateFields(value, it) }
+        val stored = fields?.get("otMultiplierOverride")
+        val rate = when {
+            fields == null -> null
+            stored == null || stored is JsonNull -> Picked(null)
+            else -> (stored as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.let { Picked(it) }
+        }
+        if (rate == null) inputs.update { it.copy(error = EditorMessage.RulesUnavailable) }
+        return rate
+    }
 
     fun openRateSheet() = inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
 
     fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate) }
 
-    fun useRateSheetPick() = inputs.update { it.copy(rate = it.rateSheetPick, rateSheetOpen = false) }
+    fun useRateSheetPick() {
+        val pick = inputs.value.rateSheetPick
+        inputs.update { it.copy(rateSheetOpen = false) }
+        scope.launch {
+            val picked = picked(pick) ?: return@launch
+            inputs.update { it.copy(rate = picked.rate) }
+        }
+    }
 
     fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false) }
 
@@ -554,7 +592,7 @@ class BookingEditorController(
 
     fun confirmDelete() {
         inputs.update { it.copy(confirmDelete = false) }
-        onDone(BookingEditRequest.Delete)
+        if (target.canDelete) finish(BookingEditRequest.Delete)
     }
 
     /** "Keep the break": the save again with the switch as it is. */
@@ -574,7 +612,7 @@ class BookingEditorController(
 
     /** Save (iOS `validateAndSave`). */
     fun save(breakWarningConfirmed: Boolean = false) {
-        if (inputs.value.busy) return
+        if (inputs.value.busy || finished.get()) return
         inputs.update { it.copy(busy = true, error = null) }
         scope.launch {
             val request = try {
@@ -582,7 +620,7 @@ class BookingEditorController(
             } finally {
                 inputs.update { it.copy(busy = false) }
             }
-            if (request != null) onDone(request)
+            if (request != null) finish(request)
         }
     }
 
@@ -595,11 +633,11 @@ class BookingEditorController(
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
         val stored = f.stored
-        // A named slot (Full day, or the stored AM / PM) saves as that slot, without the custom-hours break warning.
-        if (f.chips.isNotEmpty() && i.slot != CUSTOM) {
+        // A named slot saves as that slot, without the custom-hours break warning.
+        if (i.slot != CUSTOM) {
             val rate = rateToSave(f, i) ?: return null
             val word = f.wordOf[i.slot] ?: return fail(EditorMessage.RulesUnavailable)
-            val next = BookingEditRouting.namedSlotNext(stored, i.slot, word, BookingEditRouting.namedSlotBreakRemoved(stored, i.slot, i.breakOn))
+            val next = BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word)
             return BookingEditRequest.Save(next, rate.choice, summary(word, null, null))
         }
         if (i.end <= i.start) return fail(EditorMessage.EndAfterStart)
@@ -624,9 +662,11 @@ class BookingEditorController(
         val customWord = f.wordOf[CUSTOM] ?: return fail(EditorMessage.RulesUnavailable)
         val start = clock(i.start)
         val end = clock(i.end)
-        val next = BookingEditRouting.customNext(stored, start, end, !i.breakOn, customWord, f.openedChipless)
+        val next = BookingEditRouting.next(stored, f.opened, CUSTOM, start, end, !i.breakOn, customWord)
         val slotAfter = (next["timeSlot"] as? JsonPrimitive)?.content ?: stored.timeSlot
-        return BookingEditRequest.Save(next, rate.choice, summary(slotAfter, start, end))
+        val timesAfter = if (next.containsKey("timeSlot") || next.containsKey("workStartTime") || next.containsKey("workEndTime")) start to end
+        else stored.start to stored.end
+        return BookingEditRequest.Save(next, rate.choice, summary(slotAfter, timesAfter.first, timesAfter.second))
     }
 
     private data class RateResult(val choice: OvertimeRateChoice?)

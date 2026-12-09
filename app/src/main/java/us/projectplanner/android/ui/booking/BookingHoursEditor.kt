@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -47,17 +48,22 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -127,6 +133,12 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
     Box(
         Modifier
             .fillMaxSize()
+            // Over Daily Overview: every touch stops here, so nothing underneath changes while editing.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            }
             .background(MaterialTheme.colorScheme.background)
             .testTag("bookingEditor"),
     ) {
@@ -225,13 +237,14 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 fontWeight = FontWeight.SemiBold,
             )
             when {
+                // No rules: only the message and Cancel (no trash, no Save).
+                ui.rulesUnavailable || ui.loading -> Spacer(Modifier.width(48.dp))
                 ui.canDelete -> IconButton(
                     onClick = actions.onDelete,
-                    modifier = Modifier.size(40.dp).clip(CircleShape).background(PPColor.OnNavyFill).testTag("bookingEditor.delete"),
+                    modifier = Modifier.size(48.dp).clip(CircleShape).background(PPColor.OnNavyFill).testTag("bookingEditor.delete"),
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.booking_edit_delete_a11y), tint = Color(0xFFFF6B70))
                 }
-                ui.rulesUnavailable || ui.loading -> Spacer(Modifier.width(40.dp))
                 else -> NavyPill(stringResource(R.string.booking_edit_save), "bookingEditor.saveTop", actions.onSave)
             }
         }
@@ -259,6 +272,7 @@ private fun NavyPill(text: String, tag: String, onClick: () -> Unit) {
         color = Color.White,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(PPColor.OnNavyFill)
             .clickable(role = Role.Button, onClick = onClick)
@@ -422,27 +436,31 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
     Row(Modifier.fillMaxWidth().testTag("bookingEditor.slots"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ui.slotChips.forEach { slot ->
             val selected = slot == ui.selectedSlot
-            Text(
-                stringResource(
-                    when (slot) {
-                        BookingEditRouting.AM -> R.string.booking_edit_slot_am
-                        BookingEditRouting.PM -> R.string.booking_edit_slot_pm
-                        BookingEditRouting.FULL_DAY -> R.string.booking_edit_slot_full_day
-                        else -> R.string.booking_edit_slot_custom
-                    },
-                ),
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
+            Box(
+                Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (selected) PPColor.BrandLight else MaterialTheme.colorScheme.surface)
                     .semantics { this.selected = selected }
                     .clickable(role = Role.Tab) { actions.onSlot(slot) }
-                    .padding(vertical = 9.dp)
                     .testTag("bookingEditor.slot.$slot"),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(
+                        when (slot) {
+                            BookingEditRouting.AM -> R.string.booking_edit_slot_am
+                            BookingEditRouting.PM -> R.string.booking_edit_slot_pm
+                            BookingEditRouting.FULL_DAY -> R.string.booking_edit_slot_full_day
+                            else -> R.string.booking_edit_slot_custom
+                        },
+                    ),
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }
@@ -495,10 +513,14 @@ private fun TimeTile(title: String, value: String, active: Boolean, tag: String,
 private fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit) {
     val hour = minutes / 60
     val minute = minutes % 60
+    // Opens scrolled to the hour shown (one row above it in view), like the iPhone's wheel.
+    val hourScroll = rememberScrollState()
+    val rowPx = with(LocalDensity.current) { WHEEL_ROW.roundToPx() }
+    LaunchedEffect(title) { hourScroll.scrollTo((hour - 1).coerceAtLeast(0) * rowPx) }
     Column(Modifier.padding(top = 10.dp).testTag("bookingEditor.wheels")) {
         Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).height(160.dp).verticalScroll(rememberScrollState(initial = 0))) {
+            Column(Modifier.weight(1f).height(WHEEL_ROW * 4).verticalScroll(hourScroll)) {
                 (0..23).forEach { h ->
                     WheelItem(h.toString().padStart(2, '0'), h == hour, "bookingEditor.hour.$h") { onChange(h * 60 + minute) }
                 }
@@ -512,22 +534,29 @@ private fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Un
     }
 }
 
+/** One wheel row: 48 dp, the smallest touch target. */
+private val WHEEL_ROW = 48.dp
+
 @Composable
 private fun WheelItem(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    Text(
-        text,
-        textAlign = TextAlign.Center,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
+    Box(
+        Modifier
             .fillMaxWidth()
+            .height(WHEEL_ROW)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) PPColor.BrandLight else Color.Transparent)
             .semantics { this.selected = selected }
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp)
             .testTag(tag),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            textAlign = TextAlign.Center,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 @Composable
@@ -581,7 +610,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                 stringResource(R.string.booking_edit_more_rates),
                 color = PPColor.BrandLight,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable(role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
+                modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -592,12 +621,19 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                     chip.paid != null -> stringResource(R.string.booking_edit_rate_paid, chip.paid)
                     else -> stringResource(R.string.booking_edit_rate_none)
                 }
+                // iOS: "Organisation rate ×1.5" / "Rate ×2".
+                val description = if (chip.value == null) stringResource(R.string.booking_edit_rate_a11y_org, chip.title)
+                else stringResource(R.string.booking_edit_rate_a11y, chip.title)
                 Column(
                     Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (chip.selected) PPColor.BrandLight else MaterialTheme.colorScheme.background)
-                        .semantics { selected = chip.selected }
+                        .semantics {
+                            selected = chip.selected
+                            contentDescription = description
+                        }
                         .clickable { actions.onRate(chip.value) }
                         .padding(vertical = 9.dp)
                         .testTag("bookingEditor.rate.${chip.value ?: "org"}"),

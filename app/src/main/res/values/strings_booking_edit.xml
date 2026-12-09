@@ -31,6 +31,8 @@
     <string name="booking_edit_overtime_rate">Overtime rate</string>
     <string name="booking_edit_more_rates">More rates</string>
     <string name="booking_edit_rate_title">×%1$s</string>
+    <string name="booking_edit_rate_a11y_org">Organisation rate ×%1$s</string>
+    <string name="booking_edit_rate_a11y">Rate ×%1$s</string>
     <string name="booking_edit_rate_paid">%1$sh</string>
     <string name="booking_edit_rate_org_paid">Org · %1$sh</string>
     <string name="booking_edit_rate_org_default">Org default</string>

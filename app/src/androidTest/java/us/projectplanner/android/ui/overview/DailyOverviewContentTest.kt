@@ -104,7 +104,8 @@ class DailyOverviewContentTest {
     private fun showEditable(ui: OverviewUi, notice: BookingEditRouting.Outcome? = null) = rule.setContent {
         DailyOverviewContent(
             ui, onClose = {}, onToday = {}, onBack = {}, onNext = {},
-            onEditRow = { edits += it }, notice = notice, onNoticeShown = { noticesShown++ },
+            onEditRow = { edits += it }, notice = notice?.let { BookingEditRouting.Notice(1, it) },
+            onNoticeShown = { id -> assertEquals(1L, id); noticesShown++ },
         )
     }
 
