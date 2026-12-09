@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
 
@@ -87,12 +88,23 @@ object DataModule {
 
     @Provides @Singleton
     fun provideOutboxReplayer(store: OutboxStore, writer: FirestoreWriter, engine: RulebookEngine): OutboxReplayer =
-        OutboxReplayer(store, writer, engine)
+        OutboxReplayer(store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
     @Provides @Singleton
-    fun provideOutboxSync(connectivity: Connectivity, auth: AuthRepository, replayer: OutboxReplayer): OutboxSync =
-        OutboxSync(connectivity.isOnline, auth.user.map { it?.uid }, replayer)
+    fun provideOutboxSync(
+        connectivity: Connectivity,
+        auth: AuthRepository,
+        engine: RulebookEngine,
+        store: OutboxStore,
+        replayer: OutboxReplayer,
+    ): OutboxSync = OutboxSync(
+        connectivity.isOnline,
+        auth.user.map { it?.uid },
+        engine.state.map { it is EngineState.Ready },
+        store.changes,
+        replayer,
+    )
 
     /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
     @Provides @Singleton

@@ -1,8 +1,7 @@
 package us.projectplanner.android.data.offline
 
-import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -13,35 +12,45 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 
 class OutboxSyncTest {
-    @Test fun aPassRunsOnlyWhenOnlineWithSomeoneSignedIn() = runTest(UnconfinedTestDispatcher()) {
+    @Test fun aPassRunsOnlyWhenOnlineSignedInAndTheRulesAreRunning() = runTest(UnconfinedTestDispatcher()) {
         val engine = CannedEngine(cannedOfflineRules)
         val sink = FakeSink()
-        val store = OutboxStore(engine, MemoryOutboxFile())
-        val replayer = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine)
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(
+            store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+        )
         val online = MutableStateFlow(false)
         val uid = MutableStateFlow<String?>(null)
-        val scope = TestScope(testScheduler)
-        OutboxSync(online, uid, replayer).start(scope)
+        val ready = MutableStateFlow(false)
+        OutboxSync(online, uid, ready, store.changes, replayer).start(backgroundScope)
 
-        store.enqueue(partialEntry(id = "a"))
+        store.enqueue(partialEntry(id = "a", path = "users/a"))
         uid.value = "u1"
-        scope.testScheduler.runCurrent()
-        assertEquals(0, sink.written.size) // offline
-
         online.value = true
-        scope.testScheduler.runCurrent()
+        testScheduler.runCurrent()
+        assertEquals(0, sink.written.size) // the rulebook is still starting
+
+        ready.value = true
+        testScheduler.runCurrent()
         assertEquals(1, sink.written.size)
 
-        store.enqueue(partialEntry(id = "b"))
-        online.value = false
-        uid.value = null
-        online.value = true
-        scope.testScheduler.runCurrent()
-        assertEquals(1, sink.written.size) // signed out
-
-        uid.value = "u1"
-        scope.testScheduler.runCurrent()
+        // Queued while already online: sent without waiting for a reconnect.
+        store.enqueue(partialEntry(id = "b", path = "users/b"))
+        testScheduler.runCurrent()
         assertEquals(2, sink.written.size)
-        scope.coroutineContext.cancelChildren()
+
+        uid.value = null
+        store.enqueue(partialEntry(id = "c", path = "users/c"))
+        testScheduler.runCurrent()
+        assertEquals(2, sink.written.size) // signed out
+
+        online.value = false
+        uid.value = "u1"
+        testScheduler.runCurrent()
+        assertEquals(2, sink.written.size) // offline
+
+        online.value = true
+        testScheduler.runCurrent()
+        assertEquals(3, sink.written.size)
     }
 }

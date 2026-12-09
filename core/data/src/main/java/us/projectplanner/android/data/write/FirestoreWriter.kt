@@ -145,6 +145,13 @@ class FirestoreWriter(
         }
     }
 
+    /**
+     * What a write's error means, read by the rulebook as [update] reads it: [WriteResult.Refused] for a deleted
+     * document, otherwise [WriteResult.Failed] with the error code. For a late outcome heard through
+     * `onSettledAfterTimeout`.
+     */
+    suspend fun outcomeOf(error: Throwable): WriteResult = refusal(error)
+
     private suspend fun refusal(error: Throwable): WriteResult {
         val code = sink.errorCode(error)
         val gone = engine.editOfMissingDocumentIsRefused(isCreate = false, code = code)

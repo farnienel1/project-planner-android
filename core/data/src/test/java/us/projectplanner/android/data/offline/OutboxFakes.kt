@@ -11,8 +11,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import us.projectplanner.android.data.write.cannedWriteRules
 
 /*
- * Stand-ins for the queue's tests. The canned answers copy web lib/canonical (offline.ts, writeMetadata.ts) for the
- * cases used here; the real rulebook is tested on the emulator (core/rulebook OfflineRulesTest, WriteRulesTest).
+ * Stand-ins for the queue's tests. The canned answers are simplified: they give the answers web lib/canonical gives
+ * for the edit cases used here (string codes, isCreate false), not the whole rule. The real rulebook is tested on the
+ * emulator (core/rulebook OfflineRulesTest, WriteRulesTest).
  */
 
 internal class MemoryOutboxFile(var text: String? = null) : OutboxFile {
@@ -33,7 +34,7 @@ internal val cannedOfflineRules: Map<String, (JsonArray) -> JsonElement> = canne
             },
         )
     },
-    // Web: a create's refusal is final; an edit's refusal is final for permission-denied and not-found.
+    // For an edit: final for permission-denied and not-found (the cases used here).
     "replayRefusedIsFinal" to { a ->
         val o = a[0].jsonObject
         val code = (o["code"] as? JsonPrimitive)?.takeIf { it.isString }?.content

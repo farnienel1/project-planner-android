@@ -42,7 +42,13 @@ internal class FakeSink : WriteSink {
     var answerAtOnce: Result<Unit>? = Result.success(Unit)
     override val serverTimestamp: Any = "SERVER_TIME"
     override val deleteField: Any = "DELETE"
+    /** Thrown by [update] itself, as Firestore throws for a bad path. */
+    var throwing: RuntimeException? = null
+    /** Runs as a write is handed over, before any answer. */
+    var onUpdate: ((String) -> Unit)? = null
     override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) {
+        throwing?.let { throw it }
+        onUpdate?.invoke(path)
         written += path to fields
         finish = onComplete
         answerAtOnce?.let { onComplete(it.exceptionOrNull()) }

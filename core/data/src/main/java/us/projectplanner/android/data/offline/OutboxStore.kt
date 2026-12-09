@@ -1,10 +1,13 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -33,7 +36,7 @@ class AtomicOutboxFile(private val file: File) : OutboxFile {
         tmp.writeText(text)
         if (!tmp.renameTo(file)) {
             file.delete()
-            tmp.renameTo(file)
+            if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the offline queue")
         }
     }
 
@@ -45,16 +48,26 @@ class AtomicOutboxFile(private val file: File) : OutboxFile {
 /**
  * The phone's queue of changes made offline (parity A81), kept across app restarts. The twin of iOS
  * `OfflineOutboxStore`. It decides nothing about the changes: it keeps them in order until [OutboxReplayer] sends them.
+ *
+ * @param io where the file is read and written, so a screen never waits on the disk.
  */
-class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFile) {
+class OutboxStore(
+    private val engine: RulebookEngine,
+    private val file: OutboxFile,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Mutex()
     private val state = MutableStateFlow<List<OutboxEntry>>(emptyList())
+    private val changeCount = MutableStateFlow(0)
     private val claimed = mutableSetOf<String>()
     private var loaded = false
 
     /** Every queued entry, oldest first. */
     val entries: StateFlow<List<OutboxEntry>> = state.asStateFlow()
+
+    /** Goes up when there is something new to send (a change queued, a Retry), so [OutboxSync] starts a pass. */
+    val changes: StateFlow<Int> = changeCount.asStateFlow()
 
     sealed interface EnqueueResult {
         data object Queued : EnqueueResult
@@ -71,8 +84,8 @@ class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFi
 
     /**
      * Queues [entry] if the rulebook allows its action offline. A [OutboxOperation.PARTIAL_UPDATE] of a document that
-     * already has one waiting (same account, same document, not being sent) joins it: the later value of a field
-     * wins, as iOS merges a queued partial update.
+     * already has one waiting (same account, same document, not being sent, not stopped at the try limit) joins it:
+     * the later value of a field wins, as iOS merges a queued partial update.
      */
     suspend fun enqueue(entry: OutboxEntry): EnqueueResult {
         val availability = engine.offlineAvailability(entry.actionId) ?: return EnqueueResult.RulesUnavailable
@@ -85,14 +98,19 @@ class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFi
                 list.toMutableList().also { it[joinIndex] = joined(it[joinIndex], entry) }
             } else list + entry
             save(next)
+            changeCount.value++
         }
         return EnqueueResult.Queued
     }
 
-    suspend fun remove(id: String) = lock.withLock { save(state.value.filterNot { it.id == id }) }
+    suspend fun remove(id: String) = lock.withLock {
+        loadLocked()
+        save(state.value.filterNot { it.id == id })
+    }
 
     /** A replay failed and will be tried again. [countsAsAttempt] false for a failure that was not the server's answer. */
     suspend fun markFailed(id: String, error: String, countsAsAttempt: Boolean) = lock.withLock {
+        loadLocked()
         save(state.value.map {
             if (it.id != id) it else it.copy(attemptCount = it.attemptCount + if (countsAsAttempt) 1 else 0, lastError = error)
         })
@@ -100,11 +118,28 @@ class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFi
 
     /** Retry from the sync list: the entry starts its attempts again. */
     suspend fun resetAttempts(id: String) = lock.withLock {
+        loadLocked()
         save(state.value.map { if (it.id == id) it.copy(attemptCount = 0, lastError = null) else it })
+        changeCount.value++
     }
 
-    /** Marks [id] as being sent, so two passes never send it at once and a new change does not join it. */
-    suspend fun claim(id: String): Boolean = lock.withLock { state.value.any { it.id == id } && claimed.add(id) }
+    /**
+     * Puts back a change that had left the queue (Firestore was holding it) when the server later failed it without
+     * a final refusal. It goes first: it is older than anything queued since.
+     */
+    suspend fun putBack(entry: OutboxEntry) = lock.withLock {
+        loadLocked()
+        save(listOf(entry) + state.value.filterNot { it.id == entry.id })
+    }
+
+    /**
+     * Marks [id] as being sent and returns it as it is now, so two passes never send it at once and a later change
+     * does not join it. Null when it is gone or already being sent.
+     */
+    suspend fun claim(id: String): OutboxEntry? = lock.withLock {
+        loadLocked()
+        state.value.firstOrNull { it.id == id }?.takeIf { claimed.add(id) }
+    }
 
     suspend fun release(id: String) = lock.withLock { claimed.remove(id); Unit }
 
@@ -112,12 +147,19 @@ class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFi
         if (entry.operation != OutboxOperation.PARTIAL_UPDATE) null
         else runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull()
 
-    /** Same account, company, action and document, both partial updates with the same metadata choice. */
+    /**
+     * Same account, company, action and document, both partial updates with the same metadata choice, the queued one
+     * still being tried, and no field of one inside a field of the other (Firestore refuses `a` with `a.b`).
+     */
     private fun joins(queued: OutboxEntry, later: OutboxEntry): Boolean {
+        if (queued.attemptCount >= OutboxReplayer.MAX_ATTEMPTS) return false
         val a = partial(queued) ?: return false
         val b = partial(later) ?: return false
-        return queued.userId == later.userId && queued.organizationId == later.organizationId &&
-            queued.actionId == later.actionId && a.documentPath == b.documentPath && a.withMetadata == b.withMetadata
+        if (queued.userId != later.userId || queued.organizationId != later.organizationId) return false
+        if (queued.actionId != later.actionId || a.documentPath != b.documentPath || a.withMetadata != b.withMetadata) return false
+        val first = a.set.keys + a.remove
+        val second = b.set.keys + b.remove
+        return first.none { x -> second.any { y -> x != y && (x.startsWith("$y.") || y.startsWith("$x.")) } }
     }
 
     /** [later]'s fields over [queued]'s: a field set later wins, a field removed later is removed. */
@@ -130,22 +172,26 @@ class OutboxStore(private val engine: RulebookEngine, private val file: OutboxFi
         return queued.copy(payload = json.encodeToJsonElement(merged) as JsonObject)
     }
 
-    private fun loadLocked() {
+    private suspend fun loadLocked() {
         if (loaded) return
+        // A read that throws leaves the queue unloaded, so nothing is saved over the real file.
+        val text = withContext(io) { file.read() }
         loaded = true
-        val text = file.read() ?: return
+        if (text == null) return
         val list = runCatching { json.decodeFromString(ListSerializer(OutboxEntry.serializer()), text) }.getOrNull()
         if (list == null) {
             // Unreadable (a newer build's format, or damage): kept beside the queue for support, never sent as a
             // guess; the queue starts empty.
-            runCatching { file.keepAside(text) }
+            runCatching { withContext(io) { file.keepAside(text) } }
             return
         }
         state.value = list
     }
 
-    private fun save(list: List<OutboxEntry>) {
+    /** Saved to the file first: if that fails, the queue on screen still matches the queue on disk. */
+    private suspend fun save(list: List<OutboxEntry>) {
+        val text = json.encodeToString(ListSerializer(OutboxEntry.serializer()), list)
+        withContext(io) { file.write(text) }
         state.value = list
-        file.write(json.encodeToString(ListSerializer(OutboxEntry.serializer()), list))
     }
 }
