@@ -1,7 +1,8 @@
 package us.projectplanner.android.ui.booking
 
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingEditResult
 
@@ -15,7 +16,8 @@ import us.projectplanner.android.data.BookingEditResult
  * locally), [warning] asks the rulebook for the booking's day and, with a warning, the outcome becomes iOS's "Booking
  * deleted" alert ([BookingEditRouting.withDeleteWarning]). A delete that did not happen shows its own outcome, with no
  * warning. No sheets or no answer: the outcome as it is (iOS shows nothing either when its read or the rulebook gives
- * nothing).
+ * nothing). A read or rulebook call that fails counts as no sheets / no warning: it never touches the delete or its
+ * outcome (review fix; `supervisorScope`, and the failure is caught where it happens).
  */
 object BookingDeleteWarning {
     /**
@@ -31,16 +33,27 @@ object BookingDeleteWarning {
         outcome: (BookingEditResult) -> BookingEditRouting.Outcome,
         sheets: suspend () -> List<JsonObject>?,
         warning: suspend (List<JsonObject>) -> String?,
-    ): BookingEditRouting.Outcome = coroutineScope {
-        val found = async { sheets() }
+    ): BookingEditRouting.Outcome = supervisorScope {
+        val found = async { orNull { sheets() } }
         val shown = outcome(delete())
         if (!warnsAfter(shown)) {
             found.cancel()
-            return@coroutineScope shown
+            return@supervisorScope shown
         }
         // No sheets: nothing to warn about (the rulebook answers null for an empty list), so it is not asked.
-        BookingEditRouting.withDeleteWarning(shown, found.await()?.takeIf { it.isNotEmpty() }?.let { warning(it) })
+        val sheetsFound = found.await()?.takeIf { it.isNotEmpty() } ?: return@supervisorScope shown
+        BookingEditRouting.withDeleteWarning(shown, orNull { warning(sheetsFound) })
     }
+
+    /** [block]'s answer, or null when it fails; cancellation still cancels. */
+    private suspend fun <T> orNull(block: suspend () -> T?): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
 
     /** A delete that went ahead: done, queued, or dropped from the queue ("Booking deleted" / "Pending sync"). */
     fun warnsAfter(outcome: BookingEditRouting.Outcome): Boolean =

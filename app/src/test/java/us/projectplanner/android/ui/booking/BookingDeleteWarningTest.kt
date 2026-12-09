@@ -53,6 +53,25 @@ class BookingDeleteWarningTest {
         assertEquals(Outcome.Message(MessageKind.PENDING_SYNC), BookingDeleteWarning.deleteOutcome({ BookingEditResult.Queued }, ::labour, { null }, { warningText }))
     }
 
+    @Test fun aFailedSheetsReadNeverTouchesTheDelete() = runTest {
+        var deleted = false
+        var asked = false
+        val shown = BookingDeleteWarning.deleteOutcome(
+            delete = { deleted = true; BookingEditResult.Confirmed },
+            outcome = ::labour,
+            sheets = { throw IllegalStateException("read failed") },
+            warning = { asked = true; warningText },
+        )
+        assertTrue(deleted)
+        assertFalse(asked)
+        assertEquals(Outcome.Message(MessageKind.DELETED), shown)
+        // A failing rulebook call for the warning: the outcome as it is.
+        assertEquals(
+            Outcome.Message(MessageKind.PENDING_SYNC),
+            BookingDeleteWarning.deleteOutcome({ BookingEditResult.Queued }, ::labour, { listOf(sheet) }, { throw IllegalStateException("no engine") }),
+        )
+    }
+
     @Test fun aDeleteThatDidNotHappenNeverWarns() = runTest {
         var asked = false
         val refused = BookingDeleteWarning.deleteOutcome(
