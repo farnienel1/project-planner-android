@@ -19,7 +19,12 @@ import kotlinx.serialization.json.booleanOrNull
  * Days are `YYYY-MM-DD` in the organisation's zone and [timeZone] arguments the organisation's IANA zone
  * (`organizationTimeZone(country)`), as iOS passes `OrganizationRulebookContext.timeZoneIdentifier`; never the phone's.
  * A `policy` argument is an `OrgPayrollTimePolicy` or the organisation's `PayrollTimePolicyState`
- * (`payrollTimePolicyTimeline`), as iOS `dayPolicyArgument` passes it.
+ * (`payrollTimePolicyTimeline`), as iOS `dayPolicyArgument` passes it, except [unpaidBreakAppliesOnDay] and
+ * [payrollBreakOnDay], which take only the one `OrgPayrollTimePolicy` in effect that day (given the state they answer
+ * false / null, silently).
+ *
+ * The write builders drop only `id`, `createdAt`, `organizationId` (and `bookedBy` for labour bookings): pass as
+ * `next` only the fields the screen changed, never the whole parsed booking, or a `date` / `updatedAt` gets written.
  */
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
@@ -173,7 +178,8 @@ suspend fun RulebookEngine.unpaidBreakAppliesOnDay(policy: JsonObject, dayKey: S
 
 /**
  * `payrollBreakOnDay(policy, dayKey, timeZone)` → `{ start, end, minutes, paid }` (minutes from midnight); [Answered.value]
- * null when the window is not an interval. iOS: `CanonicalBusinessEngine.payrollBreakOnDay`.
+ * null when the window is not an interval. [policy] is the `OrgPayrollTimePolicy` in effect on [dayKey], not the state.
+ * iOS: `CanonicalBusinessEngine.payrollBreakOnDay`.
  */
 suspend fun RulebookEngine.payrollBreakOnDay(policy: JsonObject, dayKey: String, timeZone: String): Answered<JsonObject>? =
     optionalObject("payrollBreakOnDay", policy, JsonPrimitive(dayKey), JsonPrimitive(timeZone))

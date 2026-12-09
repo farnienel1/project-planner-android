@@ -128,6 +128,19 @@ class BookingEditRulesTest {
         assertEquals(setOf("workStartTime"), keys(sameDate))
     }
 
+    /**
+     * The builder only drops `id`, `createdAt`, `organizationId` and `bookedBy`: a `date` or `updatedAt` in `next`
+     * that differs from the stored value is written. So `next` must hold only what the screen changed. The same day
+     * sent as milliseconds differs from the stored Timestamp and is written (then `CreateGuard.editWaitsOnP51` holds it).
+     */
+    @Test fun aDateOrUpdatedAtInNextIsWritten() = runTest {
+        val msDate = engine.bookingUpdateWriteFields(storedLabour, obj("date" to 1_795_478_400_000L, "workStartTime" to "08:00"))
+        assertEquals(setOf("date", "workStartTime"), keys(msDate))
+        assertEquals("1795478400000", (msDate!!["set"] as JsonObject)["date"]!!.jsonPrimitive.content)
+        val updatedAt = engine.bookingUpdateWriteFields(storedLabour, obj("updatedAt" to 1_795_600_000_000L))
+        assertEquals(setOf("updatedAt"), keys(updatedAt))
+    }
+
     @Test fun aNamedSlotRemovesTheTimes() = runTest {
         val answer = engine.bookingUpdateWriteFields(storedLabour, times(null, null, slot = "FULL DAY"))
         assertEquals(obj("timeSlot" to "FULL DAY", "isBreakRemoved" to false), answer!!["set"])
