@@ -29,7 +29,13 @@ class OfflineGateTest {
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "offlineAvailability" to { a ->
-            JsonPrimitive(if (a[0].jsonPrimitive.content == "booking.create") "allowedOffline" else "onlineOnly")
+            JsonPrimitive(
+                when (a[0].jsonPrimitive.content) {
+                    "booking.create" -> "allowedOffline"
+                    "view.warnings" -> "readOnlyOffline"
+                    else -> "onlineOnly"
+                },
+            )
         },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
     )
@@ -40,6 +46,10 @@ class OfflineGateTest {
 
     @Test fun offlineAnAllowedActionWorks() = runTest {
         assertEquals(ActionGate.Enabled, OfflineGate(Canned(rules)).gate("booking.create", online = false))
+    }
+
+    @Test fun offlineAReadOnlyViewIsNotGreyed() = runTest {
+        assertEquals(ActionGate.Enabled, OfflineGate(Canned(rules)).gate("view.warnings", online = false))
     }
 
     @Test fun offlineAnOnlineOnlyActionIsGreyedWithTheRulebooksMessage() = runTest {

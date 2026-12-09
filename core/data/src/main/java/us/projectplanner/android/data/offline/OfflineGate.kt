@@ -22,13 +22,15 @@ sealed interface ActionGate {
  * `offlineAvailability(actionId)` for the stable action id (`OFFLINE_ACTIONS`, e.g. `booking.create`). The twin of iOS
  * `OfflinePolicy` and its `.onlineOnly` modifier (Core/Offline/OfflinePolicyViews.swift).
  *
- * Online, every control works. Offline, an action the rulebook allows offline works (it is queued, from slice 3) and
- * any other is greyed out with `OFFLINE_ONLINE_ONLY_MESSAGE`; an unknown id is the rulebook's answer (online only).
+ * As iOS `offlinePolicy(_:)`: only an action the rulebook calls `onlineOnly` is greyed out offline, with
+ * `OFFLINE_ONLINE_ONLY_MESSAGE`; `allowedOffline` and `readOnlyOffline` pass through. An unknown id is the rulebook's
+ * answer (online only). Unlike iOS, a control with no rulebook answer is not offered at all, online or not
+ * ([ActionGate.RulesUnavailable], AGENTS.md rule 3).
  */
 class OfflineGate(private val engine: RulebookEngine) {
     suspend fun gate(actionId: String, online: Boolean): ActionGate {
         val availability = engine.offlineAvailability(actionId) ?: return ActionGate.RulesUnavailable
-        if (online || availability == OfflineAvailability.ALLOWED_OFFLINE) return ActionGate.Enabled
+        if (online || availability != OfflineAvailability.ONLINE_ONLY) return ActionGate.Enabled
         val message = engine.offlineOnlineOnlyMessage() ?: return ActionGate.RulesUnavailable
         return ActionGate.Disabled(message)
     }
