@@ -92,6 +92,10 @@ object Routes {
     const val OVERTIME_LINES = "overtimeLines"
     /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */
     const val PAYE_CLAIMS = "payeClaims"
+    /** A client's details: arg `id` (clients document id). */
+    const val CLIENT = "client"
+    /** A sub contractor firm's details: arg `id` (subcontractors document id). */
+    const val SUBCONTRACTOR = "subcontractor"
     /** A job's Variations (`JobTile.Variations`): args `id` (job document id) and `kind` (`projects` / `smallWorks`). */
     const val JOB_VARIATIONS = "jobVariations"
     /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */

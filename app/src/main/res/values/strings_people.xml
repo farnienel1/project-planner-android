@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- People (Manage Users, Managers, Operatives, user profile), Clients, Job types and Sub contractors: the iPhone's
+     exact wording (ManageUsersView, ManagersView, OperativesView, UserProfileSummaryView, ClientsView,
+     JobTypesManagementView, SubcontractorsView). -->
+<resources>
+    <!-- Segments (iOS UserRosterSegment) -->
+    <string name="people_segment_active">Active</string>
+    <string name="people_segment_inactive">Inactive</string>
+    <string name="people_segment_pending">Pending</string>
+    <string name="people_stat_pending_invite">Pending invite</string>
+
+    <!-- Managers / Operatives pages -->
+    <string name="people_managers_title">Managers</string>
+    <string name="people_operatives_title">Manage Operatives</string>
+    <string name="people_managers_none_yet">No Managers Added Yet</string>
+    <string name="people_managers_none_active">No Active Managers</string>
+    <string name="people_managers_none_inactive">No Inactive Managers</string>
+    <string name="people_managers_none_pending">No Pending Managers</string>
+    <string name="people_operatives_none_yet">No Operatives Added Yet</string>
+    <string name="people_operatives_none_active">No Active Operatives</string>
+    <string name="people_operatives_none_inactive">No Inactive Operatives</string>
+    <string name="people_operatives_none_pending">No Pending Operatives</string>
+
+    <!-- Manage Users -->
+    <string name="people_manage_users_title">Manage Users</string>
+    <string name="people_manage_operatives_title">Manage Operatives</string>
+    <string name="people_access_denied">Only users with admin access can manage users. If you need access, ask an administrator.</string>
+    <string name="people_no_users_title">No Users Yet</string>
+    <string name="people_tab_admins">Admins</string>
+    <string name="people_tab_managers">Managers</string>
+    <string name="people_tab_operatives">Operatives</string>
+    <string name="people_role_administrators">Administrators</string>
+    <string name="people_role_managers">Managers</string>
+    <string name="people_role_operatives">Operatives</string>
+    <plurals name="people_count_people">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+    <plurals name="people_missing_line_manager">
+        <item quantity="one">1 person needs a line manager for timesheet and annual leave approval.</item>
+        <item quantity="other">%d people need a line manager for timesheet and annual leave approval.</item>
+    </plurals>
+    <plurals name="people_missing_level">
+        <item quantity="one">1 person has no user level</item>
+        <item quantity="other">%d people have no user level</item>
+    </plurals>
+    <!-- "No active operatives" -->
+    <string name="people_empty_title">No %1$s %2$s</string>
+    <string name="people_empty_admin">There are no %1$s %2$s right now. Try another filter or add someone new.</string>
+    <string name="people_empty_other">There are no %1$s %2$s right now. Ask an admin if someone is missing.</string>
+    <string name="people_badge_administrator">Administrator</string>
+    <string name="people_badge_manager">Manager</string>
+    <string name="people_badge_operative">Operative</string>
+    <string name="people_badge_pending_invite">Pending invite</string>
+
+    <!-- User profile -->
+    <string name="person_title">User profile</string>
+    <string name="person_details">Details</string>
+    <string name="person_email">Email</string>
+    <string name="person_mobile">Mobile</string>
+    <string name="person_last_active">Last active</string>
+    <string name="person_trade">Trade</string>
+    <string name="person_employment">Employment</string>
+    <string name="person_employment_and_rate">Employment and rate</string>
+    <string name="person_day_rate">Day rate</string>
+    <string name="person_hourly_rate">Hourly rate</string>
+    <string name="person_rate_per_day">%1$s/day</string>
+    <string name="person_rate_per_hour">%1$s/hr</string>
+    <string name="person_line_manager">Line manager</string>
+    <string name="person_verified">Verified</string>
+    <string name="person_pending">Pending</string>
+    <string name="person_qualifications">Qualifications</string>
+    <string name="person_no_qualifications">No qualifications yet.</string>
+    <string name="person_qualifications_unavailable">Qualifications could not be loaded. Try again.</string>
+    <string name="person_no_expiry">No expiry</string>
+    <string name="person_expires">Expires %1$s</string>
+    <string name="person_expired">Expired %1$s</string>
+    <string name="person_view_certificate">View certificate</string>
+    <string name="person_no_certificate">No certificate</string>
+    <string name="person_not_found">User not found</string>
+    <string name="person_not_found_detail">That profile is not in this organisation.</string>
+    <string name="person_go_back">Go back</string>
+    <string name="person_employment_paye">PAYE</string>
+    <string name="person_employment_self_employed">Self-Employed</string>
+
+    <!-- Clients -->
+    <string name="clients_title">Clients</string>
+    <string name="clients_eyebrow">Your clients</string>
+    <plurals name="clients_count_label">
+        <item quantity="one">client</item>
+        <item quantity="other">clients</item>
+    </plurals>
+    <string name="clients_subtitle">The companies or individuals you work for.</string>
+    <string name="clients_empty_title">No Clients Added Yet</string>
+    <string name="clients_empty_body">Add clients to your organisation. Clients are the companies or individuals you work for.</string>
+    <string name="clients_group">Clients</string>
+    <string name="client_details_title">Client Details</string>
+    <string name="client_projects">Projects (%1$d)</string>
+    <string name="client_not_found">Client not found</string>
+
+    <!-- Job types -->
+    <string name="job_types_title">Job Types Management</string>
+    <string name="job_types_eyebrow">Your job types</string>
+    <plurals name="job_types_count_label">
+        <item quantity="one">job type</item>
+        <item quantity="other">job types</item>
+    </plurals>
+    <string name="job_types_subtitle">Options shown when you create or edit a project.</string>
+    <string name="job_types_empty_title">No Job Types Added Yet</string>
+    <string name="job_types_empty_body">Add job types that you can assign to your projects. These will appear as options when creating or editing projects.</string>
+    <string name="job_types_empty_footnote">Recommended: Create job types like \'CAT A\', \'CAT B\', \'Small Works\', \'Maintenance\', or any custom types you use.</string>
+    <string name="job_types_group">Job types</string>
+
+    <!-- Sub contractors -->
+    <string name="subcontractors_title">Sub contractors</string>
+    <string name="subcontractors_eyebrow">YOUR SUB CONTRACTORS</string>
+    <plurals name="subcontractors_firms">
+        <item quantity="one">Firm</item>
+        <item quantity="other">Firms</item>
+    </plurals>
+    <plurals name="subcontractors_operatives">
+        <item quantity="one">Operative</item>
+        <item quantity="other">Operatives</item>
+    </plurals>
+    <plurals name="subcontractors_operatives_count">
+        <item quantity="one">%d Operative</item>
+        <item quantity="other">%d Operatives</item>
+    </plurals>
+    <string name="subcontractors_group">Firms</string>
+    <string name="subcontractors_empty_title">No sub contractors yet</string>
+    <string name="subcontractors_empty_body">Add your first sub contractor to start booking them to projects and small works.</string>
+    <string name="subcontractors_more">More</string>
+    <string name="subcontractors_more_count">(+%1$d)</string>
+    <string name="firm_title">Firm details</string>
+    <string name="firm_operatives_section">Operatives · %1$d</string>
+    <string name="firm_no_operatives">No operatives added yet.</string>
+    <string name="firm_contact_section">Firm contact</string>
+    <string name="firm_website">Website</string>
+    <string name="firm_address">Address</string>
+    <string name="firm_not_set">Not set</string>
+    <string name="firm_not_found">Firm not found</string>
+</resources>

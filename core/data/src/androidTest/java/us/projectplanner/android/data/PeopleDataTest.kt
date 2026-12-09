@@ -1,0 +1,168 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * The people pages and the profile summary from stored documents, through the readers and the people rules (RULEBOOK
+ * §5, §8, §11), as the app runs them. Ada is the admin; Mia a manager with Operatives access; Ollie an operative who
+ * reports to Mia; Pat a pending operative invite; Gus a ghost operative (no app login). Today is 8 December 2026.
+ */
+@RunWith(AndroidJUnit4::class)
+class PeopleDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+    private val patMail = "pat@example.test"
+
+    private fun stored() = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+        "users" to listOf(
+            doc("ada", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true, "isActive" to true),
+            doc("mia", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operatives" to true)),
+            doc(
+                "ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true, "isActive" to true,
+                "assignedManagerUserIds" to listOf("mia"), "payBasis" to "day", "dayRate" to 150, "employmentType" to "self_employed",
+                "tradeTypePreset" to "Electrician", "mobileNumber" to "07000 000000", "permissions" to mapOf("operativeMode" to true),
+            ),
+            doc("pat", "organizationId" to "orgA", "role" to "operative", "firstName" to "Pat", "surname" to "Pending", "email" to patMail, "passwordSet" to false, "assignedManagerUserIds" to listOf("mia"), "permissions" to mapOf("operativeMode" to true)),
+            doc("gus", "organizationId" to "orgA", "role" to "operative", "firstName" to "Gus", "surname" to "Ghost", "ghost" to true, "isActive" to true, "assignedManagerUserIds" to listOf("mia"), "permissions" to mapOf("operativeMode" to true)),
+        ),
+        "operatives" to listOf(
+            doc(
+                "op-ollie", "firstName" to "Ollie", "lastName" to "Op", "linkedUserId" to "ollie", "isActive" to true,
+                "qualifications" to listOf(mapOf("id" to "cscs", "name" to "CSCS"), mapOf("id" to "ipaf", "name" to "IPAF")),
+                // CSCS expires on 20 December (inside a month), IPAF has no expiry.
+                "qualificationExpiryDates" to mapOf("cscs" to Timestamp(Instant.parse("2026-12-20T12:00:00Z").epochSecond, 0)),
+            ),
+        ),
+        "userEmails" to listOf(doc(patMail)),
+    )
+
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+    }
+
+    private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null): PeopleData {
+        val raw = docs.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
+        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw)
+        val listener = Listener(docs)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
+        return PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
+    }
+
+    private suspend fun people(uid: String, docs: Map<String, List<StoredDocument>> = stored()): PeopleState.Ready {
+        val result = data(uid, docs).people.first { it !is PeopleState.Loading }
+        assertTrue("got $result", result is PeopleState.Ready)
+        return result as PeopleState.Ready
+    }
+
+    private suspend fun person(viewer: String, id: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null): PersonState {
+        val pay = { s: PersonState -> s is PersonState.Ready && s.pay is ProfilePay.Loading }
+        return data(viewer, docs, config).person(id).first { it !is PersonState.Loading && !pay(it) }
+    }
+
+    private fun PeopleState.Ready.ids(kind: String) = lists.getValue(kind).map { it.person.text("id") }
+
+    @Test fun theListsAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        val s = people("ada")
+        assertEquals(listOf("ada"), s.ids("admins"))
+        assertEquals(listOf("mia"), s.ids("managers"))
+        // Sorted by name; Pat's invite is claimed, so it stays as a pending row.
+        assertEquals(listOf("gus", "ollie", "pat"), s.ids("operatives"))
+        assertEquals(listOf("active", "active", "pending"), s.lists.getValue("operatives").map { it.segment })
+        assertEquals(listOf("No app login", "", ""), s.lists.getValue("operatives").map { it.ghostBadge })
+        assertEquals(true, s.viewerIsAdmin)
+    }
+
+    @Test fun anUnclaimedInviteIsALeftover() = runTest(timeout = 120.seconds) {
+        val s = people("ada", stored() + ("userEmails" to emptyList()))
+        assertEquals(listOf("gus", "ollie"), s.ids("operatives"))
+    }
+
+    @Test fun theNoticesAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        val s = people("ada")
+        val missing = s.missingLineManager.map { it.text("id") }
+        assertTrue("got $missing", "mia" in missing && "ollie" !in missing)
+        assertEquals(emptyList<String?>(), s.missingLevel.map { it.text("id") })
+        assertTrue(s.missingLevelMessage.isNotBlank())
+        // Read from the level flags as stored: an operative document with none is listed.
+        val bare = stored().getValue("users").map { if (it.id == "ollie") doc("ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true) else it }
+        assertEquals(listOf("ollie"), people("ada", stored() + ("users" to bare)).missingLevel.map { it.text("id") })
+    }
+
+    @Test fun anOperativesManagerIsInManageOperativesMode() = runTest(timeout = 120.seconds) {
+        val s = people("mia")
+        assertEquals(false, s.viewerIsAdmin)
+        assertEquals(true, s.viewerManagesOperatives)
+        val o = people("ollie")
+        assertEquals(false, o.viewerIsAdmin || o.viewerManagesOperatives)
+    }
+
+    @Test fun aProfileShowsTheRulebooksAnswers() = runTest(timeout = 120.seconds) {
+        val s = person("ada", "ollie") as PersonState.Ready
+        assertEquals("Operative", s.levelLabel)
+        assertEquals("", s.ghostBadge)
+        assertEquals("active", s.segment)
+        assertEquals("Mia Manager", s.lineManager)
+        assertEquals(ProfilePay.Shown("self_employed", "day", "£150.00"), s.pay)
+        val quals = s.qualifications!!
+        assertEquals(setOf("cscs", "ipaf"), quals.map { it.id }.toSet())
+        val cscs = quals.first { it.id == "cscs" }
+        assertEquals("2026-12-20", cscs.expiryDayKey)
+        assertEquals("expiringSoon", cscs.tone)
+        assertEquals(null, quals.first { it.id == "ipaf" }.expiryDayKey)
+    }
+
+    @Test fun payIsHiddenWhereTheRulebookSaysSo() = runTest(timeout = 120.seconds) {
+        // An operative never sees another person's pay; they see their own.
+        assertEquals(ProfilePay.Hidden, (person("ollie", "mia") as PersonState.Ready).pay)
+        assertTrue((person("ollie", "ollie") as PersonState.Ready).pay is ProfilePay.Shown)
+    }
+
+    @Test fun withPrivatePayTheRateComesFromThePayProfile() = runTest(timeout = 120.seconds) {
+        val config = FirestoreJson.document(mapOf("privatePay" to true))
+        val docs = stored() + ("organizations/orgA/payProfiles/ollie" to listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25)))
+        val s = person("ada", "ollie", docs, config) as PersonState.Ready
+        assertEquals(ProfilePay.Shown("self_employed", "hourly", "£25.00"), s.pay)
+    }
+
+    @Test fun aGhostIsMarked() = runTest(timeout = 120.seconds) {
+        val s = person("ada", "gus") as PersonState.Ready
+        assertEquals("No app login", s.ghostBadge)
+        assertEquals(emptyList<ProfileQualification>(), s.qualifications)
+    }
+
+    @Test fun someoneNotInTheRosterIsNotFound() = runTest(timeout = 120.seconds) {
+        assertEquals(PersonState.NotFound(offline = false), person("ada", "nobody"))
+    }
+}
