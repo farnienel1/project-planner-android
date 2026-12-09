@@ -1,0 +1,121 @@
+package us.projectplanner.android.ui.people
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.ui.components.PageState
+
+@RunWith(AndroidJUnit4::class)
+class PeopleContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val ollie = PersonRowUi("ollie", "Ollie Op", "OO", "", "", RosterSegment.Active, "Electrician", "07000 000000")
+    private val gus = PersonRowUi("gus", "Gus Ghost", "GG", "", "No app login", RosterSegment.Active, null, null)
+    private val counts = mapOf(RosterSegment.Active to 2, RosterSegment.Inactive to 0, RosterSegment.Pending to 1)
+
+    private val segments = mutableListOf<RosterSegment>()
+    private val tabs = mutableListOf<RoleTab>()
+    private val opened = mutableListOf<String>()
+
+    @Test fun theOperativesPageShowsTheRulebooksRows() {
+        rule.setContent {
+            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(gus, ollie), listEmpty = false)), "operatives", {}, { segments += it }, { opened += it })
+        }
+        rule.onNodeWithText("Manage Operatives").assertIsDisplayed()
+        rule.onNodeWithTag("operatives.stat.pending").assertIsDisplayed()
+        rule.onNodeWithText("No app login").assertIsDisplayed()
+        rule.onNodeWithTag("operatives.row.ollie").performClick()
+        rule.onNodeWithTag("operatives.segment.pending").performClick()
+        assertEquals(listOf("ollie"), opened)
+        assertEquals(listOf(RosterSegment.Pending), segments)
+    }
+
+    @Test fun anEmptyManagersSegmentSaysSo() {
+        rule.setContent {
+            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Inactive, emptyList(), listEmpty = false)), "managers", {}, {}, {})
+        }
+        rule.onNodeWithText("Managers").assertIsDisplayed()
+        rule.onNodeWithText("No Inactive Managers").assertIsDisplayed()
+    }
+
+    @Test fun noRulesSaysSo() {
+        rule.setContent { RosterContent(PageState.RulesUnavailable, "managers", {}, {}, {}) }
+        rule.onNodeWithTag("managers.rulesUnavailable").assertIsDisplayed()
+    }
+
+    private fun manage(admin: Boolean = true, rows: List<PersonRowUi> = listOf(gus, ollie)) = ManageUsersUi.Ready(
+        admin = admin, tab = RoleTab.Operatives, segment = RosterSegment.Active, counts = counts, rows = rows,
+        missingLineManager = if (admin) listOf("Mia Manager") else emptyList(), missingLevel = emptyList(), missingLevelMessage = "Has no user level",
+    )
+
+    @Test fun manageUsersShowsTabsCountsAndNotices() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, { tabs += it }, { segments += it }, { opened += it }) }
+        rule.onNodeWithText("Manage Users").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.count").assertTextEquals("2")
+        rule.onNodeWithTag("manageUsers.segment.pending.count").assertTextEquals("1")
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.tab.admins").performClick()
+        assertEquals(listOf(RoleTab.Admins), tabs)
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+        rule.onNodeWithTag("manageUsers.row.ollie").performClick()
+        assertEquals(listOf("ollie"), opened)
+    }
+
+    @Test fun manageOperativesModeHasNoRoleTabs() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage(admin = false)), {}, {}, {}, {}) }
+        rule.onNodeWithText("Manage Operatives").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.tab.admins").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertDoesNotExist()
+    }
+
+    @Test fun anEmptySegmentSaysWhatIsMissing() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage(rows = emptyList())), {}, {}, {}, {}) }
+        rule.onNodeWithText("No active operatives").assertIsDisplayed()
+    }
+
+    @Test fun someoneWhoMayNotManageUsersIsTurnedAway() {
+        rule.setContent { ManageUsersContent(PageState.Ready(ManageUsersUi.AccessDenied), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accessDenied").assertIsDisplayed()
+    }
+
+    private fun profile(pay: ProfilePay, qualifications: List<QualificationUi>? = emptyList()) = PersonUi.Ready(
+        name = "Ollie Op", initials = "OO", levelLabel = "Operative", ghostBadge = "", passwordSet = true, segment = RosterSegment.Active,
+        ghost = false, email = "", mobile = "07000 000000", lastActive = "8 Dec 2026 at 10:00", trade = "Electrician", pay = pay,
+        lineManager = "Mia Manager", qualifications = qualifications,
+    )
+
+    @Test fun aProfileShowsDetailsPayAndQualifications() {
+        val quals = listOf(QualificationUi("cscs", "CSCS", "20 Dec 2026", "expiringSoon", null))
+        rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", "£150.00"), quals)), {}) }
+        rule.onNodeWithText("User profile").assertIsDisplayed()
+        rule.onNodeWithTag("userProfile.name").assertTextEquals("Ollie Op")
+        rule.onNodeWithText("Verified").assertIsDisplayed()
+        rule.onNodeWithText("Mia Manager").assertIsDisplayed()
+        rule.onNodeWithText("£150.00/day").assertIsDisplayed()
+        rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.qualification.cscs"))
+        rule.onNodeWithText("Expires 20 Dec 2026").assertIsDisplayed()
+    }
+
+    @Test fun hiddenPayIsNotShown() {
+        rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Hidden)), {}) }
+        rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
+        rule.onNodeWithTag("userProfile.detail.employment").assertDoesNotExist()
+    }
+
+    @Test fun aRemovedPersonIsNotFound() {
+        rule.setContent { PersonContent(PageState.Ready(PersonUi.NotFound), {}) }
+        rule.onNodeWithText("User not found").assertIsDisplayed()
+    }
+}

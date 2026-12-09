@@ -1,0 +1,308 @@
+package us.projectplanner.android.ui.people
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.PeopleData
+import us.projectplanner.android.data.PeopleState
+import us.projectplanner.android.data.PersonState
+import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.ProfileQualification
+import us.projectplanner.android.data.RosterRow
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.platformConfigAppPath
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+
+/** iOS `UserRosterSegment`, in its order. The value is the rulebook's `rosterSegment` answer. */
+enum class RosterSegment(val key: String) { Active("active"), Inactive("inactive"), Pending("pending") }
+
+/** iOS Manage Users role tabs: the rulebook's `rosterListFor` kinds. */
+enum class RoleTab(val kind: String) { Admins("admins"), Managers("managers"), Operatives("operatives") }
+
+/** One person row, display only. */
+data class PersonRowUi(
+    val id: String,
+    val name: String,
+    val initials: String,
+    val email: String,
+    /** `ghostBadgeLabel` ("" for anyone who is not a ghost). */
+    val ghostBadge: String,
+    val segment: RosterSegment,
+    val trade: String?,
+    val mobile: String?,
+)
+
+/** A Managers or Operatives page (iOS tabs 3 and 4). */
+data class RosterUi(
+    val counts: Map<RosterSegment, Int>,
+    val segment: RosterSegment,
+    val rows: List<PersonRowUi>,
+    /** Nobody on this list in any segment (iOS "No Managers Added Yet"). */
+    val listEmpty: Boolean,
+)
+
+/** Manage Users (iOS `ManageUsersView`), read only. */
+sealed interface ManageUsersUi {
+    data object AccessDenied : ManageUsersUi
+    data object NoUsers : ManageUsersUi
+
+    data class Ready(
+        /** True: the full page (admins). False: Manage Operatives mode (`canManageOperatives`). */
+        val admin: Boolean,
+        val tab: RoleTab,
+        val segment: RosterSegment,
+        val counts: Map<RosterSegment, Int>,
+        val rows: List<PersonRowUi>,
+        val missingLineManager: List<String>,
+        val missingLevel: List<String>,
+        val missingLevelMessage: String,
+    ) : ManageUsersUi
+}
+
+/** The profile summary (iOS `UserProfileSummaryView`). */
+sealed interface PersonUi {
+    data object NotFound : PersonUi
+
+    data class Ready(
+        val name: String,
+        val initials: String,
+        /** `userLevelLabel`, the ghost badge or Verified / Pending, and the segment (when not already shown). */
+        val levelLabel: String,
+        val ghostBadge: String,
+        val passwordSet: Boolean,
+        val segment: RosterSegment,
+        val ghost: Boolean,
+        val email: String,
+        val mobile: String,
+        val lastActive: String?,
+        val trade: String?,
+        val pay: ProfilePay,
+        val lineManager: String,
+        val qualifications: List<QualificationUi>?,
+    ) : PersonUi
+}
+
+data class QualificationUi(val id: String, val name: String, val expiry: String?, val tone: String?, val certificateUrl: String?)
+
+/** Builds the session's [PeopleData] once per view model, with the `platformConfig/app` document for `privatePay`. */
+private fun peopleData(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository, vm: ViewModel): PeopleData {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val platformConfig: Flow<JsonObject?> = flow { emit(shared.engine.platformConfigAppPath()) }
+        .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
+    return PeopleData(shared.engine, shared.organization(session), shared.listener, session, platformConfig, vm.viewModelScope)
+}
+
+private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.failedSources > 0 }, ready: (PeopleState.Ready) -> T): PageState<T> = when (this) {
+    PeopleState.Loading -> PageState.Loading
+    PeopleState.RulesUnavailable -> PageState.RulesUnavailable
+    is PeopleState.Ready -> PageState.Ready(ready(this), offline(this))
+}
+
+/** Managers or Operatives (`kind` "managers" / "operatives"), read only. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+    private val data = MutableStateFlow<Pair<PeopleData, String>?>(null)
+    private val segment = MutableStateFlow(RosterSegment.Active)
+
+    val ui: StateFlow<PageState<RosterUi>> = data
+        .flatMapLatest { d -> d?.first?.people?.map { it to d.second } ?: flowOf(null) }
+        .let { flow -> combine(flow, segment) { state, seg -> state to seg } }
+        .map { (state, seg) ->
+            val (people, kind) = state ?: return@map PageState.Loading
+            people.page { ready ->
+                val all = ready.lists[kind].orEmpty()
+                RosterUi(
+                    counts = RosterSegment.entries.associateWith { s -> all.count { it.segment == s.key } },
+                    segment = seg,
+                    rows = all.filter { it.segment == seg.key }.map(::rowUi),
+                    listEmpty = all.isEmpty(),
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, kind: String) {
+        if (data.value != null) return
+        data.value = peopleData(session, shared, config, this) to kind
+    }
+
+    fun show(next: RosterSegment) {
+        segment.value = next
+    }
+}
+
+/** Manage Users, read only. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class ManageUsersViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+    private val data = MutableStateFlow<PeopleData?>(null)
+    private val tab = MutableStateFlow(RoleTab.Admins)
+    private val segment = MutableStateFlow(RosterSegment.Active)
+
+    val ui: StateFlow<PageState<ManageUsersUi>> = combine(
+        data.flatMapLatest { it?.people ?: flowOf(null) }, tab, segment,
+    ) { state, t, seg ->
+        state?.page { ready -> present(ready, t, seg) } ?: PageState.Loading
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (data.value != null) return
+        data.value = peopleData(session, shared, config, this)
+    }
+
+    /** iOS: changing tab resets the segment to Active. */
+    fun showTab(next: RoleTab) {
+        if (tab.value != next) segment.value = RosterSegment.Active
+        tab.value = next
+    }
+
+    fun showSegment(next: RosterSegment) {
+        segment.value = next
+    }
+
+    private fun present(ready: PeopleState.Ready, chosen: RoleTab, seg: RosterSegment): ManageUsersUi {
+        if (!ready.viewerIsAdmin && !ready.viewerManagesOperatives) return ManageUsersUi.AccessDenied
+        if (ready.viewerIsAdmin && ready.organizationHasNoUsers) return ManageUsersUi.NoUsers
+        // Manage Operatives mode always lists operatives.
+        val t = if (ready.viewerIsAdmin) chosen else RoleTab.Operatives
+        val all = ready.lists[t.kind].orEmpty()
+        return ManageUsersUi.Ready(
+            admin = ready.viewerIsAdmin,
+            tab = t,
+            segment = seg,
+            counts = RosterSegment.entries.associateWith { s -> all.count { it.segment == s.key } },
+            rows = all.filter { it.segment == seg.key }.map(::rowUi),
+            missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::nameOf) else emptyList(),
+            missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::nameOf) else emptyList(),
+            missingLevelMessage = ready.missingLevelMessage,
+        )
+    }
+}
+
+/** One person's profile summary, read only. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class PersonViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+    private val source = MutableStateFlow<Pair<Flow<PersonState>, String>?>(null)
+
+    val ui: StateFlow<PageState<PersonUi>> = source
+        .flatMapLatest { s -> s?.first?.map { it to s.second } ?: flowOf(null) }
+        .map { pair ->
+            val (state, zone) = pair ?: return@map PageState.Loading
+            when (state) {
+                PersonState.Loading -> PageState.Loading
+                PersonState.RulesUnavailable -> PageState.RulesUnavailable
+                PersonState.NotFound -> PageState.Ready(PersonUi.NotFound)
+                is PersonState.Ready -> PageState.Ready(present(state, zone), state.failedSources > 0)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, id: String) {
+        if (source.value != null) return
+        source.value = peopleData(session, shared, config, this).person(id) to session.timeZone
+    }
+
+    private fun present(state: PersonState.Ready, zone: String): PersonUi.Ready {
+        val p = state.person
+        return PersonUi.Ready(
+            name = nameOf(p),
+            initials = initialsOf(p),
+            levelLabel = state.levelLabel,
+            ghostBadge = state.ghostBadge,
+            passwordSet = (p["passwordSet"] as? JsonPrimitive)?.content == "true",
+            segment = segmentOf(state.segment),
+            ghost = (p["ghost"] as? JsonPrimitive)?.content == "true",
+            email = p.text("email").orEmpty(),
+            mobile = p.text("mobileNumber")?.trim().orEmpty(),
+            lastActive = (p["lastSeenAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { lastActive(it.toLong(), zone) },
+            trade = tradeOf(p),
+            pay = state.pay,
+            lineManager = state.lineManager,
+            qualifications = state.qualifications?.map(::qualificationUi)?.sortedBy { it.name.lowercase(Locale.UK) },
+        )
+    }
+
+    companion object {
+        private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
+        private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.UK)
+
+        /** iOS `LastActiveText`: "24 Nov 2026 at 14:05" in the organisation's zone, never the phone's. */
+        internal fun lastActive(ms: Long, zone: String): String? = runCatching {
+            val at = Instant.ofEpochMilli(ms).atZone(ZoneId.of(zone))
+            "${at.format(dayFormat)} at ${at.format(timeFormat)}"
+        }.getOrNull()
+
+        internal fun qualificationUi(q: ProfileQualification) = QualificationUi(
+            id = q.id,
+            name = q.name,
+            expiry = q.expiryDayKey?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() },
+            tone = q.tone,
+            certificateUrl = q.certificateUrl,
+        )
+    }
+}
+
+internal fun segmentOf(key: String): RosterSegment = RosterSegment.entries.firstOrNull { it.key == key } ?: RosterSegment.Pending
+
+internal fun rowUi(row: RosterRow): PersonRowUi {
+    val p = row.person
+    return PersonRowUi(
+        id = p.text("id").orEmpty(),
+        name = nameOf(p),
+        initials = initialsOf(p),
+        email = p.text("email").orEmpty(),
+        ghostBadge = row.ghostBadge,
+        segment = segmentOf(row.segment),
+        trade = tradeOf(p),
+        mobile = p.text("mobileNumber")?.trim()?.ifEmpty { null },
+    )
+}
+
+/** The reader's display name, else the email (iOS `fullName` / email fallback). Display only. */
+internal fun nameOf(p: JsonObject): String =
+    p.text("displayName")?.trim()?.ifEmpty { null } ?: p.text("email")?.trim()?.ifEmpty { null } ?: "—"
+
+/** First letters of first name and surname; the email's first letter when there is no name (iOS row avatars). */
+internal fun initialsOf(p: JsonObject): String {
+    val letters = listOfNotNull(p.text("firstName")?.trim()?.firstOrNull(), p.text("surname")?.trim()?.firstOrNull())
+    if (letters.isNotEmpty()) return letters.joinToString("").uppercase()
+    return p.text("email")?.trim()?.firstOrNull()?.uppercase() ?: "?"
+}
+
+/**
+ * The stored trade as iOS `StaffTradeType.displayLabel` writes it: the preset, or the custom text for "Other" or no
+ * preset. Display of the stored fields only.
+ */
+internal fun tradeOf(p: JsonObject): String? {
+    val custom = p.text("tradeTypeCustom")?.trim().orEmpty()
+    val preset = p.text("tradeTypePreset")?.trim().orEmpty()
+    return when {
+        preset.isEmpty() -> custom.ifEmpty { null }
+        preset == "Other" -> custom.ifEmpty { preset }
+        else -> preset
+    }
+}

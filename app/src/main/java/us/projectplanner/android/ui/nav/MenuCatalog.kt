@@ -61,6 +61,10 @@ object Routes {
     const val JOB = "job"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** A client's details: arg `id` (clients document id). */
+    const val CLIENT = "client"
+    /** A sub contractor firm's details: arg `id` (subcontractors document id). */
+    const val SUBCONTRACTOR = "subcontractor"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */

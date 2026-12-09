@@ -1,0 +1,630 @@
+package us.projectplanner.android.ui.people
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+
+/** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
+internal object PeopleColors {
+    val People = listOf(Color(0xFF8B5CF6), Color(0xFF6D3FD6))
+    val Sites = listOf(Color(0xFF22C55E), Color(0xFF15803D))
+    val Plan = listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8))
+    val System = listOf(Color(0xFF94A3B8), Color(0xFF64748B))
+    val Orange = Color(0xFFE08600)
+    val OrangeTint = Color(0xFFFFF5E6)
+    val Green = Color(0xFF15A34A)
+    val GreenTint = Color(0xFFE9F9EF)
+    val Rose = Color(0xFFE11D48)
+    val RoseTint = Color(0xFFFDECF1)
+    val NoticeTint = Color(0xFFFF9500).copy(alpha = 0.12f)
+}
+
+@Composable
+internal fun segmentTitle(segment: RosterSegment): String = stringResource(
+    when (segment) {
+        RosterSegment.Active -> R.string.people_segment_active
+        RosterSegment.Inactive -> R.string.people_segment_inactive
+        RosterSegment.Pending -> R.string.people_segment_pending
+    },
+)
+
+// MARK: Managers and Operatives pages (iOS ManagersView, OperativesView)
+
+@Composable
+fun RosterScreen(session: Session, shared: SessionDataViewModel, viewModel: RosterViewModel, kind: String, onBack: () -> Unit, onPerson: (String) -> Unit) {
+    LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson)
+}
+
+/** A Managers or Operatives page for one state, with no live data (tests). */
+@Composable
+internal fun RosterContent(ui: PageState<RosterUi>, kind: String, onBack: () -> Unit, onSegment: (RosterSegment) -> Unit, onPerson: (String) -> Unit) {
+    val managers = kind == "managers"
+    val tag = if (managers) "managers" else "operatives"
+    val ready = (ui as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
+        tag = tag,
+        onBack = onBack,
+        header = {
+            if (ready != null) {
+                StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
+                SegmentCapsule(ready.segment, onSegment, Modifier.padding(top = 20.dp), tag)
+            }
+        },
+    ) {
+        stateItems(ui, tag) { value ->
+            if (value.rows.isEmpty()) {
+                item { RosterEmpty(rosterEmptyTitle(managers, value), tag) }
+            } else {
+                items(value.rows, key = { it.id }) { row -> RosterRowCard(row, tag, managers) { onPerson(row.id) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = stringResource(
+    when {
+        managers && ui.listEmpty -> R.string.people_managers_none_yet
+        managers && ui.segment == RosterSegment.Active -> R.string.people_managers_none_active
+        managers && ui.segment == RosterSegment.Inactive -> R.string.people_managers_none_inactive
+        managers -> R.string.people_managers_none_pending
+        ui.listEmpty -> R.string.people_operatives_none_yet
+        ui.segment == RosterSegment.Active -> R.string.people_operatives_none_active
+        ui.segment == RosterSegment.Inactive -> R.string.people_operatives_none_inactive
+        else -> R.string.people_operatives_none_pending
+    },
+)
+
+/** iOS `PPStat` row: Active · Inactive · Pending invite (highlighted when above zero). */
+@Composable
+private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: String) {
+    Row(modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
+        Stat(counts[RosterSegment.Active] ?: 0, stringResource(R.string.people_segment_active), false, "$tag.stat.active")
+        StatDivider()
+        Stat(counts[RosterSegment.Inactive] ?: 0, stringResource(R.string.people_segment_inactive), false, "$tag.stat.inactive")
+        StatDivider()
+        val pending = counts[RosterSegment.Pending] ?: 0
+        Stat(pending, stringResource(R.string.people_stat_pending_invite), pending > 0, "$tag.stat.pending")
+    }
+}
+
+@Composable
+internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String) {
+    Column(Modifier.padding(end = 12.dp).testTag(tag)) {
+        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun StatDivider() {
+    Box(Modifier.padding(end = 12.dp).width(1.dp).fillMaxHeight().background(PPColor.OnNavyStroke))
+}
+
+/** The Active / Inactive / Pending capsule (iOS `OperativeTabButton`). */
+@Composable
+private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) -> Unit, modifier: Modifier, tag: String) {
+    Row(
+        modifier.fillMaxWidth().clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        RosterSegment.entries.forEach { segment ->
+            val on = segment == selected
+            Text(
+                segmentTitle(segment),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
+                modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RosterEmpty(title: String, tag: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconTile(Icons.Rounded.Groups, Color.White, PeopleColors.People.last(), size = 52.dp)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 46.dp) {
+    Box(Modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(colours)), contentAlignment = Alignment.Center) {
+        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+    }
+}
+
+/** A small tinted capsule (iOS `ManagerStatusPill`). */
+@Composable
+internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f)) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = colour,
+        maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+internal fun segmentColour(segment: RosterSegment): Color = when (segment) {
+    RosterSegment.Pending -> PeopleColors.Orange
+    RosterSegment.Active -> PeopleColors.Green
+    RosterSegment.Inactive -> PPInk.Red
+}
+
+/** iOS `ManagerUserRowView`: avatar, name, email, trade, phone, segment pill, chevron. */
+@Composable
+private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onClick: () -> Unit) {
+    PPCard(tag = "$tag.row.${row.id}", onClick = onClick) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val colours = if (row.segment != RosterSegment.Inactive) (if (managers) PeopleColors.People else PeopleColors.Sites) else PeopleColors.System
+            GradientAvatar(row.initials, colours)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
+                else if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                row.mobile?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Phone, null, tint = PPInk.Ink3, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    }
+                }
+                Pill(segmentTitle(row.segment), segmentColour(row.segment), modifier = Modifier.padding(top = 2.dp).testTag("$tag.row.${row.id}.segment"))
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+        }
+    }
+}
+
+// MARK: Manage Users (iOS ManageUsersView), read only
+
+@Composable
+fun ManageUsersScreen(session: Session, shared: SessionDataViewModel, viewModel: ManageUsersViewModel, onBack: () -> Unit, onPerson: (String) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    ManageUsersContent(ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson)
+}
+
+@Composable
+private fun roleTitle(tab: RoleTab): String = stringResource(
+    when (tab) {
+        RoleTab.Admins -> R.string.people_role_administrators
+        RoleTab.Managers -> R.string.people_role_managers
+        RoleTab.Operatives -> R.string.people_role_operatives
+    },
+)
+
+/** Manage Users for one state, with no live data (tests). */
+@Composable
+internal fun ManageUsersContent(
+    ui: PageState<ManageUsersUi>,
+    onBack: () -> Unit,
+    onTab: (RoleTab) -> Unit,
+    onSegment: (RosterSegment) -> Unit,
+    onPerson: (String) -> Unit,
+) {
+    val tag = "manageUsers"
+    val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
+    val title = stringResource(if (ready != null && !ready.admin) R.string.people_manage_operatives_title else R.string.people_manage_users_title)
+    PPPage(
+        title = title,
+        tag = tag,
+        onBack = onBack,
+        header = {
+            if (ready != null) {
+                // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
+                Text(roleTitle(ready.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 14.dp))
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 14.dp)) {
+                    Text("${ready.rows.size}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.count"))
+                    Spacer(Modifier.width(8.dp))
+                    Text(segmentTitle(ready.segment).lowercase(), style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavySecondary, modifier = Modifier.padding(bottom = 6.dp))
+                }
+                if (ready.admin) RoleCapsule(ready.tab, onTab, tag)
+                StatusChips(ready, onSegment, tag)
+            }
+        },
+    ) {
+        stateItems(ui, tag) { value ->
+            when (value) {
+                ManageUsersUi.AccessDenied -> item { AccessDenied(tag) }
+                ManageUsersUi.NoUsers -> item { RosterEmpty(stringResource(R.string.people_no_users_title), tag) }
+                is ManageUsersUi.Ready -> {
+                    if (value.missingLineManager.isNotEmpty()) item {
+                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager")
+                    }
+                    if (value.missingLevel.isNotEmpty()) item {
+                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel")
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
+                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                            Spacer(Modifier.weight(1f))
+                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.listCount"))
+                        }
+                    }
+                    if (value.rows.isEmpty()) item {
+                        val seg = segmentTitle(value.segment).lowercase()
+                        val role = roleTitle(value.tab).lowercase()
+                        PPCard(tag = "$tag.empty") {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconTile(Icons.Rounded.Groups, Color.White, PeopleColors.People.last(), size = 52.dp)
+                                Spacer(Modifier.height(14.dp))
+                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                                Text(
+                                    stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
+                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    } else items(value.rows, key = { it.id }) { row -> ManageUserRow(row, value.tab, tag) { onPerson(row.id) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoleCapsule(selected: RoleTab, onSelect: (RoleTab) -> Unit, tag: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        RoleTab.entries.forEach { tab ->
+            val on = tab == selected
+            val title = stringResource(
+                when (tab) {
+                    RoleTab.Admins -> R.string.people_tab_admins
+                    RoleTab.Managers -> R.string.people_tab_managers
+                    RoleTab.Operatives -> R.string.people_tab_operatives
+                },
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
+                modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(tab) }.padding(vertical = 9.dp).testTag("$tag.tab.${tab.kind}"),
+            )
+        }
+    }
+}
+
+/** iOS status chips: each segment with its count badge, radius 12, the selected one white. */
+@Composable
+private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Unit, tag: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RosterSegment.entries.forEach { segment ->
+            val on = segment == ui.segment
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.weight(1f).clip(shape).background(if (on) Color.White else PPColor.OnNavyFill)
+                    .border(0.5.dp, if (on) Color.Transparent else PPColor.OnNavyStroke, shape)
+                    .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val ink = if (on) PPColor.Navy else Color.White.copy(alpha = 0.85f)
+                Text(segmentTitle(segment), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ink)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "${ui.counts[segment] ?: 0}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ink,
+                    modifier = Modifier.clip(CircleShape).background(if (on) PPColor.Navy.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.12f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp).testTag("$tag.segment.${segment.key}.count"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessDenied(tag: String) {
+    Column(Modifier.fillMaxWidth().padding(20.dp).padding(top = 60.dp).testTag("$tag.accessDenied"), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconTile(Icons.Rounded.Lock, Color.White, PeopleColors.System.last(), size = 52.dp)
+        Spacer(Modifier.height(18.dp))
+        Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+    }
+}
+
+/** An admin notice (orange 0.12, radius 10). The names are listed; opening Edit user comes with the write slice. */
+@Composable
+private fun Notice(title: String, message: String?, names: List<String>, tag: String) {
+    Column(
+        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp).testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+        names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Blue) }
+    }
+}
+
+/** iOS `ManageUserRowView` without its write buttons: avatar, name, email or ghost badge, role and status badges. */
+@Composable
+private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: () -> Unit) {
+    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val colours = when (tab) {
+                RoleTab.Operatives -> PeopleColors.Sites
+                RoleTab.Admins -> PeopleColors.People
+                RoleTab.Managers -> PeopleColors.Plan
+            }
+            GradientAvatar(row.initials, colours)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when (tab) {
+                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PeopleColors.Rose, background = PeopleColors.RoseTint)
+                        RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint)
+                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PeopleColors.Green, background = PeopleColors.GreenTint)
+                    }
+                    row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint) }
+                    if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
+                    when (row.segment) {
+                        RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint)
+                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PeopleColors.Orange, background = PeopleColors.OrangeTint)
+                        RosterSegment.Active -> Unit
+                    }
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+        }
+    }
+}
+
+// MARK: User profile summary (iOS UserProfileSummaryView), read only
+
+@Composable
+fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonViewModel, id: String, onBack: () -> Unit) {
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    PersonContent(ui, onBack)
+}
+
+/** The profile summary for one state, with no live data (tests). */
+@Composable
+internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit) {
+    val tag = "userProfile"
+    val uri = LocalUriHandler.current
+    PPPage(title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
+        stateItems(ui, tag) { value ->
+            when (value) {
+                PersonUi.NotFound -> item {
+                    Column(Modifier.fillMaxWidth().padding(top = 60.dp).testTag("$tag.notFound"), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.person_not_found), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(stringResource(R.string.person_not_found_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        Text(
+                            stringResource(R.string.person_go_back),
+                            color = PPInk.Blue,
+                            modifier = Modifier.padding(top = 12.dp).clickable(role = Role.Button, onClick = onBack).padding(8.dp).testTag("$tag.goBack"),
+                        )
+                    }
+                }
+                is PersonUi.Ready -> {
+                    item { ProfileHeader(value, tag) }
+                    item { CardTitle(stringResource(R.string.person_details)) }
+                    item { DetailsCard(value, tag) }
+                    item { CardTitle(stringResource(R.string.person_qualifications)) }
+                    item { QualificationsCard(value.qualifications, tag) { uri.openUri(it) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        GradientAvatar(p.initials, PeopleColors.Plan, size = 64.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(p.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, modifier = Modifier.testTag("$tag.name"))
+            val chips = buildList {
+                if (p.levelLabel.isNotEmpty()) add(p.levelLabel)
+                add(p.ghostBadge.ifEmpty { stringResource(if (p.passwordSet) R.string.person_verified else R.string.person_pending) })
+                val segment = segmentTitle(p.segment)
+                if (segment !in this) add(segment)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
+                chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardTitle(text: String) {
+    Text(
+        text.uppercase(),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp,
+        color = PPInk.Ink3,
+        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun DetailsCard(p: PersonUi.Ready, tag: String) {
+    data class Detail(val icon: ImageVector, val label: String, val value: String, val key: String)
+    val rows = buildList {
+        // RULEBOOK §11: a ghost has no email, phone or login (an invited ghost shows the invitation email).
+        if (!p.ghost || p.email.isNotEmpty()) add(Detail(Icons.Rounded.Email, stringResource(R.string.person_email), p.email.ifEmpty { "—" }, "email"))
+        if (!p.ghost) {
+            add(Detail(Icons.Rounded.Phone, stringResource(R.string.person_mobile), p.mobile.ifEmpty { "—" }, "mobile"))
+            add(Detail(Icons.Rounded.AccessTime, stringResource(R.string.person_last_active), p.lastActive ?: "—", "lastActive"))
+        }
+        add(Detail(Icons.Rounded.Build, stringResource(R.string.person_trade), p.trade ?: "—", "trade"))
+        when (val pay = p.pay) {
+            ProfilePay.Hidden -> Unit
+            ProfilePay.Loading -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.loading), "pay"))
+            is ProfilePay.Shown -> {
+                val employment = when (pay.employmentType) {
+                    "paye" -> stringResource(R.string.person_employment_paye)
+                    else -> stringResource(R.string.person_employment_self_employed)
+                }
+                add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment), employment, "employment"))
+                pay.rate?.let { rate ->
+                    if (pay.basis == "hourly") add(Detail(Icons.Rounded.Payments, stringResource(R.string.person_hourly_rate), stringResource(R.string.person_rate_per_hour, rate), "rate"))
+                    else add(Detail(Icons.Rounded.Payments, stringResource(R.string.person_day_rate), stringResource(R.string.person_rate_per_day, rate), "rate"))
+                }
+            }
+        }
+        add(Detail(Icons.Rounded.Groups, stringResource(R.string.person_line_manager), p.lineManager, "lineManager"))
+    }
+    ProfileCard {
+        rows.forEachIndexed { index, row ->
+            if (index > 0) RowDivider(start = 62.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.detail.${row.key}"), verticalAlignment = Alignment.CenterVertically) {
+                IconChip(row.icon, PPInk.Blue, PPInk.BlueTint)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                    Text(row.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen: (String) -> Unit) {
+    ProfileCard {
+        if (rows.isNullOrEmpty()) {
+            Text(
+                stringResource(if (rows == null) R.string.person_qualifications_unavailable else R.string.person_no_qualifications),
+                fontSize = 13.sp,
+                color = PPInk.Ink3,
+                modifier = Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.noQualifications"),
+            )
+        } else rows.forEachIndexed { index, row ->
+            if (index > 0) RowDivider(start = 62.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.qualification.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
+                IconChip(Icons.Rounded.School, PPInk.Amber, PPInk.AmberTint)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                    val text = when {
+                        row.expiry == null -> stringResource(R.string.person_no_expiry)
+                        row.tone == "expired" -> stringResource(R.string.person_expired, row.expiry)
+                        else -> stringResource(R.string.person_expires, row.expiry)
+                    }
+                    val (fg, bg) = when (row.tone) {
+                        "expired" -> PPInk.Red to PPInk.RedTint
+                        "expiringSoon" -> PPInk.Amber to PPInk.AmberTint
+                        else -> PPInk.Ink3 to PPInk.SlateTint
+                    }
+                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg)
+                }
+                val url = row.certificateUrl
+                if (url != null) {
+                    Text(
+                        stringResource(R.string.person_view_certificate),
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Blue,
+                        modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.padding(6.dp).testTag("$tag.viewCertificate"),
+                    )
+                } else {
+                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink3)
+                }
+            }
+        }
+    }
+}
+
+/** iOS `ManageUserCard`: white, radius 18, 0.5 pt border. */
+@Composable
+private fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
+}
+
+/** iOS `ManageUserIconChip`: 34 pt, radius 9. */
+@Composable
+private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
