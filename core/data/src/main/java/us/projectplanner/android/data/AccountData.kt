@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.inboxNotificationVisibleToUser
 import us.projectplanner.android.rulebook.inboxOrderKey
+import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
@@ -121,6 +122,9 @@ data class InboxRow(
     /** `notificationDestination`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`. */
     val destination: JsonObject?,
 )
+
+/** The inbox and its unread count (the bell dot). */
+data class InboxPage(val rows: List<InboxRow>, val unread: Int)
 
 /**
  * The signed-in person's own pages: Settings hub, My Profile, My notifications and the notifications inbox. Read only.
@@ -336,14 +340,23 @@ class AccountData(
      * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt`, each with its `notificationDestination`.
      */
-    val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
+    val inboxPage: Flow<AccountLoad<InboxPage>> = combine(
         listener.listen(session.organizationId, listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))),
         org.viewer,
     ) { rows, viewer -> rows to viewer }
         .mapLatest { (rows, viewer) -> buildInbox(rows, viewer) }
         .distinctUntilChanged()
 
-    private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<List<InboxRow>> {
+    /** The inbox rows alone. */
+    val inbox: Flow<AccountLoad<List<InboxRow>>> = inboxPage.map { load ->
+        when (load) {
+            is AccountLoad.Ready -> AccountLoad.Ready(load.value.rows, load.offline)
+            AccountLoad.Loading -> AccountLoad.Loading
+            AccountLoad.RulesUnavailable -> AccountLoad.RulesUnavailable
+        }
+    }.distinctUntilChanged()
+
+    private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<InboxPage> {
         val unavailable = AccountLoad.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready) return AccountLoad.Loading
@@ -371,6 +384,8 @@ class AccountData(
                 destination = engine.notificationDestination(row, role),
             )
         }
-        return AccountLoad.Ready(rows, offline = stored.failedSources > 0)
+        // The bell dot: `unreadNotificationBadgeCount` over the same rows (iOS `setUnreadCount(from:)`).
+        val unread = engine.unreadNotificationBadgeCount(parsed, ids, now) ?: return unavailable
+        return AccountLoad.Ready(InboxPage(rows, unread), offline = stored.failedSources > 0)
     }
 }

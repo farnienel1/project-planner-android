@@ -210,3 +210,52 @@ suspend fun RulebookEngine.notificationDestination(row: JsonObject, role: String
         "role" to JsonPrimitive(role),
         "deepLinkUserId" to (row["deepLinkUserId"] ?: row["userId"] ?: JsonNull),
     ))) as? JsonObject
+
+// MARK: Notification writes (§13, wave 1 slice 5)
+
+/**
+ * `unreadNotificationBadgeCount(rows, ids, now)`: unread inbox rows addressed to one of the person's ids, for the bell
+ * dot. iOS: `NotificationService.setUnreadCount(from:)`. [rows] are `parseNotificationDocument` rows. Null: no answer.
+ */
+suspend fun RulebookEngine.unreadNotificationBadgeCount(rows: List<JsonObject>, ids: List<String>, nowMs: Long): Int? =
+    answer(
+        "unreadNotificationBadgeCount",
+        JsonArray(rows.map { row ->
+            JsonObject(mapOf(
+                "userId" to (row["userId"] ?: JsonNull),
+                "createdAt" to (row["createdAtMs"] ?: JsonNull),
+                "type" to (row["type"] ?: JsonNull),
+                "isRead" to (row["isRead"] ?: JsonNull),
+            ))
+        }),
+        JsonArray(ids.map(::JsonPrimitive)),
+        JsonPrimitive(nowMs),
+    ).asNumber()?.toInt()
+
+/** What `notificationReadWriteFields` says for one row. */
+sealed interface NotificationReadWrite {
+    /** Write these fields (`{ isRead: true }`), with no write metadata. */
+    data class Write(val fields: JsonObject) : NotificationReadWrite
+
+    /** The row is already read: nothing is written. */
+    data object AlreadyRead : NotificationReadWrite
+}
+
+/**
+ * `notificationReadWriteFields({ isRead })` (RULEBOOK §13): `{ set: { isRead: true } }`, or null when the row is
+ * already read. iOS: `FirebaseBackend.markNotificationRead` passes `["isRead": wasRead]` the same way. Null here:
+ * no answer.
+ */
+suspend fun RulebookEngine.notificationReadWriteFields(wasRead: Boolean): NotificationReadWrite? =
+    when (val answer = call(
+        "notificationReadWriteFields",
+        args(JsonObject(mapOf("isRead" to JsonPrimitive(wasRead)))),
+        memo = true,
+    )) {
+        is RuleAnswer.NoAnswer -> null
+        is RuleAnswer.Value -> when (val json = answer.json) {
+            JsonNull -> NotificationReadWrite.AlreadyRead
+            is JsonObject -> NotificationReadWrite.Write(json)
+            else -> null
+        }
+    }

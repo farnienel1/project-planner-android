@@ -19,6 +19,7 @@ import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
@@ -95,6 +96,11 @@ object DataModule {
     @Provides @Singleton
     fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer, connectivity: Connectivity): OfflineSyncControl =
         OfflineSyncControl(store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
+    @Provides @Singleton
+    fun provideNotificationReadWriter(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NotificationReadWriter =
+        NotificationReadWriter(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
     @Provides @Singleton

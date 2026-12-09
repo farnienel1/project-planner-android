@@ -64,20 +64,59 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import us.projectplanner.android.data.InboxPage
+import us.projectplanner.android.data.NotificationReadWriter
 
-/** The notifications inbox, read only (A14). The rows are [AccountData.inbox]'s. */
+/** The notifications inbox (A14). The rows are [AccountData.inboxPage]'s; a tap marks a row read. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class NotificationsInboxViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class NotificationsInboxViewModel @Inject constructor(
+    private val config: PlatformConfigRepository,
+    private val reads: NotificationReadWriter,
+) : ViewModel() {
     private val data = MutableStateFlow<AccountData?>(null)
+    private var session: Session? = null
 
-    val inbox: StateFlow<AccountLoad<List<InboxRow>>> = data
-        .flatMapLatest { it?.inbox ?: flowOf(AccountLoad.Loading) }
+    /** Rows marked read on this phone, shown read at once until the live inbox has them (iOS `markAsRead`). */
+    private val readHere = MutableStateFlow<Set<String>>(emptySet())
+
+    private val page: StateFlow<AccountLoad<InboxPage>> = data
+        .flatMapLatest { it?.inboxPage ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
+
+    val inbox: StateFlow<AccountLoad<List<InboxRow>>> = combine(page, readHere) { load, here ->
+        when (load) {
+            is AccountLoad.Ready -> AccountLoad.Ready(
+                load.value.rows.map { if (it.id in here && !it.isRead) it.copy(isRead = true) else it },
+                load.offline,
+            )
+            AccountLoad.Loading -> AccountLoad.Loading
+            AccountLoad.RulesUnavailable -> AccountLoad.RulesUnavailable
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
+
+    /** The bell dot: `unreadNotificationBadgeCount`; null until it answers (no dot is guessed). */
+    val unread: StateFlow<Int?> = page.map { (it as? AccountLoad.Ready)?.value?.unread }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        this.session = session
         data.value = accountData(session, shared, config, viewModelScope)
+    }
+
+    /** Tapping a row marks it read (`notificationReadWriteFields`), online only for now (question Q2). */
+    fun markRead(row: InboxRow) {
+        val s = session ?: return
+        if (row.isRead) return
+        viewModelScope.launch {
+            val result = reads.markRead(s.organizationId, row.id, wasRead = row.isRead, uid = s.uid)
+            if (result == NotificationReadWriter.Result.Sending) readHere.update { it + row.id }
+        }
     }
 }
 
@@ -126,7 +165,8 @@ fun NotificationsInboxScreen(session: Session, shared: SessionDataViewModel, vie
     val inbox by viewModel.inbox.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     NotificationsInboxContent(inbox, session.timeZone, onBack) { row ->
-        // Read only: opening a row does not mark it read yet (a write, wave 3).
+        // iOS: a tap marks the row read, then opens where it points.
+        viewModel.markRead(row)
         when (val target = inboxTarget(row.destination)) {
             is InboxTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
             is InboxTarget.Tab -> nav.showTab(target.name)
