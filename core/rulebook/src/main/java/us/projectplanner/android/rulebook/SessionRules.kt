@@ -85,6 +85,61 @@ suspend fun RulebookEngine.shouldClearRememberedOrganization(signedOutUserId: St
 suspend fun RulebookEngine.rememberedOrganizationSurvivesSignOut(): Boolean? =
     call("rememberedOrganizationSurvivesSignOut", args(), memo = true).valueOrNull().asBool()
 
+/**
+ * `organizationIdsMatch(lhs, rhs)` (§14): the same organisation, trimmed and without case; two blanks never match.
+ * iOS: the Swift helper `organizationIdsMatch` (FirebaseBackend), which compares the same way.
+ */
+suspend fun RulebookEngine.organizationIdsMatch(lhs: String?, rhs: String?): Boolean? =
+    call("organizationIdsMatch", args(str(lhs), str(rhs)), memo = true).valueOrNull().asBool()
+
+/**
+ * `sessionMembershipIds({ discoveredIds, previousIds, explicitOrganizationId, rememberedOrganizationId,
+ * documentOrganizationId, discoveryIncomplete })` (§14 "Membership is shared"): every organisation the person belongs
+ * to, without repeats. iOS: `CanonicalBusinessEngine.sessionMembershipIds` (`fetchOrganizationsForCurrentUser`,
+ * `OrganizationSwitcherCatalog.knownCompaniesBeforeScan`).
+ */
+suspend fun RulebookEngine.sessionMembershipIds(
+    discoveredIds: List<String>,
+    previousIds: List<String>,
+    rememberedOrganizationId: String?,
+    documentOrganizationId: String?,
+    explicitOrganizationId: String?,
+    discoveryIncomplete: Boolean,
+): List<String>? {
+    val input = JsonObject(mapOf(
+        "discoveredIds" to JsonArray(discoveredIds.map(::JsonPrimitive)),
+        "previousIds" to JsonArray(previousIds.map(::JsonPrimitive)),
+        "rememberedOrganizationId" to str(rememberedOrganizationId),
+        "documentOrganizationId" to str(documentOrganizationId),
+        "explicitOrganizationId" to str(explicitOrganizationId),
+        "discoveryIncomplete" to JsonPrimitive(discoveryIncomplete),
+    ))
+    val list = call("sessionMembershipIds", args(input)).valueOrNull() as? JsonArray ?: return null
+    return list.map { it.asText() ?: return null }
+}
+
+/**
+ * `isHomeOrganization(user, organizationId)` (§14 "A role belongs to an organisation"): whether the users document is
+ * this organisation's, so the person's rights here are that document's. iOS makes the same test in Swift
+ * (`loadDeviceSessionProfile`: `organizationIdsMatch(sharedUserOrganizationId, orgId)`).
+ */
+suspend fun RulebookEngine.isHomeOrganization(userDocument: JsonObject, organizationId: String): Boolean? =
+    call("isHomeOrganization", args(userDocument, JsonPrimitive(organizationId))).valueOrNull().asBool()
+
+/**
+ * `coalesceOrganizationName(...names)`: the first name that isn't blank, else "". iOS:
+ * `CanonicalBusinessEngine.coalesceOrganizationName`.
+ */
+suspend fun RulebookEngine.coalesceOrganizationName(names: List<String?>): String? =
+    call("coalesceOrganizationName", JsonArray(names.map(::str)), memo = true).valueOrNull().asText()
+
+/**
+ * `hasAccess(billing, now)` (§19): whether the organisation's subscription lets anyone in (missing billing is open).
+ * iOS: `CanonicalBusinessEngine.hasAccess` (the switcher's `subscriptionHasAccess`).
+ */
+suspend fun RulebookEngine.hasAccess(billing: JsonObject?, nowMs: Long): Boolean? =
+    call("hasAccess", args(billing ?: JsonNull, JsonPrimitive(nowMs))).valueOrNull().asBool()
+
 // MARK: - Organisation and person (iOS Rulebook+OrganisationSettings.swift, Rulebook+PeopleDocuments.swift)
 
 /** `parseOrganizationName(data)`. iOS: `CanonicalBusinessEngine.parseOrganizationName`. */

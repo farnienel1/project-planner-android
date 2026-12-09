@@ -1,0 +1,68 @@
+package us.projectplanner.android.ui.gates
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.R
+
+/** The gates with the iPhone's wording and account actions (iOS gate views and `GateAccountActions`). */
+@RunWith(AndroidJUnit4::class)
+class GateScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private var switches = 0
+    private fun text(id: Int) = rule.activity.getString(id)
+
+    @Test fun deactivatedOffersSwitchOnlyWhenThereIsAnotherCompany() {
+        var hasOther: Boolean? by mutableStateOf(null)
+        rule.setContent { AccountDeactivatedGate(hasOther, onSwitch = { switches++ }, onSignOut = {}) }
+        rule.onNodeWithText(text(R.string.account_deactivated)).assertIsDisplayed()
+        rule.onNodeWithTag("accountDeactivated.loading").assertIsDisplayed()
+        rule.onNodeWithTag("accountDeactivated.switchOrganisation").assertDoesNotExist()
+        hasOther = true
+        rule.onNodeWithTag("accountDeactivated.switchOrganisation").performClick()
+        assertEquals(1, switches)
+        rule.onNodeWithTag("accountDeactivated.signOut").assertIsDisplayed()
+    }
+
+    @Test fun aLapsedSubscriptionShowsTheRulebookMessageAndSwitch() {
+        rule.setContent { SubscriptionLapsedGate("The organisation's Project Planner subscription has lapsed.", onSwitch = { switches++ }, onSignOut = {}) }
+        rule.onNodeWithTag("subscriptionLapsed.headline").assertIsDisplayed()
+        rule.onNodeWithTag("subscriptionLapsed.switchOrganisation").performClick()
+        assertEquals(1, switches)
+        rule.onNodeWithTag("subscriptionLapsed.signOut").assertIsDisplayed()
+    }
+
+    @Test fun aDeletedOrganisationHidesSwitchWithoutAnotherCompany() {
+        rule.setContent { OrganizationDeletedGate("Acme Build", "This organisation has been deleted.", hasOther = false, onSwitch = { switches++ }, onSignOut = {}) }
+        rule.onNodeWithTag("organizationDeleted.message").assertIsDisplayed()
+        rule.onNodeWithTag("organizationDeleted.switchOrganisation").assertDoesNotExist()
+        rule.onNodeWithTag("organizationDeleted.signOut").assertIsDisplayed()
+    }
+
+    @Test fun noOrganisationHasSwitchAndSignOut() {
+        rule.setContent { NoOrganisationGate(onSwitch = { switches++ }, onSignOut = {}) }
+        rule.onNodeWithText(text(R.string.no_org_title)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.no_org_body)).assertIsDisplayed()
+        rule.onNodeWithTag("noOrganisation.switchOrganisation").performClick()
+        assertEquals(1, switches)
+    }
+
+    @Test fun forcedUpdateHasTheIphoneWords() {
+        rule.setContent { ForcedUpdateScreen() }
+        rule.onNodeWithTag("forcedUpdate.title").assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.update_body)).assertIsDisplayed()
+        rule.onNodeWithTag("forcedUpdate.playStore").assertIsDisplayed()
+    }
+}

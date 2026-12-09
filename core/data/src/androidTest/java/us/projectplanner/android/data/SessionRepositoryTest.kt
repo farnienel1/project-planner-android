@@ -63,7 +63,7 @@ class SessionRepositoryTest {
     @Test fun aDeactivatedAccountStopsFirst() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
         org("orgA", "Acme Build", "billing" to mapOf("status" to "canceled"))
-        assertEquals(SessionGate.Deactivated, repo.open(alice))
+        assertEquals(SessionGate.Deactivated("orgA"), repo.open(alice))
     }
 
     @Test fun noOrganisationOnTheAccount() = runTest(timeout = 60.seconds) {
@@ -99,8 +99,9 @@ class SessionRepositoryTest {
         docs["users/alice-uid"] = found("organizationId" to "orgA")
         org("orgA", "Acme Build")
         docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
-        // The probe failed (unknown), so orgB is kept; its full read then fails too, so the account can't be shown.
-        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        // The probe failed (unknown), so orgB is kept. orgB is not her home company, so Android stops at the home check
+        // before the failed read matters, with the rulebook's placeholder name (nothing could be read).
+        assertEquals(SessionGate.OrganizationNotOnAndroid("Organisation", "orgB"), repo.open(alice))
         assertEquals("orgB", store.rememberedOrganizationId())
     }
 
@@ -130,14 +131,20 @@ class SessionRepositoryTest {
         store.rememberOrganization("orgGone")
         docs["users/alice-uid"] = found("organizationId" to "orgA")
         org("orgA", "Acme Build")
-        // orgGone's probe is "unknown" (missing document), so the rulebook keeps it, as iOS does.
+        // orgGone's probe is "unknown" (missing document), so the rulebook keeps it, as iOS does. It is not the home
+        // organisation, so Android stops at that check (the rulebook's placeholder name: nothing could be read).
+        assertEquals(SessionGate.OrganizationNotOnAndroid("Organisation", "orgGone"), repo.open(alice))
+    }
+
+    @Test fun aMissingHomeOrganisationDocumentIsNotFound() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgGone")
         assertEquals(SessionGate.OrganizationNotFound, repo.open(alice))
     }
 
     @Test fun deactivatedWinsEvenWhenTheOrganisationCantBeRead() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
         docs["organizations/orgA"] = DocumentRead.Failed(IllegalStateException("offline"))
-        assertEquals(SessionGate.Deactivated, repo.open(alice))
+        assertEquals(SessionGate.Deactivated("orgA"), repo.open(alice))
     }
 
     @Test fun theStoredKeyIsTheRulebooksIosKey() = runTest(timeout = 60.seconds) {
@@ -158,6 +165,66 @@ class SessionRepositoryTest {
     @Test fun anUnreadableAccountIsNotGuessed() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = DocumentRead.Failed(IllegalStateException("offline, nothing cached"))
         assertEquals(SessionGate.Unreadable, repo.open(alice))
+    }
+
+    // Switch organisation (parity A8).
+
+    @Test fun aSwitchToTheHomeOrganisationIsAllowedAndRemembered() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", *accepted)
+        org("orgA", "Acme Build")
+        org("orgB", "Bob's Co")
+        assertEquals(SessionRepository.SwitchCheck.Allowed("orgA"), repo.switchCheck("alice-uid", "orgA"))
+        val gate = repo.open(alice, explicitOrganizationId = "orgA") as SessionGate.Open
+        assertEquals("orgA", gate.session.organizationId)
+        assertEquals("an explicit switch is remembered", "orgA", store.rememberedOrganizationId())
+    }
+
+    @Test fun aSwitchToAnOrganisationThatDoesNotListThePersonIsRefused() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", *accepted)
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = found("name" to "Other Co", "members" to mapOf("someone-else" to "admin"))
+        assertEquals(SessionRepository.SwitchCheck.NotAMember, repo.switchCheck("alice-uid", "orgB"))
+        assertNull(store.rememberedOrganizationId())
+    }
+
+    @Test fun aSwitchToAMissingOrganisationIsNotFound() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", *accepted)
+        org("orgA", "Acme Build")
+        assertEquals(SessionRepository.SwitchCheck.NotFound, repo.switchCheck("alice-uid", "orgGone"))
+    }
+
+    @Test fun anotherCompanyIsNotOpenedWithTheHomeCompanysRights() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", *accepted)
+        org("orgA", "Acme Build")
+        // Alice is listed in orgB as an operative: her admin rights from orgA must never be used there.
+        docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "operative"))
+        assertEquals(SessionRepository.SwitchCheck.NotOnAndroid, repo.switchCheck("alice-uid", "orgB"))
+        assertEquals(SessionGate.OrganizationNotOnAndroid("Bob's Co", "orgB"), repo.open(alice, explicitOrganizationId = "orgB"))
+    }
+
+    @Test fun anotherCompanyIsNotJudgedByTheHomeDocumentsActiveFlag() = runTest(timeout = 60.seconds) {
+        // Deactivated in her home company only: in orgB the home document's isActive is not hers, so the home check
+        // comes first and the Deactivated gate is never shown for orgB.
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false, *accepted)
+        org("orgA", "Acme Build")
+        org("orgB", "Bob's Co")
+        assertEquals(SessionGate.OrganizationNotOnAndroid("Bob's Co", "orgB"), repo.open(alice))
+        // Her home company still stops at Deactivated.
+        assertEquals(SessionGate.Deactivated("orgA"), repo.open(alice, explicitOrganizationId = "orgA"))
+    }
+
+    @Test fun anAccountWithNoOrganisationIdOpensNoCompanyOnAndroid() = runTest(timeout = 60.seconds) {
+        // Known issue #40: with no organisationId on users/{uid} there is no home company, so every company stops at
+        // the home check (safe: the users document's rights are never used for a company it doesn't name).
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("displayName" to "Alice", *accepted)
+        org("orgB", "Bob's Co")
+        assertEquals(SessionGate.OrganizationNotOnAndroid("Bob's Co", "orgB"), repo.open(alice))
     }
 
     private val engine get() = TestEngine.engine
