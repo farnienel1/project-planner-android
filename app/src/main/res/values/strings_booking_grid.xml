@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Edit booking from the job grid and the subcontractor booking editor (wave 3 slice 3 part C2). The iPhone's words:
+     ProjectDetailView.swift (grid chooser), ScheduleBookingSaveOutcome.swift (grid save alerts),
+     SubcontractorBookingEditSheet.swift (people section), BookingHoursEditSheet.swift (inline FINISH). -->
+<resources>
+    <string name="booking_edit_finish">FINISH</string>
+    <string name="booking_edit_people_title">Operatives on site</string>
+    <string name="booking_edit_people_explain">Select who from %1$s is booked. Leave none selected for firm-wide attendance.</string>
+
+    <!-- ScheduleBookingSaveAlert.forEdit -->
+    <string name="jobgrid_edit_saved_title">Booking saved</string>
+    <string name="jobgrid_edit_saved_message">Booking saved.</string>
+    <string name="jobgrid_edit_pending_title">Booking saved — Pending sync</string>
+    <string name="jobgrid_edit_not_saved_title">Booking not saved</string>
+    <string name="jobgrid_edit_not_saved_fallback">This booking could not be saved.</string>
+
+    <!-- The chooser for a tile with several bookings (schedulingDayChooserSheet) -->
+    <string name="jobgrid_chooser_footer">Pick the booking to open.</string>
+    <string name="jobgrid_chooser_cancel">Cancel</string>
+    <string name="jobgrid_chooser_labour">Labour · %1$s</string>
+    <string name="jobgrid_chooser_manager">Manager schedule · %1$s</string>
+    <string name="jobgrid_chooser_subcontractor">Sub contractor · %1$s</string>
+    <string name="jobgrid_chooser_times">%1$s–%2$s · %3$s</string>
+</resources>

@@ -1,0 +1,128 @@
+{
+ "docs": {
+  "sub": {
+   "subcontractorId": "firm-1",
+   "projectId": "job-1",
+   "date": {
+    "seconds": 1796774400,
+    "nanoseconds": 0
+   },
+   "status": "Confirmed",
+   "timeSlot": "FULL DAY",
+   "bookedContactIds": [
+    "c-ann"
+   ],
+   "bookedBy": "u1"
+  },
+  "mgr": {
+   "userId": "m1",
+   "date": {
+    "seconds": 1796774400,
+    "nanoseconds": 0
+   },
+   "locationType": "project",
+   "locationId": "job-1",
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "08:00",
+   "workEndTime": "16:30",
+   "isBreakRemoved": false
+  }
+ },
+ "parseSub": {
+  "id": "s-sub",
+  "subcontractorId": "firm-1",
+  "projectId": "job-1",
+  "dateMs": 1796774400000,
+  "dayKey": "2026-12-09",
+  "timeSlot": "FULL DAY",
+  "workStartTime": null,
+  "workEndTime": null,
+  "isBreakRemoved": false,
+  "bookedBy": "u1",
+  "status": "Confirmed",
+  "bookedContactIds": [
+   "c-ann"
+  ],
+  "bookedOperativeNames": [],
+  "createdAtMs": null,
+  "updatedAtMs": null,
+  "jobCollection": null,
+  "idsAreUuid": false
+ },
+ "parseMgr": {
+  "ok": true,
+  "booking": {
+   "id": "m-mgr",
+   "userId": "m1",
+   "dateMs": 1796774400000,
+   "timeSlot": "CUSTOM_HOURS",
+   "locationType": "project",
+   "isBreakRemoved": false,
+   "locationId": "job-1",
+   "workStartTime": "08:00",
+   "workEndTime": "16:30",
+   "jobCollection": "projects"
+  },
+  "repairs": []
+ },
+ "firm": {
+  "id": "firm-1",
+  "name": "Acme Sparks",
+  "subcontractorType": "Electrical",
+  "website": null,
+  "address": null,
+  "contacts": [
+   {
+    "id": "c-ann",
+    "idStored": true,
+    "name": "Ann Spark",
+    "email": "ann@example.test",
+    "contactNumber": "",
+    "position": "Installer",
+    "tradeType": null,
+    "createdAtMs": null
+   },
+   {
+    "id": "c-bob",
+    "idStored": true,
+    "name": "Bob Wire",
+    "email": "",
+    "contactNumber": "",
+    "position": "Installer",
+    "tradeType": null,
+    "createdAtMs": null
+   }
+  ],
+  "createdAtMs": null,
+  "updatedAtMs": null
+ },
+ "managerSlots": [
+  "AM",
+  "PM",
+  "FULL_DAY",
+  "CUSTOM_HOURS"
+ ],
+ "managerKinds": {
+  "AM": "AM",
+  "PM": "PM",
+  "FULL_DAY": "FULL_DAY",
+  "CUSTOM_HOURS": "CUSTOM"
+ },
+ "subWrite": {
+  "set": {
+   "bookedContactIds": [
+    "c-ann",
+    "c-bob"
+   ]
+  },
+  "remove": []
+ },
+ "subWriteTimes": {
+  "set": {
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "08:00",
+   "workEndTime": "16:30"
+  },
+  "remove": []
+ }
+}

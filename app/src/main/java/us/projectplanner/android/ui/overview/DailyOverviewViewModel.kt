@@ -30,15 +30,25 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.EditableBooking
+import us.projectplanner.android.data.JobScheduleData
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canScheduleOperatives
+import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
+import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.SubcontractorPeople
+import us.projectplanner.android.ui.booking.SubcontractorPeopleForm
+import us.projectplanner.android.ui.booking.followDeleteGate
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.Session
@@ -74,6 +84,8 @@ sealed interface OverviewUi {
 class DailyOverviewViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val bookingEditor: BookingEditor,
+    private val offlineGate: OfflineGate,
+    private val connectivity: Connectivity,
 ) : ViewModel() {
     private val data = MutableStateFlow<Pair<Session, DailyOverviewData>?>(null)
     private val todayKey = MutableStateFlow<String?>(null)
@@ -271,13 +283,18 @@ class DailyOverviewViewModel @Inject constructor(
 
     // MARK: - Edit booking (wave 3 slice 3 part C1; iOS DailyOverviewView.openEditSheet / dailyOverviewEditSheet)
 
-    /** A row's stored booking (iOS `RowDocuments`): labour (`op-`) and manager schedule (`mgr-`) rows only. */
+    /**
+     * A row's stored booking (iOS `RowDocuments`): labour (`op-`), manager schedule (`mgr-`) and subcontractor rows. A
+     * subcontractor row carries no `bookingId`; its id is `sub-{booking id}` (`dailyOverviewDay`, iOS DailyOverviewView
+     * `openEditSheet` reads it the same way).
+     */
     private fun storedBooking(row: JsonObject, state: DailyOverviewState.Ready): EditableBooking? {
-        val id = row.text("bookingId") ?: return null
         return when (row.text("kind")) {
-            "operative" -> state.labourDocuments[id]?.let { EditableBooking(BookingCollection.LABOUR, id, it) }
-            "manager" -> state.managerDocuments[id]?.let { EditableBooking(BookingCollection.MANAGER_SCHEDULE, id, it) }
-            // Subcontractor rows open their own editor (part C2): read only here.
+            "operative" -> row.text("bookingId")?.let { id -> state.labourDocuments[id]?.let { EditableBooking(BookingCollection.LABOUR, id, it) } }
+            "manager" -> row.text("bookingId")?.let { id -> state.managerDocuments[id]?.let { EditableBooking(BookingCollection.MANAGER_SCHEDULE, id, it) } }
+            "subcontractor" -> row.text("id")?.takeIf { it.startsWith(SUB_ROW_PREFIX) }?.removePrefix(SUB_ROW_PREFIX)?.let { id ->
+                state.subcontractorDocuments[id]?.let { EditableBooking(BookingCollection.SUBCONTRACTOR, id, it) }
+            }
             else -> null
         }
     }
@@ -344,18 +361,24 @@ class DailyOverviewViewModel @Inject constructor(
             return
         }
         val place = edit.place ?: siteSurveyPlace
-        val name = edit.row.text("name").orEmpty()
+        val subcontractor = edit.booking.collection == BookingCollection.SUBCONTRACTOR
+        // A firm's booking (iOS `SubcontractorBookingEditSheet`): the firm's name in the header, its day as the subtitle
+        // (in the organisation's calendar, not the phone's), and "Operatives on site" when the firm has contacts.
+        val firm = if (subcontractor) firmOf(edit.booking, state, session.timeZone) else null
+        val name = if (subcontractor) firm?.first ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
         val target = BookingEditTarget(
             booking = edit.booking,
             access = access,
             dayKey = state.dayKey,
             personName = name,
             initials = edit.row.text("initials").orEmpty(),
-            subtitle = if (dayLabel.isEmpty()) place else "$dayLabel · $place",
+            subtitle = if (subcontractor || place.isEmpty()) dayLabel else if (dayLabel.isEmpty()) place else "$dayLabel · $place",
             place = place,
             policy = policy,
             organization = organization,
             canDelete = remove == BookingRemoveAction.DELETE,
+            options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
+            people = firm?.second,
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
@@ -365,7 +388,23 @@ class DailyOverviewViewModel @Inject constructor(
         if (!_editor.compareAndSet(null, controller)) {
             editorScopes.remove(controller)
             scope.cancel()
+            return
         }
+        // An online-only delete (a firm's booking) is greyed out while offline, with the rulebook's message.
+        followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+    }
+
+    /**
+     * A firm's booking: the firm's name and its "Operatives on site" ([SubcontractorPeopleForm.people]). The booking
+     * through its reader (`parseSubcontractorBookingDocument`: `subcontractorId`, `bookedContactIds`), the firm matched
+     * by `normalizeDocumentId`. Null when the booking does not read; the name is null when the firm is not loaded.
+     */
+    private suspend fun firmOf(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): Pair<String?, SubcontractorPeople?>? {
+        val row = engine.parseSubcontractorBookings(listOf(StoredDocument(booking.id, booking.stored)), zone)?.firstOrNull() ?: return null
+        val wanted = engine.normalizeDocumentId(row.text("subcontractorId") ?: return null) ?: return null
+        val firm = state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }
+        val name = firm?.text("name")
+        return name to SubcontractorPeopleForm.people(name ?: JobScheduleData.SUBCONTRACTOR, firm, row)
     }
 
     /** The editor closed (iOS sets `bookingEditTarget = nil` first), then the save or delete runs and its outcome shows. */
@@ -390,9 +429,11 @@ class DailyOverviewViewModel @Inject constructor(
                     )
                     // The signed-timesheet warning (`bookingDeleteSignedTimesheetWarning`) needs the person's timesheets,
                     // which Daily Overview does not load yet (known issue #57): no warning is shown rather than a guess.
+                    // A refused labour or subcontractor delete is the "Booking not deleted" alert (iOS: an alert for labour; for
+                    // a firm's booking the refusal sound with the sheet kept open, which Android cannot do, so it says why).
                     BookingEditRouting.deleteOutcome(
                         bookingEditor.delete(session, target.access, target.booking, summary),
-                        labour = target.booking.collection == BookingCollection.LABOUR,
+                        labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE,
                     )
                 }
             }
@@ -405,6 +446,9 @@ class DailyOverviewViewModel @Inject constructor(
         _notice.update { if (it?.id == id) null else it }
     }
 }
+
+/** `dailyOverviewDay`'s id prefix for a subcontractor booking row (`sub-{booking id}`). */
+private const val SUB_ROW_PREFIX = "sub-"
 
 /** A rulebook answer's boolean field (true only when the rulebook said true). */
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"

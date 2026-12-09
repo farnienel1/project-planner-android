@@ -3,7 +3,10 @@ package us.projectplanner.android.ui.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,10 +16,20 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.GridBooking
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingRemoveAction
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.data.JobScheduleData
@@ -29,7 +42,18 @@ import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.ui.booking.BookingEditOptions
+import us.projectplanner.android.ui.booking.BookingEditRequest
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.BookingEditTarget
+import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.SubcontractorPeopleForm
+import us.projectplanner.android.ui.booking.followDeleteGate
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 /** One tile, as `scheduleDayCell` / `subcontractorScheduleCell` / `jobScheduleLeaveMarks` word it. */
@@ -44,7 +68,28 @@ data class GridTileUi(
     /** The leave mark's label ("AL", "AL?", "AM AL"…), when the person is on leave. */
     val leave: String?,
     val leavePending: Boolean,
+    /** The tile's bookings ([GridEditRouting.key]), in the order iOS lists them. */
+    val bookings: List<String> = emptyList(),
+    /** A tap opens Edit booking or the chooser ([GridEditRouting.opens], from `canWriteBooking`). */
+    val opens: Boolean = false,
 )
+
+/** The chooser for a tile with several bookings (iOS `schedulingDayChooserSheet`). */
+data class GridChooserUi(
+    val rowKey: String,
+    val dayKey: String,
+    /** The row's name (the title). */
+    val title: String,
+    /** The tile's `scheduleDayCell` / `subcontractorScheduleCell` headline (the list's header). */
+    val headline: String?,
+    val choices: List<GridChoiceUi>,
+)
+
+/**
+ * One booking in the chooser: [start]–[end] · [hours] from the rulebook's answers (or [hours] alone), its collection for
+ * the place line ("Labour · C1 One"), and whether `canWriteBooking` lets this person open it.
+ */
+data class GridChoiceUi(val key: String, val collection: String, val start: String?, val end: String?, val hours: String, val editable: Boolean)
 
 data class GridRowUi(val key: String, val name: String, val unresolved: Boolean, val tiles: List<GridTileUi>)
 
@@ -71,12 +116,19 @@ sealed interface JobSchedulingUi {
 }
 
 /**
- * A job's scheduling week, read only. Gate: `canScheduleOperatives` (iOS shows the grid to schedulers only). Rows and
- * tiles are [JobScheduleData]'s; this only picks the week.
+ * A job's scheduling week. Gate: `canScheduleOperatives` (iOS shows the grid to schedulers only). Rows and tiles are
+ * [JobScheduleData]'s; this picks the week, and opens Edit booking from a tile (wave 3 slice 3 part C2): a tile whose
+ * booking `canWriteBooking` lets this person edit ([BookingEditor.mayEdit], iOS `ScheduleGridTapGate`) opens the editor,
+ * a tile with several bookings the chooser. Empty tiles do nothing yet (quick add is slice 5).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEngine) : ViewModel() {
+class JobSchedulingViewModel @Inject constructor(
+    private val engine: RulebookEngine,
+    private val bookingEditor: BookingEditor,
+    private val offlineGate: OfflineGate,
+    private val connectivity: Connectivity,
+) : ViewModel() {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
     private val gate = MutableStateFlow(Gate.Asking)
@@ -99,7 +151,7 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
                     Gate.Asking -> flowOf(JobSchedulingUi.Loading)
                     Gate.Unanswered -> flowOf(JobSchedulingUi.RulesUnavailable)
                     Gate.Locked -> flowOf(JobSchedulingUi.Locked)
-                    Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else d.week(jobId, w).map(::present)
+                    Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else d.week(jobId, w).map { present(it) }
                 }
             },
         neededDays.askedWhileShown<JobSchedulingUi> { need },
@@ -115,6 +167,10 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
             data.value = null
             week.value = null
             neededDays.value = emptyList()
+            shown = null
+            _chooser.value = null
+            _notice.value = null
+            _editor.value?.let { open -> if (_editor.compareAndSet(open, null)) editorScopes.remove(open)?.cancel() }
         }
         if (!started) return
         this.session = session
@@ -151,27 +207,222 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
         }
     }
 
-    private fun present(state: JobScheduleState): JobSchedulingUi = when (state) {
+    private suspend fun present(state: JobScheduleState): JobSchedulingUi = when (state) {
         JobScheduleState.Loading -> JobSchedulingUi.Loading
         JobScheduleState.RulesUnavailable -> JobSchedulingUi.RulesUnavailable
         JobScheduleState.NotFound -> JobSchedulingUi.NotFound
-        is JobScheduleState.Ready -> JobSchedulingUi.Ready(
-            jobNumber = state.job.text("jobNumber").orEmpty(),
-            siteName = state.job.text("siteName").orEmpty(),
-            smallWorks = smallWorks,
-            todayKey = state.todayKey,
-            weekStartKey = state.weekStartKey,
-            dayKeys = state.dayKeys,
-            people = state.people.map(::row),
-            subcontractors = state.subcontractors.map(::row),
-            legend = state.legend,
-            offline = state.failedSources > 0,
-            holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
+        is JobScheduleState.Ready -> {
+            val editable = editableKeys(state)
+            shown = Shown(state, editable)
+            JobSchedulingUi.Ready(
+                jobNumber = state.job.text("jobNumber").orEmpty(),
+                siteName = state.job.text("siteName").orEmpty(),
+                smallWorks = smallWorks,
+                todayKey = state.todayKey,
+                weekStartKey = state.weekStartKey,
+                dayKeys = state.dayKeys,
+                people = state.people.map { row(it, editable) },
+                subcontractors = state.subcontractors.map { row(it, editable) },
+                legend = state.legend,
+                offline = state.failedSources > 0,
+                holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
+            )
+        }
+    }
+
+    // MARK: - Edit booking (wave 3 slice 3 part C2; iOS ProjectDetailView handleSchedulingCellTap / bookingEditTarget)
+
+    /** The week as last shown, and the tile bookings this person may edit (iOS keeps the bookings on the tiles). */
+    private data class Shown(val state: JobScheduleState.Ready, val editable: Set<String>)
+
+    @Volatile private var shown: Shown? = null
+
+    private val _editor = MutableStateFlow<BookingEditorController?>(null)
+
+    /** Edit booking while it is open. */
+    val editor: StateFlow<BookingEditorController?> = _editor
+
+    private val _chooser = MutableStateFlow<GridChooserUi?>(null)
+
+    /** The chooser while it is open (a tile with several bookings). */
+    val chooser: StateFlow<GridChooserUi?> = _chooser
+
+    private val _notice = MutableStateFlow<GridEditRouting.Notice?>(null)
+
+    /** What the last save or delete came to, until the screen has shown it. */
+    val notice: StateFlow<GridEditRouting.Notice?> = _notice
+
+    private val noticeIds = AtomicLong(0)
+    private val opening = AtomicBoolean(false)
+    private val editorScopes = ConcurrentHashMap<BookingEditorController, CoroutineScope>()
+
+    private fun post(outcome: GridEditRouting.Outcome) {
+        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome)
+    }
+
+    /** The screen has shown the notice [id] (a newer one stays). */
+    fun noticeShown(id: Long) {
+        _notice.update { if (it?.id == id) null else it }
+    }
+
+    /**
+     * `canWriteBooking` for every booking on the week's tiles ([BookingEditor.mayEdit]; iOS `ScheduleGridTapGate`).
+     * No answer, or no viewer yet: not editable (never a guess; iOS's admin fallback without an answer is Swift-only).
+     */
+    private suspend fun editableKeys(state: JobScheduleState.Ready): Set<String> {
+        val viewer = state.viewer ?: return emptySet()
+        val zone = session?.timeZone ?: return emptySet()
+        val access = BookingAccess(viewer, state.job, state.managers)
+        val out = HashSet<String>()
+        for (row in state.people + state.subcontractors) for (cell in row.cells) for (b in cell.bookings) {
+            if (bookingEditor.mayEdit(access, b.booking, zone) == true) out += keyOf(b)
+        }
+        return out
+    }
+
+    private fun find(rowKey: String, dayKey: String): Triple<Shown, GridRow, us.projectplanner.android.data.GridCell>? {
+        val s = shown ?: return null
+        val row = (s.state.people + s.state.subcontractors).firstOrNull { it.key == rowKey } ?: return null
+        val cell = row.cells.firstOrNull { it.dayKey == dayKey } ?: return null
+        return Triple(s, row, cell)
+    }
+
+    /** A tile was tapped (iOS `handleSchedulingCellTap`). */
+    fun tapTile(rowKey: String, dayKey: String) {
+        if (_editor.value != null || _chooser.value != null) return
+        val (s, row, cell) = find(rowKey, dayKey) ?: return
+        when (val tap = GridEditRouting.tap(cell.bookings.map(::keyOf), s.editable)) {
+            GridEditRouting.Tap.Nothing -> Unit
+            is GridEditRouting.Tap.Open -> openEditor(rowKey, dayKey, tap.key)
+            is GridEditRouting.Tap.Choose -> _chooser.value = GridChooserUi(
+                rowKey = rowKey,
+                dayKey = dayKey,
+                title = row.name,
+                headline = cell.cell?.text("headline")?.ifBlank { null },
+                choices = cell.bookings.map { b ->
+                    GridChoiceUi(keyOf(b), b.booking.collection, b.start, b.end, b.hours, keyOf(b) in s.editable)
+                },
+            )
+        }
+    }
+
+    /** "Cancel" on the chooser. */
+    fun closeChooser() {
+        _chooser.value = null
+    }
+
+    /** A booking picked in the chooser: the chooser closes, then its editor opens (gated again, as iOS). */
+    fun choose(key: String) {
+        val chooser = _chooser.value ?: return
+        _chooser.value = null
+        if (shown?.editable?.contains(key) == true) openEditor(chooser.rowKey, chooser.dayKey, key)
+    }
+
+    private fun openEditor(rowKey: String, dayKey: String, key: String) {
+        if (_editor.value != null || !opening.compareAndSet(false, true)) return
+        visits.scope.launch {
+            try {
+                open(rowKey, dayKey, key)
+            } finally {
+                opening.set(false)
+            }
+        }
+    }
+
+    private suspend fun open(rowKey: String, dayKey: String, key: String) {
+        val session = session ?: return
+        val (s, row, cell) = find(rowKey, dayKey) ?: return
+        val picked = cell.bookings.firstOrNull { keyOf(it) == key } ?: return
+        if (key !in s.editable) return
+        val state = s.state
+        val viewer = state.viewer ?: return
+        val access = BookingAccess(viewer, state.job, state.managers)
+        val collection = picked.booking.collection
+        val policy = state.policies[dayKey] as? JsonObject
+        val organization = state.organization
+        val dayLabel = engine.timesheetChangeDayLabel(dayKey)
+        val remove = bookingEditor.removeAction(access, picked.booking, session.timeZone)
+        // No answer for the day's rules: say so rather than open an editor that would guess.
+        if (policy == null || organization == null || dayLabel == null || remove == null) {
+            post(GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)))
+            return
+        }
+        val place = listOf(state.job.text("jobNumber").orEmpty(), state.job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
+        val subcontractor = collection == BookingCollection.SUBCONTRACTOR
+        val target = BookingEditTarget(
+            booking = picked.booking,
+            access = access,
+            dayKey = dayKey,
+            personName = row.name,
+            initials = initialsOf(row.name),
+            // iOS `bookingEditSubtitle`: "Wed 9 Dec · C1 One"; a firm's booking shows its day only (in the organisation's
+            // calendar, `timesheetChangeDayLabel`, never the phone's).
+            subtitle = if (subcontractor || place.isEmpty()) dayLabel else if (dayLabel.isEmpty()) place else "$dayLabel · $place",
+            place = place,
+            policy = policy,
+            organization = organization,
+            canDelete = remove == BookingRemoveAction.DELETE,
+            options = when (collection) {
+                BookingCollection.LABOUR -> BookingEditOptions.GRID_LABOUR
+                BookingCollection.MANAGER_SCHEDULE -> BookingEditOptions.GRID_MANAGER
+                else -> BookingEditOptions.SUBCONTRACTOR
+            },
+            people = if (subcontractor) SubcontractorPeopleForm.people(row.name, row.firm, picked.row) else null,
         )
+        val parent = visits.scope
+        val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))
+        lateinit var controller: BookingEditorController
+        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        editorScopes[controller] = scope
+        if (!_editor.compareAndSet(null, controller)) {
+            editorScopes.remove(controller)
+            scope.cancel()
+            return
+        }
+        followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+    }
+
+    /** The editor closed, then the save or delete runs and its alert shows (iOS `afterBookingEditDismiss`). */
+    private fun finishEdit(controller: BookingEditorController, session: Session, target: BookingEditTarget, request: BookingEditRequest?) {
+        if (!_editor.compareAndSet(controller, null)) return
+        editorScopes.remove(controller)?.cancel()
+        if (request == null) return
+        visits.scope.launch {
+            val outcome = when (request) {
+                is BookingEditRequest.Save -> GridEditRouting.saveOutcome(
+                    bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                )
+                BookingEditRequest.Delete -> {
+                    val stored = target.booking.stored
+                    val summary = SyncSummaryBooking(
+                        dayKey = target.dayKey,
+                        place = target.place,
+                        startTime = stored.text("workStartTime"),
+                        endTime = stored.text("workEndTime"),
+                        timeSlot = stored.text("timeSlot"),
+                    )
+                    // The signed-timesheet warning needs the person's timesheets, not loaded here (known issue #57).
+                    GridEditRouting.deleteOutcome(
+                        bookingEditor.delete(session, target.access, target.booking, summary),
+                        target.booking.collection,
+                    )
+                }
+            }
+            post(outcome)
+        }
     }
 
     companion object {
-        internal fun row(row: GridRow) = GridRowUi(
+        internal fun keyOf(b: GridBooking) = GridEditRouting.key(b.booking.collection, b.booking.id)
+
+        /**
+         * The header's initials (iOS `PlannerUIInitials.from(name)`, Swift): the first letters of the first two words.
+         * Display only, as the Sub contractors page's `firmInitials`.
+         */
+        internal fun initialsOf(name: String): String =
+            name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+
+        internal fun row(row: GridRow, editable: Set<String> = emptySet()) = GridRowUi(
             key = row.key,
             name = row.name,
             unresolved = row.unresolved,
@@ -185,6 +436,8 @@ class JobSchedulingViewModel @Inject constructor(private val engine: RulebookEng
                     overtimeText = c.cell?.text("overtimeText"),
                     leave = c.leave?.text("label"),
                     leavePending = (c.leave?.get("pending") as? JsonPrimitive)?.content == "true",
+                    bookings = c.bookings.map(::keyOf),
+                    opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable),
                 )
             },
         )

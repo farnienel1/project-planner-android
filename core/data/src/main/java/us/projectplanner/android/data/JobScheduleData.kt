@@ -9,9 +9,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.constantStrings
@@ -32,6 +35,24 @@ data class GridCell(
     val cell: JsonObject?,
     /** `jobScheduleLeaveMarks`' mark for the day, when `onLeave`. */
     val leave: JsonObject?,
+    /**
+     * Every booking on the tile, in the order iOS lists them (labour, then manager schedule; a firm's in stored order):
+     * a tap opens the one booking, or a chooser when there are several (RULEBOOK §21, iOS `allBookings`).
+     */
+    val bookings: List<GridBooking> = emptyList(),
+)
+
+/**
+ * One booking on a tile: the stored document Edit booking opens ([EditableBooking]), the reader's row, and the chooser's
+ * line from the rulebook's answers: [start] / [end] and [hours] (`ScheduleSources.price`: the times and
+ * `bookingHoursLabel`), or for a firm's booking [hours] alone (`subcontractorScheduleCell`'s headline for that booking).
+ */
+data class GridBooking(
+    val booking: EditableBooking,
+    val row: JsonObject,
+    val start: String?,
+    val end: String?,
+    val hours: String,
 )
 
 /** One row of the grid: a person (`scheduleRowPerson`'s key) or a subcontractor firm. */
@@ -42,6 +63,8 @@ data class GridRow(
     /** `scheduleRowPerson(...).unresolved`. */
     val unresolved: Boolean,
     val cells: List<GridCell>,
+    /** A firm's row: the firm as `parseSubcontractorDocument` reads it (its contacts), when it is loaded. */
+    val firm: JsonObject? = null,
 )
 
 sealed interface JobScheduleState {
@@ -68,6 +91,14 @@ sealed interface JobScheduleState {
         val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The viewer as the read plans take them (`JobAccessViewer`, for `canWriteBooking`); null only in tests. */
+        val viewer: JsonObject? = null,
+        /** The managers list rows (`canWriteBooking`). */
+        val managers: List<JsonObject> = emptyList(),
+        /** The organisation document (Edit booking's overtime rate). */
+        val organization: JsonObject? = null,
+        /** Each day's working hours in effect (`dailyOverviewSettings.payrollPolicy`), by day key, for Edit booking. */
+        val policies: Map<String, JsonElement> = emptyMap(),
     ) : JobScheduleState
 }
 
@@ -104,7 +135,7 @@ class JobScheduleData(
     fun week(jobId: String, dayKey: String): Flow<JobScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.bookings,
-            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays,
+            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, dayKey, values) }
@@ -115,6 +146,8 @@ class JobScheduleData(
         val lists = values.subList(0, 10).map { it as Live? }
         val now = values[10] as Long
         val holidayYearsLoaded = values[11] as BankHolidayYears
+        // Who may edit a tile's booking (`canWriteBooking`): the grid still shows without it (no tile opens).
+        val viewer = (values[12] as? ViewerState.Ready)?.viewer?.viewer
         val unavailable = JobScheduleState.RulesUnavailable
         if (lists.any { it is Live.RulesUnavailable } || holidayYearsLoaded.rulesUnavailable) return unavailable
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return JobScheduleState.Loading
@@ -149,8 +182,20 @@ class JobScheduleData(
 
         // People rows: each booking's stored person id, resolved by `scheduleRowPerson`.
         val people = sources.people(users.items, operatives.items, managers.items) ?: return unavailable
-        data class Entry(val booking: JsonObject, val personId: String)
-        val entries = labourOnJob.map { Entry(it, it.text("operativeId").orEmpty()) } + scheduleOnJob.map { Entry(it, it.text("userId").orEmpty()) }
+        data class Entry(val booking: JsonObject, val personId: String, val collection: String)
+        val entries = labourOnJob.map { Entry(it, it.text("operativeId").orEmpty(), BookingCollection.LABOUR) } +
+            scheduleOnJob.map { Entry(it, it.text("userId").orEmpty(), BookingCollection.MANAGER_SCHEDULE) }
+        // The stored documents Edit booking opens (iOS keeps the booking itself on the tile).
+        val storedDocs = mapOf(
+            BookingCollection.LABOUR to labour.stored.associate { it.id to it.data },
+            BookingCollection.MANAGER_SCHEDULE to schedule.stored.associate { it.id to it.data },
+            BookingCollection.SUBCONTRACTOR to subBookings.stored.associate { it.id to it.data },
+        )
+        fun editable(collection: String, row: JsonObject): EditableBooking? {
+            val id = row.text("id") ?: return null
+            val stored = storedDocs[collection]?.get(id) ?: return null
+            return EditableBooking(collection, id, stored)
+        }
         val byRow = LinkedHashMap<String, Pair<JsonObject, MutableList<Entry>>>()
         for (entry in entries) {
             val person = engine.scheduleRowPerson(entry.personId, people) ?: return unavailable
@@ -190,8 +235,10 @@ class JobScheduleData(
             val cells = dayKeys.map { day ->
                 val mark = marks[key]?.firstOrNull { it.text("dayKey") == day }
                     ?.takeIf { (it["onLeave"] as? JsonPrimitive)?.content == "true" }
+                val onTile = mutableListOf<GridBooking>()
                 val figures = rowEntries.filter { it.booking.text("dayKey") == day }.map { entry ->
                     val priced = sources.price(entry.booking, day, policyOn(day)) ?: return unavailable
+                    editable(entry.collection, entry.booking)?.let { onTile += GridBooking(it, entry.booking, priced.start, priced.end, priced.hoursLabel) }
                     val cellHours = engine.scheduleCellHours(priced.result) ?: return unavailable
                     JsonObject(buildMap {
                         put("paidHours", priced.result["totalPaidHours"] ?: JsonPrimitive(0))
@@ -209,7 +256,8 @@ class JobScheduleData(
                 val cell = if (figures.isEmpty()) null else {
                     (engine.scheduleDayCell(JsonObject(mapOf("bookings" to JsonArray(figures), "onLeave" to JsonPrimitive(mark != null)))) ?: return unavailable).value
                 }
-                GridCell(day, cell, mark)
+                // iOS lists the labour bookings, then the manager schedule ones (`schedulingCombinedDayCell`).
+                GridCell(day, cell, mark, onTile.sortedBy { if (it.booking.collection == BookingCollection.LABOUR) 0 else 1 })
             }
             val unresolved = (person["unresolved"] as? JsonPrimitive)?.content == "true"
             GridRow(key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells)
@@ -218,20 +266,24 @@ class JobScheduleData(
         // Subcontractor rows: one per firm.
         val firmRows = subsOnJob.groupBy { it.text("subcontractorId").orEmpty() }.map { (firmId, firmBookings) ->
             val firm = firms.items.firstOrNull { sources.sameId(it.text("id"), firmId) ?: return unavailable }
+            fun times(b: JsonObject) =
+                JsonObject(mapOf("timeSlot" to (b["timeSlot"] ?: JsonNull), "workStartTime" to (b["workStartTime"] ?: JsonNull), "workEndTime" to (b["workEndTime"] ?: JsonNull)))
+            suspend fun firmCell(bookings: List<JsonObject>, day: String): Maybe<JsonObject>? = engine.subcontractorScheduleCell(JsonObject(mapOf(
+                "bookings" to JsonArray(bookings.map(::times)),
+                "day" to policyOn(day),
+                "dayKey" to JsonPrimitive(day),
+            )))
             val cells = dayKeys.map { day ->
                 val onDay = firmBookings.filter { it.text("dayKey") == day }
-                val cell = if (onDay.isEmpty()) null else {
-                    (engine.subcontractorScheduleCell(JsonObject(mapOf(
-                        "bookings" to JsonArray(onDay.map { b ->
-                            JsonObject(mapOf("timeSlot" to (b["timeSlot"] ?: JsonNull), "workStartTime" to (b["workStartTime"] ?: JsonNull), "workEndTime" to (b["workEndTime"] ?: JsonNull)))
-                        }),
-                        "day" to policyOn(day),
-                        "dayKey" to JsonPrimitive(day),
-                    ))) ?: return unavailable).value
+                val cell = if (onDay.isEmpty()) null else (firmCell(onDay, day) ?: return unavailable).value
+                // Each booking's own line for the chooser: `subcontractorScheduleCell` of that booking alone (iOS).
+                val onTile = if (onDay.isEmpty()) emptyList() else onDay.mapNotNull { b ->
+                    val single = (firmCell(listOf(b), day) ?: return unavailable).value
+                    editable(BookingCollection.SUBCONTRACTOR, b)?.let { GridBooking(it, b, null, null, single?.text("headline").orEmpty()) }
                 }
-                GridCell(day, cell, null)
+                GridCell(day, cell, null, onTile)
             }
-            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells)
+            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells, firm = firm)
         }.sortedBy { it.name.lowercase() }
 
         val legend = engine.constantStrings("JOB_SCHEDULE_LEGEND") ?: return unavailable
@@ -246,6 +298,10 @@ class JobScheduleData(
             bankHolidayStatus = holidays?.status(years) ?: HolidayStatus.Loaded,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            viewer = viewer,
+            managers = managers.items,
+            organization = orgData,
+            policies = dayKeys.associateWith(::policyOn),
         )
     }
 

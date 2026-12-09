@@ -45,6 +45,7 @@ import us.projectplanner.android.rulebook.overtimeRateControl
 import us.projectplanner.android.rulebook.overtimeRateCreateControl
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.payrollBreakOnDay
 import us.projectplanner.android.rulebook.payrollHoursResult
 import us.projectplanner.android.rulebook.payrollMultipliedHours
@@ -76,6 +77,10 @@ data class BookingEditTarget(
     val organization: JsonObject,
     /** `bookingRemoveAction` said `delete`. */
     val canDelete: Boolean,
+    /** Which parts the screen shows (iOS's sheet arguments); Daily Overview's by default. */
+    val options: BookingEditOptions = BookingEditOptions(),
+    /** A subcontractor booking's "Operatives on site" (its firm's contacts); null: no people section. */
+    val people: SubcontractorPeople? = null,
 )
 
 /** What the editor asks its screen to write once it has closed. */
@@ -94,12 +99,15 @@ sealed interface EditorMessage {
 }
 
 /**
- * Edit booking for one labour or manager schedule booking (iOS `OperativeCustomHoursSheet` opened from
- * `DailyOverviewView.dailyOverviewEditSheet`): holds what is on the wheels, asks the rulebook for every figure and label,
+ * Edit booking for one labour, manager schedule or subcontractor booking (iOS `OperativeCustomHoursSheet` opened from
+ * `DailyOverviewView.dailyOverviewEditSheet`, the job grid's `projectDetailBookingEditSheet`, and inside
+ * `SubcontractorBookingEditSheet`, which adds "Operatives on site": [BookingEditTarget.people]; which parts show is
+ * [BookingEditOptions]): holds what is on the wheels, asks the rulebook for every figure and label,
  * and on Save builds `next` with [BookingEditRouting]. It never writes: [onDone] hands the request to the screen, which
  * closes the editor and calls [us.projectplanner.android.data.BookingEditor] (iOS closes the sheet, then saves).
  *
- * Rulebook calls (each the iOS sheet's): `parseBookings` / `parseManagerSiteBookings`, `namedSlotKind`,
+ * Rulebook calls (each the iOS sheet's): `parseBookings` / `parseManagerSiteBookings` / `parseSubcontractorBookings`,
+ * `namedSlotKind`,
  * `allowedTimeSlotsOnDay` (the chips: exactly its named slots plus Custom; iOS's Swift `slotOffered` also adds the stored
  * slot, known issue #58, proposal P74), `halfDayWindows` + `formatClockMinutes` (`namedSlotTimes`),
  * `customHoursPrefillForDays` (`openingHoursAndMinutes`), `isWeekendDayKey`, `unpaidBreakAppliesOnDay`,
@@ -120,7 +128,8 @@ class BookingEditorController(
     private val scope: CoroutineScope,
     private val onDone: (BookingEditRequest?) -> Unit,
 ) {
-    private val labour = target.booking.collection == BookingCollection.LABOUR
+    private val manager = target.booking.collection == BookingCollection.MANAGER_SCHEDULE
+    private val options = target.options
 
     private sealed interface Load {
         data object Loading : Load
@@ -157,10 +166,15 @@ class BookingEditorController(
         val warning: BreakWarning? = null,
         val confirmDelete: Boolean = false,
         val busy: Boolean = false,
+        /** The ticked contacts ("Operatives on site"), as `bookedContactIds` would hold them. */
+        val contacts: List<String> = emptyList(),
     )
 
     private val load = MutableStateFlow<Load>(Load.Loading)
     private val inputs = MutableStateFlow(Inputs())
+
+    /** The screen's offline state for this booking's delete (see [setDeleteDisabledReason]). */
+    private val deleteBlocked = MutableStateFlow<String?>(null)
 
     private val base = BookingEditorUi(
         personName = target.personName,
@@ -170,12 +184,12 @@ class BookingEditorController(
         loading = true,
     )
 
-    val ui: StateFlow<BookingEditorUi> = combine(load, inputs) { l, i -> l to i }
-        .mapLatest { (l, i) ->
+    val ui: StateFlow<BookingEditorUi> = combine(load, inputs, deleteBlocked) { l, i, d -> Triple(l, i, d) }
+        .mapLatest { (l, i, d) ->
             when (l) {
                 Load.Loading -> base
                 Load.Failed -> base.copy(loading = false, rulesUnavailable = true)
-                is Load.Ready -> build(l.fixed, i) ?: base.copy(
+                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d) ?: base.copy(
                     loading = false,
                     startText = clock(i.start),
                     endText = clock(i.end),
@@ -204,6 +218,7 @@ class BookingEditorController(
                 // iOS `initialBreakIncluded`: the booking's own stored break.
                 breakOn = !opened.breakRemoved,
                 rate = fixed.stored.rate,
+                contacts = target.people?.storedContactIds.orEmpty(),
             )
             load.value = Load.Ready(fixed)
         }
@@ -214,8 +229,12 @@ class BookingEditorController(
     private suspend fun loadFixed(): Fixed? {
         val booking = target.booking
         val docs = listOf(StoredDocument(booking.id, booking.stored))
-        val row = (if (labour) engine.parseBookings(docs, timeZone) else engine.parseManagerSiteBookings(docs, timeZone))
-            ?.firstOrNull() ?: return null
+        val row = when (booking.collection) {
+            BookingCollection.LABOUR -> engine.parseBookings(docs, timeZone)
+            BookingCollection.MANAGER_SCHEDULE -> engine.parseManagerSiteBookings(docs, timeZone)
+            BookingCollection.SUBCONTRACTOR -> engine.parseSubcontractorBookings(docs, timeZone)
+            else -> null
+        }?.firstOrNull() ?: return null
         val timeSlot = row.text("timeSlot")
         val kind = engine.namedSlotKind(timeSlot) ?: return null
         val stored = BookingEditRouting.Stored(
@@ -229,7 +248,8 @@ class BookingEditorController(
         val day = target.dayKey
         val policy = target.policy
         val weekend = engine.isWeekendDayKey(day, timeZone) ?: return null
-        val breakApplies = engine.unpaidBreakAppliesOnDay(policy, day, timeZone) ?: return null
+        // No break controls (a subcontractor booking): no switch, no lunch question, no break on the bar.
+        val breakApplies = (engine.unpaidBreakAppliesOnDay(policy, day, timeZone) ?: return null) && options.showsBreakControls
         val breakText = engine.bookingBreakText(policy, day, timeZone) ?: return null
         val dayBreak = engine.payrollBreakOnDay(policy, day, timeZone) ?: return null
         val notes = engine.weekendBookingNotes(policy, listOf(day), timeZone) ?: return null
@@ -239,11 +259,12 @@ class BookingEditorController(
         // #58: iOS's Swift `slotOffered` also offers the stored slot; proposal P74).
         val allowed = engine.allowedTimeSlotsOnDay(day, timeZone) ?: return null
         val allowedKinds = allowed.map { engine.namedSlotKind(it) ?: return null }
-        val named = BookingEditRouting.CHIP_ORDER.filter { it in allowedKinds }
+        // No chips on this screen (iOS without `.withSlotChoice`): only Custom, the free times.
+        val named = if (options.showsSlotChips) BookingEditRouting.CHIP_ORDER.filter { it in allowedKinds } else emptyList()
         val chips = named + CUSTOM
 
         // The words this collection stores for each slot.
-        val words = engine.constantStrings(if (labour) "BOOKING_TIME_SLOTS" else "MANAGER_TIME_SLOTS") ?: return null
+        val words = engine.constantStrings(if (manager) "MANAGER_TIME_SLOTS" else "BOOKING_TIME_SLOTS") ?: return null
         val wordOf = LinkedHashMap<String, String>()
         for (word in words) {
             val k = engine.namedSlotKind(word) ?: return null
@@ -265,7 +286,7 @@ class BookingEditorController(
         val dayWindow = window("day") ?: return null
         val namedTimes = LinkedHashMap<String, Pair<Int, Int>>()
         for (slot in named) {
-            namedTimes[slot] = if (labour && slot == kind && storedTimes != null) storedTimes
+            namedTimes[slot] = if (!manager && slot == kind && storedTimes != null) storedTimes
             else window(
                 when (slot) {
                     BookingEditRouting.AM -> "am"
@@ -286,7 +307,7 @@ class BookingEditorController(
         val opening = when {
             storedTimes != null -> storedTimes
             kindWindow != null -> kindWindow
-            !labour -> dayWindow
+            manager -> dayWindow
             else -> {
                 val prefill = engine.customHoursPrefillForDays(policy, listOf(day), timeZone) ?: return null
                 val p = prefill.value?.takeIf { it.text("kind") != "none" }
@@ -298,7 +319,9 @@ class BookingEditorController(
         // Opens on the stored slot's chip when the rulebook offers it, else on Custom.
         val openSlot = if (kind in named) kind else CUSTOM
         val openTimes = namedTimes[openSlot] ?: opening
-        val opened = BookingEditRouting.Opened(openSlot, clock(openTimes.first), clock(openTimes.second), stored.breakRemoved)
+        // No break controls: iOS opens the switch off (`isBreakRemoved: true`), and nothing can move it, so it is never sent.
+        val openedBreakRemoved = if (options.showsBreakControls) stored.breakRemoved else true
+        val opened = BookingEditRouting.Opened(openSlot, clock(openTimes.first), clock(openTimes.second), openedBreakRemoved)
         return Fixed(
             stored = stored,
             chips = chips,
@@ -351,7 +374,7 @@ class BookingEditorController(
         val result = engine.payrollHoursResult(probe, day, policy, timeZone) ?: return null
         val total = result.dbl("totalPaidHours") ?: return null
         val multiplied = engine.payrollMultipliedHours(result) ?: return null
-        val showsGlance = !f.weekend && valid
+        val showsGlance = options.showsBreakdown && !f.weekend && valid
         val glance = if (showsGlance) {
             val count = engine.bookingHoursCountText(total) ?: return null
             val tiles = engine.bookingHoursTiles(policy, day, probe, timeZone) ?: return null
@@ -371,7 +394,7 @@ class BookingEditorController(
                 val seg = s as? JsonObject ?: return@mapNotNull null
                 val start = minutesOf(seg.text("clockStart")) ?: return@mapNotNull null
                 val end = minutesOf(seg.text("clockEnd")) ?: return@mapNotNull null
-                Segment(start, end, overtime = seg.text("kind") != "standardWindow")
+                Segment(start, end, overtime = !options.solidTimeline && seg.text("kind") != "standardWindow")
             }
             val showsBreak = f.breakApplies && i.breakOn
             Timeline(segments, if (showsBreak) f.dayBreak?.int("start") else null, if (showsBreak) f.dayBreak?.int("end") else null)
@@ -385,7 +408,7 @@ class BookingEditorController(
             BreakCard(on = i.breakOn, caption = caption.orEmpty(), removedNote = !i.breakOn)
         } else null
 
-        val control = engine.overtimeRateControl(rateInput(i), target.organization, timeZone)
+        val control = if (options.showsRate) engine.overtimeRateControl(rateInput(i), target.organization, timeZone) else null
         var rateCard: RateCard? = null
         var rateSheet: RateSheet? = null
         if (control != null && (control.bool("show") == true || i.rate != null)) {
@@ -441,12 +464,12 @@ class BookingEditorController(
                     useTitle = title(pickedKey),
                 )
             }
-        } else if (i.rateSheetOpen) {
+        } else if (i.rateSheetOpen && options.showsRate) {
             // iOS: "Overtime rates are not available for this booking."
             rateSheet = RateSheet(null, null, emptyList(), null, emptyList(), null, null, "")
         }
 
-        val breakdown = if (valid) {
+        val breakdown = if (valid && options.showsBreakdown) {
             val answer = engine.bookingHoursBreakdownDays(policy, listOf(day), probe, timeZone) ?: return null
             (answer.value?.get("groups") as? JsonArray)?.firstOrNull()?.let { g ->
                 val group = g as? JsonObject ?: return@let null
@@ -477,7 +500,7 @@ class BookingEditorController(
             glance = glance,
             dayBreakLabel = if (f.breakApplies && i.breakOn) f.breakText?.text("label") else null,
             timeline = timeline,
-            legendShowsBreak = f.breakApplies && i.breakOn,
+            legendShowsBreak = f.breakApplies && i.breakOn && !options.solidTimeline,
             weekendNotes = f.weekendNotes,
             // Only Custom (a weekend): no chip row, as iOS.
             slotChips = if (f.chips == listOf(CUSTOM)) emptyList() else f.chips,
@@ -492,6 +515,11 @@ class BookingEditorController(
             confirmDelete = i.confirmDelete,
             error = i.error,
             banner = i.banner,
+            inlineWheels = options.inlineWheels,
+            solidTimeline = options.solidTimeline,
+            people = target.people?.let { p ->
+                PeopleSectionUi(p.firmName, p.contacts.map { c -> PeopleRowUi(c.id, c.name, c.email, c.id in i.contacts) })
+            },
         )
     }
 
@@ -564,14 +592,29 @@ class BookingEditorController(
     fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false) }
 
     fun requestDelete() {
-        if (target.canDelete) inputs.update { it.copy(confirmDelete = true) }
+        if (target.canDelete && deleteBlocked.value == null) inputs.update { it.copy(confirmDelete = true) }
+    }
+
+    /**
+     * The screen's answer for this delete now (iOS `deleteDisabledReason`): the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`
+     * when the delete is online only and the phone is offline (`OfflineGate`), null when it may be used.
+     */
+    fun setDeleteDisabledReason(reason: String?) {
+        deleteBlocked.value = reason
+        if (reason != null) inputs.update { it.copy(confirmDelete = false) }
+    }
+
+    /** A contact's tick in "Operatives on site". */
+    fun toggleContact(id: String) {
+        if (target.people == null) return
+        inputs.update { it.copy(contacts = SubcontractorPeopleForm.toggle(it.contacts, id)) }
     }
 
     fun keepBooking() = inputs.update { it.copy(confirmDelete = false) }
 
     fun confirmDelete() {
         inputs.update { it.copy(confirmDelete = false) }
-        if (target.canDelete) finish(BookingEditRequest.Delete)
+        if (target.canDelete && deleteBlocked.value == null) finish(BookingEditRequest.Delete)
     }
 
     /** "Keep the break": the save again with the switch as it is. */
@@ -616,14 +659,14 @@ class BookingEditorController(
         if (i.slot != CUSTOM) {
             val rate = rateToSave(f, i) ?: return null
             val word = f.wordOf[i.slot] ?: return fail(EditorMessage.RulesUnavailable)
-            val next = BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word)
+            val next = withPeople(BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word), i)
             return BookingEditRequest.Save(next, rate.choice, summary(word, null, null))
         }
         if (i.end <= i.start) return fail(EditorMessage.EndAfterStart)
         val customWord = f.wordOf[CUSTOM] ?: return fail(EditorMessage.RulesUnavailable)
         val start = clock(i.start)
         val end = clock(i.end)
-        val next = BookingEditRouting.next(stored, f.opened, CUSTOM, start, end, !i.breakOn, customWord)
+        val next = withPeople(BookingEditRouting.next(stored, f.opened, CUSTOM, start, end, !i.breakOn, customWord), i)
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
         val untouched = next.isEmpty() && i.rate == stored.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
@@ -652,12 +695,21 @@ class BookingEditorController(
 
     private data class RateResult(val choice: OvertimeRateChoice?)
 
+    /** `next` with `bookedContactIds` when the ticks changed (a subcontractor booking; iOS `saveBooking`). */
+    private fun withPeople(next: JsonObject, i: Inputs): JsonObject {
+        val people = target.people ?: return next
+        val ids = SubcontractorPeopleForm.changed(people.storedContactIds, i.contacts) ?: return next
+        return JsonObject(next + ("bookedContactIds" to JsonArray(ids.map { JsonPrimitive(it) })))
+    }
+
     /**
      * The rate Save passes (iOS `validatedOtMultiplier` then `savedOtMultiplierOverride`): a changed rate the rulebook
      * calls invalid stops the save with its message; otherwise `overtimeMultiplierMoveFields` against the day's
      * organisation rate says keep, set or remove. Null when the save stops.
      */
     private suspend fun rateToSave(f: Fixed, i: Inputs): RateResult? {
+        // No rate on this screen (manager grid, subcontractor): none is passed, the stored one stays.
+        if (!options.showsRate) return RateResult(null)
         if (i.rate != f.stored.rate) {
             val invalid = engine.overtimeMultiplierValidationError(i.rate) ?: return rateFails(EditorMessage.RulesUnavailable)
             invalid.value?.let { return rateFails(EditorMessage.Text(it)) }

@@ -55,6 +55,10 @@ sealed interface DailyOverviewState {
          */
         val labourDocuments: Map<String, JsonObject> = emptyMap(),
         val managerDocuments: Map<String, JsonObject> = emptyMap(),
+        /** The stored subcontractor bookings by document id (a `sub-{id}` row's booking, iOS DailyOverviewView). */
+        val subcontractorDocuments: Map<String, JsonObject> = emptyMap(),
+        /** The firms as `parseSubcontractorDocument` reads them (a subcontractor booking's "Operatives on site"). */
+        val subcontractors: List<JsonObject> = emptyList(),
         /** The jobs as their reader gives them (a row's job for `canWriteBooking`). */
         val jobs: List<JsonObject> = emptyList(),
         /** The managers list rows (`canWriteBooking`). */
@@ -186,6 +190,8 @@ class DailyOverviewData(
             failedSources = rows.sumOf { it.failedSources },
             labourDocuments = bookings.stored.associate { it.id to it.data },
             managerDocuments = managerBookings.stored.associate { it.id to it.data },
+            subcontractorDocuments = subcontractorBookings.stored.associate { it.id to it.data },
+            subcontractors = subcontractors.items,
             jobs = jobs.items,
             managers = managers,
             viewer = viewer.viewer.viewer,

@@ -56,8 +56,9 @@ sealed interface Live {
         /** Sources that failed and are retrying: the offline "Last updated" state. */
         val failedSources: Int,
         /**
-         * The documents as stored ([FirestoreJson.document]), for the lists a screen edits from (the labour and
-         * manager schedule bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`). Empty for every other list.
+         * The documents as stored ([FirestoreJson.document]), for the lists a screen edits from (the labour, manager
+         * schedule and subcontractor bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`). Empty for every
+         * other list.
          */
         val stored: List<StoredDocument> = emptyList(),
     ) : Live
@@ -280,10 +281,10 @@ class OrganizationData(
     ): Flow<Live?> =
         bookingPlan.rows({ it.collection == collection }, keepStored, parse).shareIn(scope, sharing, 1)
 
-    /** Labour bookings, with the stored documents (Edit booking). Null while loading. */
+    /** Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading. */
     val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
     val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true) { engine.parseManagerSiteBookings(it, zone) }
-    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings") { engine.parseSubcontractorBookings(it, zone) }
+    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true) { engine.parseSubcontractorBookings(it, zone) }
 
     // MARK: Jobs (iOS ProjectStore)
 
