@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
@@ -24,6 +25,7 @@ import us.projectplanner.android.rulebook.homeUpNextRows
 import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
 import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.rosterPeopleRows
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
@@ -64,8 +66,11 @@ sealed interface HomeOverviewState {
     data object RulesUnavailable : HomeOverviewState
 
     data class Ready(
-        /** `activeJobsCount`: "N active projects". */
-        val activeProjects: Int,
+        /**
+         * `activeJobsCount`: "N active projects". Null while the tasks or deadline listeners haven't answered, or when the
+         * engine had no answer for the count: the title then shows no count, and Up next and the cards still show.
+         */
+        val activeProjects: Int?,
         /** `homeUpNextRows`' days, with titles. Empty: "No upcoming bookings on your schedule." */
         val upNext: List<HomeUpNextDay>,
         /** The Site map card: `isAdminOutsideOperativeMode` (iOS `!isOperativeMode() && hasAdminAccess()`). */
@@ -84,9 +89,13 @@ class HomeOverviewInputs(
     val operatives: List<JsonObject>,
     val bookings: List<JsonObject>,
     val managerBookings: List<JsonObject>,
-    val tasks: List<JsonObject>,
-    /** An operative's deadline job ids (`operativeDeadlineJobIds`); none for anyone else. */
-    val deadlineJobIds: List<JsonElement>,
+    /** The tasks listener's rows; null until it has answered (only the active count waits for it). */
+    val tasks: List<JsonObject>?,
+    /**
+     * An operative's deadline job ids (`operativeDeadlineJobIds`); none for anyone else. Null until known (only the
+     * active count waits for it).
+     */
+    val deadlineJobIds: List<JsonElement>?,
     /** The roster's `users` rows (`parseUserDocument`). */
     val users: List<JsonObject>,
     /** The working hours today: `dailyOverviewSettings(...).payrollPolicyState`, else its `payrollPolicy`. */
@@ -108,25 +117,34 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
     suspend fun build(inputs: HomeOverviewInputs): HomeOverviewState {
         val unavailable = HomeOverviewState.RulesUnavailable
         val who = inputs.viewer.viewer
-        val context = JsonObject(mapOf(
-            "managers" to JsonArray(inputs.managers),
-            "operatives" to JsonArray(inputs.operatives),
-            "bookings" to JsonArray(inputs.bookings),
-            "managerSiteBookings" to JsonArray(inputs.managerBookings),
-            "tasks" to JsonArray(inputs.tasks),
-            "deadlineJobIds" to JsonArray(inputs.deadlineJobIds),
-        ))
-        val active = engine.activeJobsCount(inputs.jobs, who, context, DailyOverviewInput.iso(inputs.nowMs), session.timeZone)
-            ?: return unavailable
         val upNext = upNext(inputs) ?: return unavailable
         val admin = engine.isAdminOutsideOperativeMode(session.userDocument) ?: return unavailable
         return HomeOverviewState.Ready(
-            activeProjects = active,
+            activeProjects = activeProjects(inputs),
             upNext = upNext,
             siteMapCard = admin,
             maintenanceTeaser = !operativeMode(who),
             fromCache = inputs.fromCache,
         )
+    }
+
+    /**
+     * `activeJobsCount` with the works lists' visibility context (iOS `WorkAccess.homeActiveProjectCount`). An operative's
+     * deadline job ids are passed, as the lists pass them, so the count is the jobs the lists show under Active (iOS
+     * Home passes none: known issue #43). Null until the tasks and deadline listeners have answered, or without an answer.
+     */
+    private suspend fun activeProjects(inputs: HomeOverviewInputs): Int? {
+        val tasks = inputs.tasks ?: return null
+        val deadlineJobIds = inputs.deadlineJobIds ?: return null
+        val context = JsonObject(mapOf(
+            "managers" to JsonArray(inputs.managers),
+            "operatives" to JsonArray(inputs.operatives),
+            "bookings" to JsonArray(inputs.bookings),
+            "managerSiteBookings" to JsonArray(inputs.managerBookings),
+            "tasks" to JsonArray(tasks),
+            "deadlineJobIds" to JsonArray(deadlineJobIds),
+        ))
+        return engine.activeJobsCount(inputs.jobs, inputs.viewer.viewer, context, DailyOverviewInput.iso(inputs.nowMs), session.timeZone)
     }
 
     /** `homeUpNextRows` with each row's words. Null when the engine had no answer. */
@@ -155,21 +173,26 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
             "minDistinctDays" to JsonPrimitive(UP_NEXT_DAYS),
         ))
         val days = engine.homeUpNextRows(input) ?: return null
+        // The jobs' ids are normalised once per build, only when there is a row to join.
+        val jobsById: Map<String, JsonObject> = when {
+            days.none { it.rows.isNotEmpty() } -> emptyMap()
+            else -> jobsByKey(inputs.jobs) ?: return null
+        }
         val labourById = inputs.bookings.associateBy { it.text("id").orEmpty() }
         val managerById = inputs.managerBookings.associateBy { it.text("id").orEmpty() }
         return days.map { day ->
             val rows = day.rows.mapNotNull { row ->
                 if (row.kind == "manager") {
                     val booking = managerById[row.id] ?: return@mapNotNull null
-                    val job = jobFor(booking, "managerSiteBookings", inputs.jobs) ?: return null
+                    val job = jobFor(booking, "managerSiteBookings", jobsById) ?: return null
                     // iOS `managerLocationTitle`: the job's site name, else the place's name.
                     val title = job.value?.text("siteName") ?: MyScheduleData.locationLabel(booking)
-                    // iOS shows the slot's name when the rulebook gives no time range; Android shows the stored slot.
-                    val slot = row.timeRange.ifEmpty { booking.text("timeSlot").orEmpty() }
-                    HomeUpNextRow(row.id, row.kind, row.dayKey, title, listOf(row.startText, slot).filter { it.isNotEmpty() }.joinToString(" · "))
+                    // With no time range, iOS adds the slot's display name; the rulebook has no export for it yet
+                    // (proposal P24 (e)), so Android shows the start time alone rather than map the stored code here.
+                    HomeUpNextRow(row.id, row.kind, row.dayKey, title, listOf(row.startText, row.timeRange).filter { it.isNotEmpty() }.joinToString(" · "))
                 } else {
                     val booking = labourById[row.id] ?: return@mapNotNull null
-                    val job = jobFor(booking, "bookings", inputs.jobs) ?: return null
+                    val job = jobFor(booking, "bookings", jobsById) ?: return null
                     val booker = bookerName(booking.text("bookedBy"), inputs.users) ?: return null
                     val parts = listOf(row.startText, job.value?.text("jobNumber").orEmpty(), booker).filter { it.isNotEmpty() }
                     HomeUpNextRow(row.id, row.kind, row.dayKey, job.value?.text("siteName"), parts.joinToString(" · "))
@@ -190,17 +213,25 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
         booking["workEndTime"]?.takeUnless { it is JsonNull }?.let { put("workEndTime", it) }
     })
 
+    /**
+     * The loaded jobs by id as the rulebook compares ids (`normalizeDocumentId`, one trip for all of them). The first job
+     * wins when two share a key. Null: no answer.
+     */
+    private suspend fun jobsByKey(jobs: List<JsonObject>): Map<String, JsonObject>? {
+        val withIds = jobs.mapNotNull { job -> job.text("id")?.takeIf { it.isNotBlank() }?.let { it to job } }
+        val keys = engine.normalizeDocumentIds(withIds.map { it.first }) ?: return null
+        val byKey = LinkedHashMap<String, JsonObject>()
+        keys.forEachIndexed { index, key -> if (key.isNotEmpty() && key !in byKey) byKey[key] = withIds[index].second }
+        return byKey
+    }
+
     /** The loaded job a booking is for (`bookingJobId`, ids compared with `normalizeDocumentId`). Null: no answer. */
-    private suspend fun jobFor(booking: JsonObject, collection: String, jobs: List<JsonObject>): Found? {
+    private suspend fun jobFor(booking: JsonObject, collection: String, jobsById: Map<String, JsonObject>): Found? {
         val id = engine.bookingJobId(JsonObject(booking + ("collection" to JsonPrimitive(collection)))) ?: return null
         val wanted = id.value?.takeIf { it.isNotBlank() } ?: return Found(null)
         val key = engine.normalizeDocumentId(wanted) ?: return null
         if (key.isEmpty()) return Found(null)
-        for (job in jobs) {
-            val jobId = job.text("id")?.takeIf { it.isNotBlank() } ?: continue
-            if ((engine.normalizeDocumentId(jobId) ?: return null) == key) return Found(job)
-        }
-        return Found(null)
+        return Found(jobsById[key])
     }
 
     private class Found(val value: JsonObject?)
@@ -249,8 +280,11 @@ class HomeOverviewData(
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)
     private val builder = HomeOverviewBuilder(engine, session)
-    private val tasks: Flow<Live?> = taskSource.shareIn(scope, sharing, 1)
-    private val deadlineJobs: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, org.viewer, org.jobs).shareIn(scope, sharing, 1)
+    // Each starts with null ("not yet"): `combine` waits for a first value from every flow, and Up next and the cards
+    // must not wait for these two. Only the active count does.
+    private val tasks: Flow<Live?> = taskSource.shareIn(scope, sharing, 1).onStart { emit(null) }
+    private val deadlineJobs: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, org.viewer, org.jobs)
+        .shareIn(scope, sharing, 1).onStart { emit(null) }
 
     /** Bumped by [retry]: the rulebook is asked again. */
     private val attempts = MutableStateFlow(0)
@@ -264,10 +298,14 @@ class HomeOverviewData(
         .mapLatest { engine.homeHeaderDayLabel(it, session.timeZone) }
         .distinctUntilChanged()
 
+    /**
+     * Up next and the cards wait only for the lists they read; the tasks and deadline listeners feed the active count
+     * alone, so until they answer (or when they can't) the title shows no count.
+     */
     val state: Flow<HomeOverviewState> = combine(
         listOf<Flow<Any?>>(
             org.viewer, sources.organizationDocument, org.jobs, org.managers, org.operatives, org.bookings,
-            org.managerBookings, tasks, deadlineJobs, org.users, sources.midnight, attempts,
+            org.managerBookings, org.users, tasks, deadlineJobs, sources.midnight, attempts,
         ),
     ) { it.toList() }
         .mapLatest { build(it) }
@@ -275,7 +313,10 @@ class HomeOverviewData(
 
     private suspend fun build(values: List<Any?>): HomeOverviewState {
         val viewer = values[0] as ViewerState
-        val lists = values.subList(1, 10).map { it as Live? }
+        val lists = values.subList(1, 8).map { it as Live? }
+        // Only the active count reads these: not loaded yet, or no answer, leaves the count out.
+        val taskRows = values[8] as? Live.Rows
+        val deadlineRows = values[9] as? Live.Rows
         val now = values[10] as Long
         val unavailable = HomeOverviewState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return unavailable
@@ -295,12 +336,12 @@ class HomeOverviewData(
             operatives = rows[3].items,
             bookings = rows[4].items,
             managerBookings = rows[5].items,
-            tasks = rows[6].items,
-            deadlineJobIds = rows[7].items.mapNotNull { it["id"] },
-            users = rows[8].items,
+            tasks = taskRows?.items,
+            deadlineJobIds = deadlineRows?.items?.mapNotNull { it["id"] },
+            users = rows[6].items,
             policy = policy,
             nowMs = now,
-            fromCache = rows.any { it.fromCache },
+            fromCache = rows.any { it.fromCache } || taskRows?.fromCache == true || deadlineRows?.fromCache == true,
         ))
     }
 }

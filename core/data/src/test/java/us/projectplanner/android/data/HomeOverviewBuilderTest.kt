@@ -50,8 +50,11 @@ class HomeOverviewBuilderTest {
     /** The last `homeUpNextRows` input, to check what Kotlin passed. */
     private var upNextInput: JsonObject? = null
 
+    /** The last `activeJobsCount` context. */
+    private var countContext: JsonObject? = null
+
     private fun rules(active: Int? = 3): Map<String, (JsonArray) -> JsonElement> = buildMap<String, (JsonArray) -> JsonElement> {
-        if (active != null) put("activeJobsCount") { _ -> JsonPrimitive(active) }
+        if (active != null) put("activeJobsCount") { a -> countContext = a[2].jsonObject; JsonPrimitive(active) }
         put("rosterPeople") { a -> obj("people" to a[0]) }
         put("homeUpNextRows") { a ->
             upNextInput = a[0].jsonObject
@@ -91,9 +94,14 @@ class HomeOverviewBuilderTest {
         operativeOwnLeave = false,
     )
 
-    private fun inputs(operativeMode: Boolean = false) = HomeOverviewInputs(
+    private fun inputs(
+        operativeMode: Boolean = false,
+        tasks: List<JsonObject>? = emptyList(),
+        deadlineJobIds: List<JsonElement>? = emptyList(),
+        jobs: List<JsonObject> = listOf(obj("id" to "P1", "jobNumber" to "C123", "siteName" to "Acme House")),
+    ) = HomeOverviewInputs(
         viewer = viewer(operativeMode),
-        jobs = listOf(obj("id" to "P1", "jobNumber" to "C123", "siteName" to "Acme House")),
+        jobs = jobs,
         managers = emptyList(),
         operatives = listOf(obj("id" to "op1", "email" to "op@example.test", "name" to "Not passed")),
         bookings = listOf(
@@ -106,8 +114,8 @@ class HomeOverviewBuilderTest {
             obj("id" to "m1", "userId" to "u1", "dateMs" to 1_765_270_800_000L, "timeSlot" to "FULL DAY", "locationType" to "office"),
             obj("id" to "m2", "userId" to "u1", "dateMs" to 1_765_443_600_000L, "timeSlot" to "EVENING", "locationType" to "project", "locationId" to "p1"),
         ),
-        tasks = emptyList(),
-        deadlineJobIds = emptyList(),
+        tasks = tasks,
+        deadlineJobIds = deadlineJobIds,
         users = listOf(
             obj("id" to "u1", "firstName" to "Me", "sameEmailUserIds" to listOf("u1-old")),
             obj("id" to "u2", "firstName" to "Ana", "surname" to "Diaz"),
@@ -133,8 +141,9 @@ class HomeOverviewBuilderTest {
         val friday = state.upNext[1].rows
         // No job loaded: no title (the screen says "Scheduled work") and no job number; nobody booked it.
         assertEquals(HomeUpNextRow("b2", "labour", "2026-12-11", null, "07:30"), friday[0])
-        // A manager site booking shows the job's site name; with no time range, the stored slot.
-        assertEquals(HomeUpNextRow("m2", "manager", "2026-12-11", "Acme House", "07:30 · EVENING"), friday[1])
+        // A manager site booking shows the job's site name; with no time range, the start time alone (never the stored
+        // slot code: its display name is Swift-only, P24 e).
+        assertEquals(HomeUpNextRow("m2", "manager", "2026-12-11", "Acme House", "07:30"), friday[1])
     }
 
     @Test fun upNextGetsTheViewerAndBookingsAsTheRulebookReadsThem() = runTest {
@@ -163,10 +172,48 @@ class HomeOverviewBuilderTest {
     }
 
     @Test fun noAnswerIsCouldntLoadTheRulesNeverAGuess() = runTest {
-        assertEquals(HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(rules(active = null)), session("admin")).build(inputs()))
         val noUpNext = rules().toMutableMap().apply { remove("homeUpNextRows") }
         assertEquals(HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(noUpNext), session("admin")).build(inputs()))
         val noOrdinal = rules().toMutableMap().apply { remove("monthDayOrdinal") }
         assertEquals(HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(noOrdinal), session("admin")).build(inputs()))
+    }
+
+    @Test fun noCountAnswerLeavesTheCountOutButKeepsUpNextAndTheCards() = runTest {
+        val state = HomeOverviewBuilder(CannedEngine(rules(active = null)), session("admin")).build(inputs()) as HomeOverviewState.Ready
+        assertEquals(null, state.activeProjects)
+        assertEquals(listOf("2026-12-09", "2026-12-11"), state.upNext.map { it.dayKey })
+        assertTrue(state.siteMapCard)
+        assertTrue(state.maintenanceTeaser)
+    }
+
+    @Test fun upNextAndTheCardsDoNotWaitForTasksOrDeadlines() = runTest {
+        for (missing in listOf(inputs(tasks = null), inputs(deadlineJobIds = null))) {
+            val engine = CannedEngine(rules())
+            val state = HomeOverviewBuilder(engine, session("admin")).build(missing) as HomeOverviewState.Ready
+            // Only the count needs them: it is left out, not guessed, and the rulebook isn't asked for it yet.
+            assertEquals(null, state.activeProjects)
+            assertFalse("activeJobsCount" in engine.calls)
+            assertEquals(2, state.upNext.size)
+            assertTrue(state.siteMapCard)
+        }
+    }
+
+    @Test fun anOperativesDeadlineJobsGoToTheCountAsTheListsPassThem() = runTest {
+        HomeOverviewBuilder(CannedEngine(rules()), session("operative"))
+            .build(inputs(operativeMode = true, deadlineJobIds = listOf(JsonPrimitive("P9"))))
+        assertEquals(listOf("P9"), countContext!!["deadlineJobIds"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun jobIdsAreNormalisedOnceForTheWholeBuild() = runTest {
+        val jobs = listOf(
+            obj("id" to "X1", "siteName" to "Other"),
+            obj("id" to "P1", "jobNumber" to "C123", "siteName" to "Acme House"),
+            obj("id" to "X2", "siteName" to "Another"),
+        )
+        val engine = CannedEngine(rules())
+        val state = HomeOverviewBuilder(engine, session("admin")).build(inputs(jobs = jobs)) as HomeOverviewState.Ready
+        assertEquals("Acme House", state.upNext[0].rows[0].title)
+        // One call per job (one trip), plus one per row's wanted job id (b1, b2, m2); never jobs × rows.
+        assertEquals(jobs.size + 3, engine.calls.count { it == "normalizeDocumentId" })
     }
 }

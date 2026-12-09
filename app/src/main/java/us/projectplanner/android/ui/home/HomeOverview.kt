@@ -56,13 +56,16 @@ import us.projectplanner.android.ui.theme.PPFamily
 
 /**
  * iOS `PPOverviewTitle` on the navy header: "TODAY'S OVERVIEW", then the count and "active project(s)"
- * (`activeJobsCount`). Drawn only once the rulebook has answered. The Heads up / On track pill, the three figures and the
+ * (`activeJobsCount`). The eyebrow shows once the sheet is ready; the count and its label only once the rulebook has
+ * answered for it (while the tasks or deadline listeners load, or without an answer, no number is shown, never a guess).
+ * The Heads up / On track pill, the three figures and the
  * Warnings / Tasks chips are not built: which figures each person sees, the pill and the chips' values are decided in
  * Swift (proposals in the parity checklist, A11).
  */
 @Composable
 internal fun HomeOverviewTitle(state: HomeOverviewState, modifier: Modifier = Modifier) {
     val ready = state as? HomeOverviewState.Ready ?: return
+    val count = ready.activeProjects
     Column(modifier.testTag("home.overview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(R.string.home_overview_eyebrow),
@@ -71,9 +74,9 @@ internal fun HomeOverviewTitle(state: HomeOverviewState, modifier: Modifier = Mo
             letterSpacing = 1.1.sp,
             color = PPColor.OnNavySecondary,
         )
-        Row(verticalAlignment = Alignment.Bottom) {
+        if (count != null) Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                ready.activeProjects.toString(),
+                count.toString(),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -81,7 +84,7 @@ internal fun HomeOverviewTitle(state: HomeOverviewState, modifier: Modifier = Mo
             )
             Spacer(Modifier.width(5.dp))
             Text(
-                pluralStringResource(R.plurals.home_active_projects, ready.activeProjects),
+                pluralStringResource(R.plurals.home_active_projects, count),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White.copy(alpha = 0.6f),

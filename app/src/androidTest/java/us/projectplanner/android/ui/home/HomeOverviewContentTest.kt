@@ -38,7 +38,7 @@ class HomeOverviewContentTest {
         )),
     )
 
-    private fun ready(upNext: List<HomeUpNextDay> = days, siteMap: Boolean = true, maintenance: Boolean = true, active: Int = 4) =
+    private fun ready(upNext: List<HomeUpNextDay> = days, siteMap: Boolean = true, maintenance: Boolean = true, active: Int? = 4) =
         HomeOverviewState.Ready(active, upNext, siteMap, maintenance, fromCache = false)
 
     private fun show(state: HomeOverviewState) = rule.setContent {
@@ -57,6 +57,17 @@ class HomeOverviewContentTest {
     @Test fun oneActiveProjectIsSingular() {
         show(ready(active = 1))
         rule.onNodeWithTag("home.overview.label").assertTextEquals("active project")
+    }
+
+    @Test fun noCountShowsNoNumberButKeepsUpNextAndTheCards() {
+        show(ready(active = null))
+        rule.onNodeWithTag("home.overview").assertExists()
+        rule.onNodeWithTag("home.overview.count").assertDoesNotExist()
+        rule.onNodeWithTag("home.overview.label").assertDoesNotExist()
+        rule.onNodeWithTag("home.upNext").assertExists()
+        rule.onNodeWithTag("home.siteMap").assertExists()
+        rule.onNodeWithTag("home.maintenance").assertExists()
+        rule.onNodeWithTag("home.overview.rulesUnavailable").assertDoesNotExist()
     }
 
     @Test fun upNextShowsEachDayAndRowAndOpensMySchedule() {

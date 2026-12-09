@@ -89,7 +89,8 @@ fun HomeScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            // The sheet's colour: the sheet is drawn 24 up (`offset`), which leaves 24 of this colour below it.
+            .background(PPInk.Page)
             .verticalScroll(rememberScrollState()),
     ) {
         Column(
