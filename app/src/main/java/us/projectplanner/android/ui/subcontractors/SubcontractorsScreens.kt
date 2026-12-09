@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -117,9 +118,11 @@ class SubcontractorsViewModel @Inject constructor() : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     /** The firm, or null when it is not (or no longer) listed. */
-    val firm: StateFlow<PageState<FirmUi?>> = combine(page, firmId) { state, id ->
-        state.toPage { p -> p.firms.firstOrNull { it.text("id") == id }?.let(::firmUi) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+    /** While it is not listed and the list is cache-only, waits for the server (then "not found", offline). */
+    val firm: StateFlow<PageState<FirmUi?>> = combine(data, firmId) { d, id -> d to id }
+        .flatMapLatest { (d, id) -> d?.item(d.subcontractors) { p -> p.firms.firstOrNull { it.text("id") == id } } ?: flowOf(CatalogueState.Loading) }
+        .map { state -> state.toPage { it?.let(::firmUi) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, firm: String? = null) {
         firmId.value = firm
@@ -130,7 +133,7 @@ class SubcontractorsViewModel @Inject constructor() : ViewModel() {
     private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
         CatalogueState.Loading -> PageState.Loading
         CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0)
+        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
     }
 }
 

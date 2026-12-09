@@ -103,6 +103,13 @@ suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: 
         args(person, profile ?: JsonNull, JsonObject(mapOf("privatePay" to JsonPrimitive(privatePay)))),
     ).valueOrNull() as? JsonObject
 
+/**
+ * `normalizeEmploymentType(raw)`: "paye" or "self_employed", the employment a stored value means. iOS:
+ * `CanonicalBusinessEngine.normalizeEmploymentType` (`AppModels.EmploymentType`).
+ */
+suspend fun RulebookEngine.normalizeEmploymentType(raw: String?): String? =
+    call("normalizeEmploymentType", args(raw?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().text()
+
 /** A number field of a rulebook answer. */
 fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 

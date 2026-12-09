@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -31,7 +32,8 @@ sealed interface CatalogueState<out T> {
     /** The engine had no answer: "Couldn't load the rules — try again". Never a guess. */
     data object RulesUnavailable : CatalogueState<Nothing>
 
-    data class Ready<T>(val value: T, val fromCache: Boolean, val failedSources: Int) : CatalogueState<T>
+    /** [offline]: the server did not answer within the wait and what shows is the phone's cache (the offline banner). */
+    data class Ready<T>(val value: T, val fromCache: Boolean, val failedSources: Int, val offline: Boolean = false) : CatalogueState<T>
 }
 
 /** One client (`parseClientDocument`) and the jobs of theirs this person sees (`visibleJobs`). */
@@ -53,8 +55,33 @@ class WorkCatalogueData(
     listener: PlannedListener,
     private val session: Session,
     scope: CoroutineScope,
+    /** How long a cache-only "no document" or "not listed" waits for the server before the page shows offline. */
+    private val waitMs: Long = 5_000,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
+
+    /** False, then true once [waitMs] has passed. */
+    private fun waited(): Flow<Boolean> = flow { emit(false); delay(waitMs); emit(true) }
+
+    /**
+     * One item of a list page (a client, a firm): [find] its entry. While it is not listed and the list is the phone's
+     * cache only, waits up to [waitMs] for the server; after that answers "not listed" (null) with the offline flag.
+     */
+    fun <T, R : Any> item(source: Flow<CatalogueState<T>>, find: (T) -> R?): Flow<CatalogueState<R?>> =
+        combine(source, waited()) { state, waited ->
+            when (state) {
+                CatalogueState.Loading -> CatalogueState.Loading
+                CatalogueState.RulesUnavailable -> CatalogueState.RulesUnavailable
+                is CatalogueState.Ready -> {
+                    val found = find(state.value)
+                    when {
+                        found != null -> CatalogueState.Ready(found, state.fromCache, state.failedSources, state.offline)
+                        state.fromCache && state.failedSources == 0 && !waited -> CatalogueState.Loading
+                        else -> CatalogueState.Ready(null, state.fromCache, state.failedSources, state.offline || state.fromCache)
+                    }
+                }
+            }
+        }.distinctUntilChanged()
 
     private val clientRows: Flow<Live> = listener.listen(session.organizationId, listOf(PlannedQuery.All("clients")))
         .distinctUntilChanged()
@@ -87,9 +114,9 @@ class WorkCatalogueData(
         ))
         val visible = engine.visibleJobs(jobs.items, viewer.viewer.viewer, context) ?: return CatalogueState.RulesUnavailable
         val entries = clients.items.map { client ->
-            val id = client.text("id")?.trim()?.lowercase()
-            // iOS `$0.client.id == client.id`: the job's client as its reader gave it.
-            ClientEntry(client, visible.filter { job -> id != null && (job["client"] as? JsonObject)?.text("id")?.trim()?.lowercase() == id })
+            val id = client.text("id")
+            // iOS `$0.client.id == client.id`: the job's client as its reader gave it, compared exactly.
+            ClientEntry(client, visible.filter { job -> id != null && (job["client"] as? JsonObject)?.text("id") == id })
         }
         val all = lists.map { it as Live.Rows }
         return CatalogueState.Ready(entries, all.any { it.fromCache }, all.sumOf { it.failedSources })
@@ -102,17 +129,20 @@ class WorkCatalogueData(
         .shareIn(scope, sharing, 1)
 
     /** The job types (iOS `ProjectStore.jobTypes`: the stored list, names on live jobs, and the restored defaults). */
-    val jobTypes: Flow<CatalogueState<List<String>>> = combine(jobTypesDocument, org.jobs) { doc, jobs -> doc to jobs }
-        .mapLatest { (doc, jobs) ->
+    val jobTypes: Flow<CatalogueState<List<String>>> = combine(jobTypesDocument, org.jobs, waited()) { doc, jobs, waited -> Triple(doc, jobs, waited) }
+        .mapLatest { (doc, jobs, waited) ->
             if (doc == null || jobs is Live.RulesUnavailable) return@mapLatest CatalogueState.RulesUnavailable
-            if (jobs == null || (doc.fromCache && doc.documents.isEmpty() && doc.failedSources == 0)) return@mapLatest CatalogueState.Loading
+            // A cache-only "no document" waits for the server; after the wait it reads as none (the rulebook's list)
+            // with the offline banner.
+            val cacheMiss = doc.fromCache && doc.documents.isEmpty() && doc.failedSources == 0
+            if (jobs == null || (cacheMiss && !waited)) return@mapLatest CatalogueState.Loading
             jobs as Live.Rows
             val stored = engine.parseJobTypesDocument(doc.documents.firstOrNull()?.data, null) ?: return@mapLatest CatalogueState.RulesUnavailable
             // iOS `jobTypesRecoveredFromWorks`: each live job's custom type and stored type, as they are.
             val recovered = jobs.items.flatMap { job -> listOfNotNull(job.text("customJobType"), job.text("jobType")) }
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             val merged = engine.mergeJobTypeCatalogues(stored, recovered) ?: return@mapLatest CatalogueState.RulesUnavailable
-            CatalogueState.Ready(merged, doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources)
+            CatalogueState.Ready(merged, doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources, offline = cacheMiss)
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)

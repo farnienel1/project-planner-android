@@ -542,6 +542,7 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
             ProfilePay.Hidden -> Unit
             ProfilePay.Loading -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.loading), "pay"))
             is ProfilePay.Shown -> {
+                // `employmentType` is the rulebook's `normalizeEmploymentType` answer ("paye" or "self_employed").
                 val employment = when (pay.employmentType) {
                     "paye" -> stringResource(R.string.person_employment_paye)
                     else -> stringResource(R.string.person_employment_self_employed)

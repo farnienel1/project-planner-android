@@ -77,7 +77,7 @@ class PeopleDataTest {
         val listener = Listener(docs)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
-        return PeopleData(engine, org, listener, session, flowOf(config), scope, nowMs = now)
+        return PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
     }
 
     private suspend fun people(uid: String, docs: Map<String, List<StoredDocument>> = stored()): PeopleState.Ready {
@@ -163,6 +163,6 @@ class PeopleDataTest {
     }
 
     @Test fun someoneNotInTheRosterIsNotFound() = runTest(timeout = 120.seconds) {
-        assertEquals(PersonState.NotFound, person("ada", "nobody"))
+        assertEquals(PersonState.NotFound(offline = false), person("ada", "nobody"))
     }
 }

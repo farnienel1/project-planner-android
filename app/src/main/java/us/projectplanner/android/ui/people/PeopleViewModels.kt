@@ -20,6 +20,7 @@ import us.projectplanner.android.data.PeopleData
 import us.projectplanner.android.data.PeopleState
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
@@ -106,11 +107,17 @@ sealed interface PersonUi {
 
 data class QualificationUi(val id: String, val name: String, val expiry: String?, val tone: String?, val certificateUrl: String?)
 
-/** Builds the session's [PeopleData] once per view model, with the `platformConfig/app` document for `privatePay`. */
+/**
+ * Builds the session's [PeopleData] once per view model, with the `platformConfig/app` document and where each answer
+ * came from ([PlatformConfigRepository.configSnapshots]) for `privatePay`: a cache-only miss waits for the server.
+ */
 private fun peopleData(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository, vm: ViewModel): PeopleData {
     @OptIn(ExperimentalCoroutinesApi::class)
-    val platformConfig: Flow<JsonObject?> = flow { emit(shared.engine.platformConfigAppPath()) }
-        .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.config(path) }
+    val platformConfig: Flow<PlatformConfigSnapshot> = flow { emit(shared.engine.platformConfigAppPath()) }
+        .flatMapLatest { path ->
+            // No path from the rules: no config to read (the switch reads as off after the wait), as the leave report.
+            if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path)
+        }
     return PeopleData(shared.engine, shared.organization(session), shared.listener, session, platformConfig, vm.viewModelScope)
 }
 
@@ -215,8 +222,8 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
             when (state) {
                 PersonState.Loading -> PageState.Loading
                 PersonState.RulesUnavailable -> PageState.RulesUnavailable
-                PersonState.NotFound -> PageState.Ready(PersonUi.NotFound)
-                is PersonState.Ready -> PageState.Ready(present(state, zone), state.failedSources > 0)
+                is PersonState.NotFound -> PageState.Ready(PersonUi.NotFound, state.offline)
+                is PersonState.Ready -> PageState.Ready(present(state, zone), state.offline)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)

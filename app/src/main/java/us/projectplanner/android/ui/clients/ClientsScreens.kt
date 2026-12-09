@@ -79,7 +79,7 @@ data class ClientDetailUi(val client: ClientUi?, val jobs: List<ClientJobUi>)
 internal fun <T, R> CatalogueState<T>.page(map: (T) -> R): PageState<R> = when (this) {
     CatalogueState.Loading -> PageState.Loading
     CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0)
+    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
 }
 
 internal fun clientUi(c: JsonObject) = ClientUi(
@@ -108,8 +108,10 @@ class ClientsViewModel @Inject constructor() : ViewModel() {
         .map { state -> state.page { list -> list.map { clientUi(it.client) } } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    val detail: StateFlow<PageState<ClientDetailUi>> = data.flatMapLatest { it?.clients ?: flowOf(CatalogueState.Loading) }
-        .let { flow -> kotlinx.coroutines.flow.combine(flow, clientId) { state, id -> state.page { list -> detailUi(list, id) } } }
+    /** The client: while they are not listed and the list is cache-only, waits for the server (then "not found", offline). */
+    val detail: StateFlow<PageState<ClientDetailUi>> = kotlinx.coroutines.flow.combine(data, clientId) { d, id -> d to id }
+        .flatMapLatest { (d, id) -> d?.item(d.clients) { list -> list.firstOrNull { it.client.text("id") == id } } ?: flowOf(CatalogueState.Loading) }
+        .map { state -> state.page(::detailUi) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     val jobTypes: StateFlow<PageState<List<String>>> = data.flatMapLatest { it?.jobTypes ?: flowOf(CatalogueState.Loading) }
@@ -122,8 +124,7 @@ class ClientsViewModel @Inject constructor() : ViewModel() {
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
     }
 
-    private fun detailUi(list: List<ClientEntry>, id: String?): ClientDetailUi {
-        val entry = list.firstOrNull { it.client.text("id") == id }
+    private fun detailUi(entry: ClientEntry?): ClientDetailUi {
         return ClientDetailUi(entry?.client?.let(::clientUi), entry?.jobs.orEmpty().map(::jobUi))
     }
 }
