@@ -5,9 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -92,6 +94,7 @@ class OutboxStore(
     private val state = MutableStateFlow<List<OutboxEntry>>(emptyList())
     private val changeCount = MutableStateFlow(0)
     private val claimed = mutableSetOf<String>()
+    private val claimedState = MutableStateFlow<Set<String>>(emptySet())
     private var loaded = false
 
     /** Every queued entry, oldest first. */
@@ -422,7 +425,10 @@ class OutboxStore(
      */
     suspend fun claim(id: String): OutboxEntry? = lock.withLock {
         loadLocked()
-        state.value.firstOrNull { it.id == id }?.takeIf { claimed.add(id) }
+        val entry = state.value.firstOrNull { it.id == id } ?: return@withLock null
+        if (!claimed.add(id)) return@withLock null
+        claimedState.value = claimed.toSet()
+        entry
     }
 
     /**
@@ -434,7 +440,55 @@ class OutboxStore(
         save(emptyList())
     }
 
-    suspend fun release(id: String) = lock.withLock { claimed.remove(id); Unit }
+    suspend fun release(id: String) = lock.withLock {
+        claimed.remove(id)
+        claimedState.value = claimed.toSet()
+    }
+
+    /**
+     * True when a queued change of the booking [collection]/[documentId] is being sent right now: its save, its
+     * delete, or a Replace that creates or removes it (iOS `OfflineOutboxStore.isInFlight(bookingId:)`). Ids compare
+     * without case, as iOS compares booking ids.
+     */
+    fun bookingInFlight(collection: String, documentId: String): Boolean =
+        inFlight(claimedState.value, collection, documentId)
+
+    /**
+     * Waits until no queued change of the booking is being sent, for at most [timeoutMillis] (iOS
+     * `waitUntilNotInFlight(bookingId:timeoutSeconds:)`). True when none is in flight; false when the wait ran out.
+     */
+    suspend fun awaitBookingNotInFlight(collection: String, documentId: String, timeoutMillis: Long): Boolean =
+        withTimeoutOrNull(timeoutMillis) {
+            claimedState.first { ids -> !inFlight(ids, collection, documentId) }
+            true
+        } ?: false
+
+    /**
+     * True when this account's queue still holds an unsent change of the booking (a save, a delete, or a Replace that
+     * creates or removes it), so a new change of it goes through the queue after it and never overtakes it.
+     */
+    suspend fun hasUnsentBookingChange(userId: String, organizationId: String, collection: String, documentId: String): Boolean =
+        lock.withLock {
+            loadLocked()
+            state.value.any { it.userId == userId && it.organizationId == organizationId && touchesBooking(it, collection, documentId) }
+        }
+
+    private fun inFlight(ids: Set<String>, collection: String, documentId: String): Boolean {
+        if (ids.isEmpty()) return false
+        return state.value.any { it.id in ids && touchesBooking(it, collection, documentId) }
+    }
+
+    /** Whether [entry] creates, changes or deletes the booking [collection]/[documentId]. */
+    private fun touchesBooking(entry: OutboxEntry, collection: String, documentId: String): Boolean = when (entry.operation) {
+        OutboxOperation.BOOKING_SAVE -> bookingSave(entry)?.let { sameIds(it.collection, it.documentId, collection, documentId) } == true
+        OutboxOperation.BOOKING_DELETE ->
+            decode<BookingDeletePayload>(entry)?.let { sameIds(it.collection, it.documentId, collection, documentId) } == true
+        OutboxOperation.BOOKING_REPLACE -> replacePayload(entry)?.let { r ->
+            sameIds(r.booking.collection, r.booking.documentId, collection, documentId) ||
+                r.replaced.any { sameIds(it.collection, it.documentId, collection, documentId) }
+        } == true
+        else -> false
+    }
 
     private fun partial(entry: OutboxEntry): PartialUpdatePayload? =
         if (entry.operation != OutboxOperation.PARTIAL_UPDATE) null
