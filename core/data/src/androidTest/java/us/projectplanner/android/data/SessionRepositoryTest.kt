@@ -99,8 +99,9 @@ class SessionRepositoryTest {
         docs["users/alice-uid"] = found("organizationId" to "orgA")
         org("orgA", "Acme Build")
         docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
-        // The probe failed (unknown), so orgB is kept; its full read then fails too, so the account can't be shown.
-        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        // The probe failed (unknown), so orgB is kept. orgB is not her home company, so Android stops at the home check
+        // before the failed read matters, with the rulebook's placeholder name (nothing could be read).
+        assertEquals(SessionGate.OrganizationNotOnAndroid("Organisation", "orgB"), repo.open(alice))
         assertEquals("orgB", store.rememberedOrganizationId())
     }
 
