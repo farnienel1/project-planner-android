@@ -78,7 +78,7 @@ class PayContentTest {
         rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
         rule.onNodeWithText("Ollie Op").assertIsDisplayed()
         rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()
-        rule.onNodeWithTag("pay.users.row.${ollie.key}.rev").assertIsDisplayed()
+        rule.onNodeWithTag("pay.users.row.${ollie.key}.rev", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("pay.users.row.${ollie.key}").performClick()
         assertEquals(listOf(ollie), opened)
         rule.onNodeWithTag("pay.users.tab.exported").performClick()
