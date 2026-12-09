@@ -1,0 +1,23 @@
+{
+ "_about": "Answers from the packed canonical-business.js 1.122.2 with node, for MyScheduleEditorTest (with booking-editor-canned.json).",
+ "rateControl": {
+  "show": true,
+  "organizationMultiplier": 1.5,
+  "organizationLabel": "Organisation (×1.5)",
+  "customMultiplier": null,
+  "steps": [
+   1,
+   1.25,
+   1.5,
+   1.75,
+   2,
+   2.25,
+   2.5,
+   2.75,
+   3
+  ]
+ },
+ "dayLabel": {
+  "2026-12-09": "Wed 9 Dec"
+ }
+}

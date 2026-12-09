@@ -59,7 +59,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
-/** What opens Edit booking: a Daily Overview row's stored booking and what the screen already knows about it. */
+/** What opens Edit booking: a Daily Overview or My Schedule row's stored booking and what the screen already knows about it. */
 data class BookingEditTarget(
     val booking: EditableBooking,
     val access: BookingAccess,
@@ -502,8 +502,8 @@ class BookingEditorController(
             timeline = timeline,
             legendShowsBreak = f.breakApplies && i.breakOn && !options.solidTimeline,
             weekendNotes = f.weekendNotes,
-            // Only Custom (a weekend): no chip row, as iOS.
-            slotChips = if (f.chips == listOf(CUSTOM)) emptyList() else f.chips,
+            // Only Custom (a weekend), or an editor opened without a slot choice (My Schedule): no chip row, as iOS.
+            slotChips = if (!options.showsSlotChips || f.chips == listOf(CUSTOM)) emptyList() else f.chips,
             selectedSlot = i.slot,
             openField = i.openField,
             breakCard = breakCard,
@@ -538,7 +538,7 @@ class BookingEditorController(
 
     fun selectSlot(slot: String) {
         val f = ready() ?: return
-        if (slot !in f.chips) return
+        if (!options.showsSlotChips || slot !in f.chips) return
         val times = f.namedTimes[slot]
         inputs.update { i -> if (times == null) i.copy(slot = slot) else i.copy(slot = slot, start = times.first, end = times.second) }
     }
@@ -581,9 +581,13 @@ class BookingEditorController(
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
     /** A rate chip: kept as picked (iOS `pickedRate` changes a pick only on a create sheet). */
-    fun pickRate(rate: Double?) = inputs.update { it.copy(rate = rate) }
+    fun pickRate(rate: Double?) {
+        if (options.showsRate) inputs.update { it.copy(rate = rate) }
+    }
 
-    fun openRateSheet() = inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
+    fun openRateSheet() {
+        if (options.showsRate) inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
+    }
 
     fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate) }
 
