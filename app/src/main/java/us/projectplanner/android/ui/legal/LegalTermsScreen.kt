@@ -178,8 +178,9 @@ fun LegalTermsScreen(
                     }
                 }
                 item {
-                    // A way out without accepting (iOS `GateAccountActions(showsSwitchOrganisation: false)`): Sign Out, and
-                    // Delete my account (parity A22).
+                    // A way out without accepting (iOS `GateAccountActions(idPrefix: "policyAcceptance")` with its defaults):
+                    // Sign Out and Delete my account (parity A22). iOS also offers Switch organisation here; Android does
+                    // not yet (known issue #62).
                     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SignOutButton("policyAcceptance", onSignOut)
                         onDeleteAccount?.let {

@@ -4,9 +4,11 @@ import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -17,7 +19,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * [AccountDeletionBackend] on Firebase Auth and the web app, as iOS `DeleteMyAccountView` / `AccountDeletionClient`:
  * reauthenticate with the Firebase user's own email (never a stored profile email), mint a fresh ID token, then
  * `POST /api/account/delete` on the host that does not redirect (iOS `endpointURL`: `www.projectplanner.us` answers with
- * a redirect that drops the bearer token), never following a redirect, with iOS's 20-second limit.
+ * a redirect that drops the bearer token), never following a redirect, with iOS's single 20-second limit for the whole request.
  */
 class FirebaseAccountDeletionBackend(
     private val auth: FirebaseAuth,
@@ -48,33 +50,45 @@ class FirebaseAccountDeletionBackend(
         return user.getIdToken(true).await().token
     }
 
-    override suspend fun post(token: String, body: String): DeletionHttpAnswer = withContext(Dispatchers.IO) {
+    /**
+     * One overall 20-second limit from the first byte to the answer, as iOS `timeoutIntervalForResource` (name lookup,
+     * connecting, sending and reading together). The blocking exchange runs on its own IO coroutine; when the limit
+     * passes (or the caller is cancelled) the connection is closed and the exchange is abandoned.
+     */
+    override suspend fun post(token: String, body: String): DeletionHttpAnswer {
         val connection = try {
             URL(endpoint).openConnection() as HttpURLConnection
         } catch (_: IOException) {
-            return@withContext DeletionHttpAnswer.Failed
+            return DeletionHttpAnswer.Failed
         }
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = TIMEOUT_MS
-            connection.readTimeout = TIMEOUT_MS
-            connection.useCaches = false
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            DeletionHttpAnswer.Response(status, text)
-        } catch (_: SocketTimeoutException) {
-            DeletionHttpAnswer.TimedOut
-        } catch (_: IOException) {
-            DeletionHttpAnswer.Failed
+        val work = CoroutineScope(Dispatchers.IO).async { exchange(connection, token, body) }
+        return try {
+            withTimeoutOrNull(TIMEOUT_MS.toLong()) { work.await() } ?: DeletionHttpAnswer.TimedOut
         } finally {
+            work.cancel()
             connection.disconnect()
         }
+    }
+
+    private fun exchange(connection: HttpURLConnection, token: String, body: String): DeletionHttpAnswer = try {
+        connection.requestMethod = "POST"
+        connection.instanceFollowRedirects = false
+        // Backstops only: the overall limit in [post] decides.
+        connection.connectTimeout = TIMEOUT_MS
+        connection.readTimeout = TIMEOUT_MS
+        connection.useCaches = false
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        DeletionHttpAnswer.Response(status, text)
+    } catch (_: SocketTimeoutException) {
+        DeletionHttpAnswer.TimedOut
+    } catch (_: IOException) {
+        DeletionHttpAnswer.Failed
     }
 
     /** iOS `authEmail(of:)`: the Firebase user's email, else the email/password provider's; trimmed. */
@@ -86,7 +100,7 @@ class FirebaseAccountDeletionBackend(
         /** iOS `AccountDeletionClient.endpointURL(AppBranding.webAppBaseURL)`. */
         const val ENDPOINT = "https://projectplanner.us/api/account/delete"
 
-        /** iOS `AccountDeletionClient.requestTimeout` (20 s). */
+        /** iOS `AccountDeletionClient.requestTimeout` (20 s), for the whole request. */
         const val TIMEOUT_MS = 20_000
     }
 }

@@ -36,15 +36,17 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountDeleter
-import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.data.Live
@@ -52,7 +54,6 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
-import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.ui.components.LoadingRow
@@ -68,20 +69,24 @@ import javax.inject.Inject
  * What the page offers is the rulebook's `accountDeletionPath` for the open organisation (`AccountDeleter.start`); a
  * press goes through `AccountDeleter.delete` (rulebook checks, Firebase reauthentication, web `POST
  * /api/account/delete`). Online only: `account.delete` is not in the rulebook's offline table, so `offlineAvailability`
- * answers online only and the page shows `OFFLINE_ONLINE_ONLY_MESSAGE`. After the server deletes the login this phone's
- * queue is cleared and the person is signed out (iOS `finishDeletedLogin`).
+ * answers online only and the page shows `OFFLINE_ONLINE_ONLY_MESSAGE`. The press is sent by the app-wide
+ * [AccountDeletionRunner]: one at a time, shown as "Deleting…" on every visit until it answers, and after the server
+ * deletes the login this phone's queue is cleared and the person is signed out (iOS `finishDeletedLogin`) even if the
+ * page has gone.
  */
 @HiltViewModel
 class DeleteMyAccountViewModel @Inject constructor(
     private val deleter: AccountDeleter,
+    private val runner: AccountDeletionRunner,
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
     private val engine: RulebookEngine,
-    private val auth: AuthRepository,
-    private val offlineSync: OfflineSyncControl,
 ) : ViewModel() {
     private val formState = MutableStateFlow(DeleteAccountForm())
-    val form: StateFlow<DeleteAccountForm> = formState.asStateFlow()
+
+    /** The page; "Deleting…" whenever a press is being sent, from this visit or an earlier one. */
+    val form: StateFlow<DeleteAccountForm> = combine(formState, runner.deleting) { f, sending -> f.copy(deleting = sending) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, formState.value.copy(deleting = runner.deleting.value))
 
     private val blockedState = MutableStateFlow<String?>(null)
 
@@ -162,7 +167,10 @@ class DeleteMyAccountViewModel @Inject constructor(
         this.visit = visit
     }
 
-    /** Leaving the page: typed passwords and names do not stay in memory. A delete already sent still finishes. */
+    /**
+     * Leaving the page: typed passwords and names do not stay in memory. A delete already sent still finishes, and the
+     * page stays on "Deleting…" until it answers ([AccountDeletionRunner.deleting]), so it cannot be sent twice.
+     */
     fun discard() {
         discards++
         val known = start
@@ -177,23 +185,16 @@ class DeleteMyAccountViewModel @Inject constructor(
 
     fun delete() {
         val id = uid ?: return
-        val pressed = formState.value
+        val pressed = form.value
         if (!pressed.canPress || blockedState.value != null) return
-        formState.update { it.copy(deleting = true, message = null, pressRulesUnavailable = false) }
         val generation = discards
-        viewModelScope.launch {
-            val outcome = deleter.delete(id, pressed.confirmation, pressed.password, pressed.companies, pressed.typedNames)
-            if (outcome == DeletionOutcome.Deleted) {
-                // iOS `finishDeletedLogin`: nothing queued here replays as anyone, then sign out. Whether the remembered
-                // organisation survives is the rulebook's sign-out rule, as for every sign-out.
-                formState.value = DeleteAccountForm()
-                offlineSync.clearOnSignOut()
-                auth.signOut()
-                return@launch
-            }
-            if (generation != discards) return@launch
-            formState.update { it.after(outcome) }
+        val sent = runner.send(id, pressed.confirmation, pressed.password, pressed.companies, pressed.typedNames) { outcome ->
+            // Deleted: the runner has already cleared the queue and signed out; the page is about to go.
+            if (outcome == DeletionOutcome.Deleted) formState.value = DeleteAccountForm()
+            // A visit left since the press does not get the answer (its fields were cleared).
+            else if (generation == discards) formState.update { it.after(outcome) }
         }
+        if (sent) formState.update { it.copy(message = null, pressRulesUnavailable = false) }
     }
 }
 

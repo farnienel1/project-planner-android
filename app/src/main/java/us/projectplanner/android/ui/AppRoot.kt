@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -213,20 +214,24 @@ private fun GateWithSwitch(
 }
 
 /**
- * The customer terms gate's Delete my account (iOS `PolicyAcceptanceView` → `GateAccountActions`): [content] gets the
- * action that opens it. Its view model lives in the gate's own [SessionViewModelScope] ([gateScopeKey]).
+ * The customer terms gate's Delete my account (iOS `PolicyAcceptanceView` → `GateAccountActions`; iOS also offers
+ * Switch organisation there, which Android does not yet: known issue #62): [content] gets the action that opens it.
+ * Its view model lives in the gate's own [SessionViewModelScope] ([gateScopeKey]) for as long as the gate shows, as in
+ * [GateWithSwitch], so leaving the page and coming back finds the same page (and a press still being sent).
  */
 @Composable
 private fun GateWithDelete(user: SignedInUser, gate: SessionGate, content: @Composable (openDelete: () -> Unit) -> Unit) {
     val scope = checkNotNull(gateScopeKey(user.uid, gate)) { "Not a gate with Delete my account" }
-    var deleting by rememberSaveable { mutableStateOf(false) }
-    if (deleting) {
-        SessionViewModelScope(key = scope) {
+    // The terms page keeps the view model it had before (the screen's own owner); only the delete page's is the gate's.
+    val outer = checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner" }
+    SessionViewModelScope(key = scope) {
+        var deleting by rememberSaveable { mutableStateOf(false) }
+        if (deleting) {
             BackHandler { deleting = false }
             GateDeleteMyAccountScreen(user.uid, hiltViewModel(key = "gate.delete"), onClose = { deleting = false })
+        } else {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides outer) { content { deleting = true } }
         }
-    } else {
-        content { deleting = true }
     }
 }
 
