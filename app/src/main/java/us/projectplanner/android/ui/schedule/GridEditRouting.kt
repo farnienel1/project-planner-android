@@ -53,6 +53,12 @@ object GridEditRouting {
         /** "Booking not saved" with [reason]'s text (the result's own, or a fixed one). */
         data class NotSaved(val reason: BookingEditRouting.Outcome.Message) : Outcome
 
+        /**
+         * Edit booking could not open: a rule it needs gave no answer. A short "Couldn't load the rules — try again"
+         * message, with no save title (nothing was saved or refused).
+         */
+        data object RulesUnavailable : Outcome
+
         /** A delete's outcome, shown as on Daily Overview (a message, or the "Booking not deleted" alert). */
         data class Deleted(val outcome: BookingEditRouting.Outcome) : Outcome
     }

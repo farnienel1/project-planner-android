@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Edit booking from the job grid and the subcontractor booking editor (wave 3 slice 3 part C2). The iPhone's words:
      ProjectDetailView.swift (grid chooser), ScheduleBookingSaveOutcome.swift (grid save alerts),
-     SubcontractorBookingEditSheet.swift (people section), BookingHoursEditSheet.swift (inline FINISH). -->
+     BookingHoursEditSheet.swift (inline FINISH). -->
 <resources>
     <string name="booking_edit_finish">FINISH</string>
-    <string name="booking_edit_people_title">Operatives on site</string>
-    <string name="booking_edit_people_explain">Select who from %1$s is booked. Leave none selected for firm-wide attendance.</string>
 
     <!-- ScheduleBookingSaveAlert.forEdit -->
     <string name="jobgrid_edit_saved_title">Booking saved</string>

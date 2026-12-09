@@ -14,6 +14,21 @@
    ],
    "bookedBy": "u1"
   },
+  "subRemoved": {
+   "subcontractorId": "firm-1",
+   "projectId": "job-1",
+   "date": {
+    "seconds": 1796774400,
+    "nanoseconds": 0
+   },
+   "status": "Confirmed",
+   "timeSlot": "FULL DAY",
+   "bookedContactIds": [
+    "c-ann"
+   ],
+   "bookedBy": "u1",
+   "isBreakRemoved": true
+  },
   "mgr": {
    "userId": "m1",
    "date": {
@@ -65,36 +80,26 @@
   },
   "repairs": []
  },
- "firm": {
-  "id": "firm-1",
-  "name": "Acme Sparks",
-  "subcontractorType": "Electrical",
-  "website": null,
-  "address": null,
-  "contacts": [
-   {
-    "id": "c-ann",
-    "idStored": true,
-    "name": "Ann Spark",
-    "email": "ann@example.test",
-    "contactNumber": "",
-    "position": "Installer",
-    "tradeType": null,
-    "createdAtMs": null
-   },
-   {
-    "id": "c-bob",
-    "idStored": true,
-    "name": "Bob Wire",
-    "email": "",
-    "contactNumber": "",
-    "position": "Installer",
-    "tradeType": null,
-    "createdAtMs": null
-   }
+ "parseSubRemoved": {
+  "id": "s-subRemoved",
+  "subcontractorId": "firm-1",
+  "projectId": "job-1",
+  "dateMs": 1796774400000,
+  "dayKey": "2026-12-09",
+  "timeSlot": "FULL DAY",
+  "workStartTime": null,
+  "workEndTime": null,
+  "isBreakRemoved": true,
+  "bookedBy": "u1",
+  "status": "Confirmed",
+  "bookedContactIds": [
+   "c-ann"
   ],
+  "bookedOperativeNames": [],
   "createdAtMs": null,
-  "updatedAtMs": null
+  "updatedAtMs": null,
+  "jobCollection": null,
+  "idsAreUuid": false
  },
  "managerSlots": [
   "AM",
@@ -108,21 +113,36 @@
   "FULL_DAY": "FULL_DAY",
   "CUSTOM_HOURS": "CUSTOM"
  },
- "subWrite": {
-  "set": {
-   "bookedContactIds": [
-    "c-ann",
-    "c-bob"
-   ]
-  },
-  "remove": []
- },
  "subWriteTimes": {
   "set": {
    "timeSlot": "CUSTOM_HOURS",
-   "workStartTime": "08:00",
-   "workEndTime": "16:30"
+   "workStartTime": "07:30",
+   "workEndTime": "17:00",
+   "isBreakRemoved": true
   },
   "remove": []
+ },
+ "deleteAction": {
+  "sub": "booking.delete_subcontractor",
+  "labour": "booking.delete"
+ },
+ "subCellOne": {
+  "tone": "standard",
+  "standardHours": 0,
+  "overtimeHours": 0,
+  "halfLabel": null,
+  "totalHours": 0,
+  "bookingCount": 1,
+  "hoursText": "",
+  "countText": null,
+  "headline": "07:30–16:00",
+  "caption": null,
+  "standardText": null,
+  "overtimeText": null,
+  "overtimeLines": [],
+  "times": [
+   "07:30–16:00"
+  ],
+  "timesText": "07:30–16:00"
  }
 }

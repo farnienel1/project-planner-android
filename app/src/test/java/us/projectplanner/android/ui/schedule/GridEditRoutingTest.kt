@@ -78,8 +78,10 @@ class GridEditRoutingTest {
         )
     }
 
-    @Test fun theHeaderInitialsAreTheFirstLettersOfTwoWords() {
-        assertEquals("OO", JobSchedulingViewModel.initialsOf("Ollie op"))
-        assertEquals("A", JobSchedulingViewModel.initialsOf("Acme"))
+    /** The grid header uses My Schedule's initials (iOS `PlannerUIInitials`): one word gives its first two letters. */
+    @Test fun theHeaderInitialsAreIOSs() {
+        assertEquals("OO", MyScheduleEditing.initials("Ollie op"))
+        assertEquals("AC", MyScheduleEditing.initials("Acme"))
+        assertEquals("?", MyScheduleEditing.initials(""))
     }
 }

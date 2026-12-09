@@ -57,7 +57,7 @@ sealed interface DailyOverviewState {
         val managerDocuments: Map<String, JsonObject> = emptyMap(),
         /** The stored subcontractor bookings by document id (a `sub-{id}` row's booking, iOS DailyOverviewView). */
         val subcontractorDocuments: Map<String, JsonObject> = emptyMap(),
-        /** The firms as `parseSubcontractorDocument` reads them (a subcontractor booking's "Operatives on site"). */
+        /** The firms as `parseSubcontractorDocument` reads them (a subcontractor booking editor's firm name). */
         val subcontractors: List<JsonObject> = emptyList(),
         /** The jobs as their reader gives them (a row's job for `canWriteBooking`). */
         val jobs: List<JsonObject> = emptyList(),

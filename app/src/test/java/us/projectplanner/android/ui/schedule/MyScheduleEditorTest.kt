@@ -186,6 +186,21 @@ class MyScheduleEditorTest {
         assertEquals(before.startText to before.endText, c.ui.value.startText to c.ui.value.endText)
     }
 
+    /**
+     * Chips off (`BookingEditOptions.showsSlotChips` false): a stored AM booking opens as Custom on the rulebook's AM window
+     * (`halfDayWindows.am`, 07:30–12:00), and an untouched Save sends nothing (the stored slot stays AM).
+     */
+    @Test fun aStoredAmOpensAsCustomOnItsTimesAndAnUntouchedSaveSendsNothing() = runTest {
+        val c = editor(target("am"))
+        advanceUntilIdle()
+        val ui = c.ui.value
+        assertEquals(BookingEditRouting.CUSTOM, ui.selectedSlot)
+        assertEquals("07:30" to "12:00", ui.startText to ui.endText)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(JsonObject(emptyMap()), (requests.single() as BookingEditRequest.Save).next)
+    }
+
     @Test fun aLabourBookingShowsTheRulebooksRateCard() = runTest {
         val c = editor(target("custom"))
         advanceUntilIdle()

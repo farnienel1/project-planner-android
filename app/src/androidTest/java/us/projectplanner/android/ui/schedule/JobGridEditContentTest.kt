@@ -5,6 +5,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -119,5 +121,14 @@ class JobGridEditContentTest {
         notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.NotDeleted("Connect to the internet to change this")), mutableListOf())
         rule.onNodeWithText("Booking not deleted").assertIsDisplayed()
         rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+    }
+
+    /** Edit booking could not open (no rulebook answer): the rules message alone, no "Booking not saved" title. */
+    @Test fun noRulesIsTheRulesMessageWithNoSaveTitle() {
+        rule.mainClock.autoAdvance = false
+        notice(GridEditRouting.Outcome.RulesUnavailable, mutableListOf())
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onAllNodesWithText("Booking not saved").assertCountEquals(0)
     }
 }

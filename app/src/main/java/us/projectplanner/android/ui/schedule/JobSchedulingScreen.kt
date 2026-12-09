@@ -288,7 +288,11 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
     val outcome = posted?.outcome
     val onShown = { posted?.let { onShownId(it.id) }; Unit }
     val deleted = (outcome as? GridEditRouting.Outcome.Deleted)?.outcome
-    val message = (deleted as? BookingEditRouting.Outcome.Message)?.let { messageText(it) }
+    val message = when (outcome) {
+        // Edit booking could not open: the rules message alone, no save title.
+        GridEditRouting.Outcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        else -> (deleted as? BookingEditRouting.Outcome.Message)?.let { messageText(it) }
+    }
     LaunchedEffect(posted) {
         when {
             deleted is BookingEditRouting.Outcome.Silent -> onShown()
@@ -309,7 +313,7 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
             is BookingEditRouting.Outcome.DeletedWithWarning -> stringResource(R.string.booking_deleted) to deleted.warning
             else -> null
         }
-        null -> null
+        GridEditRouting.Outcome.RulesUnavailable, null -> null
     }
     alert?.let { (title, text) ->
         AlertDialog(

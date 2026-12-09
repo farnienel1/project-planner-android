@@ -63,8 +63,6 @@ data class GridRow(
     /** `scheduleRowPerson(...).unresolved`. */
     val unresolved: Boolean,
     val cells: List<GridCell>,
-    /** A firm's row: the firm as `parseSubcontractorDocument` reads it (its contacts), when it is loaded. */
-    val firm: JsonObject? = null,
 )
 
 sealed interface JobScheduleState {
@@ -283,7 +281,7 @@ class JobScheduleData(
                 }
                 GridCell(day, cell, null, onTile)
             }
-            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells, firm = firm)
+            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells)
         }.sortedBy { it.name.lowercase() }
 
         val legend = engine.constantStrings("JOB_SCHEDULE_LEGEND") ?: return unavailable

@@ -96,8 +96,6 @@ data class BookingEditorActions(
     val onKeepBreak: () -> Unit = {},
     val onPayFullDay: () -> Unit = {},
     val onGoBack: () -> Unit = {},
-    /** A contact's tick in "Operatives on site" (subcontractor bookings). */
-    val onToggleContact: (String) -> Unit = {},
 )
 
 /** Edit booking over the screen that opened it (iOS presents `OperativeCustomHoursSheet` as a full sheet). */
@@ -126,7 +124,6 @@ fun BookingHoursEditor(controller: BookingEditorController) {
             onKeepBreak = controller::keepBreak,
             onPayFullDay = controller::payFullDay,
             onGoBack = controller::goBack,
-            onToggleContact = controller::toggleContact,
         ),
     )
 }
@@ -147,11 +144,6 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
             .testTag("bookingEditor"),
     ) {
         Column(Modifier.fillMaxSize()) {
-            // A subcontractor booking: "Operatives on site" first, then the editor (iOS `SubcontractorBookingEditSheet`).
-            ui.people?.let { people ->
-                PeopleSection(people, actions)
-                HorizontalDivider()
-            }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 NavyHeader(ui, actions)
                 SheetContent(ui, actions)
@@ -231,8 +223,7 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
         Modifier
             .fillMaxWidth()
             .background(PPColor.Navy)
-            // Under "Operatives on site" the status bar is already cleared.
-            .then(if (ui.people == null) Modifier.statusBarsPadding() else Modifier)
+            .statusBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -534,52 +525,6 @@ private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (I
         QuarterHourWheels(title = "", minutes = minutes, onChange = onChange, tagPrefix = tag)
     }
 }
-
-/** "Operatives on site" (iOS `bookedOperativesSection`): the firm's contacts, each a tick. */
-@Composable
-private fun PeopleSection(people: PeopleSectionUi, actions: BookingEditorActions) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .heightIn(max = 280.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-            .testTag("bookingEditor.people"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(stringResource(R.string.booking_edit_people_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.booking_edit_people_explain, people.firmName), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        people.rows.forEach { row ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .semantics { selected = row.selected }
-                    .clickable(role = Role.Checkbox) { actions.onToggleContact(row.id) }
-                    .padding(10.dp)
-                    .testTag("bookingEditor.people.${row.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    if (row.email.isNotBlank()) Text(row.email, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                Icon(
-                    if (row.selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = if (row.selected) PEOPLE_TICK else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-/** iOS `Color.purple` for a ticked contact. */
-private val PEOPLE_TICK = Color(0xFFAF52DE)
 
 @Composable
 private fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {

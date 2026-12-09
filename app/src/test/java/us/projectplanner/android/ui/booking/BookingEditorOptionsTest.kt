@@ -34,8 +34,10 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * Edit booking as the job grid's manager editor and the subcontractor editor show it (wave 3 slice 3 part C2), against
  * canned rulebook answers. `booking-editor-canned.json` is part C1's (packed `canonical-business.js` 1.122.2, default
  * working hours, Europe/London, Wednesday 2026-12-09); `booking-editor-c2-canned.json` adds, from the same script with
- * node: `parseSubcontractorBookingDocument`, `parseManagerSiteBookingDocument`, `parseSubcontractorDocument` and
- * `MANAGER_TIME_SLOTS` / `namedSlotKind` of its words. Nothing here works a figure out.
+ * node: `parseSubcontractorBookingDocument` (a booking with no `isBreakRemoved`, and one with it true),
+ * `parseManagerSiteBookingDocument`, `MANAGER_TIME_SLOTS` / `namedSlotKind` of its words, and
+ * `subcontractorBookingWriteFields` of the moved-wheel save (it writes `isBreakRemoved` with the times). Nothing here
+ * works a figure out.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BookingEditorOptionsTest {
@@ -63,7 +65,7 @@ class BookingEditorOptionsTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             asked += function
             val value: JsonElement = when (function) {
-                "parseSubcontractorBookingDocument" -> c2["parseSub"]!!
+                "parseSubcontractorBookingDocument" -> if (breakRemovedStored) c2["parseSubRemoved"]!! else c2["parseSub"]!!
                 "parseManagerSiteBookingDocument" -> c2["parseMgr"]!!
                 "MANAGER_TIME_SLOTS" -> c2["managerSlots"]!!
                 "isWeekendDayKey" -> byKey(base, "weekendDay", day(args, 0))
@@ -94,15 +96,15 @@ class BookingEditorOptionsTest {
         }
     }
 
+    /** The subcontractor booking as stored says `isBreakRemoved: true` (an iOS-saved booking). */
+    private var breakRemovedStored = false
+
     private val requests = mutableListOf<BookingEditRequest?>()
     private val scopes = mutableListOf<CoroutineScope>()
 
     @After fun closeEditors() = scopes.forEach { it.cancel() }
 
-    private val firm = c2["firm"]!!.jsonObject
-    private val subRow = c2["parseSub"]!!.jsonObject
-
-    private fun TestScope.editor(collection: String, doc: String, options: BookingEditOptions, people: SubcontractorPeople? = null): BookingEditorController {
+    private fun TestScope.editor(collection: String, doc: String, options: BookingEditOptions): BookingEditorController {
         val target = BookingEditTarget(
             booking = EditableBooking(collection, "s-$doc", byKey(c2, "docs", doc).jsonObject),
             access = BookingAccess(JsonObject(emptyMap()), null, emptyList()),
@@ -115,7 +117,6 @@ class BookingEditorOptionsTest {
             organization = JsonObject(emptyMap()),
             canDelete = true,
             options = options,
-            people = people,
         )
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
@@ -124,9 +125,8 @@ class BookingEditorOptionsTest {
 
     private fun TestScope.subcontractor() = editor(
         BookingCollection.SUBCONTRACTOR,
-        "sub",
+        if (breakRemovedStored) "subRemoved" else "sub",
         BookingEditOptions.SUBCONTRACTOR,
-        SubcontractorPeopleForm.people("Acme Sparks", firm, subRow),
     )
 
     // MARK: - Subcontractor booking (iOS SubcontractorBookingEditSheet)
@@ -152,17 +152,6 @@ class BookingEditorOptionsTest {
         assertTrue(asked.none { it in setOf("overtimeRateControl", "customHoursBreakWarning", "bookingHoursTiles", "saveHoursLabel") })
     }
 
-    @Test fun theFirmsContactsAreTicksWithTheStoredOnesTicked() = runTest {
-        val c = subcontractor()
-        advanceUntilIdle()
-        val people = c.ui.value.people!!
-        assertEquals("Acme Sparks", people.firmName)
-        assertEquals(
-            listOf(PeopleRowUi("c-ann", "Ann Spark", "ann@example.test", true), PeopleRowUi("c-bob", "Bob Wire", "", false)),
-            people.rows,
-        )
-    }
-
     @Test fun anUntouchedFirmsBookingSendsNothing() = runTest {
         val c = subcontractor()
         advanceUntilIdle()
@@ -173,31 +162,11 @@ class BookingEditorOptionsTest {
         assertNull(save.rate)
     }
 
-    @Test fun aTickedContactSendsOnlyTheContacts() = runTest {
-        val c = subcontractor()
-        advanceUntilIdle()
-        c.toggleContact("c-bob")
-        advanceUntilIdle()
-        assertEquals(true, c.ui.value.people!!.rows.single { it.id == "c-bob" }.selected)
-        c.save()
-        advanceUntilIdle()
-        val save = requests.single() as BookingEditRequest.Save
-        assertEquals(JsonObject(mapOf("bookedContactIds" to JsonArray(listOf(JsonPrimitive("c-ann"), JsonPrimitive("c-bob"))))), save.next)
-        assertNull(save.rate)
-    }
-
-    @Test fun aTickToggledBackSendsNothing() = runTest {
-        val c = subcontractor()
-        advanceUntilIdle()
-        c.toggleContact("c-ann")
-        c.toggleContact("c-ann")
-        c.save()
-        advanceUntilIdle()
-        assertEquals(JsonObject(emptyMap()), (requests.single() as BookingEditRequest.Save).next)
-    }
-
-    /** A moved wheel: custom hours and both times (the slot group), never the break (it has no switch here). */
-    @Test fun aMovedWheelSendsCustomHoursAndNoBreak() = runTest {
+    /**
+     * A moved wheel: custom hours and both times (the slot group), plus the hidden switch's state, `isBreakRemoved: true`
+     * (iOS writes it on every save of this sheet), and no lunch question.
+     */
+    @Test fun aMovedWheelSendsCustomHoursAndTheHiddenBreakState() = runTest {
         val c = subcontractor()
         advanceUntilIdle()
         c.setEnd(17 * 60)
@@ -209,11 +178,32 @@ class BookingEditorOptionsTest {
                 "timeSlot" to JsonPrimitive("CUSTOM_HOURS"),
                 "workStartTime" to JsonPrimitive("07:30"),
                 "workEndTime" to JsonPrimitive("17:00"),
+                "isBreakRemoved" to JsonPrimitive(true),
             )),
             save.next,
         )
         assertNull(save.rate)
         assertNull(c.ui.value.breakWarning)
+        // The builder writes it with the times (`subcontractorBookingWriteFields`, canned).
+        assertEquals(save.next, c2["subWriteTimes"]!!.jsonObject["set"])
+    }
+
+    /** Stored already removed (as iOS saves it): the times alone. */
+    @Test fun aBookingAlreadyWithoutItsBreakSendsTheTimesAlone() = runTest {
+        breakRemovedStored = true
+        val c = subcontractor()
+        advanceUntilIdle()
+        c.setEnd(17 * 60)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(
+            JsonObject(mapOf(
+                "timeSlot" to JsonPrimitive("CUSTOM_HOURS"),
+                "workStartTime" to JsonPrimitive("07:30"),
+                "workEndTime" to JsonPrimitive("17:00"),
+            )),
+            (requests.single() as BookingEditRequest.Save).next,
+        )
     }
 
     /** iOS `deleteDisabledReason`: offline, the trash is greyed out with the rulebook's message and deletes nothing. */

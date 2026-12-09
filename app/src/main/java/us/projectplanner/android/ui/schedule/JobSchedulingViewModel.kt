@@ -45,10 +45,8 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditRequest
-import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
-import us.projectplanner.android.ui.booking.SubcontractorPeopleForm
 import us.projectplanner.android.ui.booking.followDeleteGate
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.concurrent.ConcurrentHashMap
@@ -289,7 +287,8 @@ class JobSchedulingViewModel @Inject constructor(
 
     /** A tile was tapped (iOS `handleSchedulingCellTap`). */
     fun tapTile(rowKey: String, dayKey: String) {
-        if (_editor.value != null || _chooser.value != null) return
+        // An editor already opening (its rules still loading) or open, or the chooser up: one at a time.
+        if (_editor.value != null || _chooser.value != null || opening.get()) return
         val (s, row, cell) = find(rowKey, dayKey) ?: return
         when (val tap = GridEditRouting.tap(cell.bookings.map(::keyOf), s.editable)) {
             GridEditRouting.Tap.Nothing -> Unit
@@ -344,7 +343,7 @@ class JobSchedulingViewModel @Inject constructor(
         val remove = bookingEditor.removeAction(access, picked.booking, session.timeZone)
         // No answer for the day's rules: say so rather than open an editor that would guess.
         if (policy == null || organization == null || dayLabel == null || remove == null) {
-            post(GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)))
+            post(GridEditRouting.Outcome.RulesUnavailable)
             return
         }
         val place = listOf(state.job.text("jobNumber").orEmpty(), state.job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
@@ -354,7 +353,8 @@ class JobSchedulingViewModel @Inject constructor(
             access = access,
             dayKey = dayKey,
             personName = row.name,
-            initials = initialsOf(row.name),
+            // iOS `PlannerUIInitials.from(name)`, as My Schedule (display only).
+            initials = MyScheduleEditing.initials(row.name),
             // iOS `bookingEditSubtitle`: "Wed 9 Dec · C1 One"; a firm's booking shows its day only (in the organisation's
             // calendar, `timesheetChangeDayLabel`, never the phone's).
             subtitle = if (subcontractor || place.isEmpty()) dayLabel else if (dayLabel.isEmpty()) place else "$dayLabel · $place",
@@ -367,7 +367,6 @@ class JobSchedulingViewModel @Inject constructor(
                 BookingCollection.MANAGER_SCHEDULE -> BookingEditOptions.GRID_MANAGER
                 else -> BookingEditOptions.SUBCONTRACTOR
             },
-            people = if (subcontractor) SubcontractorPeopleForm.people(row.name, row.firm, picked.row) else null,
         )
         val parent = visits.scope
         val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))
@@ -414,13 +413,6 @@ class JobSchedulingViewModel @Inject constructor(
 
     companion object {
         internal fun keyOf(b: GridBooking) = GridEditRouting.key(b.booking.collection, b.booking.id)
-
-        /**
-         * The header's initials (iOS `PlannerUIInitials.from(name)`, Swift): the first letters of the first two words.
-         * Display only, as the Sub contractors page's `firmInitials`.
-         */
-        internal fun initialsOf(name: String): String =
-            name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 
         internal fun row(row: GridRow, editable: Set<String> = emptySet()) = GridRowUi(
             key = row.key,

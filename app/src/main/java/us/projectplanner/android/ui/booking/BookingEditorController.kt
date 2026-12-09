@@ -79,8 +79,6 @@ data class BookingEditTarget(
     val canDelete: Boolean,
     /** Which parts the screen shows (iOS's sheet arguments); Daily Overview's by default. */
     val options: BookingEditOptions = BookingEditOptions(),
-    /** A subcontractor booking's "Operatives on site" (its firm's contacts); null: no people section. */
-    val people: SubcontractorPeople? = null,
 )
 
 /** What the editor asks its screen to write once it has closed. */
@@ -101,7 +99,7 @@ sealed interface EditorMessage {
 /**
  * Edit booking for one labour, manager schedule or subcontractor booking (iOS `OperativeCustomHoursSheet` opened from
  * `DailyOverviewView.dailyOverviewEditSheet`, the job grid's `projectDetailBookingEditSheet`, and inside
- * `SubcontractorBookingEditSheet`, which adds "Operatives on site": [BookingEditTarget.people]; which parts show is
+ * `SubcontractorBookingEditSheet`, without its "Operatives on site" until P75; which parts show is
  * [BookingEditOptions]): holds what is on the wheels, asks the rulebook for every figure and label,
  * and on Save builds `next` with [BookingEditRouting]. It never writes: [onDone] hands the request to the screen, which
  * closes the editor and calls [us.projectplanner.android.data.BookingEditor] (iOS closes the sheet, then saves).
@@ -166,8 +164,6 @@ class BookingEditorController(
         val warning: BreakWarning? = null,
         val confirmDelete: Boolean = false,
         val busy: Boolean = false,
-        /** The ticked contacts ("Operatives on site"), as `bookedContactIds` would hold them. */
-        val contacts: List<String> = emptyList(),
     )
 
     private val load = MutableStateFlow<Load>(Load.Loading)
@@ -218,7 +214,6 @@ class BookingEditorController(
                 // iOS `initialBreakIncluded`: the booking's own stored break.
                 breakOn = !opened.breakRemoved,
                 rate = fixed.stored.rate,
-                contacts = target.people?.storedContactIds.orEmpty(),
             )
             load.value = Load.Ready(fixed)
         }
@@ -517,9 +512,6 @@ class BookingEditorController(
             banner = i.banner,
             inlineWheels = options.inlineWheels,
             solidTimeline = options.solidTimeline,
-            people = target.people?.let { p ->
-                PeopleSectionUi(p.firmName, p.contacts.map { c -> PeopleRowUi(c.id, c.name, c.email, c.id in i.contacts) })
-            },
         )
     }
 
@@ -608,12 +600,6 @@ class BookingEditorController(
         if (reason != null) inputs.update { it.copy(confirmDelete = false) }
     }
 
-    /** A contact's tick in "Operatives on site". */
-    fun toggleContact(id: String) {
-        if (target.people == null) return
-        inputs.update { it.copy(contacts = SubcontractorPeopleForm.toggle(it.contacts, id)) }
-    }
-
     fun keepBooking() = inputs.update { it.copy(confirmDelete = false) }
 
     fun confirmDelete() {
@@ -663,14 +649,14 @@ class BookingEditorController(
         if (i.slot != CUSTOM) {
             val rate = rateToSave(f, i) ?: return null
             val word = f.wordOf[i.slot] ?: return fail(EditorMessage.RulesUnavailable)
-            val next = withPeople(BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word), i)
+            val next = withHiddenBreak(BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word), stored)
             return BookingEditRequest.Save(next, rate.choice, summary(word, null, null))
         }
         if (i.end <= i.start) return fail(EditorMessage.EndAfterStart)
         val customWord = f.wordOf[CUSTOM] ?: return fail(EditorMessage.RulesUnavailable)
         val start = clock(i.start)
         val end = clock(i.end)
-        val next = withPeople(BookingEditRouting.next(stored, f.opened, CUSTOM, start, end, !i.breakOn, customWord), i)
+        val next = withHiddenBreak(BookingEditRouting.next(stored, f.opened, CUSTOM, start, end, !i.breakOn, customWord), stored)
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
         val untouched = next.isEmpty() && i.rate == stored.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
@@ -699,11 +685,15 @@ class BookingEditorController(
 
     private data class RateResult(val choice: OvertimeRateChoice?)
 
-    /** `next` with `bookedContactIds` when the ticks changed (a subcontractor booking; iOS `saveBooking`). */
-    private fun withPeople(next: JsonObject, i: Inputs): JsonObject {
-        val people = target.people ?: return next
-        val ids = SubcontractorPeopleForm.changed(people.storedContactIds, i.contacts) ?: return next
-        return JsonObject(next + ("bookedContactIds" to JsonArray(ids.map { JsonPrimitive(it) })))
+    /**
+     * No break controls (a subcontractor booking): iOS's hidden switch is "removed", so every iOS save of the times writes
+     * `isBreakRemoved: true` (`SubcontractorBookingEditSheet`). This sends the hidden switch's state with the times, only
+     * when the stored booking does not already say so. Not a rule: the input iOS passes the same builder.
+     */
+    private fun withHiddenBreak(next: JsonObject, stored: BookingEditRouting.Stored): JsonObject {
+        if (options.showsBreakControls || stored.breakRemoved || "isBreakRemoved" in next) return next
+        if (SLOT_GROUP.none { it in next }) return next
+        return JsonObject(next + ("isBreakRemoved" to JsonPrimitive(true)))
     }
 
     /**
@@ -752,6 +742,9 @@ class BookingEditorController(
         private const val END_FALLBACK = 16 * 60 + 30
         private const val BANNER_MILLIS = 2_800L
         val QUARTERS = listOf(0, 15, 30, 45)
+
+        /** The slot fields `next` can carry (`BookingEditRouting.next`): any of them means the times are being saved. */
+        private val SLOT_GROUP = listOf("timeSlot", "workStartTime", "workEndTime")
 
         /** "HH:mm" for minutes from midnight (the wheels' text). */
         fun clock(minutes: Int): String = String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)

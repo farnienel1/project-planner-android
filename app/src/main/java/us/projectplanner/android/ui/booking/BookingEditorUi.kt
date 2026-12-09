@@ -50,8 +50,6 @@ data class BookingEditorUi(
      * `OFFLINE_ONLINE_ONLY_MESSAGE` while offline for an online-only delete (`booking.delete_subcontractor`).
      */
     val deleteDisabledReason: String? = null,
-    /** "Operatives on site" above the editor (subcontractor bookings with contacts); null: none. */
-    val people: PeopleSectionUi? = null,
 )
 
 enum class TimeField { START, END }

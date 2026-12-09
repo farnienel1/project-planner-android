@@ -46,8 +46,6 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
-import us.projectplanner.android.ui.booking.SubcontractorPeople
-import us.projectplanner.android.ui.booking.SubcontractorPeopleForm
 import us.projectplanner.android.ui.booking.followDeleteGate
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
@@ -363,9 +361,8 @@ class DailyOverviewViewModel @Inject constructor(
         val place = edit.place ?: siteSurveyPlace
         val subcontractor = edit.booking.collection == BookingCollection.SUBCONTRACTOR
         // A firm's booking (iOS `SubcontractorBookingEditSheet`): the firm's name in the header, its day as the subtitle
-        // (in the organisation's calendar, not the phone's), and "Operatives on site" when the firm has contacts.
-        val firm = if (subcontractor) firmOf(edit.booking, state, session.timeZone) else null
-        val name = if (subcontractor) firm?.first ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
+        // (in the organisation's calendar, not the phone's). No "Operatives on site" until P75 (known issue #59).
+        val name = if (subcontractor) firmName(edit.booking, state, session.timeZone) ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
         val target = BookingEditTarget(
             booking = edit.booking,
             access = access,
@@ -378,7 +375,6 @@ class DailyOverviewViewModel @Inject constructor(
             organization = organization,
             canDelete = remove == BookingRemoveAction.DELETE,
             options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
-            people = firm?.second,
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
@@ -395,16 +391,14 @@ class DailyOverviewViewModel @Inject constructor(
     }
 
     /**
-     * A firm's booking: the firm's name and its "Operatives on site" ([SubcontractorPeopleForm.people]). The booking
-     * through its reader (`parseSubcontractorBookingDocument`: `subcontractorId`, `bookedContactIds`), the firm matched
-     * by `normalizeDocumentId`. Null when the booking does not read; the name is null when the firm is not loaded.
+     * A firm's booking: the firm's name. The booking through its reader (`parseSubcontractorBookingDocument`:
+     * `subcontractorId`), the firm matched by `normalizeDocumentId`. Null when the booking does not read or the firm is
+     * not loaded.
      */
-    private suspend fun firmOf(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): Pair<String?, SubcontractorPeople?>? {
+    private suspend fun firmName(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): String? {
         val row = engine.parseSubcontractorBookings(listOf(StoredDocument(booking.id, booking.stored)), zone)?.firstOrNull() ?: return null
         val wanted = engine.normalizeDocumentId(row.text("subcontractorId") ?: return null) ?: return null
-        val firm = state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }
-        val name = firm?.text("name")
-        return name to SubcontractorPeopleForm.people(name ?: JobScheduleData.SUBCONTRACTOR, firm, row)
+        return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }?.text("name")
     }
 
     /** The editor closed (iOS sets `bookingEditTarget = nil` first), then the save or delete runs and its outcome shows. */

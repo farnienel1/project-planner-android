@@ -3,8 +3,6 @@ package us.projectplanner.android.ui.booking
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,8 +16,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Edit booking as the job grid (inline START / FINISH wheels) and the subcontractor editor ("Operatives on site", a solid
- * bar, the offline-greyed trash) show it, for hand-made states. Every figure and label stands in for a rulebook answer.
+ * Edit booking as the job grid (inline START / FINISH wheels) and the subcontractor editor (a solid bar, the offline-greyed
+ * trash, no "Operatives on site" until P75) show it, for hand-made states. Every figure and label stands in for a rulebook answer.
  */
 @RunWith(AndroidJUnit4::class)
 class BookingEditorGridAndFirmContentTest {
@@ -32,7 +30,6 @@ class BookingEditorGridAndFirmContentTest {
         onSave = { presses += "save" },
         onStart = { presses += "start:$it" },
         onEnd = { presses += "end:$it" },
-        onToggleContact = { presses += "contact:$it" },
     )
 
     private val grid = BookingEditorUi(
@@ -61,10 +58,6 @@ class BookingEditorGridAndFirmContentTest {
         endMinutes = 960,
         timeline = Timeline(listOf(Segment(450, 960, false)), null, null),
         solidTimeline = true,
-        people = PeopleSectionUi(
-            "Acme Sparks",
-            listOf(PeopleRowUi("c-ann", "Ann Spark", "ann@example.test", true), PeopleRowUi("c-bob", "Bob Wire", "", false)),
-        ),
     )
 
     private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
@@ -83,16 +76,6 @@ class BookingEditorGridAndFirmContentTest {
         assertEquals(listOf("start:495", "end:1005"), presses)
     }
 
-    @Test fun theFirmsEditorShowsItsPeopleAndTicks() {
-        show(firm)
-        rule.onNodeWithTag("bookingEditor.people").assertIsDisplayed()
-        rule.onNodeWithText("Operatives on site").assertIsDisplayed()
-        rule.onNodeWithText("Select who from Acme Sparks is booked. Leave none selected for firm-wide attendance.").assertIsDisplayed()
-        rule.onNodeWithTag("bookingEditor.people.c-ann").assertIsSelected()
-        rule.onNodeWithTag("bookingEditor.people.c-bob").assertIsNotSelected().performClick()
-        assertEquals(listOf("contact:c-bob"), presses)
-    }
-
     @Test fun theFirmsEditorHasAPlainSaveAndNoLegendRateOrBreak() {
         show(firm)
         rule.onNodeWithTag("bookingEditor.person").assertTextEquals("Acme Sparks")
@@ -104,6 +87,8 @@ class BookingEditorGridAndFirmContentTest {
         rule.onNodeWithTag("bookingEditor.glance").assertDoesNotExist()
         // Q21 (suggested): no "This user is PAYE and is not paid hourly." line for a firm.
         rule.onNodeWithText("This user is PAYE and is not paid hourly.").assertDoesNotExist()
+        // The people can't be changed on Android until P75 (known issue #59): no section.
+        rule.onNodeWithText("Operatives on site").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.save").assertTextEquals("Save").performClick()
         assertEquals(listOf("save"), presses)
     }
