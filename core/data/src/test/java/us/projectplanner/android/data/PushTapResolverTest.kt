@@ -29,7 +29,7 @@ class PushTapResolverTest {
         },
         "notificationDestination" to { a ->
             val type = a[0].jsonObject["type"]?.jsonPrimitive?.content
-            if (a[0].jsonObject["deepLinkUserId"] != null) JsonObject(mapOf("kind" to JsonPrimitive("overtimeUser")))
+            if (a[0].jsonObject["deepLinkUserId"].let { it != null && it !is JsonNull }) JsonObject(mapOf("kind" to JsonPrimitive("overtimeUser")))
             else if (type == "holiday_request_approved") JsonObject(mapOf("kind" to JsonPrimitive("annualLeave"))) else JsonNull
         },
     )
