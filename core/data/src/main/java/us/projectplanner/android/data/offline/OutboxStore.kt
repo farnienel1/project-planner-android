@@ -55,6 +55,14 @@ class AtomicOutboxFile(private val file: File) : OutboxFile {
     }
 }
 
+/**
+ * A queued change of one booking that is being sent right now ([OutboxStore.bookingChangesInFlight]).
+ *
+ * @property entryId the queued entry, for [OutboxStore.wasSent] once it is no longer in flight.
+ * @property after the stored booking once it lands; null when it deletes the booking.
+ */
+data class InFlightBookingChange(val entryId: String, val after: JsonObject?)
+
 /** What queuing a booking change did ([OutboxStore.enqueueBookingSave], `enqueueBookingDelete`, `enqueueBookingReplace`). */
 sealed interface BookingEnqueueResult {
     data object Queued : BookingEnqueueResult
@@ -95,6 +103,8 @@ class OutboxStore(
     private val changeCount = MutableStateFlow(0)
     private val claimed = mutableSetOf<String>()
     private val claimedState = MutableStateFlow<Set<String>>(emptySet())
+    // The last entries [remove] took out after they were sent (the replayer's `Sent`), for [wasSent]. In memory, bounded.
+    private val sent = ArrayDeque<String>()
     private var loaded = false
 
     /** Every queued entry, oldest first. */
@@ -138,10 +148,16 @@ class OutboxStore(
         return EnqueueResult.Queued
     }
 
+    /** Takes [id] out of the queue because it was sent (the replayer's `Sent`). */
     suspend fun remove(id: String) = lock.withLock {
         loadLocked()
         save(state.value.filterNot { it.id == id })
+        sent.addLast(id)
+        while (sent.size > SENT_KEPT) sent.removeFirst()
     }
+
+    /** True when [id] left the queue because it was sent ([remove]), as far as this run of the app knows. */
+    suspend fun wasSent(id: String): Boolean = lock.withLock { id in sent }
 
     /**
      * Removes [id] unsent. A Replace's taken changes go back in the queue (iOS `postReplaceUndone`: a replaced booking's
@@ -454,6 +470,29 @@ class OutboxStore(
         inFlight(claimedState.value, collection, documentId)
 
     /**
+     * The queued changes of the booking [collection]/[documentId] being sent right now, oldest first, each with the
+     * stored booking as it is once that change lands ([InFlightBookingChange.after]): the save's `previous` copy with
+     * its `set` and `remove` applied (a create's `set`), or null when the change deletes the booking (a delete, or a
+     * Replace that removes it). No rule is applied: these are the fields the queued write sends.
+     */
+    fun bookingChangesInFlight(collection: String, documentId: String): List<InFlightBookingChange> {
+        val ids = claimedState.value
+        if (ids.isEmpty()) return emptyList()
+        return state.value.filter { it.id in ids && touchesBooking(it, collection, documentId) }.map { entry ->
+            val save = bookingSave(entry) ?: replacePayload(entry)?.booking?.takeIf { sameBooking(collection, documentId, it) }
+            InFlightBookingChange(entry.id, save?.let(::landed))
+        }
+    }
+
+    /** The stored booking once [save] lands: its `previous` copy (none for a create) with `remove` and `set` applied. */
+    private fun landed(save: BookingSavePayload): JsonObject {
+        val out = LinkedHashMap(if (save.isCreate) emptyMap() else save.previous.orEmpty())
+        save.remove.forEach { out.remove(it) }
+        out.putAll(save.set)
+        return JsonObject(out)
+    }
+
+    /**
      * Waits until no queued change of the booking is being sent, for at most [timeoutMillis] (iOS
      * `waitUntilNotInFlight(bookingId:timeoutSeconds:)`). True when none is in flight; false when the wait ran out.
      */
@@ -472,6 +511,11 @@ class OutboxStore(
             loadLocked()
             state.value.any { it.userId == userId && it.organizationId == organizationId && touchesBooking(it, collection, documentId) }
         }
+
+    companion object {
+        /** How many sent entry ids [wasSent] remembers. */
+        private const val SENT_KEPT = 64
+    }
 
     private fun inFlight(ids: Set<String>, collection: String, documentId: String): Boolean {
         if (ids.isEmpty()) return false

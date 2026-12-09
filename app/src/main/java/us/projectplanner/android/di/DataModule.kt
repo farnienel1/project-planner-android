@@ -161,9 +161,8 @@ object DataModule {
     ): OwnAccountWriter = OwnAccountWriter(engine, writer, store, connectivity.isOnline)
 
     /**
-     * Edits and deletes existing bookings (wave 3 slice 3B; parity A26, A29, A32, A33): rulebook permission, builders,
-     * tombstones and the overtime reopen notice; online through the writer, offline through the queue. The notices run
-     * on the app's scope, never a screen's.
+     * Edits and deletes existing bookings (wave 3 slice 3B; parity A26, A29, A32, A33): rulebook permission, builders
+     * and tombstones; online through the writer, offline through the queue.
      */
     @Provides @Singleton
     fun provideBookingEditor(
@@ -171,9 +170,7 @@ object DataModule {
         writer: FirestoreWriter,
         store: OutboxStore,
         connectivity: Connectivity,
-    ): BookingEditor = BookingEditor(
-        engine, writer, store, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    )
+    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
 
     /**
      * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;

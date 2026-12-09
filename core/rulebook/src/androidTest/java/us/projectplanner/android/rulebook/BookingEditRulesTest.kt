@@ -344,14 +344,4 @@ class BookingEditRulesTest {
         )
         assertFalse(forManager.message.contains("("))
     }
-
-    /** `notificationRecipientAccountId` (NotificationCreateRules.kt, slice 3B): checked with node. */
-    @Test fun theAccountAPersonIdBelongsTo() = runTest {
-        assertEquals("op1", engine.notificationRecipientAccountId("op1", roster, emptyList())?.value)
-        // An Operatives row id reaches the account through its email (without case).
-        val catalogue = listOf(obj("id" to "row-op1", "email" to "OP1@x.test"))
-        assertEquals("op1", engine.notificationRecipientAccountId("row-op1", roster, catalogue)?.value)
-        assertNull(engine.notificationRecipientAccountId("nobody", roster, emptyList())!!.value)
-        assertNull(engine.notificationRecipientAccountId("op1", emptyList(), emptyList())!!.value)
-    }
 }
