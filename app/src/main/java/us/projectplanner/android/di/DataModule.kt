@@ -10,6 +10,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.StorageFileLinks
@@ -158,6 +159,18 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
     ): OwnAccountWriter = OwnAccountWriter(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * Edits and deletes existing bookings (wave 3 slice 3B; parity A26, A29, A32, A33): rulebook permission, builders
+     * and tombstones; online through the writer, offline through the queue.
+     */
+    @Provides @Singleton
+    fun provideBookingEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        store: OutboxStore,
+        connectivity: Connectivity,
+    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
 
     /**
      * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;
