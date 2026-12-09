@@ -322,7 +322,7 @@ class PeopleData(
             }),
             "roster" to JsonArray(users.map(::rosterRow)),
         ))
-        val ids = engine.operativeRowsForPerson(input)?.mapNotNull { it.text("id") }?.toSet() ?: return null
+        val ids = engine.operativeRowsForPerson(input["person"] as JsonObject, (input["operatives"] as JsonArray).map { it as JsonObject }, (input["roster"] as JsonArray).map { it as JsonObject })?.mapNotNull { it.text("id") }?.toSet() ?: return null
         val own = operatives.filter { it.text("id") in ids }
         if (own.isEmpty()) return emptyList()
         val chosen = engine.personQualifications(own, null) ?: return null
@@ -354,8 +354,7 @@ class PeopleData(
             val qid = item.text("id").orEmpty()
             val day = item.text("expiryIso")?.let { engine.dayKeyInOrganizationZone(it, zone) ?: return null }
             val link = item.text("certificateUrl")?.let { url ->
-                val answer = engine.safeExternalUrl(url).valueOrNull() ?: return null
-                (answer as? JsonPrimitive)?.takeIf { it.isString }?.content
+                (engine.safeExternalUrl(url) ?: return null).value
             }
             ProfileQualification(qid, item.text("name").orEmpty(), day, tones[qid.trim().lowercase()], link)
         }

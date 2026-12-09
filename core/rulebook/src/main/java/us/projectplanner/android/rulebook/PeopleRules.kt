@@ -93,14 +93,6 @@ suspend fun RulebookEngine.canViewPersonPay(viewer: JsonObject, subject: JsonObj
 
 // MARK: Pay (§8)
 
-/** `payProfilePath(organizationId, subjectId)`. iOS: `CanonicalBusinessEngine.payProfilePath`. */
-suspend fun RulebookEngine.payProfilePath(organizationId: String, subjectId: String): String? =
-    call("payProfilePath", args(JsonPrimitive(organizationId), JsonPrimitive(subjectId))).valueOrNull().text()
-
-/** `parsePayProfileDocument(id, data)`: the pay profile as the pay rules read it. iOS: `CanonicalBusinessEngine.overlayPayProfile`. */
-suspend fun RulebookEngine.parsePayProfileDocument(profileId: String, data: JsonObject): JsonObject? =
-    call("parsePayProfileDocument", args(JsonPrimitive(profileId), data)).valueOrNull() as? JsonObject
-
 /**
  * `payEditorStartingValues(person, profile, { privatePay })`: `{ record, pay: { payBasis, dayRate, hourlyRate }, rate,
  * employmentType, source }`, the pay a profile shows. iOS: `AppUser.payShown` / `UserStore.payEditorRecord`.
@@ -111,35 +103,10 @@ suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: 
         args(person, profile ?: JsonNull, JsonObject(mapOf("privatePay" to JsonPrimitive(privatePay)))),
     ).valueOrNull() as? JsonObject
 
-/** `safeExternalUrl(url)`: the link when it is https, else null. iOS: `CanonicalBusinessEngine.safeExternalURL`. */
-suspend fun RulebookEngine.safeExternalUrl(url: String): RuleAnswer = call("safeExternalUrl", args(JsonPrimitive(url)))
-
-/** `resolveOrganizationCurrency(organization)`. iOS: `OrganizationRulebookContext.currencyCode`. */
-suspend fun RulebookEngine.resolveOrganizationCurrency(organization: JsonObject?): String? =
-    call("resolveOrganizationCurrency", args(organization ?: JsonNull)).valueOrNull().text()
-
-/** `formatMoney(amount, currencyCode)`: "£250.00". iOS: `OrgMoney.format`. */
-suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String): String? =
-    call("formatMoney", args(JsonPrimitive(amount), JsonPrimitive(currencyCode))).valueOrNull().text()
-
 /** A number field of a rulebook answer. */
 fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
 // MARK: Qualifications (§5)
-
-/**
- * `operativeRowsForPerson({ person, operatives, roster })`: the person's `operatives` rows (ids only are used).
- * iOS: `CanonicalBusinessEngine.operativeRowsForPerson`.
- */
-suspend fun RulebookEngine.operativeRowsForPerson(input: JsonObject): List<JsonObject>? =
-    call("operativeRowsForPerson", args(input)).valueOrNull().objects()
-
-/** `personQualifications({ rows, preferredRowId })`: `{ id, name, expiryIso?, certificateUrl?, operativeId }`. */
-suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferredRowId: String?): List<JsonObject>? =
-    call(
-        "personQualifications",
-        args(JsonObject(mapOf("rows" to JsonArray(rows), "preferredRowId" to (preferredRowId?.let(::JsonPrimitive) ?: JsonNull)))),
-    ).valueOrNull().objects()
 
 /** `qualificationExpiryRows({ referenceIso, timeZone, operatives })`: expired and expiring-soon rows (the Warnings rule). */
 suspend fun RulebookEngine.qualificationExpiryRows(input: JsonObject): List<JsonObject>? =
