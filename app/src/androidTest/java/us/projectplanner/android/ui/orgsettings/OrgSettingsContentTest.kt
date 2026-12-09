@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -94,7 +95,9 @@ class OrgSettingsContentTest {
         rule.setContent { OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = {}, onOpen = { r, _ -> opened += r }, compliance = compliance) }
         rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag("organisationSettingsHub.insuranceAccreditations"))
         rule.onNodeWithText("4 documents · 2 need attention").assertIsDisplayed()
-        rule.onNodeWithTag("organisationSettingsHub.complianceAttention", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("organisationSettingsHub.complianceAttention", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("2")
         rule.onNodeWithTag("organisationSettingsHub.insuranceAccreditations").performClick()
         assertEquals(listOf(Routes.INSURANCE_ACCREDITATIONS), opened)
     }

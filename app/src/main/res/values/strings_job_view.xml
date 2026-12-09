@@ -8,6 +8,7 @@
     <string name="job_view_filter_active">Active</string>
     <string name="job_view_filter_inactive">Inactive</string>
     <string name="job_view_filter_pending">Pending</string>
+    <string name="job_view_not_found">This job couldn\'t be found. It may have been deleted, or you may no longer have access.</string>
     <string name="job_view_can_see">Can see this job</string>
     <string name="job_view_hidden">Hidden from this job</string>
 </resources>

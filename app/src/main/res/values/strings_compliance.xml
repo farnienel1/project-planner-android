@@ -7,4 +7,5 @@
     <string name="compliance_stat_expiring">Expiring soon</string>
     <string name="compliance_stat_expired">Expired</string>
     <string name="compliance_cannot_open">This file cannot be opened.</string>
+    <string name="compliance_no_connection">Couldn\'t get the file — check your connection</string>
 </resources>

@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -102,6 +103,8 @@ class ComplianceData(
     private val session: Session,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
+    /** How long a cache-only "no document" waits for the server before the page shows offline. */
+    private val offlineWaitMs: Long = OFFLINE_WAIT_MS,
 ) {
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
@@ -119,10 +122,21 @@ class ComplianceData(
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun pageFor(org: PlannedRows): Flow<SiteState<CompliancePage>> {
+    private fun pageFor(org: PlannedRows): Flow<SiteState<CompliancePage>> {
         val orgDoc = org.documents.firstOrNull()?.data
-        // Wait for the organisation document (its creator is the Super Admin), as the More menu does.
-        if (orgDoc == null && org.fromCache && org.failedSources == 0) return flowOf(SiteState.Loading)
+        // Wait for the organisation document (its creator is the Super Admin), as the More menu does. Offline with
+        // nothing cached, the listener only ever gives this cache snapshot: after the wait the page goes on without
+        // the document and shows offline, never an endless spinner. A server snapshot cancels the wait.
+        if (orgDoc == null && org.fromCache && org.failedSources == 0) return flow {
+            emit(SiteState.Loading)
+            delay(offlineWaitMs)
+            emitAll(resolved(org, orgOffline = true))
+        }
+        return flow { emitAll(resolved(org, orgOffline = org.failedSources > 0)) }
+    }
+
+    private suspend fun resolved(org: PlannedRows, orgOffline: Boolean): Flow<SiteState<CompliancePage>> {
+        val orgDoc = org.documents.firstOrNull()?.data
         val superAdmin = engine.isOrganizationSuperAdmin(
             viewerId = session.uid,
             viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
@@ -139,23 +153,34 @@ class ComplianceData(
             title = texts.pageTitle, subtitle = texts.pageSubtitle, hubGroup = texts.hubGroup, allowed = allowed,
             noAccess = noAccess, viewLabel = view, counts = ComplianceCounts(0, 0, 0, 0), hubSubtitle = "", sections = emptyList(),
         )
-        if (!allowed) return flowOf(SiteState.Ready(shell, offline = org.failedSources > 0))
-        val currency = engine.resolveOrganizationCurrency(orgDoc) ?: return flowOf(SiteState.RulesUnavailable)
+        if (!allowed) return flowOf(SiteState.Ready(shell, offline = orgOffline))
+        // Without the organisation document (offline, not cached) the currency is unknown; it is only needed for
+        // cover amounts, so a stored entry with cover then gives "Couldn't load the rules".
+        val currency = orgDoc?.let { engine.resolveOrganizationCurrency(it) ?: return flowOf(SiteState.RulesUnavailable) }
         return combine(documentRows, midnight) { rows, now -> rows to now }
-            .mapLatest { (rows, now) -> build(shell, texts.sections, currency, rows, now, org.failedSources) }
+            .transformLatest { (rows, now) ->
+                // Offline with no stored document cached, the listener gives only this cache snapshot and never
+                // fails: after the wait, show the empty page with the offline banner. A server snapshot cancels it.
+                if (rows != null && rows.documents.isEmpty() && rows.fromCache && rows.failedSources == 0) {
+                    emit(SiteState.Loading)
+                    delay(offlineWaitMs)
+                    emit(build(shell, texts.sections, currency, rows, now, offline = true))
+                } else {
+                    emit(build(shell, texts.sections, currency, rows, now, offline = orgOffline || (rows?.failedSources ?: 0) > 0))
+                }
+            }
     }
 
     private suspend fun build(
         shell: CompliancePage,
         sections: List<JsonObject>,
-        currency: String,
+        currency: String?,
         rows: PlannedRows?,
         now: Long,
-        orgFailures: Int,
+        offline: Boolean,
     ): SiteState<CompliancePage> {
         val no = SiteState.RulesUnavailable
         if (rows == null) return no
-        if (rows.documents.isEmpty() && rows.fromCache && rows.failedSources == 0) return SiteState.Loading
         val today = engine.orgComplianceTodayKey(now, session.timeZone) ?: return no
         val documents = engine.parseOrgComplianceDocuments(rows.documents.firstOrNull()?.data, session.organizationId) ?: return no
         val counts = engine.orgComplianceCounts(documents, today) ?: return no
@@ -166,7 +191,11 @@ class ComplianceData(
             val sorted = engine.orgComplianceSortedEntries(stored, today) ?: return no
             val statuses = engine.orgComplianceExpiryStatuses(sorted.map { it.text("expiresOn") }, today) ?: return no
             val amounts = sorted.mapNotNull { it["coverAmount"].takeUnless { a -> a == null || a is JsonNull } }
-            val covers = engine.orgComplianceCoverTexts(amounts, currency)?.iterator() ?: return no
+            val covers = when {
+                amounts.isEmpty() -> emptyList<String>().iterator()
+                currency == null -> return no
+                else -> engine.orgComplianceCoverTexts(amounts, currency)?.iterator() ?: return no
+            }
             ComplianceSectionView(
                 key = key,
                 title = section.text("title").orEmpty(),
@@ -192,7 +221,11 @@ class ComplianceData(
         }
         return SiteState.Ready(
             shell.copy(counts = ComplianceCounts(counts.total, counts.expiringSoon, counts.expired, counts.attention), hubSubtitle = hubSubtitle, sections = views),
-            offline = rows.failedSources > 0 || orgFailures > 0,
+            offline = offline,
         )
+    }
+
+    companion object {
+        const val OFFLINE_WAIT_MS = 5_000L
     }
 }

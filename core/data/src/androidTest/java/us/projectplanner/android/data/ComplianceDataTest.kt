@@ -73,15 +73,21 @@ class ComplianceDataTest {
         ),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    /**
+     * [cacheOnly] names the documents ("organization" or a path) that are missing offline: the listener gives only an
+     * empty cache snapshot for them and never fails, as Firestore does offline with nothing cached.
+     */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val cacheOnly: Set<String> = emptySet()) : PlannedListener {
         val documentPaths = mutableListOf<String>()
+        private fun rows(key: String) =
+            if (key in cacheOnly) PlannedRows(emptyList(), true, 0) else PlannedRows(stored[key].orEmpty(), false, 0)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(rows("organization"))
         override fun listenDocument(path: String): Flow<PlannedRows> {
             synchronized(documentPaths) { documentPaths += path }
-            return flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+            return flowOf(rows(path))
         }
     }
 
@@ -98,6 +104,15 @@ class ComplianceDataTest {
         val listener = Listener(docs)
         val data = ComplianceData(engine, listener, session(uid, docs), CoroutineScope(Dispatchers.Default), now)
         return withContext(Dispatchers.Default) { data.page.first { it !is SiteState.Loading } } to listener
+    }
+
+    /** Every state up to the first that is not Loading, with a short offline wait. */
+    private suspend fun offlineStates(uid: String, cacheOnly: Set<String>, docs: Map<String, List<StoredDocument>> = stored()): List<SiteState<CompliancePage>> {
+        val listener = Listener(docs, cacheOnly)
+        val data = ComplianceData(engine, listener, session(uid, docs), CoroutineScope(Dispatchers.Default), now, offlineWaitMs = 300)
+        val seen = mutableListOf<SiteState<CompliancePage>>()
+        withContext(Dispatchers.Default) { data.page.first { seen += it; it !is SiteState.Loading } }
+        return seen
     }
 
     private fun <T> ready(state: SiteState<T>): T {
@@ -158,6 +173,33 @@ class ComplianceDataTest {
         assertTrue(page.sections.all { it.entries.isEmpty() })
     }
 
+    @Test fun offlineWithNoStoredDocumentCachedShowsTheEmptyPageOfflineAfterTheWait() = runTest(timeout = 120.seconds) {
+        val states = offlineStates("ada", cacheOnly = setOf(compliancePath))
+        assertTrue("spinner first: $states", states.first() is SiteState.Loading)
+        val last = states.last()
+        assertTrue("offline: $last", last is SiteState.Ready && last.offline)
+        val page = ready(last)
+        assertTrue(page.allowed)
+        assertEquals(0, page.counts.total)
+        assertTrue(page.sections.all { it.entries.isEmpty() })
+    }
+
+    @Test fun offlineWithNoOrganisationCachedGoesOnWithoutItAfterTheWait() = runTest(timeout = 120.seconds) {
+        // The organisation and the stored document are both missing offline: the page still opens, offline, so the
+        // Organisation settings row is not hidden for ever.
+        val states = offlineStates("ada", cacheOnly = setOf("organization", compliancePath))
+        assertTrue("spinner first: $states", states.first() is SiteState.Loading)
+        val last = states.last()
+        assertTrue("offline: $last", last is SiteState.Ready && last.offline)
+        assertTrue(ready(last).allowed)
+    }
+
+    @Test fun offlineWithNoOrganisationCachedAndAStoredCoverSaysCouldNotLoadTheRules() = runTest(timeout = 120.seconds) {
+        // The currency comes from the organisation document: without it a cover amount cannot be written.
+        val states = offlineStates("ada", cacheOnly = setOf("organization"))
+        assertEquals(SiteState.RulesUnavailable, states.last())
+    }
+
     // MARK: A job's View page
 
     private suspend fun visibility(uid: String, jobId: String = "p1"): SiteState<JobVisibilityPage> {
@@ -172,11 +214,18 @@ class ComplianceDataTest {
     @Test fun theViewPageListsOperativesWithTheirSegmentAndTheHideList() = runTest(timeout = 120.seconds) {
         val page = ready(visibility("ada"))
         assertTrue(page.allowed)
+        assertTrue(page.found)
         assertEquals("P1", page.job.jobNumber)
         assertEquals(listOf("Olga Gone", "Ollie Op", "Pip Pending"), page.people.map { it.name })
         assertEquals(listOf("inactive", "active", "pending"), page.people.map { it.segment })
         // `hiddenOperativeUserIds` holds "OLLIE": the rulebook matches it to ollie.
         assertEquals(listOf(true, false, true), page.people.map { it.canSee })
+    }
+
+    @Test fun aJobThatIsNotThereIsNotFound() = runTest(timeout = 120.seconds) {
+        val page = ready(visibility("ada", jobId = "gone"))
+        assertFalse(page.found)
+        assertTrue(page.people.isEmpty())
     }
 
     @Test fun theViewPageIsOnlyForWhoeverMayManageJobs() = runTest(timeout = 120.seconds) {

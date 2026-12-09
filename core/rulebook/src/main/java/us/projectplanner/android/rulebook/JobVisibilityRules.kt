@@ -42,16 +42,19 @@ suspend fun RulebookEngine.userRosterSegments(profiles: List<JsonObject>): List<
  * applies `hiddenOperativeUserIds`, ids matched as the rulebook matches them): the viewer is an operative-mode viewer
  * with that one id, and the job is theirs through `deadlineJobIds`, so only the hide list decides. iOS ticks
  * `!project.hiddenOperativeUserIds.contains(user.id)` in Swift; the rulebook exports no single "hidden from" check yet
- * (known issue #31, proposal P31), so Android asks the rule that hides the job.
+ * (known issue #31, proposal P31), so Android asks the rule that hides the job. Only `id` and
+ * `hiddenOperativeUserIds` are passed: the operative branch of `visibleJobs` reads nothing else.
  */
 suspend fun RulebookEngine.jobVisibleToOperatives(job: JsonObject, userIds: List<String>): List<Boolean>? {
     if (userIds.isEmpty()) return emptyList()
     val jobId = job["id"] ?: return null
+    // Only what the operative branch reads, so each of the many calls carries little.
+    val slim = JsonObject(job.filterKeys { it == "id" || it == "hiddenOperativeUserIds" })
     return batch(userIds.map { id ->
         val viewer = JsonObject(mapOf(
             "role" to JsonObject(mapOf("isOperativeMode" to JsonPrimitive(true))),
             "ids" to JsonArray(listOf(JsonPrimitive(id))),
         ))
-        RuleCall("visibleJobs", args(JsonArray(listOf(job)), viewer, JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(jobId))))))
+        RuleCall("visibleJobs", args(JsonArray(listOf(slim)), viewer, JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(jobId))))))
     }).map { (it.valueOrNull() as? JsonArray)?.isNotEmpty() ?: return null }
 }

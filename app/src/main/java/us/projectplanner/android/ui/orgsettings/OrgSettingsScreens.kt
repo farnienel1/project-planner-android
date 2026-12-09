@@ -109,7 +109,10 @@ class OrgSettingsViewModel @Inject constructor(private val config: PlatformConfi
 
     private val complianceData = MutableStateFlow<ComplianceData?>(null)
 
-    /** The Compliance row (RULEBOOK §31): shown only when `canManageOrganizationCompliance` allows, as iOS. */
+    /**
+     * The Compliance row (RULEBOOK §31): shown only when `canManageOrganizationCompliance` allows, as iOS. Offline with
+     * nothing cached, [ComplianceData] answers after its wait, so the row does not stay hidden.
+     */
     val compliance: StateFlow<CompliancePage?> = complianceData
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }

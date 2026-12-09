@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,8 @@ data class VisibilityPerson(
 /** A job's View page. */
 data class JobVisibilityPage(
     val job: SiteJob,
+    /** False when the organisation's jobs hold no job with this id and kind: the page says it was not found. */
+    val found: Boolean,
     /** `canCreateJob(viewer, kind)` (iOS `canManageWorkCatalogue`): the tile's gate. */
     val allowed: Boolean,
     /** The organisation's operative-mode accounts, by name. */
@@ -55,20 +58,42 @@ class JobVisibilityData(
     private val kind: String,
     scope: CoroutineScope,
 ) {
-    val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, org.jobs, org.users) { viewer, jobs, users -> Triple(viewer, jobs, users) }
-        .mapLatest { (viewer, jobs, users) -> build(viewer, jobs, users) }
+    /** Just this job out of the organisation's jobs, so another job's change doesn't rerun the page. */
+    private val thisJob: Flow<JobSlice> = org.jobs.map { jobs ->
+        when (jobs) {
+            is Live.RulesUnavailable -> JobSlice.RulesUnavailable
+            !is Live.Rows -> JobSlice.Loading
+            else -> {
+                val ofKind = jobs.items.filter { it.text("collection") == kind }
+                JobSlice.Rows(
+                    job = ofKind.firstOrNull { it.text("id") == jobId },
+                    siteJob = SiteJob.find(ofKind, jobId, kind),
+                    failedSources = jobs.failedSources,
+                )
+            }
+        }
+    }.distinctUntilChanged()
+
+    private sealed interface JobSlice {
+        data object Loading : JobSlice
+        data object RulesUnavailable : JobSlice
+        data class Rows(val job: JsonObject?, val siteJob: SiteJob, val failedSources: Int) : JobSlice
+    }
+
+    val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, thisJob, org.users) { viewer, job, users -> Triple(viewer, job, users) }
+        .mapLatest { (viewer, job, users) -> build(viewer, job, users) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(viewer: ViewerState, jobs: Live?, users: Live?): SiteState<JobVisibilityPage> {
+    private suspend fun build(viewer: ViewerState, slice: JobSlice, users: Live?): SiteState<JobVisibilityPage> {
         val no = SiteState.RulesUnavailable
-        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || users is Live.RulesUnavailable) return no
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows || users !is Live.Rows) return SiteState.Loading
-        val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == kind }
-        val siteJob = SiteJob.find(jobs.items.filter { it.text("collection") == kind }, jobId, kind)
+        if (viewer is ViewerState.RulesUnavailable || slice is JobSlice.RulesUnavailable || users is Live.RulesUnavailable) return no
+        if (viewer !is ViewerState.Ready || slice !is JobSlice.Rows || users !is Live.Rows) return SiteState.Loading
+        val job = slice.job
+        val siteJob = slice.siteJob
         val allowed = engine.canCreateJob(viewer.viewer.viewer, kind) ?: return no
-        val offline = jobs.failedSources > 0 || users.failedSources > 0
-        if (!allowed || job == null) return SiteState.Ready(JobVisibilityPage(siteJob, allowed, emptyList()), offline)
+        val offline = slice.failedSources > 0 || users.failedSources > 0
+        if (!allowed || job == null) return SiteState.Ready(JobVisibilityPage(siteJob, found = job != null, allowed, emptyList()), offline)
         val operatives = users.items.filter { (it["permissions"] as? JsonObject)?.flag("operativeMode") == true }
         val listed = engine.listedRosterUsers(operatives, claimedEmails = null) ?: return no
         val segments = engine.userRosterSegments(listed) ?: return no
@@ -84,6 +109,6 @@ class JobVisibilityData(
                 canSee = visible[i],
             )
         }.sortedBy { it.name } // Display order only, as iOS sorts by name.
-        return SiteState.Ready(JobVisibilityPage(siteJob, allowed = true, people), offline)
+        return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people), offline)
     }
 }

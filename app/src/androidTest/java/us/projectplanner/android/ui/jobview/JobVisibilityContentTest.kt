@@ -21,6 +21,7 @@ class JobVisibilityContentTest {
 
     private val page = JobVisibilityPage(
         SiteJob("p1", "projects", "P1", "High Street"),
+        found = true,
         allowed = true,
         people = listOf(
             VisibilityPerson("olga", "Olga Gone", "olga@example.test", "inactive", canSee = true),
@@ -56,6 +57,13 @@ class JobVisibilityContentTest {
         rule.setContent { JobVisibilityContent(PageState.Ready(page.copy(allowed = false, people = emptyList())), onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.filter").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
+    }
+
+    @Test fun aJobThatIsNotThereSaysSo() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page.copy(found = false, people = emptyList())), onBack = {}) }
+        rule.onNodeWithTag("projectVisibilitySettings.notFound").assertIsDisplayed()
+        rule.onNodeWithText("Hide this job from these operatives").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.filter").assertDoesNotExist()
     }
 
     @Test fun loadingIsNeverEmpty() {

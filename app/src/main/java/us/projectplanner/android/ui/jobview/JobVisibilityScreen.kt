@@ -52,6 +52,7 @@ import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
@@ -108,7 +109,7 @@ internal fun JobVisibilityContent(state: PageState<JobVisibilityPage>, onBack: (
         onBack = onBack,
         header = {
             ready?.job?.let { Eyebrow(jobLine(it.jobNumber, it.siteName)) }
-            if (ready?.allowed == true) {
+            if (ready?.allowed == true && ready.found) {
                 Row(
                     Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()).testTag("projectVisibilitySettings.filter"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -121,6 +122,10 @@ internal fun JobVisibilityContent(state: PageState<JobVisibilityPage>, onBack: (
         },
     ) {
         stateItems(state, "projectVisibilitySettings") { page ->
+            if (!page.found) {
+                item { EmptyCard(stringResource(R.string.job_view_not_found), "projectVisibilitySettings.notFound") }
+                return@stateItems
+            }
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                     Text(stringResource(R.string.job_view_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)

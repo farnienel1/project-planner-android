@@ -35,7 +35,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +46,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import us.projectplanner.android.data.FileLinkUnreachable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ComplianceData
 import us.projectplanner.android.data.ComplianceEntryView
@@ -67,13 +71,13 @@ import us.projectplanner.android.ui.site.openSafeLink
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
 
-/** Why a document could not be opened: no safe link (or no app), or no rulebook answer. */
-enum class OpenProblem { CannotOpen, RulesUnavailable }
+/** Why a document could not be opened: no safe link (or no app), no connection (or no answer in time), or no rulebook answer. */
+enum class OpenProblem { CannotOpen, NoConnection, RulesUnavailable }
 
 /**
  * Insurance & accreditations (A47), read only, over [ComplianceData]. "View" asks Storage for the file's link (iOS
  * `orgComplianceDownloadURL`) and opens it only when the rulebook's `safeExternalUrl` accepts it; otherwise "This file
- * cannot be opened."
+ * cannot be opened." Offline, or with no answer in 15 s, it says "Couldn't get the file — check your connection".
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -99,10 +103,26 @@ class InsuranceAccreditationsViewModel @Inject constructor(private val files: Fi
         data.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
     }
 
+    private var viewing: Job? = null
+
+    /** Taps while a link is being fetched are ignored. */
     fun view(entry: ComplianceEntryView) {
         val engine = engine ?: return
-        viewModelScope.launch {
-            val url = runCatching { files.downloadUrl(entry.path) }.getOrNull()
+        if (viewing?.isActive == true) return
+        viewing = viewModelScope.launch {
+            val url = try {
+                withTimeoutOrNull(LINK_TIMEOUT_MS) { files.downloadUrl(entry.path) } ?: run {
+                    _problem.value = OpenProblem.NoConnection
+                    return@launch
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FileLinkUnreachable) {
+                _problem.value = OpenProblem.NoConnection
+                return@launch
+            } catch (e: Exception) {
+                null // Missing, or no access: "This file cannot be opened."
+            }
             val accepted = if (url == null) {
                 null
             } else {
@@ -120,6 +140,10 @@ class InsuranceAccreditationsViewModel @Inject constructor(private val files: Fi
                 _link.value = accepted
             }
         }
+    }
+
+    private companion object {
+        const val LINK_TIMEOUT_MS = 15_000L
     }
 
     /** The link was handed to the phone; [opened] false when no app could open it. */
@@ -143,6 +167,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         state.asPage(),
         message = when (problem) {
             OpenProblem.CannotOpen -> stringResource(R.string.compliance_cannot_open)
+            OpenProblem.NoConnection -> stringResource(R.string.compliance_no_connection)
             OpenProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
             null -> null
         },
