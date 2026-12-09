@@ -10,7 +10,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.data.LeaveBalance
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,13 +32,20 @@ class AnnualLeaveContentTest {
     private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(TeamPersonRow("ollie", "Ollie Op", "operative"))) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
         yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = listOf(mine), waiting = listOf(waiting), people = people,
-        teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.", offline = false,
+        teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.",
+        teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
+        teamDays = (1..31).map { d ->
+            val key = "2026-12-%02d".format(d)
+            TeamDayCell(key, d, "$d Dec 2026", if (d == 11) listOf(TeamOff("Ollie Op", "Full day", false)) else emptyList(), isToday = d == 8, isWeekend = false)
+        },
+        awayToday = 2, offline = false,
     )
 
     private val pages = mutableListOf<LeavePage>()
     private val months = mutableListOf<Int>()
+    private val opened = mutableListOf<String>()
 
-    private fun show(ui: LeaveUi) = rule.setContent { AnnualLeaveContent(ui, onPage = { pages += it }, onMonth = { months += it }) }
+    private fun show(ui: LeaveUi) = rule.setContent { AnnualLeaveContent(ui, onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it }) }
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
 
@@ -78,6 +88,23 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.person.ollie").assertIsDisplayed()
     }
 
+    /** A63: tapping a person on "Your team" opens their leave calendar. */
+    @Test fun tappingATeamPersonOpensTheirCalendar() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.person.ollie")
+        rule.onNodeWithTag("leave.person.ollie").performClick()
+        assertEquals(listOf("ollie"), opened)
+    }
+
+    @Test fun theTeamHeroAndCalendarShowWhoIsOff() {
+        show(ready(page = LeavePage.Team))
+        rule.onNodeWithTag("leave.awayToday").assertTextEquals("2")
+        scrollTo("leave.teamCalendar")
+        rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
+        rule.onNodeWithTag("leave.teamDaySummary").assertIsDisplayed()
+        rule.onNodeWithText("Full day").assertExists()
+    }
+
     @Test fun anEmptyTeamShowsTheRulebooksMessage() {
         show(ready(page = LeavePage.Team, people = emptyList()))
         scrollTo("leave.people.empty")
@@ -87,5 +114,74 @@ class AnnualLeaveContentTest {
     @Test fun noRulesSaysSo() {
         show(LeaveUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    // MARK: Bank holidays and the balance (known issues #9 and #15)
+
+    private val hero = BalanceHero(
+        yearLabel = "Jan 2026 – Dec 2026", hasAllowance = true, headline = "19.5", over = false, taken = "5", pending = "0.5",
+        allowance = "25", carried = null, adjusted = null, notes = emptyList(),
+    )
+
+    @Test fun myLeaveShowsTheBalance() {
+        show(ready().copy(balance = BalanceUi.Shown(hero)))
+        rule.onNodeWithTag("leave.balance").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance.headline").assertTextEquals("19.5")
+        rule.onNodeWithText("days left").assertIsDisplayed()
+        rule.onNodeWithText("Jan 2026 – Dec 2026").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance.allowance").assertIsDisplayed()
+    }
+
+    @Test fun anAdjustedBalanceHasNoAllowanceTile() {
+        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"))))
+        rule.onNodeWithTag("leave.balance.allowance").assertDoesNotExist()
+        rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
+    }
+
+    @Test fun withoutTheBankHolidaysTheBalanceIsANotice() {
+        show(ready().copy(balance = BalanceUi.HolidaysMissing, holidaysMissing = true))
+        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("leave.balance.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithTag("leave.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
+    }
+
+    /** Review fix: the balance waits on its own; the calendar and the leave already show. */
+    @Test fun aWaitingBalanceNeverHoldsThePage() {
+        show(ready().copy(balance = BalanceUi.Loading))
+        rule.onNodeWithTag("leave.balance.loading").assertIsDisplayed()
+        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
+    }
+
+    @Test fun withoutThePayRecordTheBalanceIsANotice() {
+        show(ready().copy(balance = BalanceUi.PayRecordUnavailable))
+        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
+        rule.onNodeWithTag("leave.balance.payUnavailable").assertIsDisplayed()
+    }
+
+    /** Review fix: a figure missing from the rulebook's answer is never shown as 0. */
+    @Test fun aMissingFigureIsCouldntLoadTheRules() {
+        val answer = JsonObject(mapOf(
+            "hasAllowance" to JsonPrimitive(true), "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
+            "shownTaken" to JsonPrimitive(5), "shownPending" to JsonPrimitive(0.5), "adjustmentDays" to JsonPrimitive(0),
+            "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+        ))
+        val notes = JsonObject(emptyMap())
+        assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null)))
+        val complete = AnnualLeaveViewModel.balance(LeaveBalance.Shown(JsonObject(answer + ("remaining" to JsonPrimitive(19.5))), notes, null))
+        assertEquals("19.5", (complete as BalanceUi.Shown).hero.headline)
+        show(ready().copy(balance = BalanceUi.RulesUnavailable))
+        rule.onNodeWithTag("leave.balance.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    @Test fun aBankHolidayIsMarkedOnTheCalendar() {
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        show(ready().copy(days = withHoliday))
+        scrollTo("leave.day.2026-12-25")
+        rule.onNodeWithTag("leave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("leave.day.2026-12-24.bankHoliday", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Bank holiday").assertIsDisplayed()
     }
 }

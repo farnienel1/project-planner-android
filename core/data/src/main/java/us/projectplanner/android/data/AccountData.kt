@@ -1,0 +1,376 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canManageMaterialCatalogue
+import us.projectplanner.android.rulebook.canViewSensitiveProfile
+import us.projectplanner.android.rulebook.dataCheckPanelEnabled
+import us.projectplanner.android.rulebook.dataCheckPanelVisible
+import us.projectplanner.android.rulebook.displayOrganizationName
+import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.employmentLabels
+import us.projectplanner.android.rulebook.employmentTypeOnDay
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.formatMoney
+import us.projectplanner.android.rulebook.inboxNotificationVisibleToUser
+import us.projectplanner.android.rulebook.inboxOrderKey
+import us.projectplanner.android.rulebook.maskSensitiveValue
+import us.projectplanner.android.rulebook.notificationDestination
+import us.projectplanner.android.rulebook.notificationPreferenceCopy
+import us.projectplanner.android.rulebook.overlayPayProfile
+import us.projectplanner.android.rulebook.parseNotifications
+import us.projectplanner.android.rulebook.parseOrganizationName
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.parsePayProfileDocument
+import us.projectplanner.android.rulebook.parseUserNotificationPreferences
+import us.projectplanner.android.rulebook.payProfilePath
+import us.projectplanner.android.rulebook.payePaydayBanner
+import us.projectplanner.android.rulebook.personQualifications
+import us.projectplanner.android.rulebook.readStoredRates
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.resolveSensitiveProfile
+import us.projectplanner.android.rulebook.safeExternalUrl
+import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.sensitiveExportOptionLabel
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.visibleNotificationPreferenceKeys
+
+/** A page's data: waiting, no rules ("Couldn't load the rules — try again"), or ready. */
+sealed interface AccountLoad<out T> {
+    data object Loading : AccountLoad<Nothing>
+    data object RulesUnavailable : AccountLoad<Nothing>
+    data class Ready<T>(val value: T, val offline: Boolean = false) : AccountLoad<T>
+}
+
+/** The Settings hub (iOS `SettingsView`). Display values only; every decision is a rulebook answer. */
+data class SettingsHub(
+    /** The person's `displayName` as `parseUserDocument` reads it (null: the screen shows the email or "Account"). */
+    val displayName: String?,
+    val email: String?,
+    /** `displayOrganizationName(parseOrganizationName(organisation))`. */
+    val organizationName: String,
+    /** `permissionLevelOf`: `admin`, `manager` or `operative`. */
+    val permissionLevel: String,
+    /** `safeExternalUrl(profilePhotoURL)`. */
+    val photoUrl: String?,
+    /** COMPANY-WIDE: an admin (`permissionLevelOf`) with the organisation document loaded, as iOS. */
+    val companyWide: Boolean,
+    /** `payePaydayBanner`. */
+    val payeBanner: String?,
+    /** `dataCheckPanelVisible({ viewerIsAdmin, dataCheckPanelEnabled })` with the organisation loaded. */
+    val dataHealth: Boolean,
+    /** Job documents this phone holds (iOS `jobDocumentCountsLine`), null while they load. */
+    val projectDocuments: Int?,
+    val smallWorksDocuments: Int?,
+)
+
+/** My Profile, read only (iOS `SettingsProfileDetailView`). */
+data class MyProfile(
+    val displayName: String?,
+    val email: String?,
+    val mobile: String?,
+    val photoUrl: String?,
+    val organizationName: String?,
+    /** `readStoredRates(...).payBasis` of the shown rate: `hourly` or `day`; null when no rate is stored. */
+    val rateBasis: String?,
+    /** `formatMoney(rate, resolveOrganizationCurrency(organisation))`. */
+    val rate: String?,
+    /** `employmentTypeOnDay` today, labelled with `PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS`. Null while the pay record is not known. */
+    val employment: String?,
+    /** `personQualifications` names over the person's own `operatives` rows. */
+    val qualifications: List<String>,
+    /** `canViewSensitiveProfile` for the person's own billing details. */
+    val billingVisible: Boolean,
+    /** `maskSensitiveValue(resolveSensitiveProfile(...).vatNumber)`; empty when none is stored. */
+    val vat: String,
+    val utr: String,
+    /** `SENSITIVE_EXPORT_OPTION_LABEL`. */
+    val exportOptionLabel: String,
+)
+
+/** One notification toggle, shown with its current value (iOS `SettingsNotificationsHubView`). */
+data class NotificationToggle(val key: String, val label: String, val description: String, val on: Boolean)
+
+/** One inbox row (iOS `NotificationRowView`), from `parseNotificationDocument`. */
+data class InboxRow(
+    val id: String,
+    val type: String,
+    val title: String,
+    val message: String,
+    val detail: String?,
+    val createdAtMs: Long?,
+    val isRead: Boolean,
+    /** `notificationDestination`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`. */
+    val destination: JsonObject?,
+)
+
+/**
+ * The signed-in person's own pages: Settings hub, My Profile, My notifications and the notifications inbox. Read only.
+ * Everything shown is a rulebook answer over the stored documents (`parseUserDocument`, the organisation document,
+ * `parseNotificationDocument`, the pay profile and the private billing document).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AccountData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    private val listener: PlannedListener,
+    private val session: Session,
+    /** `platformConfig/app` (null until read or when missing; the rulebook's switches answer for that themselves). */
+    private val platformConfig: Flow<JsonObject?>,
+    scope: CoroutineScope,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+    private val isAdmin = session.permissionLevel == "admin"
+
+    /** The live organisation document (none listed when missing or refused). */
+    val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
+        .distinctUntilChanged()
+        .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
+        .shareIn(scope, sharing, 1)
+
+    private val config: Flow<JsonObject?> = platformConfig.onStart { emit(null) }.distinctUntilChanged()
+
+    // MARK: Settings hub
+
+    val hub: Flow<AccountLoad<SettingsHub>> = combine(organizationDocument, config, org.jobs) { doc, cfg, jobs -> Triple(doc, cfg, jobs) }
+        .mapLatest { (doc, cfg, jobs) -> buildHub(doc as Live.Rows, cfg, jobs) }
+        .distinctUntilChanged()
+
+    private suspend fun buildHub(doc: Live.Rows, config: JsonObject?, jobs: Live?): AccountLoad<SettingsHub> {
+        val unavailable = AccountLoad.RulesUnavailable
+        val orgDoc = doc.items.firstOrNull()
+        val stored = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
+        val name = engine.displayOrganizationName(stored) ?: return unavailable
+        val photo = engine.safeExternalUrl(session.user.text("profilePhotoURL")) ?: return unavailable
+        val loaded = orgDoc != null
+        val banner = if (isAdmin && loaded) engine.payePaydayBanner(orgDoc, loaded = true, viewerIsAdmin = true) ?: return unavailable else null
+        val enabled = engine.dataCheckPanelEnabled(config, session.organizationId) ?: return unavailable
+        val dataHealth = loaded && (engine.dataCheckPanelVisible(isAdmin, enabled) ?: return unavailable)
+        val rows = (jobs as? Live.Rows)?.items
+        return AccountLoad.Ready(
+            SettingsHub(
+                displayName = session.user.text("displayName")?.trim()?.ifEmpty { null },
+                email = session.email ?: session.user.text("email"),
+                organizationName = name,
+                permissionLevel = session.permissionLevel,
+                photoUrl = photo.value,
+                companyWide = isAdmin && loaded,
+                payeBanner = banner?.value,
+                dataHealth = dataHealth,
+                projectDocuments = rows?.count { it.text("collection") == "projects" },
+                smallWorksDocuments = rows?.count { it.text("collection") == "smallWorks" },
+            ),
+            offline = doc.failedSources > 0,
+        )
+    }
+
+    // MARK: My Profile
+
+    /** `securitySwitchOn(config, org, "privatePay")`: the pay profile is read only while it is on (iOS `payShown`). */
+    private val payProfile: Flow<PayProfileRead> = config
+        .mapLatest { cfg -> engine.securitySwitchOn(cfg, session.organizationId, "privatePay") }
+        .distinctUntilChanged()
+        .flatMapLatest { privatePay ->
+            when (privatePay) {
+                null -> flowOf(PayProfileRead.RulesUnavailable)
+                false -> flowOf(PayProfileRead.Off)
+                true -> {
+                    val path = engine.payProfilePath(session.organizationId, session.uid)
+                    if (path == null) flowOf(PayProfileRead.RulesUnavailable)
+                    else listener.listenDocument(path).map { rows ->
+                        val stored = rows.documents.firstOrNull()
+                        if (stored == null) PayProfileRead.On(null, rows.fromCache)
+                        else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayProfileRead.On(it, rows.fromCache) } ?: PayProfileRead.RulesUnavailable
+                    }
+                }
+            }
+        }
+
+    private sealed interface PayProfileRead {
+        data object RulesUnavailable : PayProfileRead
+        data object Off : PayProfileRead
+        /** [profile] null: no pay profile document (the users document's own rate is shown, as iOS `currentUserWithPay`). */
+        data class On(val profile: JsonObject?, val fromCache: Boolean) : PayProfileRead
+    }
+
+    private val billingDocument: Flow<PlannedRows?> = flowOf(Unit)
+        .mapLatest { engine.sensitiveProfileDocPath(session.uid) }
+        .flatMapLatest { path -> if (path == null) flowOf(null) else listener.listenDocument(path) }
+
+    val profile: Flow<AccountLoad<MyProfile>> = combine(
+        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument),
+    ) { it.toList() }
+        .mapLatest { values -> buildProfile(values) }
+        .distinctUntilChanged()
+
+    private suspend fun buildProfile(values: List<Any?>): AccountLoad<MyProfile> {
+        val unavailable = AccountLoad.RulesUnavailable
+        val doc = values[0] as Live.Rows
+        val viewer = values[1] as ViewerState
+        val operatives = values[2] as Live
+        val pay = values[3] as PayProfileRead
+        val billing = values[4] as PlannedRows?
+        if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
+        if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
+        if (billing == null) return unavailable
+        val orgDoc = doc.items.firstOrNull()
+        val user = session.user
+
+        // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
+        // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
+        // them (overlaying onto the already-parsed person would miss `employmentTypeEffectiveAt`, which the reader turns
+        // into `employmentTypeEffectiveAtMs`).
+        val stored = when (pay) {
+            PayProfileRead.Off -> session.userDocument
+            is PayProfileRead.On -> engine.overlayPayProfile(session.userDocument, pay.profile) ?: return unavailable
+            PayProfileRead.RulesUnavailable -> return unavailable
+        }
+        val shown = engine.parseUserDocument(session.uid, stored, session.timeZone) ?: return unavailable
+        val rates = engine.readStoredRates(shown) ?: return unavailable
+        val basis = rates.text("payBasis")
+        val amount = when (basis) {
+            "hourly" -> (rates["hourlyRate"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+            else -> (rates["dayRate"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+        }
+        val currency = engine.resolveOrganizationCurrency(orgDoc) ?: return unavailable
+        val rate = amount?.let { engine.formatMoney(it, currency) ?: return unavailable }
+
+        val employmentUser = JsonObject(mapOf(
+            "employmentType" to (shown["employmentType"] ?: JsonNull),
+            "employmentTypeTransitionFrom" to (shown["employmentTypeTransitionFrom"] ?: JsonNull),
+            "employmentTypeEffectiveAt" to ((shown["employmentTypeEffectiveAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                ?.let { JsonPrimitive(DailyOverviewInput.iso(it.toLong())) } ?: JsonNull),
+        ))
+        val type = engine.employmentTypeOnDay(employmentUser, DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return unavailable
+        val labels = engine.employmentLabels() ?: return unavailable
+        val employment = labels.text(if (type == "paye") "paye" else "selfEmployed") ?: return unavailable
+
+        // The person's own catalogue rows: the `operatives` rows whose id is one of their booking ids (`bookingIdsForAccount`).
+        val own = viewer.viewer.ownBookingIds.toSet()
+        val rows = operatives.items.filter { it.text("id") in own }
+        val qualifications = engine.personQualifications(rows, session.uid)?.mapNotNull { it.text("name")?.takeIf(String::isNotBlank) } ?: return unavailable
+
+        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
+        val billingVisible = engine.canViewSensitiveProfile(session.uid, session.uid, role) ?: return unavailable
+        val sensitive = engine.resolveSensitiveProfile(billing.documents.firstOrNull()?.data, session.userDocument) ?: return unavailable
+        val vat = sensitive.text("vatNumber").orEmpty().let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
+        val utr = sensitive.text("utrNumber").orEmpty().let { if (it.isEmpty()) "" else engine.maskSensitiveValue(it) ?: return unavailable }
+        val exportLabel = engine.sensitiveExportOptionLabel() ?: return unavailable
+
+        val orgName = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
+        return AccountLoad.Ready(
+            MyProfile(
+                displayName = user.text("displayName")?.trim()?.ifEmpty { null },
+                email = session.email ?: user.text("email"),
+                mobile = user.text("mobileNumber")?.trim()?.ifEmpty { null },
+                photoUrl = engine.safeExternalUrl(user.text("profilePhotoURL"))?.value,
+                organizationName = engine.displayOrganizationName(orgName) ?: return unavailable,
+                rateBasis = if (amount != null) (if (basis == "hourly") "hourly" else "day") else null,
+                rate = rate,
+                employment = employment,
+                qualifications = qualifications,
+                billingVisible = billingVisible,
+                vat = vat,
+                utr = utr,
+                exportOptionLabel = exportLabel,
+            ),
+            offline = doc.failedSources > 0 || billing.failedSources > 0,
+        )
+    }
+
+    // MARK: My notifications
+
+    /**
+     * The toggles this person sees (`visibleNotificationPreferenceKeys(audience)`), each with `notificationPreferenceCopy`
+     * and its stored value (`parseUserNotificationPreferences(users/{uid}.notificationPreferences)`). The audience is
+     * iOS `UserStore.notificationPreferenceAudience`: the role (`taskViewerRole`), the Projects / Small works toggles
+     * (`effectivePermissions`), and `canManageMaterialCatalogue`.
+     */
+    val notificationToggles: Flow<AccountLoad<List<NotificationToggle>>> = flowOf(Unit).mapLatest { buildToggles() }
+
+    private suspend fun buildToggles(): AccountLoad<List<NotificationToggle>> {
+        val unavailable = AccountLoad.RulesUnavailable
+        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
+        val permissions = engine.effectivePermissions(session.userDocument) ?: return unavailable
+        val materials = engine.canManageMaterialCatalogue(role) ?: return unavailable
+        val audience = JsonObject(mapOf(
+            "role" to role,
+            "catalogue" to JsonObject(mapOf(
+                "projects" to JsonPrimitive(permissions.flag("projects") == true),
+                "smallWorks" to JsonPrimitive(permissions.flag("smallWorks") == true),
+            )),
+            "canManageMaterials" to JsonPrimitive(materials),
+        ))
+        val keys = engine.visibleNotificationPreferenceKeys(audience) ?: return unavailable
+        val prefs = engine.parseUserNotificationPreferences(session.userDocument["notificationPreferences"] as? JsonObject) ?: return unavailable
+        val rows = keys.map { key ->
+            val copy = engine.notificationPreferenceCopy(key, audience) ?: return unavailable
+            NotificationToggle(key, copy.text("label") ?: key, copy.text("description").orEmpty(), prefs.flag(key) == true)
+        }
+        return AccountLoad.Ready(rows)
+    }
+
+    // MARK: Notifications inbox
+
+    /**
+     * The inbox: the person's `notifications` rows (`userId ==` their id, as iOS `FirebaseBackend.loadNotifications`
+     * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
+     * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt`, each with its `notificationDestination`.
+     */
+    val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
+        listener.listen(session.organizationId, listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))),
+        org.viewer,
+    ) { rows, viewer -> rows to viewer }
+        .mapLatest { (rows, viewer) -> buildInbox(rows, viewer) }
+        .distinctUntilChanged()
+
+    private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<List<InboxRow>> {
+        val unavailable = AccountLoad.RulesUnavailable
+        if (viewer is ViewerState.RulesUnavailable) return unavailable
+        if (viewer !is ViewerState.Ready) return AccountLoad.Loading
+        val ids = (viewer.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
+        val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId) ?: return unavailable
+        val now = nowMs()
+        val role = session.permissionLevel
+        val kept = ArrayList<Pair<JsonObject, Double>>()
+        for (row in parsed) {
+            if (engine.inboxNotificationVisibleToUser(row, ids, now) ?: return unavailable) {
+                kept += row to (engine.inboxOrderKey(row) ?: return unavailable)
+            }
+        }
+        // The rulebook's comparator: `compare(a, b) = key(b) - key(a)`; a stable sort, as JavaScript's.
+        val ordered = kept.sortedWith { a, b -> b.second.compareTo(a.second) }.map { it.first }
+        val rows = ordered.map { row ->
+            InboxRow(
+                id = row.text("id").orEmpty(),
+                type = row.text("type").orEmpty(),
+                title = row.text("title").orEmpty(),
+                message = row.text("message").orEmpty(),
+                detail = row.text("detail")?.takeIf(String::isNotBlank),
+                createdAtMs = (row["createdAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong(),
+                isRead = row.flag("isRead") == true,
+                destination = engine.notificationDestination(row, role),
+            )
+        }
+        return AccountLoad.Ready(rows, offline = stored.failedSources > 0)
+    }
+}

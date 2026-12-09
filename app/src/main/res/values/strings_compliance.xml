@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Insurance & accreditations (iOS InsuranceAccreditationsView). The page title, subtitle, sections, labels and
+         statuses come from the rulebook; these are the iPhone's own wording around them. -->
+    <string name="compliance_title">Insurance &amp; accreditations</string>
+    <string name="compliance_stat_documents">Documents</string>
+    <string name="compliance_stat_expiring">Expiring soon</string>
+    <string name="compliance_stat_expired">Expired</string>
+    <string name="compliance_cannot_open">This file cannot be opened.</string>
+    <string name="compliance_no_connection">Couldn\'t get the file — check your connection</string>
+</resources>

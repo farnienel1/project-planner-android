@@ -1,0 +1,372 @@
+package us.projectplanner.android.ui.site
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import us.projectplanner.android.R
+import us.projectplanner.android.data.PersonalAuditView
+import us.projectplanner.android.data.PersonalAuditsPage
+import us.projectplanner.android.data.PersonalSiteAuditData
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteAuditData
+import us.projectplanner.android.data.SiteAuditItemView
+import us.projectplanner.android.data.SiteAuditView
+import us.projectplanner.android.data.SiteAuditsPage
+import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.WorksListData
+import us.projectplanner.android.data.WorksListState
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import javax.inject.Inject
+
+/** A job's submitted site audits, live ([SiteAuditData]). One per page. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class JobSiteAuditsViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<SiteAuditData?>(null)
+
+    val state: StateFlow<SiteState<SiteAuditsPage>> = data
+        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
+        if (data.value != null) return
+        data.value = SiteAuditData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+    }
+}
+
+/** The person's own site audits, live ([PersonalSiteAuditData]). One per page. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class PersonalSiteAuditsViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<PersonalSiteAuditData?>(null)
+
+    val state: StateFlow<SiteState<PersonalAuditsPage>> = data
+        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (data.value != null) return
+        data.value = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
+    }
+}
+
+/** A job the Site audit hub's browser lists. */
+data class AuditJobRow(val id: String, val jobNumber: String, val siteName: String, val address: String?)
+
+/**
+ * The Site audit hub's Projects / Small works browser: the jobs this person sees (`visibleJobs` through [WorksListData]).
+ * Operative mode shows "Couldn't load the rules": who may browse audits there is Swift only (`canViewSiteAudit`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<WorksListData?>(null)
+
+    val state: StateFlow<SiteState<List<AuditJobRow>>> = data
+        .flatMapLatest { it?.list ?: flowOf(WorksListState.Loading) }
+        .map { state ->
+            when (state) {
+                WorksListState.Loading -> SiteState.Loading
+                WorksListState.RulesUnavailable -> SiteState.RulesUnavailable
+                is WorksListState.Ready -> if (state.operativeMode) SiteState.RulesUnavailable else SiteState.Ready(
+                    state.visible.map { job ->
+                        AuditJobRow(job.text("id").orEmpty(), job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty(), job.text("siteAddress")?.takeIf { it.isNotBlank() })
+                    },
+                    offline = state.failedSources > 0,
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, kind: String) {
+        if (data.value != null) return
+        data.value = WorksListData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope)
+    }
+}
+
+// MARK: - Hub (iOS SiteAuditHubView, read only)
+
+/** The Site audit hub: browse by Projects or Small works, and the person's own audits. New audits and drafts come later. */
+@Composable
+fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit) {
+    PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
+        item { GroupTitle(stringResource(R.string.site_audit_browse)) }
+        item {
+            PPCard {
+                MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), tint = PPInk.Green, tile = PPInk.GreenTint)
+                RowDivider()
+                MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), tint = PPInk.Amber, tile = PPInk.AmberTint)
+            }
+        }
+        item {
+            PPCard {
+                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), tint = PPInk.Violet, tile = PPInk.VioletTint)
+            }
+        }
+    }
+}
+
+@Composable
+fun SiteAuditJobsScreen(viewModel: SiteAuditJobsViewModel, session: Session, shared: SessionDataViewModel, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    SiteAuditJobsContent(state.asPage(), kind, onBack, onOpen)
+}
+
+@Composable
+internal fun SiteAuditJobsContent(state: PageState<List<AuditJobRow>>, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val title = stringResource(if (kind == "smallWorks") R.string.site_audit_small_works else R.string.site_audit_projects)
+    PPPage(title = title, tag = "siteAuditJobs", onBack = onBack, subtitle = stringResource(R.string.site_audits_title)) {
+        stateItems(state, "siteAuditJobs") { jobs ->
+            if (jobs.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_jobs_empty), "siteAuditJobs.empty") }
+            else item {
+                PPCard {
+                    jobs.forEachIndexed { index, job ->
+                        if (index > 0) RowDivider()
+                        MenuRow(
+                            title = jobLine(job.jobNumber, job.siteName),
+                            icon = if (kind == "smallWorks") Icons.Rounded.Construction else Icons.Rounded.Folder,
+                            tag = "siteAuditJobs.row.${job.id}",
+                            onClick = { onOpen(job.id) },
+                            subtitle = job.address,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - A job's audits (iOS SiteAuditProjectListView)
+
+@Composable
+fun JobSiteAuditsScreen(viewModel: JobSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    JobSiteAuditsContent(state.asPage(), onBack, onOpen)
+}
+
+@Composable
+internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val job = (state as? PageState.Ready)?.value?.job
+    PPPage(
+        title = stringResource(R.string.site_audits_title),
+        tag = "siteAudits",
+        onBack = onBack,
+        subtitle = job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
+    ) {
+        stateItems(state, "siteAudits") { page ->
+            if (page.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audits_empty), "siteAudits.empty") }
+            else itemsIndexed(page.audits, key = { index, audit -> "$index-${audit.id}" }) { _, audit -> AuditCard(audit) { onOpen(audit.id) } }
+        }
+    }
+}
+
+/** iOS `SiteAuditTypeStyle` accents: Pre-Start amber, General blue, Variations purple, Snags red. Display only. */
+internal fun auditTypeColour(type: String): Pair<Color, Color> = when (type.lowercase()) {
+    "pre-start", "prestart" -> PPInk.Amber to PPInk.AmberTint
+    "variations" -> PPInk.Violet to PPInk.VioletTint
+    "snags" -> PPInk.Red to PPInk.RedTint
+    else -> PPInk.Blue to PPInk.BlueTint
+}
+
+@Composable
+private fun AuditCard(audit: SiteAuditView, onClick: () -> Unit) {
+    val (colour, tint) = auditTypeColour(audit.type)
+    PPCard(tag = "siteAudits.row.${audit.id}", onClick = onClick) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SitePill(audit.type, colour, tint)
+                Spacer(Modifier.weight(1f))
+                Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            }
+            Text(audit.customTitle.ifEmpty { audit.jobName }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            Text(audit.authorName, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            Text(stringResource(R.string.site_audit_items_count, audit.items.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        }
+    }
+}
+
+// MARK: - A submitted audit (iOS SiteAuditDetailView, read only)
+
+@Composable
+fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, auditId: String, jobId: String, kind: String, onBack: () -> Unit) {
+    LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    SiteAuditDetailContent(state.asPage(), auditId, onBack, onOpenPhoto = { openSafeLink(context, it) })
+}
+
+@Composable
+internal fun SiteAuditDetailContent(state: PageState<SiteAuditsPage>, auditId: String, onBack: () -> Unit, onOpenPhoto: (String) -> Unit) {
+    val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
+    PPPage(
+        title = audit?.jobNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.site_audit_detail_title),
+        tag = "siteAuditDetail",
+        onBack = onBack,
+        subtitle = audit?.jobName?.takeIf { it.isNotEmpty() },
+        header = { if (audit != null) Eyebrow(audit.type) },
+    ) {
+        stateItems(state, "siteAuditDetail") { page ->
+            val shown = page.audits.firstOrNull { it.id == auditId }
+            if (shown == null) {
+                item { EmptyCard(stringResource(R.string.site_audit_not_found), "siteAuditDetail.notFound") }
+                return@stateItems
+            }
+            item { SectionTitle(stringResource(R.string.site_audit_summary)) }
+            item {
+                PPCard(tag = "siteAuditDetail.summary") {
+                    InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
+                    if (shown.customTitle.isNotEmpty()) {
+                        RowDivider(14.dp)
+                        InfoRow(stringResource(R.string.site_audit_custom_title), shown.customTitle)
+                    }
+                    RowDivider(14.dp)
+                    InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
+                }
+            }
+            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
+            itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item -> AuditItemCard(index + 1, item, onOpenPhoto) }
+        }
+    }
+}
+
+@Composable
+private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (String) -> Unit) {
+    PPCard(tag = "siteAuditDetail.item.${item.id}") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("$number. ${item.title.ifEmpty { stringResource(R.string.site_audit_untitled) }}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            if (item.location.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Place, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                }
+            }
+            if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+            item.photoUrl?.let { url ->
+                TextButton(onClick = { onOpenPhoto(url) }, modifier = Modifier.testTag("siteAuditDetail.item.${item.id}.photo")) {
+                    Text(stringResource(R.string.site_audit_view_photo), color = PPColor.BrandLight, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Personal site audits (iOS PersonalSiteAuditViews, read only)
+
+@Composable
+fun PersonalSiteAuditsScreen(viewModel: PersonalSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    PersonalSiteAuditsContent(state.asPage(), onBack, onOpen)
+}
+
+@Composable
+internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val page = (state as? PageState.Ready)?.value
+    PPPage(title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
+        stateItems(state, "personalAudits") { ready ->
+            if (ready.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_personal_empty), "personalAudits.empty") }
+            else item {
+                PPCard {
+                    ready.audits.forEachIndexed { index, audit ->
+                        if (index > 0) RowDivider()
+                        MenuRow(audit.title, Icons.Rounded.Lock, "personalAudits.row.${audit.id}", onClick = { onOpen(audit.id) }, tint = PPInk.Violet, tile = PPInk.VioletTint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PersonalSiteAuditScreen(viewModel: PersonalSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, auditId: String, onBack: () -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    PersonalSiteAuditContent(state.asPage(), auditId, session.timeZone, onBack)
+}
+
+@Composable
+internal fun PersonalSiteAuditContent(state: PageState<PersonalAuditsPage>, auditId: String, timeZone: String, onBack: () -> Unit) {
+    val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
+    PPPage(title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
+        stateItems(state, "personalAudit") { page ->
+            val shown = page.audits.firstOrNull { it.id == auditId }
+            if (shown == null) {
+                item { EmptyCard(stringResource(R.string.site_audit_not_found), "personalAudit.notFound") }
+                return@stateItems
+            }
+            item { SectionTitle(stringResource(R.string.site_audit_summary)) }
+            item {
+                PPCard(tag = "personalAudit.summary") {
+                    InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
+                    RowDivider(14.dp)
+                    InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
+                }
+            }
+            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
+            itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
+                PPCard(tag = "personalAudit.item.${item.id}") {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${index + 1}. ${item.title.ifEmpty { stringResource(R.string.site_audit_untitled) }}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        if (item.takenAtMs != null) Text(stringResource(R.string.site_audit_photo_taken, SiteText.moment(item.takenAtMs, timeZone)), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        if (item.location.isNotEmpty()) Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                    }
+                }
+            }
+        }
+    }
+}

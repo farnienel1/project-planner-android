@@ -32,6 +32,8 @@ dependencies {
     api(platform(libs.firebase.bom))
     api(libs.firebase.auth)
     api(libs.firebase.firestore)
+    // Read only: a stored file's download link (insurance & accreditations "View", iOS `orgComplianceDownloadURL`).
+    implementation(libs.firebase.storage)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)

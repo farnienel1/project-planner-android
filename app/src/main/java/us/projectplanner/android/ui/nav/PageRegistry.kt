@@ -14,10 +14,60 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.help.HelpScreen
+import us.projectplanner.android.ui.help.HelpTopic
+import us.projectplanner.android.ui.help.HelpTopicScreen
+import us.projectplanner.android.ui.help.PrivacyTermsScreen
+import us.projectplanner.android.ui.help.PrivacyTermsViewModel
+import us.projectplanner.android.ui.notifications.MyNotificationsScreen
+import us.projectplanner.android.ui.notifications.NotificationsInboxScreen
+import us.projectplanner.android.ui.orgsettings.OrgSection
+import us.projectplanner.android.ui.orgsettings.OrgSettingsHubScreen
+import us.projectplanner.android.ui.orgsettings.OrgSettingsPageScreen
 import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.pay.PayPage
+import us.projectplanner.android.ui.profile.MyProfileScreen
+import us.projectplanner.android.ui.settings.DataHealthScreen
+import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.settings.AppearanceScreen
+import us.projectplanner.android.data.JobTile
+import us.projectplanner.android.ui.deadlines.DeadlineDetailScreen
+import us.projectplanner.android.ui.deadlines.DeadlinesNoJob
+import us.projectplanner.android.ui.deadlines.DeadlinesScreen
+import us.projectplanner.android.ui.job.JobDetailScreen
+import us.projectplanner.android.ui.job.JobLocationScreen
+import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.leave.LeaveReportScreen
+import us.projectplanner.android.ui.leave.PersonLeaveScreen
+import us.projectplanner.android.ui.tasks.JobTasksScreen
+import us.projectplanner.android.ui.tasks.TaskDetailScreen
+import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.materials.CatalogueItemScreen
+import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
+import us.projectplanner.android.ui.materials.JobMaterialsScreen
+import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
+import us.projectplanner.android.ui.materials.WholesalerScreen
+import us.projectplanner.android.ui.materials.WholesalersScreen
+import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
+import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
+import us.projectplanner.android.ui.report.WeeklyReportScreen
+import us.projectplanner.android.ui.schedule.JobSchedulingScreen
+import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.site.HealthSafetyScreen
+import us.projectplanner.android.ui.site.JobSiteAuditsScreen
+import us.projectplanner.android.ui.site.PersonalSiteAuditScreen
+import us.projectplanner.android.ui.site.PersonalSiteAuditsScreen
+import us.projectplanner.android.ui.site.SiteAuditDetailScreen
+import us.projectplanner.android.ui.site.SiteAuditHubScreen
+import us.projectplanner.android.ui.site.SiteAuditJobsScreen
+import us.projectplanner.android.ui.site.SiteMapScreen
+import us.projectplanner.android.ui.site.VariationDetailScreen
+import us.projectplanner.android.ui.site.VariationsListScreen
+import us.projectplanner.android.ui.warnings.WarningsScreen
+import us.projectplanner.android.ui.compliance.InsuranceAccreditationsScreen
+import us.projectplanner.android.ui.jobview.JobVisibilityScreen
 
 /**
  * Draws a pushed [Page]. Each feature adds one branch here and keeps its screen in its own package, with its own
@@ -37,15 +87,164 @@ fun PageRegistry(page: Page, session: Session) {
         }
         Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
         Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.OVERTIME_LINES, Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
+        Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
+            VariationsListScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { variation ->
+                nav.open(Routes.VARIATION, "id" to variation, "job" to id, "kind" to kind)
+            }
+        } ?: NotBuiltYet(page)
+        Routes.VARIATION -> {
+            val id = page.arg("id")
+            val job = jobArgs(page, "job")
+            if (id == null || job == null) NotBuiltYet(page)
+            else VariationDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
+        }
+        Routes.SITE_AUDIT -> SiteAuditHubScreen(
+            onBack = nav::back,
+            onBrowse = { kind -> nav.open(Routes.SITE_AUDIT_JOBS, "kind" to kind) },
+            onPersonal = { nav.open(Routes.PERSONAL_SITE_AUDITS) },
+        )
+        Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
+            SiteAuditJobsScreen(hiltViewModel(key = page.encode()), session, shared, kind, onBack = nav::back) { id ->
+                nav.open(Routes.JOB_SITE_AUDITS, "id" to id, "kind" to kind)
+            }
+        } ?: NotBuiltYet(page)
+        Routes.JOB_SITE_AUDITS -> jobArgs(page)?.let { (id, kind) ->
+            JobSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { audit ->
+                nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to id, "kind" to kind)
+            }
+        } ?: NotBuiltYet(page)
+        Routes.SITE_AUDIT_DETAIL -> {
+            val id = page.arg("id")
+            val job = jobArgs(page, "job")
+            if (id == null || job == null) NotBuiltYet(page)
+            else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
+        }
+        Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back) { id ->
+            nav.open(Routes.PERSONAL_SITE_AUDIT, "id" to id)
+        }
+        Routes.PERSONAL_SITE_AUDIT -> page.arg("id")?.let { id ->
+            PersonalSiteAuditScreen(hiltViewModel(key = page.encode()), session, shared, id, onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.JOB_HEALTH_SAFETY -> jobArgs(page)?.let { (id, kind) ->
+            HealthSafetyScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.SITE_MAP -> SiteMapScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back)
+        Routes.JOB_MATERIALS -> JobMaterialsScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
+            onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
+        )
+        Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onItem = { nav.open(Routes.MATERIAL_CATALOGUE_ITEM, "id" to it) },
+        )
+        Routes.MATERIAL_CATALOGUE_ITEM -> CatalogueItemScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.WHOLESALERS -> WholesalersScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
+        )
+        Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
+        Routes.JOB_SCHEDULING -> {
+            // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
+            val jobId = page.arg("id").orEmpty()
+            JobSchedulingScreen(session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back)
+        }
+        Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.HOME_PROFILE -> MyProfileScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onSettings = { nav.showTab(MainTab.Settings.name) },
+        )
+        Routes.DATA_HEALTH -> DataHealthScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
+        Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
+        Routes.HELP_TOPIC -> HelpTopic.of(page.arg("id"))?.let { HelpTopicScreen(it, onBack = nav::back) } ?: NotBuiltYet(page)
+        Routes.PRIVACY_TERMS -> PrivacyTermsScreen(hiltViewModel<PrivacyTermsViewModel>().pack, onBack = nav::back)
+        Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { route, args ->
+            nav.open(route, *args.toList().toTypedArray())
+        }
+        Routes.ORGANISATION_SETTINGS_PAGE -> OrgSection.of(page.arg("section"))?.let { section ->
+            OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.JOB -> {
+            val id = page.arg("id").orEmpty()
+            val kind = page.arg("kind").orEmpty()
+            JobDetailScreen(
+                session, shared, hiltViewModel(key = page.encode()), id, kind,
+                onBack = nav::back,
+                onOpenTile = { tile ->
+                    when (tile) {
+                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind)
+                        JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
+                        JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
+                        JobTile.Variations -> nav.open(Routes.JOB_VARIATIONS, "id" to id, "kind" to kind)
+                        JobTile.SiteAudit -> nav.open(Routes.JOB_SITE_AUDITS, "id" to id, "kind" to kind)
+                        JobTile.HealthSafety -> nav.open(Routes.JOB_HEALTH_SAFETY, "id" to id, "kind" to kind)
+                        JobTile.Materials -> nav.open(Routes.JOB_MATERIALS, "id" to id, "kind" to kind)
+                        JobTile.Visibility -> nav.open(Routes.JOB_VISIBILITY, "id" to id, "kind" to kind)
+                        else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
+                    }
+                },
+                onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
+            )
+        }
+        Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
+        Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
+        Routes.JOB_TASKS -> JobTasksScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
+            onBack = nav::back,
+            onOpenTask = { nav.open(Routes.TASK, "id" to it) },
+        )
+        Routes.TASKS -> TasksHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back, onOpenTask = { nav.open(Routes.TASK, "id" to it) })
+        Routes.TASK -> TaskDetailScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.DEADLINES -> {
+            val id = page.arg("id")
+            val kind = page.arg("kind")
+            if (id == null || kind == null) DeadlinesNoJob(onBack = nav::back) else DeadlinesScreen(
+                session, shared, hiltViewModel(key = page.encode()), id, kind,
+                onBack = nav::back,
+                onOpen = { nav.open(Routes.DEADLINE, "id" to id, "kind" to kind, "deadline" to it) },
+            )
+        }
+        Routes.DEADLINE -> DeadlineDetailScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
+            onBack = nav::back,
+        )
+        Routes.PERSON_LEAVE -> PersonLeaveScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
+            onBack = nav::back,
+            onReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) },
+        )
+        Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
+            JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.LEAVE_REPORT -> LeaveReportScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         else -> NotBuiltYet(page)
     }
+}
+
+/** The job collections a page can read; a missing or unknown kind never falls back to one of them. */
+private val JOB_KINDS = setOf("projects", "smallWorks")
+
+/** The job id (from [idArg]) and a known `kind`, or null when either is missing or the kind is unknown. */
+private fun jobArgs(page: Page, idArg: String = "id"): Pair<String, String>? {
+    val id = page.arg(idArg) ?: return null
+    val kind = page.arg("kind")?.takeIf { it in JOB_KINDS } ?: return null
+    return id to kind
 }
 
 /** A page whose Android screen is not built yet: its title and a line saying so, never a blank. */
 @Composable
 fun NotBuiltYet(page: Page) {
     val nav = LocalNavigator.current
-    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.route
+    val title = MenuCatalog.titleOf(page.route)?.let { stringResource(it) } ?: page.arg("title") ?: page.route
     PPPage(title = title, tag = "page.${page.route}", onBack = nav::back) {
         item {
             Text(

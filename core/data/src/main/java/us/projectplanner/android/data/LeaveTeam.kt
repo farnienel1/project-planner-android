@@ -1,0 +1,76 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.annualLeaveTeamPeople
+import us.projectplanner.android.rulebook.annualLeaveTeamTabVisible
+import us.projectplanner.android.rulebook.catalogueOperativeSubjects
+import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.text
+
+/**
+ * The viewer's Annual leave Team, as the rulebook gives it: who is on the list (`annualLeaveTeamPeople`), whether the
+ * Team page shows (`annualLeaveTeamTabVisible`), and the inputs both were asked with. Shared by the Annual leave screen,
+ * a person's leave calendar and the leave report, so every page lets the same people be opened.
+ */
+internal data class LeaveTeam(
+    /** `rosterPeople(users).people`, with each person's `sameEmailUserIds`. */
+    val roster: List<JsonObject>,
+    /** The viewer as iOS `AnnualLeaveTeamViewer` passes it. */
+    val viewer: JsonObject,
+    val visible: Boolean,
+    val people: List<JsonObject>,
+    /** Catalogue operatives with no account (`catalogueOperativePaySubjects`), with their operative row's fields. */
+    val cataloguePeople: List<JsonObject>,
+    /** `{ id, email }` of every catalogue `operatives` row, as `leaveRecordsForAccount` takes them. */
+    val operativeRows: List<JsonObject>,
+) {
+    /** The people the viewer may open: the Team list, and nobody when the Team page is hidden. */
+    val openable: List<JsonObject> get() = if (visible) people else emptyList()
+
+    /** [person] as `leaveRecordsForAccount` takes an account: every id they go by (iOS `myBookings(account:)`). */
+    fun accountOf(person: JsonObject): JsonObject {
+        val sameEmail = roster.firstOrNull { it.text("id") == person.text("id") }?.get("sameEmailUserIds") ?: JsonArray(emptyList())
+        return JsonObject(mapOf(
+            "id" to (person["id"] ?: JsonNull),
+            "email" to (person["email"] ?: JsonNull),
+            "formerIds" to (person["formerUserIds"] ?: JsonArray(emptyList())),
+            "aliasIds" to sameEmail,
+        ))
+    }
+
+    companion object {
+        /** Null when the engine had no answer. */
+        suspend fun of(engine: RulebookEngine, session: Session, read: ReadViewer, users: List<JsonObject>, operatives: List<JsonObject>): LeaveTeam? {
+            val operativeRows = operatives.map { row ->
+                JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
+            }
+            val roster = engine.rosterPeopleRows(users) ?: return null
+            val sameEmail = roster.firstOrNull { it.text("id") == session.uid }?.get("sameEmailUserIds") ?: JsonArray(emptyList())
+            val role = read.viewer["role"] ?: return null
+            val viewer = JsonObject(mapOf(
+                "id" to JsonPrimitive(session.uid),
+                "email" to (read.email?.let(::JsonPrimitive) ?: JsonNull),
+                "formerUserIds" to (session.user["formerUserIds"] ?: JsonArray(emptyList())),
+                "sameEmailUserIds" to sameEmail,
+                "role" to role,
+            ))
+            // Catalogue operatives with no account are Team people too (admins see them, iOS `candidateRows`): the
+            // rulebook picks the rows; the operative row gives their name and active flag.
+            val catalogue = engine.catalogueOperativeSubjects(operatives, users) ?: return null
+            val operativesById = operatives.associateBy { it.text("id") }
+            val cataloguePeople = catalogue.map { subject -> JsonObject((operativesById[subject.text("id")] ?: JsonObject(emptyMap())) + subject) }
+            val input = JsonObject(mapOf(
+                "viewer" to viewer,
+                "people" to JsonArray(users + cataloguePeople),
+                "roster" to JsonArray(users),
+            ))
+            val visible = engine.annualLeaveTeamTabVisible(input) ?: return null
+            val people = engine.annualLeaveTeamPeople(input) ?: return null
+            return LeaveTeam(roster, viewer, visible, people, cataloguePeople, operativeRows)
+        }
+    }
+}

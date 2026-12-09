@@ -103,8 +103,8 @@ class DailyOverviewViewModel @Inject constructor(
             if (!allowed) return@launch
             val org = shared.organization(session)
             needDays = { days -> shared.need("dailyOverview", days) }
-            // Bank holidays: none until the rulebook shares the region filter (known issue #9, proposal P18).
-            data.value = session to DailyOverviewData(engine, org, shared.listener, session, flowOf(emptyList()), viewModelScope)
+            // Bank holidays: the region's, from Nager.Date through `bankHolidaysForRegion` (known issue #9).
+            data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
             days.withLock { goToTodayNow() }
             followMidnight(session)
         }
@@ -207,7 +207,7 @@ class DailyOverviewViewModel @Inject constructor(
             "records" to JsonArray(records),
             "dayKey" to JsonPrimitive(state.dayKey),
             "timeZone" to JsonPrimitive(session.timeZone),
-            "nonWorkingDayKeys" to JsonArray(emptyList()),
+            "nonWorkingDayKeys" to JsonArray(state.bankHolidayDayKeys.map(::JsonPrimitive)),
             "roster" to JsonArray(roster),
             "operatives" to JsonArray(state.operatives),
         ))) ?: return null
