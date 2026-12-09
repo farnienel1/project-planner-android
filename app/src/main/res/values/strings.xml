@@ -56,6 +56,7 @@
     <string name="legal_authorised">I confirm that I am authorised to accept these terms on behalf of the organisation named in this account (%1$s).</string>
     <string name="legal_welcome">Welcome to Project Planner</string>
     <string name="legal_saving">Saving…</string>
+    <string name="legal_saving_acceptance">Saving acceptance…</string>
     <string name="legal_save_failed">Could not save acceptance</string>
     <string name="legal_acknowledgement">Acknowledgement</string>
     <string name="legal_agreement">Agreement</string>

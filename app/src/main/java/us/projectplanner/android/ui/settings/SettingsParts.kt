@@ -5,12 +5,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,11 +45,13 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
@@ -70,15 +74,47 @@ fun <T> AccountLoad<T>.asPageState(): PageState<T> = when (this) {
     is AccountLoad.Ready -> PageState.Ready(value, offline)
 }
 
-/** iOS `PPIconTile`: a rounded square with the family's gradient and a white symbol. */
+/**
+ * iOS text styles at the default text size (points as sp), so the settings pages match the iPhone's sizes:
+ * largeTitle 34, title2 22, headline / body 17, subheadline 15, footnote 13, caption 12, caption2 11.
+ */
+internal object SettingsText {
+    val LargeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+    val Title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    val Headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val Body = TextStyle(fontSize = 17.sp, lineHeight = 22.sp)
+    val Subheadline = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
+    val Footnote = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val Caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val Caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp)
+}
+
+/** iOS system colours the settings pages use (light): `.separator`, `.tertiaryLabel`, `tertiarySystemFill`. */
+internal object SettingsColor {
+    val Separator = Color(0x4A3C3C43)
+    val Tertiary = Color(0x4D3C3C43)
+    val Well = Color(0x1F767680)
+}
+
+/** iOS `PPIconTile`: a rounded square (radius 29% of the side) with the family's gradient, a white symbol and a hairline. */
 @Composable
-fun FamilyTile(icon: ImageVector, family: PPFamily, size: Dp = 34.dp) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(family.gradient), contentAlignment = Alignment.Center) {
+fun FamilyTile(icon: ImageVector, family: PPFamily, size: Dp = 31.dp) {
+    GradientTile(icon, family.gradient, size)
+}
+
+/** The tile behind [FamilyTile] and iOS `SettingsHubChrome.row`'s icon: any top-to-bottom [brush]. */
+@Composable
+fun GradientTile(icon: ImageVector, brush: Brush, size: Dp = 31.dp) {
+    val shape = RoundedCornerShape(size * 0.29f)
+    Box(
+        Modifier.size(size).clip(shape).background(brush).border(0.5.dp, Color.White.copy(alpha = 0.22f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
     }
 }
 
-/** iOS `PPMenuRowLabel`: family tile, title, subtitle, chevron. */
+/** iOS `PPMenuRowLabel`: 31-point family tile, title (body), subtitle (footnote), chevron; 64 points tall with a subtitle. */
 @Composable
 fun FamilyMenuRow(
     title: String,
@@ -91,40 +127,62 @@ fun FamilyMenuRow(
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 54.dp else 64.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp)
+            .padding(horizontal = 14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FamilyTile(icon, family)
         Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = SettingsText.Body, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = SettingsText.Footnote, color = PPInk.Ink3) }
         }
+        Spacer(Modifier.width(8.dp))
         trailing()
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = SettingsColor.Tertiary, modifier = Modifier.size(20.dp))
     }
 }
 
-/** iOS `SettingsHubChrome.card`: white, radius 22. */
+/**
+ * iOS `SettingsHubChrome.sectionTitle` (top 14) and `PPGroupLabel` (top 22): footnote semibold, upper case, tracking
+ * 0.8, secondary, 4 points in from the card's edge.
+ */
+@Composable
+fun SettingsSectionTitle(text: String, top: Dp = 14.dp, tag: String? = null) {
+    Text(
+        text.uppercase(),
+        style = SettingsText.Footnote,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        color = PPInk.Ink3,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = top, bottom = 8.dp)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    )
+}
+
+/**
+ * iOS `SettingsHubChrome.card` / `PPGroupedCard`: the card colour, radius 22, no outline (a [border] only where a page
+ * asks for one), 8 points below it.
+ */
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, tag: String? = null, border: Color? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
-            .border(1.dp, border ?: PPInk.Line, shape)
+        modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
+            .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         content = content,
     )
 }
 
-/** iOS `SettingsHubChrome.footer`: footnote, secondary. */
+/** iOS `SettingsHubChrome.footer`: footnote, secondary, 4 points in, 12 below. */
 @Composable
 fun SettingsFooter(text: String, tag: String? = null) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
+        style = SettingsText.Footnote,
         color = PPInk.Ink3,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }
 
@@ -160,10 +218,13 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
     }
 }
 
-/** A thin divider inside a settings card. */
+/**
+ * A hairline inside a settings card (iOS `PPRowDivider`: 0.5 points, separator colour, inset 58 to the row text; or
+ * `SettingsHubChrome.divider` inside the card's 14-point margins).
+ */
 @Composable
-fun CardDivider(start: Dp = 16.dp) {
-    Box(Modifier.padding(start = start).fillMaxWidth().background(PPInk.Line).heightIn(min = 1.dp, max = 1.dp))
+fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
+    Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(0.5.dp).background(SettingsColor.Separator))
 }
 
 /**
