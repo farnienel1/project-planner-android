@@ -42,6 +42,15 @@ import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.people.ManageUsersScreen
+import us.projectplanner.android.ui.people.ManageUsersViewModel
+import us.projectplanner.android.ui.people.PersonScreen
+import us.projectplanner.android.ui.people.PersonViewModel
+import us.projectplanner.android.ui.people.RosterScreen
+import us.projectplanner.android.ui.people.RosterViewModel
+import us.projectplanner.android.ui.subcontractors.FirmScreen
+import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
+import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
 import us.projectplanner.android.ui.materials.CatalogueItemScreen
 import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
 import us.projectplanner.android.ui.materials.JobMaterialsScreen
@@ -83,6 +92,32 @@ fun PageRegistry(page: Page, session: Session) {
             // kept across rotation and pages above it. Home's card resets it to today before opening.
             LaunchedEffect(session) { overview.open(session, shared) }
             DailyOverviewScreen(overview, onClose = nav::back)
+        }
+        // People and sub contractors (read only). One view model per page (`key`), so two pages of the same
+        // kind on the stack (Operatives, then a person) never share their state.
+        Routes.MANAGERS, Routes.OPERATIVES -> {
+            val vm: RosterViewModel = hiltViewModel(key = page.encode())
+            val kind = if (page.route == Routes.MANAGERS) "managers" else "operatives"
+            RosterScreen(session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+        }
+        Routes.MANAGE_USERS -> {
+            val vm: ManageUsersViewModel = hiltViewModel(key = page.encode())
+            ManageUsersScreen(session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+        }
+        Routes.PERSON -> {
+            val vm: PersonViewModel = hiltViewModel(key = page.encode())
+            PersonScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
+        }
+        // Clients, a client and Job types stay "not built yet": iOS hides Clients from operative-mode users and shows
+        // Job types to admins only, gates that are Swift-only (no rulebook function). Kotlin never gates on its own,
+        // so the pages (ClientsScreens.kt) wait for those rules in web `lib/canonical`.
+        Routes.SUBCONTRACTORS -> {
+            val vm: SubcontractorsViewModel = hiltViewModel(key = page.encode())
+            SubcontractorsScreen(session, shared, vm, onBack = nav::back, onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) })
+        }
+        Routes.SUBCONTRACTOR -> {
+            val vm: SubcontractorsViewModel = hiltViewModel(key = page.encode())
+            FirmScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }
         Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
             VariationsListScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { variation ->

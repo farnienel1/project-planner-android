@@ -74,6 +74,10 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** A client's details: arg `id` (clients document id). */
+    const val CLIENT = "client"
+    /** A sub contractor firm's details: arg `id` (subcontractors document id). */
+    const val SUBCONTRACTOR = "subcontractor"
     /** A job's Variations (`JobTile.Variations`): args `id` (job document id) and `kind` (`projects` / `smallWorks`). */
     const val JOB_VARIATIONS = "jobVariations"
     /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */

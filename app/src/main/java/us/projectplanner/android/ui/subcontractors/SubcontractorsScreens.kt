@@ -1,0 +1,344 @@
+package us.projectplanner.android.ui.subcontractors
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Engineering
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.R
+import us.projectplanner.android.data.CatalogueState
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WorkCatalogueData
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+import javax.inject.Inject
+
+/** One firm operative (contact) as the reader gives it. Names only: no logins. */
+data class FirmPersonUi(val id: String, val name: String, val trade: String?, val email: String?)
+
+/** One firm (`parseSubcontractorDocument`), display only. */
+data class FirmUi(
+    val id: String,
+    val name: String,
+    val trade: String,
+    val website: String?,
+    val address: String?,
+    val people: List<FirmPersonUi>,
+)
+
+data class SubcontractorsUi(val firms: List<FirmUi>, val canManage: Boolean)
+
+internal fun firmUi(f: JsonObject) = FirmUi(
+    id = f.text("id").orEmpty(),
+    name = f.text("name").orEmpty(),
+    trade = f.text("subcontractorType").orEmpty(),
+    website = f.text("website")?.trim()?.ifEmpty { null },
+    address = f.text("address")?.trim()?.ifEmpty { null },
+    people = (f["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { c ->
+        FirmPersonUi(
+            id = c.text("id").orEmpty(),
+            name = c.text("name").orEmpty(),
+            trade = c.text("tradeType")?.trim()?.ifEmpty { null } ?: c.text("position")?.trim()?.ifEmpty { null },
+            email = c.text("email")?.trim()?.ifEmpty { null },
+        )
+    },
+)
+
+/** iOS initials: the first letters of the first two words, "SC" when none. */
+internal fun firmInitials(name: String): String =
+    name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().toString() }.ifEmpty { "SC" }
+
+/** Sub contractors and a firm's details: one session's [WorkCatalogueData], read only. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SubcontractorsViewModel @Inject constructor() : ViewModel() {
+    private val data = MutableStateFlow<WorkCatalogueData?>(null)
+    private val firmId = MutableStateFlow<String?>(null)
+
+    private val page = data.flatMapLatest { it?.subcontractors ?: flowOf(CatalogueState.Loading) }
+
+    val list: StateFlow<PageState<SubcontractorsUi>> = combine(page, firmId) { state, _ -> state.toPage { SubcontractorsUi(it.firms.map(::firmUi), it.canManage) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    /** The firm, or null when it is not (or no longer) listed. */
+    /** While it is not listed and the list is cache-only, waits for the server (then "not found", offline). */
+    val firm: StateFlow<PageState<FirmUi?>> = combine(data, firmId) { d, id -> d to id }
+        .flatMapLatest { (d, id) -> d?.item(d.subcontractors) { p -> p.firms.firstOrNull { it.text("id") == id } } ?: flowOf(CatalogueState.Loading) }
+        .map { state -> state.toPage { it?.let(::firmUi) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
+    fun open(session: Session, shared: SessionDataViewModel, firm: String? = null) {
+        firmId.value = firm
+        if (data.value != null) return
+        data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+    }
+
+    private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
+        CatalogueState.Loading -> PageState.Loading
+        CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
+        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline)
+    }
+}
+
+/** iOS trade colours (presentation): electrical, plumbing, carpentry, drylining, bricklaying, mechanical, else violet. */
+private data class TradeColours(val foreground: Color, val background: Color, val gradient: List<Color>)
+
+private fun rgb(r: Double, g: Double, b: Double) = Color(r.toFloat(), g.toFloat(), b.toFloat())
+
+private fun tradeColours(trade: String): TradeColours = when (trade.trim().lowercase()) {
+    "electrical", "electrician" -> TradeColours(rgb(0.09, 0.37, 0.65), rgb(0.90, 0.94, 0.99), listOf(rgb(0.09, 0.37, 0.65), rgb(0.15, 0.55, 0.92)))
+    "plumbing", "plumbing & hvac", "hvac" -> TradeColours(rgb(0.06, 0.43, 0.34), rgb(0.88, 0.97, 0.93), listOf(rgb(0.06, 0.43, 0.34), rgb(0.12, 0.62, 0.48)))
+    "carpentry", "carpenter" -> TradeColours(rgb(0.55, 0.32, 0.08), rgb(0.99, 0.93, 0.85), listOf(rgb(0.71, 0.33, 0.04), rgb(0.85, 0.47, 0.10)))
+    "drylining", "dryliner" -> TradeColours(rgb(0.45, 0.28, 0.58), rgb(0.95, 0.91, 0.98), listOf(rgb(0.45, 0.28, 0.58), rgb(0.58, 0.38, 0.72)))
+    "bricklaying", "bricklayer" -> TradeColours(rgb(0.60, 0.21, 0.34), rgb(0.99, 0.91, 0.94), listOf(rgb(0.60, 0.21, 0.34), rgb(0.78, 0.30, 0.42)))
+    "mechanical", "ac engineer", "ventilation" -> TradeColours(rgb(0.05, 0.52, 0.55), rgb(0.88, 0.97, 0.98), listOf(rgb(0.05, 0.52, 0.55), rgb(0.10, 0.68, 0.72)))
+    // iOS picks one of three by Swift's per-launch hash, which is not stable; Android always shows the first.
+    else -> TradeColours(rgb(0.33, 0.29, 0.72), rgb(0.92, 0.91, 0.98), listOf(rgb(0.33, 0.29, 0.72), rgb(0.50, 0.47, 0.87)))
+}
+
+private val contactColours = listOf(rgb(0.09, 0.37, 0.65), rgb(0.06, 0.43, 0.34), rgb(0.60, 0.21, 0.34), rgb(0.33, 0.29, 0.72))
+
+// MARK: Sub contractors list (iOS SubcontractorsView), read only
+
+@Composable
+fun SubcontractorsScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, onBack: () -> Unit, onFirm: (String) -> Unit) {
+    LaunchedEffect(session) { viewModel.open(session, shared) }
+    val ui by viewModel.list.collectAsStateWithLifecycle()
+    SubcontractorsContent(ui, onBack, onFirm)
+}
+
+@Composable
+private fun NavyStat(value: Int, label: String, tag: String) {
+    Column(Modifier.padding(end = 12.dp).testTag(tag)) {
+        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary)
+    }
+}
+
+/** The firms list for one state, with no live data (tests). */
+@Composable
+internal fun SubcontractorsContent(ui: PageState<SubcontractorsUi>, onBack: () -> Unit, onFirm: (String) -> Unit) {
+    val tag = "subcontractors"
+    val ready = (ui as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.subcontractors_title),
+        tag = tag,
+        onBack = onBack,
+        header = {
+            if (ready != null) {
+                Text(stringResource(R.string.subcontractors_eyebrow), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 12.dp, bottom = 14.dp))
+                val firms = ready.firms.size
+                val people = ready.firms.sumOf { it.people.size }
+                Row(Modifier.height(IntrinsicSize.Min)) {
+                    NavyStat(firms, pluralStringResource(R.plurals.subcontractors_firms, firms), "$tag.stat.firms")
+                    Box(Modifier.padding(end = 12.dp).width(1.dp).height(44.dp).background(PPColor.OnNavyStroke))
+                    NavyStat(people, pluralStringResource(R.plurals.subcontractors_operatives, people), "$tag.stat.operatives")
+                }
+            }
+        },
+    ) {
+        stateItems(ui, tag) { value ->
+            item { GroupTitle(stringResource(R.string.subcontractors_group)) }
+            if (value.firms.isEmpty()) item {
+                PPCard(tag = "$tag.empty") {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Engineering, null, tint = Color.White)
+                        }
+                        Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                    }
+                }
+            } else items(value.firms, key = { it.id }) { firm -> FirmCard(firm, tag) { onFirm(firm.id) } }
+        }
+    }
+}
+
+@Composable
+private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
+    val colours = tradeColours(firm.trade)
+    PPCard(tag = "$tag.row.${firm.id}", onClick = onClick, radius = 18.dp) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Brush.verticalGradient(colours.gradient)), contentAlignment = Alignment.Center) {
+                    Text(firmInitials(firm.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(firm.trade, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colours.foreground, modifier = Modifier.clip(CircleShape).background(colours.background).padding(horizontal = 8.dp, vertical = 3.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    }
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+            }
+            if (firm.people.isNotEmpty()) {
+                Column(Modifier.padding(start = 56.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    firm.people.take(3).forEachIndexed { index, person ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(20.dp).clip(CircleShape).background(contactColours[index % 4]), contentAlignment = Alignment.Center) {
+                                Text(firmInitials(person.name), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1)
+                            person.email?.let {
+                                Spacer(Modifier.width(8.dp))
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1)
+                            }
+                        }
+                    }
+                    Row {
+                        Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+                        if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Firm details (iOS SubcontractorFirmDetailView), read only
+
+@Composable
+fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, id: String, onBack: () -> Unit) {
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    val ui by viewModel.firm.collectAsStateWithLifecycle()
+    FirmContent(ui, onBack)
+}
+
+/** A firm's details for one state, with no live data (tests). */
+@Composable
+internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
+    val tag = "firm"
+    val firm = (ui as? PageState.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.firm_title),
+        tag = tag,
+        onBack = onBack,
+        header = {
+            if (firm != null) Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
+                    Text(firmInitials(firm.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                }
+                Text(firm.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.name"))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NavyPill(firm.trade)
+                    NavyPill(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size))
+                }
+            }
+        },
+    ) {
+        stateItems(ui, tag) { value ->
+            if (value == null) {
+                item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink3, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
+                return@stateItems
+            }
+            item { GroupTitle(stringResource(R.string.firm_operatives_section, value.people.size)) }
+            item {
+                PPCard(tag = "$tag.operatives") {
+                    if (value.people.isEmpty()) {
+                        Text(stringResource(R.string.firm_no_operatives), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(14.dp))
+                    } else value.people.forEachIndexed { index, person ->
+                        if (index > 0) RowDivider()
+                        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp).testTag("$tag.person.${person.id}"), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF8B5CF6), Color(0xFF6D3FD6)))), contentAlignment = Alignment.Center) {
+                                Text(firmInitials(person.name), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.width(13.dp))
+                            Column {
+                                Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+                                person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                            }
+                        }
+                    }
+                }
+            }
+            item { GroupTitle(stringResource(R.string.firm_contact_section)) }
+            item {
+                PPCard(tag = "$tag.contact") {
+                    ContactRow(Icons.Rounded.Language, stringResource(R.string.firm_website), value.website ?: stringResource(R.string.firm_not_set), "$tag.website")
+                    RowDivider()
+                    ContactRow(Icons.Rounded.LocationOn, stringResource(R.string.firm_address), value.address ?: stringResource(R.string.firm_not_set), "$tag.address")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavyPill(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).padding(horizontal = 10.dp, vertical = 5.dp))
+}
+
+@Composable
+private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.BlueTint), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = PPColor.BrandLight, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        }
+    }
+}
