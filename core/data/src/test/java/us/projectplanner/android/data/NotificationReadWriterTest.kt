@@ -59,8 +59,8 @@ class NotificationReadWriterTest {
     }
 
     @Test fun aBadIdWritesNothing() = runTest {
-        assertEquals(NotificationReadWriter.Result.RulesUnavailable, reads().markRead("o1", "a/b", wasRead = false, uid = "u1"))
-        assertEquals(NotificationReadWriter.Result.RulesUnavailable, reads().markRead("", "n1", wasRead = false, uid = "u1"))
+        assertEquals(NotificationReadWriter.Result.Invalid, reads().markRead("o1", "a/b", wasRead = false, uid = "u1"))
+        assertEquals(NotificationReadWriter.Result.Invalid, reads().markRead("", "n1", wasRead = false, uid = "u1"))
         testScheduler.runCurrent()
         assertTrue(sink.written.isEmpty())
     }

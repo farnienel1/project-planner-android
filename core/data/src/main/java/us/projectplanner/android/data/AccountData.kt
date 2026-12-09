@@ -123,9 +123,6 @@ data class InboxRow(
     val destination: JsonObject?,
 )
 
-/** The inbox and its unread count (the bell dot). */
-data class InboxPage(val rows: List<InboxRow>, val unread: Int)
-
 /**
  * The signed-in person's own pages: Settings hub, My Profile, My notifications and the notifications inbox. Read only.
  * Everything shown is a rulebook answer over the stored documents (`parseUserDocument`, the organisation document,
@@ -340,23 +337,34 @@ class AccountData(
      * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt`, each with its `notificationDestination`.
      */
-    val inboxPage: Flow<AccountLoad<InboxPage>> = combine(
-        listener.listen(session.organizationId, listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))),
+    val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
+        listener.listen(session.organizationId, inboxQuery),
         org.viewer,
     ) { rows, viewer -> rows to viewer }
         .mapLatest { (rows, viewer) -> buildInbox(rows, viewer) }
         .distinctUntilChanged()
 
-    /** The inbox rows alone. */
-    val inbox: Flow<AccountLoad<List<InboxRow>>> = inboxPage.map { load ->
-        when (load) {
-            is AccountLoad.Ready -> AccountLoad.Ready(load.value.rows, load.offline)
-            AccountLoad.Loading -> AccountLoad.Loading
-            AccountLoad.RulesUnavailable -> AccountLoad.RulesUnavailable
+    /**
+     * The bell dot (iOS `CanonicalBusinessEngine.unreadNotificationBadgeCount`): the same rows, parsed, then one
+     * `unreadNotificationBadgeCount` call. Null until it answers (no dot is guessed).
+     */
+    val unreadCount: Flow<Int?> = combine(
+        listener.listen(session.organizationId, inboxQuery),
+        org.viewer,
+    ) { rows, viewer -> rows to viewer }
+        .mapLatest { (stored, viewer) ->
+            val ready = viewer as? ViewerState.Ready ?: return@mapLatest null
+            val ids = (ready.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+                ?: return@mapLatest null
+            val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId)
+                ?: return@mapLatest null
+            engine.unreadNotificationBadgeCount(parsed, ids, nowMs())
         }
-    }.distinctUntilChanged()
+        .distinctUntilChanged()
 
-    private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<InboxPage> {
+    private val inboxQuery get() = listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))
+
+    private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<List<InboxRow>> {
         val unavailable = AccountLoad.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready) return AccountLoad.Loading
@@ -384,8 +392,6 @@ class AccountData(
                 destination = engine.notificationDestination(row, role),
             )
         }
-        // The bell dot: `unreadNotificationBadgeCount` over the same rows (iOS `setUnreadCount(from:)`).
-        val unread = engine.unreadNotificationBadgeCount(parsed, ids, now) ?: return unavailable
-        return AccountLoad.Ready(InboxPage(rows, unread), offline = stored.failedSources > 0)
+        return AccountLoad.Ready(rows, offline = stored.failedSources > 0)
     }
 }

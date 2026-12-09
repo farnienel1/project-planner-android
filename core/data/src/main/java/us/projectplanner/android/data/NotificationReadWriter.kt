@@ -20,8 +20,9 @@ import us.projectplanner.android.rulebook.notificationReadWriteFields
  * Online only. RULEBOOK §2 has no offline action for it, and an action without an id is online only
  * (`offlineAvailability`); proposal P39 asks web for one (question Q2). iOS writes offline too.
  *
- * The write runs in [scope], which outlives the inbox, so leaving the page never cuts it. Its outcome is not shown:
- * iOS logs a failure and the live inbox then shows the row as the server has it.
+ * The write runs in [scope], which outlives the inbox, so leaving the page never cuts it. Firestore shows the local
+ * write to the live inbox at once (the row reads as read), and a refused write goes back to the server's copy, as on
+ * iOS, which logs the failure and shows nothing.
  */
 class NotificationReadWriter(
     private val engine: RulebookEngine,
@@ -41,6 +42,9 @@ class NotificationReadWriter(
 
         /** No rulebook answer: nothing written. */
         data object RulesUnavailable : Result
+
+        /** No usable document id: nothing written. */
+        data object Invalid : Result
     }
 
     suspend fun markRead(organizationId: String, notificationId: String, wasRead: Boolean, uid: String): Result {
@@ -51,7 +55,7 @@ class NotificationReadWriter(
         }
         if (!online.value) return Result.Offline
         val write = RulebookWrite.fromAnswer(fields) ?: return Result.RulesUnavailable
-        if (organizationId.isBlank() || notificationId.isBlank() || '/' in notificationId) return Result.RulesUnavailable
+        if (organizationId.isBlank() || notificationId.isBlank() || '/' in notificationId) return Result.Invalid
         scope.launch {
             try {
                 writer.update(

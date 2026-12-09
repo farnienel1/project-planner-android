@@ -65,13 +65,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.combine
-import us.projectplanner.android.data.InboxPage
 import us.projectplanner.android.data.NotificationReadWriter
 
-/** The notifications inbox (A14). The rows are [AccountData.inboxPage]'s; a tap marks a row read. */
+/** The notifications inbox (A14). The rows are [AccountData.inbox]'s; a tap marks a row read. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class NotificationsInboxViewModel @Inject constructor(
@@ -81,27 +77,19 @@ class NotificationsInboxViewModel @Inject constructor(
     private val data = MutableStateFlow<AccountData?>(null)
     private var session: Session? = null
 
-    /** Rows marked read on this phone, shown read at once until the live inbox has them (iOS `markAsRead`). */
-    private val readHere = MutableStateFlow<Set<String>>(emptySet())
-
-    private val page: StateFlow<AccountLoad<InboxPage>> = data
-        .flatMapLatest { it?.inboxPage ?: flowOf(AccountLoad.Loading) }
+    // No local "read" overlay: Firestore shows the write to the live inbox at once, and a refused write goes back to
+    // the server's copy (iOS's listener does the same), so the inbox and the bell never disagree.
+    val inbox: StateFlow<AccountLoad<List<InboxRow>>> = data
+        .flatMapLatest { it?.inbox ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
-    val inbox: StateFlow<AccountLoad<List<InboxRow>>> = combine(page, readHere) { load, here ->
-        when (load) {
-            is AccountLoad.Ready -> AccountLoad.Ready(
-                load.value.rows.map { if (it.id in here && !it.isRead) it.copy(isRead = true) else it },
-                load.offline,
-            )
-            AccountLoad.Loading -> AccountLoad.Loading
-            AccountLoad.RulesUnavailable -> AccountLoad.RulesUnavailable
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
-
     /** The bell dot: `unreadNotificationBadgeCount`; null until it answers (no dot is guessed). */
-    val unread: StateFlow<Int?> = page.map { (it as? AccountLoad.Ready)?.value?.unread }
+    val unread: StateFlow<Int?> = data
+        .flatMapLatest { it?.unreadCount ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Rows whose mark-as-read is being handed over, so a double tap writes once. */
+    private val marking = mutableSetOf<String>()
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
@@ -112,10 +100,13 @@ class NotificationsInboxViewModel @Inject constructor(
     /** Tapping a row marks it read (`notificationReadWriteFields`), online only for now (question Q2). */
     fun markRead(row: InboxRow) {
         val s = session ?: return
-        if (row.isRead) return
+        if (row.isRead || !marking.add(row.id)) return
         viewModelScope.launch {
-            val result = reads.markRead(s.organizationId, row.id, wasRead = row.isRead, uid = s.uid)
-            if (result == NotificationReadWriter.Result.Sending) readHere.update { it + row.id }
+            try {
+                reads.markRead(s.organizationId, row.id, wasRead = row.isRead, uid = s.uid)
+            } finally {
+                marking.remove(row.id)
+            }
         }
     }
 }

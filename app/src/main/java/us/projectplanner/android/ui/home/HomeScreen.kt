@@ -195,18 +195,21 @@ internal fun HomeBellButton(unread: Boolean, onClick: () -> Unit, modifier: Modi
             .testTag("home.notifications"),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Notifications, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-        if (unread) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-8).dp, y = 8.dp)
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFFF4D55))
-                    .border(2.dp, PPColor.Navy, CircleShape)
-                    .testTag("home.notifications.dot"),
-            )
+        // iOS: the glyph at 42 % of the button, the dot on its top-right corner nudged in by 2.
+        Box(Modifier.size(17.dp)) {
+            Icon(Icons.Rounded.Notifications, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+            if (unread) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-2).dp, y = 2.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF4D55))
+                        .border(2.dp, PPColor.Navy, CircleShape)
+                        .testTag("home.notifications.dot"),
+                )
+            }
         }
     }
 }

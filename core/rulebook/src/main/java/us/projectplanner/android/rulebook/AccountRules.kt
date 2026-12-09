@@ -215,7 +215,8 @@ suspend fun RulebookEngine.notificationDestination(row: JsonObject, role: String
 
 /**
  * `unreadNotificationBadgeCount(rows, ids, now)`: unread inbox rows addressed to one of the person's ids, for the bell
- * dot. iOS: `NotificationService.setUnreadCount(from:)`. [rows] are `parseNotificationDocument` rows. Null: no answer.
+ * dot. iOS: `CanonicalBusinessEngine.unreadNotificationBadgeCount` (called from `NotificationService.setUnreadCount`).
+ * [rows] are `parseNotificationDocument` rows. Null: no answer.
  */
 suspend fun RulebookEngine.unreadNotificationBadgeCount(rows: List<JsonObject>, ids: List<String>, nowMs: Long): Int? =
     answer(
