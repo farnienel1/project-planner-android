@@ -139,7 +139,7 @@ class FirestoreWriterTest {
     @Test fun anotherRefusalIsFirestoresMessage() = runTest {
         val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
         val result = writer(sink).update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
-        assertEquals(WriteResult.Failed("refused: permission-denied"), result)
+        assertEquals(WriteResult.Failed("refused: permission-denied", "permission-denied"), result)
     }
 
     @Test fun pendingCountsEachWrite() {

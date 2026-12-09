@@ -1,0 +1,189 @@
+package us.projectplanner.android.data.offline
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+
+class OutboxReplayerTest {
+    private val engine = CannedEngine(cannedOfflineRules)
+    private val sink = FakeSink()
+    private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+
+    private fun TestScope.replayer(e: CannedEngine = engine, s: OutboxStore = store) =
+        OutboxReplayer(s, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), e, backgroundScope) { 42L }
+
+    @Test fun nobodySignedInSendsNothing() = runTest {
+        store.enqueue(partialEntry())
+        assertEquals(ReplayReport(0, 0, 0), replayer().replay(null))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(1, store.entries.value.size)
+    }
+
+    @Test fun aQueuedChangeIsSentAsAnOfflineReplayAndLeavesTheQueue() = runTest {
+        store.enqueue(partialEntry(set = mapOf("firstName" to "Ann"), remove = listOf("nickname")))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields) = sink.written.single()
+        assertEquals("users/u1", path)
+        assertEquals("Ann", fields["firstName"])
+        assertEquals("DELETE", fields["nickname"])
+        assertEquals("u1", fields["updatedBy"])
+        assertEquals("android", fields["updatedFrom"])
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue("syncWriteAllowed" in engine.calls)
+    }
+
+    @Test fun aChangeWithoutMetadataIsSentWithoutIt() = runTest {
+        store.enqueue(partialEntry(actionId = "notifications.own_toggles", withMetadata = false))
+        replayer().replay("u1")
+        assertEquals(setOf("firstName"), sink.written.single().second.keys)
+    }
+
+    /** Another account's change is never written as this one, never shown to it, and stays for its own account. */
+    @Test fun anotherAccountsChangeIsNotWrittenNorShownAndStaysQueued() = runTest {
+        store.enqueue(partialEntry(id = "theirs", userId = "u2"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 0, waiting = 1), r.replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(listOf("theirs"), store.entries.value.map { it.id })
+        assertTrue(r.refused.value.isEmpty())
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u2"))
+    }
+
+    /** A change that joins the queued one before the pass reaches it is sent with it, never dropped. */
+    @Test fun aChangeJoinedDuringAPassIsSent() = runTest {
+        store.enqueue(partialEntry(id = "first", path = "users/u1"))
+        store.enqueue(partialEntry(id = "second", path = "users/u1/settings/x", set = mapOf("a" to "1")))
+        sink.onUpdate = { path ->
+            if (path == "users/u1") runBlocking {
+                store.enqueue(partialEntry(id = "later", path = "users/u1/settings/x", set = mapOf("b" to "2")))
+            }
+        }
+        replayer().replay("u1")
+        val second = sink.written.single { it.first == "users/u1/settings/x" }.second
+        assertEquals("1", second["a"])
+        assertEquals("2", second["b"])
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aWriteFirestoreHoldsLeavesTheQueueAndIsNotSentAgain() = runTest {
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry())
+        val r = replayer()
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty())
+        r.replay("u1")
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun aLateFinalRefusalIsReported() = runTest {
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry(id = "a"))
+        val r = replayer()
+        r.replay("u1")
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals("a", r.refused.value.single().entry.id)
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aLatePassingFailureGoesBackInTheQueue() = runTest {
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry(id = "a"))
+        val r = replayer()
+        r.replay("u1")
+        sink.finish!!(Refusal("unavailable"))
+        testScheduler.runCurrent()
+        assertTrue(r.refused.value.isEmpty())
+        assertEquals(1, store.entries.value.single().attemptCount)
+    }
+
+    @Test fun aDeletedDocumentIsAFinalRefusalWithTheRulebooksMessage() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("not-found"))
+        store.enqueue(partialEntry(id = "a"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty())
+        assertEquals("This was deleted on another device.", r.refused.value.single().message)
+    }
+
+    @Test fun aPermissionRefusalIsFinalWhenTheRulebookSaysSo() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        store.enqueue(partialEntry(id = "a"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue("replayRefusedIsFinal" in engine.calls)
+        // Firestore's own error text is not shown: the alert uses the app's fallback.
+        assertNull(r.refused.value.single().message)
+    }
+
+    @Test fun aPassingFailureStaysQueuedAndCountsUntilTheLimit() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+        store.enqueue(partialEntry(id = "a"))
+        val r = replayer()
+        repeat(OutboxReplayer.MAX_ATTEMPTS) { assertEquals(ReplayReport(0, 1, 0), r.replay("u1")) }
+        assertEquals(OutboxReplayer.MAX_ATTEMPTS, store.entries.value.single().attemptCount)
+        // At the limit it waits for Retry or Discard: not sent again.
+        assertEquals(ReplayReport(0, 0, 0, waiting = 1), r.replay("u1"))
+        assertEquals(OutboxReplayer.MAX_ATTEMPTS, sink.written.size)
+        r.retry("a")
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** Firestore throws for a bad path: that entry counts a failed try; the next one is still sent. */
+    @Test fun anErrorOnOneEntryNeverStopsThePass() = runTest {
+        store.enqueue(partialEntry(id = "bad", path = "users/u1/odd"))
+        store.enqueue(partialEntry(id = "good", path = "users/u2"))
+        sink.onUpdate = { path -> if (path == "users/u1/odd") throw IllegalArgumentException("odd path") }
+        assertEquals(ReplayReport(1, 1, 0), replayer().replay("u1"))
+        assertEquals(listOf("bad"), store.entries.value.map { it.id })
+        assertEquals(1, store.entries.value.single().attemptCount)
+    }
+
+    /** After a sign-out mid-pass, nothing more is sent for the old account. */
+    @Test fun aSignOutStopsThePassForTheOldAccount() = runTest {
+        store.enqueue(partialEntry(id = "a", path = "users/a"))
+        store.enqueue(partialEntry(id = "b", path = "users/b"))
+        val r = replayer()
+        sink.onUpdate = { r.signedIn(null) }
+        r.replay("u1")
+        assertEquals(1, sink.written.size)
+        assertEquals(listOf("b"), store.entries.value.map { it.id })
+    }
+
+    @Test fun discardRemovesAChangeUnsent() = runTest {
+        store.enqueue(partialEntry(id = "a"))
+        replayer().discard("a")
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun withoutARulebookAnswerThePassStopsAndNothingCounts() = runTest {
+        val bare = CannedEngine(cannedOfflineRules - "syncWriteAllowed")
+        val s = OutboxStore(bare, MemoryOutboxFile(), Dispatchers.Unconfined)
+        s.enqueue(partialEntry(id = "a"))
+        s.enqueue(partialEntry(id = "b", path = "users/other"))
+        assertEquals(ReplayReport(0, 0, 0), replayer(bare, s).replay("u1"))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(listOf(0, 0), s.entries.value.map { it.attemptCount })
+        assertNull(s.entries.value.first().lastError)
+    }
+
+    @Test fun anOperationFromANewerBuildIsKeptAndNotCounted() = runTest {
+        store.enqueue(partialEntry(id = "a").copy(operation = "bookingCreate"))
+        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertEquals(0, store.entries.value.single().attemptCount)
+        assertTrue(sink.written.isEmpty())
+    }
+}

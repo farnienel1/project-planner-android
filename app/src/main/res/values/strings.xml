@@ -87,6 +87,51 @@
     <string name="overview_wfh">WFH</string>
     <string name="overview_on_site">On site</string>
     <string name="overview_last_updated">Last updated</string>
+    <!-- iOS OfflineStatusBanner and OfflineSyncQueueSheet texts (Swift strings, proposal P38). With nothing queued, iOS
+         also names bookings, deadlines and material changes, which Android can't change offline yet: left out. -->
+    <string name="offline_banner">You are working offline. Tap to see the queue.</string>
+    <plurals name="offline_banner_waiting_offline">
+        <item quantity="one">You are working offline. %d change will sync when signal returns. Tap to see the queue.</item>
+        <item quantity="other">You are working offline. %d changes will sync when signal returns. Tap to see the queue.</item>
+    </plurals>
+    <string name="offline_banner_syncing">Syncing your offline changes…</string>
+    <plurals name="offline_banner_syncing_count">
+        <item quantity="one">Syncing %d change…</item>
+        <item quantity="other">Syncing %d changes…</item>
+    </plurals>
+    <plurals name="offline_banner_waiting">
+        <item quantity="one">%d change waiting to sync. Tap to see the queue.</item>
+        <item quantity="other">%d changes waiting to sync. Tap to see the queue.</item>
+    </plurals>
+    <plurals name="offline_banner_failed">
+        <item quantity="one">%d change could not sync. Tap to review and retry.</item>
+        <item quantity="other">%d changes could not sync. Tap to review and retry.</item>
+    </plurals>
+    <string name="sync_queue_title">Changes to sync</string>
+    <string name="sync_queue_online">Online</string>
+    <string name="sync_queue_offline">Offline</string>
+    <string name="sync_queue_empty">Nothing waiting to sync.</string>
+    <string name="sync_queue_section">Waiting to sync</string>
+    <string name="sync_queue_retry_now">Retry now</string>
+    <string name="sync_queue_done">Done</string>
+    <string name="sync_queue_stuck">Couldn\'t sync after %d tries.</string>
+    <string name="sync_queue_retry">Retry</string>
+    <string name="sync_queue_discard">Discard</string>
+    <string name="sync_change_profile">My profile</string>
+    <string name="sync_change_notifications">My notifications</string>
+    <string name="sync_change_annual_leave">Annual leave request</string>
+    <string name="sync_change_other">Change</string>
+    <string name="sync_refused_title">Change not saved</string>
+    <string name="sync_refused_fallback">This change couldn\'t be sent.</string>
+    <!-- iOS SignOutConfirmation (Swift strings, proposal P38). -->
+    <string name="sign_out_waiting_title">Changes waiting to sync</string>
+    <plurals name="sign_out_waiting_message">
+        <item quantity="one">You have %d change waiting to sync. Signing out will discard it.</item>
+        <item quantity="other">You have %d changes waiting to sync. Signing out will discard them.</item>
+    </plurals>
+    <string name="sign_out_sync_now">Sync now</string>
+    <string name="sign_out_anyway">Sign out anyway</string>
+    <string name="sign_out_finishing_sync">Finishing sync…</string>
     <string name="overview_unbooked_title">Unbooked labour</string>
     <string name="overview_leave_cover_title">Annual leave cover</string>
     <string name="overview_annual_leave">Annual leave</string>

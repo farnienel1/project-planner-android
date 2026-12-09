@@ -5,12 +5,15 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.push.PushChannel
 import javax.inject.Inject
 
 @HiltAndroidApp
 class ProjectPlannerApp : Application() {
     @Inject lateinit var engine: RulebookEngine
+    @Inject lateinit var outboxSync: OutboxSync
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -21,5 +24,9 @@ class ProjectPlannerApp : Application() {
         installAppCheck()
         // Warm the rule engine in the background at launch (about 0.6–0.7 s); screens wait for it to be ready.
         appScope.launch { engine.start() }
+        // Changes made offline are sent when the phone is online with their account signed in (wave 1 slice 3).
+        outboxSync.start(appScope)
+        // The channel pushes arrive on (wave 1 slice 6); creating it again changes nothing.
+        PushChannel.ensure(this)
     }
 }

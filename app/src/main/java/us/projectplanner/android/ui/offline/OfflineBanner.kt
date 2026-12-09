@@ -1,0 +1,169 @@
+package us.projectplanner.android.ui.offline
+
+import android.app.Activity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import us.projectplanner.android.R
+import us.projectplanner.android.ui.theme.PPColor
+
+/** iOS's banner tints: orange offline or waiting, blue while sending, red when changes stopped trying. */
+private val SyncBlue = Color(0xFF0A84FF)
+private val FailedRed = Color(0xFFFF453A)
+
+/**
+ * The row at the top of the app, as iOS `OfflineStatusBanner` shows it (parity A16): offline, syncing, changes
+ * waiting, or changes that could not sync, one row at a time, in iOS's order. A tap opens the sync list. It sits under
+ * the status bar. No bottom divider, as the screens below start with their header.
+ */
+@Composable
+fun OfflineBanner(ui: OfflineSyncUi, onOpenQueue: () -> Unit, modifier: Modifier = Modifier) {
+    val row = bannerRow(ui) ?: return
+    // The app's status bar text is white for the navy headers (MainActivity); on the pale banner it turns dark while
+    // the banner shows, as iOS's status bar adapts.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = true
+        onDispose { controller?.isAppearanceLightStatusBars = false }
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(row.tint.copy(alpha = 0.12f))  // iOS: the row's tint at 12 %
+            .statusBarsPadding()
+            .clickable(onClick = onOpenQueue)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag(row.tag),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(row.icon, contentDescription = null, tint = row.tint, modifier = Modifier.size(18.dp))
+        // iOS footnote size; the colour is set here because no Surface above gives one.
+        Text(
+            row.text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private class BannerRow(val icon: ImageVector, val tint: Color, val text: String, val tag: String)
+
+/** iOS `bannerContent`'s order: syncing, then offline, then waiting, then could not sync. */
+@Composable
+private fun bannerRow(ui: OfflineSyncUi): BannerRow? = when {
+    ui.syncing -> BannerRow(
+        Icons.Rounded.Sync, SyncBlue,
+        if (ui.pendingCount > 0) pluralStringResource(R.plurals.offline_banner_syncing_count, ui.pendingCount, ui.pendingCount)
+        else stringResource(R.string.offline_banner_syncing),
+        "offlineBanner.syncing",
+    )
+    !ui.online -> BannerRow(
+        Icons.Rounded.WifiOff, PPColor.WarningAmber,
+        if (ui.pendingCount > 0) pluralStringResource(R.plurals.offline_banner_waiting_offline, ui.pendingCount, ui.pendingCount)
+        else stringResource(R.string.offline_banner),
+        "offlineBanner",
+    )
+    ui.pendingCount > 0 -> BannerRow(
+        Icons.Rounded.CloudUpload, PPColor.WarningAmber,
+        pluralStringResource(R.plurals.offline_banner_waiting, ui.pendingCount, ui.pendingCount),
+        "offlineBanner.waiting",
+    )
+    ui.failedCount > 0 -> BannerRow(
+        Icons.Rounded.Warning, FailedRed,
+        pluralStringResource(R.plurals.offline_banner_failed, ui.failedCount, ui.failedCount),
+        "offlineBanner.failed",
+    )
+    else -> null
+}
+
+/**
+ * Draws [content] under the banner while it shows, with the sync list and the one-time "Change not saved" message.
+ * The banner takes the status bar space, so the screens below must not pad for it again (their headers use the
+ * status bar insets, consumed here).
+ */
+@Composable
+fun OfflineFrame(
+    ui: OfflineSyncUi,
+    pendingSyncLabel: String?,
+    onRetryNow: () -> Unit,
+    onRetry: (String) -> Unit,
+    onDiscard: (String) -> Unit,
+    onAcknowledge: (Set<String>) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var showingQueue by rememberSaveable { mutableStateOf(false) }
+    val shows = ui.showsBanner
+    Column(Modifier.fillMaxSize()) {
+        if (shows) OfflineBanner(ui, onOpenQueue = { showingQueue = true })
+        Box(
+            Modifier
+                .weight(1f)
+                .then(if (shows) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier),
+        ) { content() }
+    }
+    if (showingQueue) {
+        SyncQueueSheet(ui, pendingSyncLabel, onRetryNow, onRetry, onDiscard, onDismiss = { showingQueue = false })
+    }
+    // RULEBOOK §2: a refused replay is final; the person is told once (iOS `lastRefusalMessage`).
+    ui.refused.firstOrNull()?.let { refusal ->
+        AlertDialog(
+            onDismissRequest = { onAcknowledge(setOf(refusal.entry.id)) },
+            title = { Text(stringResource(R.string.sync_refused_title)) },
+            text = { Text(refusal.message ?: stringResource(R.string.sync_refused_fallback)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { onAcknowledge(setOf(refusal.entry.id)) },
+                    modifier = Modifier.testTag("offlineBanner.refusedOK"),
+                ) { Text(stringResource(R.string.ok)) }
+            },
+        )
+    }
+}

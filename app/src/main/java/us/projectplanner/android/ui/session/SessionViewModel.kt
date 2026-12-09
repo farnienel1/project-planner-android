@@ -15,6 +15,8 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
+import us.projectplanner.android.data.offline.OfflineSyncControl
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 sealed interface SessionUi {
@@ -29,6 +31,7 @@ sealed interface SessionUi {
 class SessionViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val sessions: SessionRepository,
+    private val offlineSync: OfflineSyncControl,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -58,8 +61,15 @@ class SessionViewModel @Inject constructor(
         attempt.value++
     }
 
-    /** Firebase sign-out; the state above then keeps or clears the remembered organisation as the rulebook says. */
+    /**
+     * Firebase sign-out; the state above then keeps or clears the remembered organisation as the rulebook says. The
+     * phone's queue goes first, so nothing replays as the next account (iOS `clearDeviceQueuesOnSignOut`); the
+     * sign-out button has already said how many changes this discards.
+     */
     fun signOut() {
-        auth.signOut()
+        viewModelScope.launch {
+            offlineSync.clearOnSignOut()
+            auth.signOut()
+        }
     }
 }

@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.inboxNotificationVisibleToUser
 import us.projectplanner.android.rulebook.inboxOrderKey
+import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
@@ -337,11 +338,31 @@ class AccountData(
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt`, each with its `notificationDestination`.
      */
     val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
-        listener.listen(session.organizationId, listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))),
+        listener.listen(session.organizationId, inboxQuery),
         org.viewer,
     ) { rows, viewer -> rows to viewer }
         .mapLatest { (rows, viewer) -> buildInbox(rows, viewer) }
         .distinctUntilChanged()
+
+    /**
+     * The bell dot (iOS `CanonicalBusinessEngine.unreadNotificationBadgeCount`): the same rows, parsed, then one
+     * `unreadNotificationBadgeCount` call. Null until it answers (no dot is guessed).
+     */
+    val unreadCount: Flow<Int?> = combine(
+        listener.listen(session.organizationId, inboxQuery),
+        org.viewer,
+    ) { rows, viewer -> rows to viewer }
+        .mapLatest { (stored, viewer) ->
+            val ready = viewer as? ViewerState.Ready ?: return@mapLatest null
+            val ids = (ready.viewer.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
+                ?: return@mapLatest null
+            val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId)
+                ?: return@mapLatest null
+            engine.unreadNotificationBadgeCount(parsed, ids, nowMs())
+        }
+        .distinctUntilChanged()
+
+    private val inboxQuery get() = listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(session.uid)))
 
     private suspend fun buildInbox(stored: PlannedRows, viewer: ViewerState): AccountLoad<List<InboxRow>> {
         val unavailable = AccountLoad.RulesUnavailable

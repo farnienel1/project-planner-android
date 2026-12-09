@@ -393,4 +393,7 @@
         <item>Check your internet connection first. If online, go to Settings &gt; Diagnose Missing Data to check for organization linking issues. Try Settings &gt; Force Reload Data. If problems persist, ensure your account is properly linked to an organization using the Manual Link option.</item>
     </string-array>
 
+    <!-- Wave 1 slice 6: the Android channel pushes arrive on (iOS has no channels). -->
+    <string name="push_channel_id" translatable="false">project_planner_notifications</string>
+    <string name="push_channel_name">Notifications</string>
 </resources>

@@ -52,8 +52,11 @@ sealed interface WriteResult {
     /** The trigger may not write (`syncWriteAllowed` said no). A programming mistake; nothing was written. */
     data object NotAllowed : WriteResult
 
-    /** The server refused it for another reason; [message] is Firestore's. */
-    data class Failed(val message: String) : WriteResult
+    /**
+     * The server refused it for another reason, or the write could not be sent; [message] is Firestore's and [code]
+     * its error code text (`permission-denied`, `unavailable`, …), for the rulebook's replay rules.
+     */
+    data class Failed(val message: String, val code: String? = null) : WriteResult
 }
 
 /**
@@ -142,6 +145,13 @@ class FirestoreWriter(
         }
     }
 
+    /**
+     * What a write's error means, read by the rulebook as [update] reads it: [WriteResult.Refused] for a deleted
+     * document, otherwise [WriteResult.Failed] with the error code. For a late outcome heard through
+     * `onSettledAfterTimeout`.
+     */
+    suspend fun outcomeOf(error: Throwable): WriteResult = refusal(error)
+
     private suspend fun refusal(error: Throwable): WriteResult {
         val code = sink.errorCode(error)
         val gone = engine.editOfMissingDocumentIsRefused(isCreate = false, code = code)
@@ -150,7 +160,7 @@ class FirestoreWriter(
             val message = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return WriteResult.RulesUnavailable
             return WriteResult.Refused(message)
         }
-        return WriteResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.")
+        return WriteResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", code)
     }
 
     private class Settled(val error: Throwable?)

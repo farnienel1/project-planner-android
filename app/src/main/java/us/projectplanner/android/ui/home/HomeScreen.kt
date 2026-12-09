@@ -46,6 +46,14 @@ import us.projectplanner.android.ui.overview.GlanceCard
 import us.projectplanner.android.ui.overview.OverviewUi
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.notifications.NotificationsInboxViewModel
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Box
 
 /**
  * Home (iOS `HomeView`): the navy header with the greeting and, for people who may open it, today at a glance from
@@ -59,8 +67,11 @@ fun HomeScreen(
     shared: SessionDataViewModel,
     overview: DailyOverviewViewModel,
     extras: HomeCardsViewModel = hiltViewModel(),
+    bell: NotificationsInboxViewModel = hiltViewModel(key = "home.bell"),
 ) {
     LaunchedEffect(session) { overview.open(session, shared) }
+    LaunchedEffect(session) { bell.open(session, shared) }
+    val unread by bell.unread.collectAsStateWithLifecycle()
     LaunchedEffect(session) { extras.open(session, shared) }
     val cards by extras.cards.collectAsStateWithLifecycle()
     val avatar by extras.avatar.collectAsStateWithLifecycle()
@@ -98,6 +109,9 @@ fun HomeScreen(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
+                // iOS: the bell opens the inbox; a red dot while anything is unread (`unreadNotificationBadgeCount`).
+                HomeBellButton(unread = (unread ?: 0) > 0, onClick = { nav.open(Routes.NOTIFICATIONS) })
+                Spacer(Modifier.width(8.dp))
                 // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
                 HomeAvatarButton(avatar, onClick = { nav.open(Routes.HOME_PROFILE) })
             }
@@ -165,3 +179,37 @@ private fun greetingName(session: Session): String =
     session.user.text("firstName")?.takeIf { it.isNotBlank() }
         ?: session.displayName()?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.home_greeting_fallback)
+
+/** iOS `PPOnNavyCircleButtonStyle` with `bell.fill`, and `PPBellDot` while something is unread. */
+@Composable
+internal fun HomeBellButton(unread: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.menu_notifications)
+    Box(
+        modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("home.notifications"),
+        contentAlignment = Alignment.Center,
+    ) {
+        // iOS: the glyph at 42 % of the button, the dot on its top-right corner nudged in by 2.
+        Box(Modifier.size(17.dp)) {
+            Icon(Icons.Rounded.Notifications, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+            if (unread) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-2).dp, y = 2.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF4D55))
+                        .border(2.dp, PPColor.Navy, CircleShape)
+                        .testTag("home.notifications.dot"),
+                )
+            }
+        }
+    }
+}

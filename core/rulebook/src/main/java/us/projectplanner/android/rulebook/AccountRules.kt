@@ -210,3 +210,83 @@ suspend fun RulebookEngine.notificationDestination(row: JsonObject, role: String
         "role" to JsonPrimitive(role),
         "deepLinkUserId" to (row["deepLinkUserId"] ?: row["userId"] ?: JsonNull),
     ))) as? JsonObject
+
+// MARK: Notification writes (§13, wave 1 slice 5)
+
+/**
+ * `unreadNotificationBadgeCount(rows, ids, now)`: unread inbox rows addressed to one of the person's ids, for the bell
+ * dot. iOS: `CanonicalBusinessEngine.unreadNotificationBadgeCount` (called from `NotificationService.setUnreadCount`).
+ * [rows] are `parseNotificationDocument` rows. Null: no answer.
+ */
+suspend fun RulebookEngine.unreadNotificationBadgeCount(rows: List<JsonObject>, ids: List<String>, nowMs: Long): Int? =
+    answer(
+        "unreadNotificationBadgeCount",
+        JsonArray(rows.map { row ->
+            JsonObject(mapOf(
+                "userId" to (row["userId"] ?: JsonNull),
+                "createdAt" to (row["createdAtMs"] ?: JsonNull),
+                "type" to (row["type"] ?: JsonNull),
+                "isRead" to (row["isRead"] ?: JsonNull),
+            ))
+        }),
+        JsonArray(ids.map(::JsonPrimitive)),
+        JsonPrimitive(nowMs),
+    ).asNumber()?.toInt()
+
+/** What `notificationReadWriteFields` says for one row. */
+sealed interface NotificationReadWrite {
+    /** Write these fields (`{ isRead: true }`), with no write metadata. */
+    data class Write(val fields: JsonObject) : NotificationReadWrite
+
+    /** The row is already read: nothing is written. */
+    data object AlreadyRead : NotificationReadWrite
+}
+
+/**
+ * `notificationReadWriteFields({ isRead })` (RULEBOOK §13): `{ set: { isRead: true } }`, or null when the row is
+ * already read. iOS: `FirebaseBackend.markNotificationRead` passes `["isRead": wasRead]` the same way. Null here:
+ * no answer.
+ */
+suspend fun RulebookEngine.notificationReadWriteFields(wasRead: Boolean): NotificationReadWrite? =
+    when (val answer = call(
+        "notificationReadWriteFields",
+        args(JsonObject(mapOf("isRead" to JsonPrimitive(wasRead)))),
+        memo = true,
+    )) {
+        is RuleAnswer.NoAnswer -> null
+        is RuleAnswer.Value -> when (val json = answer.json) {
+            JsonNull -> NotificationReadWrite.AlreadyRead
+            is JsonObject -> NotificationReadWrite.Write(json)
+            else -> null
+        }
+    }
+
+// MARK: Push taps (§13, wave 1 slice 6)
+
+/**
+ * `pushPayloadFields(row)` (RULEBOOK 1.16.0 §13, `PUSH_PAYLOAD_KEYS`): the payload fields of a tapped push, the same
+ * shape on every platform. [raw] is whatever the tap carried (a push's data keys arrive as the launch intent's
+ * extras); the rulebook keeps only its own keys and drops empty or malformed ones. iOS:
+ * `CanonicalBusinessEngine.pushPayloadFields` (`NotificationDeepLink.payloadFields`). Null: no answer.
+ */
+suspend fun RulebookEngine.pushPayloadFields(raw: Map<String, String>): Map<String, String>? {
+    val answer = answer("pushPayloadFields", JsonObject(raw.mapValues { JsonPrimitive(it.value) })) as? JsonObject
+        ?: return null
+    return answer.mapValues { (_, value) -> value.asText() ?: return null }
+}
+
+/**
+ * `notificationOrganizationSwitch({ rowOrganizationId, openOrganizationId, membershipIds })`: the company to open
+ * before routing a tap, or `Answered(null)` to route in the open one. iOS:
+ * `CanonicalBusinessEngine.notificationOrganizationSwitch` (`NotificationDeepLink.organizationToOpen`). Null: no answer.
+ */
+suspend fun RulebookEngine.notificationOrganizationSwitch(
+    rowOrganizationId: String?,
+    openOrganizationId: String?,
+    membershipIds: List<String>,
+): Answered<String>? =
+    optionalText("notificationOrganizationSwitch", JsonObject(mapOf(
+        "rowOrganizationId" to str(rowOrganizationId),
+        "openOrganizationId" to str(openOrganizationId),
+        "membershipIds" to JsonArray(membershipIds.map(::JsonPrimitive)),
+    )))

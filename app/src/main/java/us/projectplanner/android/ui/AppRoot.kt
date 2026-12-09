@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -39,6 +40,12 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.push.DropPushTaps
+import us.projectplanner.android.ui.push.NotificationPermissionPrompt
+import us.projectplanner.android.ui.push.PushTapRouting
+import us.projectplanner.android.ui.offline.LocalSignOutQueue
+import us.projectplanner.android.ui.offline.OfflineSyncViewModel
+import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.nav.MenuViewModel
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.PageRegistry
@@ -79,13 +86,22 @@ private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel
 }
 
 @Composable
-private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel()) {
+private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel(), sync: OfflineSyncViewModel = hiltViewModel()) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val open = (ui as? SessionUi.SignedIn)?.gate is SessionGate.Open
     if (!open && ui != SessionUi.Checking) ClearSessionViewModels()
+    // Every sign-out button counts the changes a sign-out would discard (iOS `SignOutConfirmation`).
+    CompositionLocalProvider(LocalSignOutQueue provides sync.signOutQueue) { SessionScreens(ui, viewModel, sync) }
+}
+
+@Composable
+private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
     when (val s = ui) {
         SessionUi.Checking -> OpeningScreen()
-        SessionUi.SignedOut -> SignedOutFlow()
+        SessionUi.SignedOut -> {
+            DropPushTaps()
+            SignedOutFlow()
+        }
         is SessionUi.SignedIn -> when (val gate = s.gate) {
             SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
             SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
@@ -105,7 +121,7 @@ private fun SessionRoot(viewModel: SessionViewModel = hiltViewModel()) {
                 onAccepted = viewModel::retry,
                 onSignOut = viewModel::signOut,
             )
-            is SessionGate.Open -> MainNavigation(gate.session, onSignOut = viewModel::signOut)
+            is SessionGate.Open -> MainNavigation(gate.session, sync, onSignOut = viewModel::signOut)
         }
     }
 }
@@ -122,27 +138,40 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun MainNavigation(session: Session, onSignOut: () -> Unit) {
+private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignOut: () -> Unit) {
     // Tab view models belong to this person in this organisation and are cleared when the session ends.
     SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
         var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
         val menuModel: MenuViewModel = hiltViewModel(key = "menu")
         LaunchedEffect(session) { menuModel.open(session) }
         val menu by menuModel.state.collectAsStateWithLifecycle()
-        PageHost(
-            selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
-            tabs = {
-                MainTabs(selected = tab, onSelect = { tab = it }, menu = menu, onMenuRetry = menuModel::retry) { shown ->
-                    when (shown) {
-                        MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
-                        MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
-                        MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
-                        MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
-                        MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+        val syncUi by sync.ui.collectAsStateWithLifecycle()
+        val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
+        OfflineFrame(
+            ui = syncUi,
+            pendingSyncLabel = pendingSyncLabel,
+            onRetryNow = sync::retryNow,
+            onRetry = sync::retry,
+            onDiscard = sync::discard,
+            onAcknowledge = sync::acknowledge,
+        ) {
+            PageHost(
+                selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
+                tabs = {
+                    MainTabs(selected = tab, onSelect = { tab = it }, menu = menu, onMenuRetry = menuModel::retry) { shown ->
+                        when (shown) {
+                            MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
+                            MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
+                            MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
+                            MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
+                            MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+                        }
                     }
-                }
-            },
-            page = { page -> PageRegistry(page, session) },
-        )
+                },
+                page = { page -> PageRegistry(page, session) },
+                always = { PushTapRouting(session) },
+            )
+            NotificationPermissionPrompt()
+        }
     }
 }

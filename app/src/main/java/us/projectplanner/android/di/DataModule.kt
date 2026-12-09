@@ -19,13 +19,29 @@ import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.offline.AndroidConnectivity
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.AtomicOutboxFile
+import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.data.offline.OutboxReplayer
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.OutboxSync
+import kotlinx.coroutines.flow.map
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
 
@@ -62,6 +78,54 @@ object DataModule {
     @Provides @Singleton
     fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
         FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending)
+
+    /** The phone's connection (parity A16), one listener for the whole app. */
+    @Provides @Singleton
+    fun provideConnectivity(@ApplicationContext context: Context): Connectivity =
+        AndroidConnectivity(context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** The queue of changes made offline (parity A81), kept in the app's private files across restarts. */
+    @Provides @Singleton
+    fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine): OutboxStore =
+        OutboxStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-outbox.json")))
+
+    @Provides @Singleton
+    fun provideOutboxReplayer(store: OutboxStore, writer: FirestoreWriter, engine: RulebookEngine): OutboxReplayer =
+        OutboxReplayer(store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
+    @Provides @Singleton
+    fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer, connectivity: Connectivity): OfflineSyncControl =
+        OfflineSyncControl(store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
+    @Provides @Singleton
+    fun provideNotificationReadWriter(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NotificationReadWriter =
+        NotificationReadWriter(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Where a tapped push opens (parity A15). */
+    @Provides @Singleton
+    fun providePushTapResolver(engine: RulebookEngine): PushTapResolver = PushTapResolver(engine)
+
+    /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
+    @Provides @Singleton
+    fun provideOutboxSync(
+        connectivity: Connectivity,
+        auth: AuthRepository,
+        engine: RulebookEngine,
+        store: OutboxStore,
+        replayer: OutboxReplayer,
+    ): OutboxSync = OutboxSync(
+        connectivity.isOnline,
+        auth.user.map { it?.uid },
+        engine.state.map { it is EngineState.Ready },
+        store.changes,
+        replayer,
+    )
+
+    /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
+    @Provides @Singleton
+    fun provideOfflineGate(engine: RulebookEngine): OfflineGate = OfflineGate(engine)
 
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
