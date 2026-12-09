@@ -49,6 +49,20 @@ sealed interface DailyOverviewState {
         val fromCache: Boolean,
         /** Sources that failed and are retrying: the offline "Last updated" state. */
         val failedSources: Int,
+        /**
+         * What Edit booking opens from a row (iOS `RowDocuments`): the stored labour and manager schedule bookings by
+         * document id (the rows' `bookingId`), as rulebook JSON.
+         */
+        val labourDocuments: Map<String, JsonObject> = emptyMap(),
+        val managerDocuments: Map<String, JsonObject> = emptyMap(),
+        /** The jobs as their reader gives them (a row's job for `canWriteBooking`). */
+        val jobs: List<JsonObject> = emptyList(),
+        /** The managers list rows (`canWriteBooking`). */
+        val managers: List<JsonObject> = emptyList(),
+        /** The viewer as the read plans take them (`JobAccessViewer`); null only in tests. */
+        val viewer: JsonObject? = null,
+        /** The organisation document (Edit booking's overtime rate); null only in tests. */
+        val organization: JsonObject? = null,
     ) : DailyOverviewState
 }
 
@@ -98,7 +112,7 @@ class DailyOverviewData(
     fun day(dayKey: String): Flow<DailyOverviewState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.subcontractors, org.jobs,
-            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, midnight, holidays,
+            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, midnight, holidays, org.managers,
         )
         // The day's calendar year (only the day shown is asked about); a malformed key is the rules' to refuse below.
         dayKey.take(4).toIntOrNull()?.let { year -> holidayYears.update { it + year } }
@@ -112,6 +126,10 @@ class DailyOverviewData(
         val lists = values.subList(1, 10).map { it as Live? }
         val now = values[10] as Long
         val holidays = values[11] as BankHolidayYears
+        // The managers list only decides who may edit a booking (Edit booking). Like every source here, `combine` waits
+        // for its listener's first answer before the day is built; an answer that is not rows (no rules, failed) is read
+        // as no managers, which only makes fewer rows editable (`canWriteBooking` decides, never a guess).
+        val managers = (values[12] as? Live.Rows)?.items.orEmpty()
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || holidays.rulesUnavailable) return DailyOverviewState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return DailyOverviewState.Loading
         val rows = lists.map { it as Live.Rows }
@@ -166,6 +184,12 @@ class DailyOverviewData(
             bankHolidayStatus = holidays.status(listOf(year)),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            labourDocuments = bookings.stored.associate { it.id to it.data },
+            managerDocuments = managerBookings.stored.associate { it.id to it.data },
+            jobs = jobs.items,
+            managers = managers,
+            viewer = viewer.viewer.viewer,
+            organization = orgData,
         )
     }
 }
