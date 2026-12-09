@@ -128,6 +128,11 @@ sealed interface AnnualLeaveState {
         val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
+        /**
+         * Each waiting request's day count by record id: `leaveDaysInRange` over its own range with the region's bank
+         * holidays, as [mine] (iOS `AnnualLeaveDateFormat.leaveDays` on the "Waiting for you" card).
+         */
+        val waitingDays: Map<String, Double> = emptyMap(),
     ) : AnnualLeaveState
 }
 
@@ -404,6 +409,11 @@ class AnnualLeaveData(
             users.items,
         ) ?: return unavailable
         val empty = engine.annualLeaveTeamEmptyMessage(team.viewer) ?: return unavailable
+        val waitingDays = waiting.associate { record ->
+            val start = record.text("startDayKey") ?: return unavailable
+            val end = record.text("endDayKey") ?: return unavailable
+            record.text("id").orEmpty() to (engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable)
+        }
 
         // The Team calendar, as iOS `teamLeave(on:)` / `teamAway(on:)`: each listed person's records under every id they
         // go by (`leaveRecordsForAccount`), then `leaveDayKind` for each day. Only people with records are asked.
@@ -483,6 +493,7 @@ class AnnualLeaveData(
             bankHolidayStatus = holidays.status(shownYears),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            waitingDays = waitingDays,
         )
     }
 }

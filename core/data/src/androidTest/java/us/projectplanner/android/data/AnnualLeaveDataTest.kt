@@ -174,6 +174,8 @@ class AnnualLeaveDataTest {
         assertEquals(true, s.teamVisible)
         assertEquals(listOf("ollie"), s.teamPeople.map { it.text("id") })
         assertEquals(listOf("h-pending"), s.waiting.map { it.text("id") })
+        // The "Waiting for you" card's day count: `leaveDaysInRange` over the request (a morning).
+        assertEquals(mapOf("h-pending" to 0.5), s.waitingDays)
         assertEquals(listOf("h-mia"), s.mine.map { it.record.text("id") })
         assertEquals("Nobody reports to you yet. People you line-manage appear here.", s.teamEmptyMessage)
     }

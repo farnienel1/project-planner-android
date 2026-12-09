@@ -7,4 +7,6 @@
     <string name="works_no_match_small_works">No small works match your search.</string>
     <string name="works_open">Open ›</string>
     <string name="works_progress">%1$d%%</string>
+    <!-- The search row's filter menu (iOS Menu, line.3.horizontal.decrease.circle); spoken label only. -->
+    <string name="works_filter_menu">Filter</string>
 </resources>

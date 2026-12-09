@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.JobDetailData
 import us.projectplanner.android.data.JobDetailState
 import us.projectplanner.android.data.JobTile
@@ -44,6 +45,12 @@ sealed interface JobUi {
         val status: String,
         val typeLabel: String?,
         val openTasks: Int,
+        /** `worksCardProgress`, 0–100: the hero's bar and "% Complete". */
+        val progress: Int,
+        /** `worksCardDeadline`'s `days` when its kind is `remaining` (the "Days left" stat); null shows "—". */
+        val daysLeft: Int?,
+        /** `worksCardDeadline`'s label under "—" ("Completed", "Inactive"); null shows "Days left". */
+        val daysCaption: String?,
         val operativeMode: Boolean,
         val tiles: List<JobTileUi>,
         val managers: String?,
@@ -105,6 +112,10 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                     status = state.status,
                     typeLabel = state.typeLabel,
                     openTasks = state.badges["openTasks"] ?: 0,
+                    progress = state.progress,
+                    // Display only: the stat shows the rulebook's day count when it gives one, else its label.
+                    daysLeft = if (state.deadline.text("kind") == "remaining") (state.deadline["days"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull else null,
+                    daysCaption = state.deadline.text("label")?.takeIf { it.isNotBlank() && state.deadline.text("kind") != "remaining" },
                     operativeMode = state.operativeMode,
                     tiles = state.tiles.map { tile ->
                         when (tile) {

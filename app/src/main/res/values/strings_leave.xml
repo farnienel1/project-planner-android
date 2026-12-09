@@ -2,6 +2,8 @@
 <resources>
     <!-- A Team person's leave calendar (iOS OperativeAnnualLeaveCalendarView), read only. -->
     <string name="person_leave_fallback_title">Annual leave</string>
+    <!-- "Waiting for you" card tag (iOS teamRequestCard). -->
+    <string name="leave_cancellation_tag">Cancellation</string>
     <string name="person_leave_not_on_team">This person isn\'t on your annual leave team, so their leave isn\'t shown.</string>
     <string name="person_leave_calendar_title">Calendar</string>
     <string name="person_leave_read_only_note">Booking, changing and approving leave for someone on Android is coming. Use the iPhone or web app for now.</string>

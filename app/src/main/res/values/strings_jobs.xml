@@ -20,6 +20,14 @@
     <string name="job_location_hint">Address, map and directions</string>
     <string name="job_site_location">Site Location</string>
     <string name="job_site_location_unavailable">Site Location not available</string>
+    <!-- iOS "Apple Maps": on Android the phone's own maps app. -->
+    <string name="job_open_maps">Maps</string>
+    <string name="job_google_maps">Google Maps</string>
+    <string name="job_complete">Complete</string>
+    <plurals name="job_days_left">
+        <item quantity="one">Day left</item>
+        <item quantity="other">Days left</item>
+    </plurals>
     <string name="job_tile_scheduling">Scheduling</string>
     <string name="job_tile_view">View</string>
     <string name="job_tile_tasks">My Tasks</string>
