@@ -53,4 +53,21 @@ class OutboxSyncTest {
         testScheduler.runCurrent()
         assertEquals(3, sink.written.size)
     }
+
+    /** A forced sign-out (a revoked session) clears the queue too, as every iOS sign-out does. */
+    @Test fun anySignOutClearsTheQueue() = runTest(UnconfinedTestDispatcher()) {
+        val engine = CannedEngine(cannedOfflineRules)
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(
+            store, FirestoreWriter(engine, FakeSink(), PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+        )
+        val uid = MutableStateFlow<String?>("u1")
+        OutboxSync(MutableStateFlow(false), uid, MutableStateFlow(true), store.changes, replayer).start(backgroundScope)
+        store.enqueue(partialEntry(id = "a"))
+        testScheduler.runCurrent()
+        assertEquals(1, store.entries.value.size)
+        uid.value = null
+        testScheduler.runCurrent()
+        assertEquals(0, store.entries.value.size)
+    }
 }

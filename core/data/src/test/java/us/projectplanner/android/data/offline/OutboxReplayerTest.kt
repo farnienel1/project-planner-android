@@ -119,9 +119,12 @@ class OutboxReplayerTest {
     @Test fun aPermissionRefusalIsFinalWhenTheRulebookSaysSo() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
         store.enqueue(partialEntry(id = "a"))
-        assertEquals(ReplayReport(0, 0, 1), replayer().replay("u1"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
         assertTrue(store.entries.value.isEmpty())
         assertTrue("replayRefusedIsFinal" in engine.calls)
+        // Firestore's own error text is not shown: the alert uses the app's fallback.
+        assertNull(r.refused.value.single().message)
     }
 
     @Test fun aPassingFailureStaysQueuedAndCountsUntilTheLimit() = runTest {

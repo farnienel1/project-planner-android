@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +49,8 @@ fun SyncQueueSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("offlineSyncQueue")) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        // The sheet already keeps clear of the navigation bar.
+        Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -71,11 +72,15 @@ fun SyncQueueSheet(
             }
             LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 item {
-                    Text(
-                        stringResource(if (ui.online) R.string.sync_queue_online else R.string.sync_queue_offline),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(vertical = 8.dp).testTag("offlineSyncQueue.status"),
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(if (ui.online) R.string.sync_queue_online else R.string.sync_queue_offline),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("offlineSyncQueue.status"),
+                        )
+                        // iOS shows a spinner beside it while a pass sends.
+                        if (ui.syncing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
                     if (ui.changes.isEmpty()) {
                         Text(
                             stringResource(R.string.sync_queue_empty),

@@ -1,6 +1,7 @@
 package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -16,13 +17,15 @@ import us.projectplanner.android.data.write.Refusal
 class OfflineSyncControlTest {
     private val engine = CannedEngine(cannedOfflineRules)
     private val sink = FakeSink()
-    private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+    private val file = MemoryOutboxFile()
+    private val store = OutboxStore(engine, file, Dispatchers.Unconfined)
+    private val online = MutableStateFlow(true)
 
     private fun TestScope.parts(): Pair<OutboxReplayer, OfflineSyncControl> {
         val replayer = OutboxReplayer(
             store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
         )
-        return replayer to OfflineSyncControl(store, replayer, backgroundScope, finishSyncMillis = 5_000)
+        return replayer to OfflineSyncControl(store, replayer, online, backgroundScope, finishSyncMillis = 5_000)
     }
 
     @Test fun syncBeforeSignOutSendsAndSaysNothingIsLeft() = runTest {
@@ -44,7 +47,7 @@ class OfflineSyncControlTest {
         val slow = OutboxReplayer(
             store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 60_000), engine, backgroundScope,
         )
-        val slowControl = OfflineSyncControl(store, slow, backgroundScope, finishSyncMillis = 5_000)
+        val slowControl = OfflineSyncControl(store, slow, online, backgroundScope, finishSyncMillis = 5_000)
         sink.answerAtOnce = null
         store.enqueue(partialEntry(id = "a"))
         val start = testScheduler.currentTime
@@ -80,5 +83,41 @@ class OfflineSyncControlTest {
         replayer.replay("u1")
         assertEquals(listOf(true), seen)
         assertFalse(replayer.syncing.value)
+    }
+
+    /** After a restart the saved queue is counted at once, offline too: the sign-out warning never misses it. */
+    @Test fun theSavedQueueIsReadAtStart() = runTest {
+        OutboxStore(engine, file, Dispatchers.Unconfined).enqueue(partialEntry(id = "a"))
+        val fresh = OutboxStore(engine, file, Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(fresh, FirestoreWriter(engine, sink, PendingWrites()), engine, backgroundScope)
+        online.value = false
+        val control = OfflineSyncControl(fresh, replayer, online, backgroundScope)
+        testScheduler.runCurrent()
+        assertEquals(listOf("a"), control.entries.value.map { it.id })
+    }
+
+    /** Offline, nothing is handed to Firestore's own queue: the change stays in the sync list and the warning. */
+    @Test fun offlineNothingIsSent() = runTest {
+        val (_, control) = parts()
+        store.enqueue(partialEntry(id = "a"))
+        online.value = false
+        control.retryNow("u1")
+        testScheduler.runCurrent()
+        assertEquals(1, control.syncBeforeSignOut("u1"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** A write the server fails after a sign-out is not reported to, or queued for, the next account. */
+    @Test fun aLateFailureAfterSignOutIsDropped() = runTest {
+        val (replayer, control) = parts()
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry(id = "a"))
+        replayer.replay("u1")
+        control.clearOnSignOut()
+        replayer.signedIn("u2")
+        sink.finish!!(Refusal("unavailable"))
+        testScheduler.runCurrent()
+        assertTrue(control.entries.value.isEmpty())
+        assertTrue(control.refused.value.isEmpty())
     }
 }

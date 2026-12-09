@@ -26,7 +26,24 @@ class OutboxSync(
 ) {
     fun start(scope: CoroutineScope) {
         // Apart from the passes, so a sign-out reaches a pass that is running.
-        scope.launch { signedInUserId.collect { replayer.signedIn(it) } }
+        scope.launch {
+            var previous: String? = null
+            signedInUserId.collect { uid ->
+                val now = uid?.trim()?.takeIf { it.isNotEmpty() }
+                // Every sign-out, forced ones too (a revoked or expired session): the queue goes, as on iOS.
+                if (previous != null && now != previous) {
+                    try {
+                        replayer.forgetAccount()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The file couldn't be saved; the replayer still never sends it for another account.
+                    }
+                }
+                replayer.signedIn(now)
+                previous = now
+            }
+        }
         scope.launch {
             combine(online, signedInUserId, rulesReady, changes) { isOnline, uid, ready, count ->
                 val who = uid?.takeIf { it.isNotBlank() }

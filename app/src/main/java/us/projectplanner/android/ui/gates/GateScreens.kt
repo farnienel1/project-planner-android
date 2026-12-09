@@ -18,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,13 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
-import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.remember
 
 /**
  * The full-screen gates (iOS `AccountDeactivatedView`, `OrganizationDeletedView`, `SubscriptionLapsedView`,
@@ -114,9 +112,9 @@ fun ForcedUpdateScreen() {
 fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
     val queue = LocalSignOutQueue.current
     val waiting by queue.waiting.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val finishing by queue.finishing.collectAsStateWithLifecycle()
     var asking by rememberSaveable { mutableStateOf(false) }
-    var finishing by remember { mutableStateOf(false) }
+    LaunchedEffect(queue) { queue.askAgain.collect { asking = true } }
     OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
     if (asking && waiting > 0) {
         AlertDialog(
@@ -125,25 +123,10 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
             text = { Text(pluralStringResource(R.plurals.sign_out_waiting_message, waiting, waiting)) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = {
-                        asking = false
-                        finishing = true
-                        scope.launch {
-                            val left = queue.syncNow()
-                            finishing = false
-                            // Still waiting (offline or refused): ask again with the new count.
-                            if (left > 0) asking = true else onSignOut()
-                        }
-                    }, modifier = Modifier.testTag("$tag.syncNow")) { Text(stringResource(R.string.sign_out_sync_now)) }
-                    TextButton(onClick = {
-                        asking = false
-                        finishing = true
-                        scope.launch {
-                            queue.waitUntilIdle()
-                            finishing = false
-                            onSignOut()
-                        }
-                    }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
+                    TextButton(onClick = { asking = false; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
+                        Text(stringResource(R.string.sign_out_sync_now))
+                    }
+                    TextButton(onClick = { asking = false; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
                         Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = { asking = false }, modifier = Modifier.testTag("$tag.cancel")) {

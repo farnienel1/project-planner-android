@@ -73,8 +73,16 @@ class OutboxReplayer(
         latestUid = userId?.trim().orEmpty()
     }
 
-    /** Sign-out: refusals of the old account are not shown to the next one. */
-    fun clearRefused() = refusedState.update { emptyList() }
+    /**
+     * Sign-out, whatever caused it: nothing queued or refused here is kept for the next account (iOS
+     * `clearDeviceQueuesOnSignOut`, which runs on every sign-out). A write still on its way for the old account is
+     * not reported or put back later ([lateFailure] checks the account).
+     */
+    suspend fun forgetAccount() {
+        latestUid = ""
+        refusedState.update { emptyList() }
+        store.clearAll()
+    }
 
     /** Discard from the sync list: the entry leaves the queue unsent, as a refused replay does (§2). */
     suspend fun discard(entryId: String) = store.remove(entryId)
@@ -102,10 +110,10 @@ class OutboxReplayer(
                     total = ReplayReport(total.synced + r.synced, total.failed + r.failed, total.refused + r.refused, r.waiting)
                 }
             } finally {
-                syncingState.value = false
                 pass.unlock()
             }
         }
+        syncingState.value = false
         return total
     }
 
@@ -116,7 +124,6 @@ class OutboxReplayer(
         var waiting = 0
         if (uid.isEmpty()) return ReplayReport(0, 0, 0)
         store.load()
-        if (store.entries.value.isNotEmpty()) syncingState.value = true
         for (id in store.entries.value.map { it.id }) {
             val entry = store.claim(id) ?: continue
             try {
@@ -125,6 +132,8 @@ class OutboxReplayer(
                     waiting++
                     continue
                 }
+                // "Syncing…" only while something is really being sent.
+                syncingState.value = true
                 val outcome = try {
                     send(entry)
                 } catch (e: CancellationException) {
@@ -181,13 +190,16 @@ class OutboxReplayer(
         WriteResult.NotAllowed -> Outcome.Retry(NOT_ALLOWED, countsAsAttempt = false)
         is WriteResult.Failed -> when (engine.replayRefusedIsFinal(result.code, isCreate = false)) {
             null -> Outcome.NoRules
-            true -> Outcome.Refused(result.message)
+            // Firestore's own error text is not for the person: the alert says the app's fallback instead.
+            true -> Outcome.Refused(null)
             false -> Outcome.Retry(result.message, countsAsAttempt = true)
         }
     }
 
     /** The server failed a write Firestore had held (it had left the queue as Pending sync). */
     private suspend fun lateFailure(entry: OutboxEntry, error: Throwable) {
+        // Signed out (or another account) since it was sent: nothing is reported to, or queued for, the next account.
+        if (entry.userId.trim() != latestUid) return
         val outcome = try {
             outcomeOf(writer.outcomeOf(error))
         } catch (e: CancellationException) {

@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +41,8 @@ class OfflineSyncScreensTest {
         ) {}
     }
 
-    private fun change(id: String, stuck: Boolean) = QueuedChange(id, "profile.own_fields", null, stuck)
+    private fun change(id: String, stuck: Boolean) =
+        QueuedChange(id, "profile.own_fields", if (stuck) "unavailable" else null, stuck)
 
     @Test fun offlineWithChangesSaysHowManyWillSync() {
         frame(OfflineSyncUi(online = false, changes = listOf(change("a", false), change("b", false))))
@@ -55,10 +58,12 @@ class OfflineSyncScreensTest {
 
     @Test fun aStoppedChangeOffersRetryAndDiscardInTheSyncList() {
         frame(OfflineSyncUi(changes = listOf(change("a", true))))
-        rule.onNodeWithText("1 change could not sync. Tap to review and retry.").performClick()
+        // iOS order: a queued change reads "waiting" even when its tries failed.
+        rule.onNodeWithText("1 change waiting to sync. Tap to see the queue.").performClick()
         rule.onNodeWithTag("offlineSyncQueue.row.a").assertIsDisplayed()
         rule.onNodeWithText("My profile").assertIsDisplayed()
         rule.onNodeWithText("Pending sync").assertIsDisplayed()
+        rule.onNodeWithText("unavailable").assertIsDisplayed()
         rule.onNodeWithText("Couldn't sync after 5 tries.").assertIsDisplayed()
         rule.onNodeWithTag("offlineSyncQueue.retryEntry").performClick()
         rule.onNodeWithTag("offlineSyncQueue.discardEntry").performClick()
@@ -75,11 +80,14 @@ class OfflineSyncScreensTest {
         assertEquals(listOf("a"), acknowledged)
     }
 
-    private class FakeQueue(count: Int, val left: Int) : SignOutQueue {
+    private class FakeQueue(count: Int) : SignOutQueue {
         override val waiting: StateFlow<Int> = MutableStateFlow(count)
+        override val finishing: StateFlow<Boolean> = MutableStateFlow(false)
+        override val askAgain: Flow<Unit> = emptyFlow()
         var synced = false
-        override suspend fun syncNow(): Int { synced = true; return left }
-        override suspend fun waitUntilIdle() = Unit
+        var discarded = false
+        override fun syncNow() { synced = true }
+        override fun signOutAnyway() { discarded = true }
     }
 
     private var signedOut = false
@@ -89,23 +97,21 @@ class OfflineSyncScreensTest {
     }
 
     @Test fun signOutWithChangesWaitingWarnsAndSyncsFirst() {
-        val queue = FakeQueue(count = 2, left = 0)
+        val queue = FakeQueue(count = 2)
         signOut(queue)
         rule.onNodeWithTag("settings.signOut").performClick()
         rule.onNodeWithText("You have 2 changes waiting to sync. Signing out will discard them.").assertIsDisplayed()
         rule.onNodeWithTag("settings.syncNow").performClick()
-        rule.waitForIdle()
-        assertTrue(queue.synced)
-        assertTrue(signedOut)
+        rule.waitUntil(5_000) { queue.synced }
     }
 
     @Test fun signOutAnywayDiscards() {
-        signOut(FakeQueue(count = 1, left = 1))
+        val queue = FakeQueue(count = 1)
+        signOut(queue)
         rule.onNodeWithTag("settings.signOut").performClick()
         rule.onNodeWithText("You have 1 change waiting to sync. Signing out will discard it.").assertIsDisplayed()
         rule.onNodeWithTag("settings.signOutAnyway").performClick()
-        rule.waitForIdle()
-        assertTrue(signedOut)
+        rule.waitUntil(5_000) { queue.discarded }
     }
 
     @Test fun signOutWithNothingWaitingAsksAsBefore() {

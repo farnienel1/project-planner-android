@@ -93,8 +93,8 @@ object DataModule {
 
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton
-    fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer): OfflineSyncControl =
-        OfflineSyncControl(store, replayer, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer, connectivity: Connectivity): OfflineSyncControl =
+        OfflineSyncControl(store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
     @Provides @Singleton
