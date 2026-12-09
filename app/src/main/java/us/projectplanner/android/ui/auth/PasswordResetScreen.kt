@@ -125,7 +125,7 @@ fun PasswordResetScreen(viewModel: SignInViewModel, initialEmail: String, onClos
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    ResetEmailField(email, onChange = { email = it }, onDone = { viewModel.sendReset(email) })
+                    ResetEmailField(email, onChange = { email = it }, onDone = { if (!ui.busy) viewModel.sendReset(email) })
                     ui.error?.let {
                         Text(
                             it,

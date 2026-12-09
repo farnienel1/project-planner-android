@@ -127,7 +127,7 @@ fun FamilyMenuRow(
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 54.dp else 64.dp).clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 54.dp else 64.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp)
             .padding(horizontal = 14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

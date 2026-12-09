@@ -30,7 +30,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import android.app.Activity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +93,15 @@ fun LegalTermsScreen(
     val pack = viewModel.pack
     val orgName = session.organizationName
     val canWelcome = pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
+    // The app's status bar icons are white for the navy headers (MainActivity); this page's bar is pale, as iOS's
+    // standard bar, so the icons turn dark while it shows (as OfflineBanner does).
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.isAppearanceLightStatusBars = true
+        onDispose { controller?.isAppearanceLightStatusBars = false }
+    }
 
     Scaffold(
         containerColor = TermsColor.GroupedBackground,
