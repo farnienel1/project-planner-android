@@ -1,0 +1,114 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canCreateJob
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.jobVisibleToOperatives
+import us.projectplanner.android.rulebook.listedRosterUsers
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.userRosterSegments
+
+/** One operative account on a job's View page. */
+data class VisibilityPerson(
+    val id: String,
+    /** `parseUserDocument`'s `displayName`, or the email when there is none (as iOS). */
+    val name: String,
+    val email: String,
+    /** `userRosterSegment`: `active`, `inactive` or `pending`. */
+    val segment: String,
+    /** The job is not hidden from them (`visibleJobs` applying `hiddenOperativeUserIds`). */
+    val canSee: Boolean,
+)
+
+/** A job's View page. */
+data class JobVisibilityPage(
+    val job: SiteJob,
+    /** False when the organisation's jobs hold no job with this id and kind: the page says it was not found. */
+    val found: Boolean,
+    /** `canCreateJob(viewer, kind)` (iOS `canManageWorkCatalogue`): the tile's gate. */
+    val allowed: Boolean,
+    /** The organisation's operative-mode accounts, by name. */
+    val people: List<VisibilityPerson>,
+)
+
+/**
+ * A job's "View" page, read only (iOS `ProjectVisibilitySettingsView`): the organisation's operative-mode accounts
+ * (`parseUserDocument`'s `permissions.operativeMode`, as iOS `permissions.operativeMode`) that `listedRosterUsers`
+ * lists, each with its `userRosterSegment` for the All / Active / Inactive / Pending filter and whether the job's
+ * hide list leaves the job visible to them (`visibleJobs`, [jobVisibleToOperatives]).
+ *
+ * Left out: ticking or unticking (a write, `hiddenOperativeUserIds`), and the search field (iOS filters names in
+ * Swift). `listedRosterUsers` gets no claimed emails (Android doesn't read `userEmails` yet; known issue #31).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class JobVisibilityData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    private val jobId: String,
+    private val kind: String,
+    scope: CoroutineScope,
+) {
+    /** Just this job out of the organisation's jobs, so another job's change doesn't rerun the page. */
+    private val thisJob: Flow<JobSlice> = org.jobs.map { jobs ->
+        when (jobs) {
+            is Live.RulesUnavailable -> JobSlice.RulesUnavailable
+            !is Live.Rows -> JobSlice.Loading
+            else -> {
+                val ofKind = jobs.items.filter { it.text("collection") == kind }
+                JobSlice.Rows(
+                    job = ofKind.firstOrNull { it.text("id") == jobId },
+                    siteJob = SiteJob.find(ofKind, jobId, kind),
+                    failedSources = jobs.failedSources,
+                )
+            }
+        }
+    }.distinctUntilChanged()
+
+    private sealed interface JobSlice {
+        data object Loading : JobSlice
+        data object RulesUnavailable : JobSlice
+        data class Rows(val job: JsonObject?, val siteJob: SiteJob, val failedSources: Int) : JobSlice
+    }
+
+    val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, thisJob, org.users) { viewer, job, users -> Triple(viewer, job, users) }
+        .mapLatest { (viewer, job, users) -> build(viewer, job, users) }
+        .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    private suspend fun build(viewer: ViewerState, slice: JobSlice, users: Live?): SiteState<JobVisibilityPage> {
+        val no = SiteState.RulesUnavailable
+        if (viewer is ViewerState.RulesUnavailable || slice is JobSlice.RulesUnavailable || users is Live.RulesUnavailable) return no
+        if (viewer !is ViewerState.Ready || slice !is JobSlice.Rows || users !is Live.Rows) return SiteState.Loading
+        val job = slice.job
+        val siteJob = slice.siteJob
+        val allowed = engine.canCreateJob(viewer.viewer.viewer, kind) ?: return no
+        val offline = slice.failedSources > 0 || users.failedSources > 0
+        if (!allowed || job == null) return SiteState.Ready(JobVisibilityPage(siteJob, found = job != null, allowed, emptyList()), offline)
+        val operatives = users.items.filter { (it["permissions"] as? JsonObject)?.flag("operativeMode") == true }
+        val listed = engine.listedRosterUsers(operatives, claimedEmails = null) ?: return no
+        val segments = engine.userRosterSegments(listed) ?: return no
+        val ids = listed.map { it.text("id").orEmpty() }
+        val visible = engine.jobVisibleToOperatives(job, ids) ?: return no
+        val people = listed.mapIndexed { i, row ->
+            val email = row.text("email").orEmpty()
+            VisibilityPerson(
+                id = ids[i],
+                name = row.text("displayName")?.trim()?.takeIf { it.isNotEmpty() } ?: email,
+                email = email,
+                segment = segments[i],
+                canSee = visible[i],
+            )
+        }.sortedBy { it.name } // Display order only, as iOS sorts by name.
+        return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people), offline)
+    }
+}

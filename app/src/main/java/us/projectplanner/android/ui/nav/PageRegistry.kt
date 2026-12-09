@@ -65,6 +65,8 @@ import us.projectplanner.android.ui.site.SiteMapScreen
 import us.projectplanner.android.ui.site.VariationDetailScreen
 import us.projectplanner.android.ui.site.VariationsListScreen
 import us.projectplanner.android.ui.warnings.WarningsScreen
+import us.projectplanner.android.ui.compliance.InsuranceAccreditationsScreen
+import us.projectplanner.android.ui.jobview.JobVisibilityScreen
 
 /**
  * Draws a pushed [Page]. Each feature adds one branch here and keeps its screen in its own package, with its own
@@ -182,6 +184,7 @@ fun PageRegistry(page: Page, session: Session) {
                         JobTile.SiteAudit -> nav.open(Routes.JOB_SITE_AUDITS, "id" to id, "kind" to kind)
                         JobTile.HealthSafety -> nav.open(Routes.JOB_HEALTH_SAFETY, "id" to id, "kind" to kind)
                         JobTile.Materials -> nav.open(Routes.JOB_MATERIALS, "id" to id, "kind" to kind)
+                        JobTile.Visibility -> nav.open(Routes.JOB_VISIBILITY, "id" to id, "kind" to kind)
                         else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
                     }
                 },
@@ -215,6 +218,10 @@ fun PageRegistry(page: Page, session: Session) {
             onBack = nav::back,
             onReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) },
         )
+        Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
+            JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
+        } ?: NotBuiltYet(page)
         Routes.LEAVE_REPORT -> LeaveReportScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         else -> NotBuiltYet(page)
     }

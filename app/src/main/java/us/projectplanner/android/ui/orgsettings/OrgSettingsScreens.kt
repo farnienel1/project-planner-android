@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.BeachAccess
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventNote
@@ -50,9 +51,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.ComplianceData
+import us.projectplanner.android.data.CompliancePage
+import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.OrganisationSettingsData
 import us.projectplanner.android.data.PlatformConfigRepository
@@ -102,10 +107,22 @@ class OrgSettingsViewModel @Inject constructor(private val config: PlatformConfi
         .flatMapLatest { it?.state ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
+    private val complianceData = MutableStateFlow<ComplianceData?>(null)
+
+    /**
+     * The Compliance row (RULEBOOK §31): shown only when `canManageOrganizationCompliance` allows, as iOS. Offline with
+     * nothing cached, [ComplianceData] answers after its wait, so the row does not stay hidden.
+     */
+    val compliance: StateFlow<CompliancePage?> = complianceData
+        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val account = accountData(session, shared, config, viewModelScope)
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
+        complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
     }
 }
 
@@ -122,16 +139,23 @@ private fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${
 fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewModel: OrgSettingsViewModel, onBack: () -> Unit, onOpen: (String, Map<String, String>) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    OrgSettingsHubContent(settings, onBack, onOpen)
+    val compliance by viewModel.compliance.collectAsStateWithLifecycle()
+    OrgSettingsHubContent(settings, onBack, onOpen, compliance)
 }
 
 /**
  * iOS `OrganisationSettingsHubView` for one state (tests). Left out (Swift-only, proposal P23): the owner line, the
- * "Since" pill, the role counts under Roles & permissions, the schedule-options count. Left out until its own slice:
- * the Compliance row.
+ * "Since" pill, the role counts under Roles & permissions, the schedule-options count. [compliance] is the Compliance
+ * row's page (null hides the group: still loading, no rules, or not an admin), as iOS shows it only to whoever
+ * `canManageOrganizationCompliance` allows.
  */
 @Composable
-internal fun OrgSettingsHubContent(settings: AccountLoad<OrganisationSettings>, onBack: () -> Unit, onOpen: (String, Map<String, String>) -> Unit) {
+internal fun OrgSettingsHubContent(
+    settings: AccountLoad<OrganisationSettings>,
+    onBack: () -> Unit,
+    onOpen: (String, Map<String, String>) -> Unit,
+    compliance: CompliancePage? = null,
+) {
     var deleteInfo by rememberSaveable { mutableStateOf(false) }
     val ready = (settings as? AccountLoad.Ready)?.value
     PPPage(
@@ -148,6 +172,29 @@ internal fun OrgSettingsHubContent(settings: AccountLoad<OrganisationSettings>, 
                     FamilyMenuRow(stringResource(R.string.org_company_details), Icons.Rounded.Apartment, PPFamily.Plan, "organisationSettingsHub.companyDetails", { page(OrgSection.Company) }, stringResource(R.string.org_company_details_subtitle))
                     CardDivider(60.dp)
                     FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.AttachMoney, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
+                }
+            }
+            compliance?.let { c ->
+                item { GroupTitle(c.hubGroup) }
+                item {
+                    SettingsCard {
+                        FamilyMenuRow(
+                            c.title, Icons.Rounded.VerifiedUser, PPFamily.Sites, "organisationSettingsHub.insuranceAccreditations",
+                            { onOpen(Routes.INSURANCE_ACCREDITATIONS, emptyMap()) }, c.hubSubtitle,
+                            trailing = {
+                                if (c.counts.attention > 0) {
+                                    Text(
+                                        c.counts.attention.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(50)).background(PPColor.WarningAmber)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp).testTag("organisationSettingsHub.complianceAttention"),
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
             }
             item { GroupTitle(stringResource(R.string.org_section_defaults)) }
