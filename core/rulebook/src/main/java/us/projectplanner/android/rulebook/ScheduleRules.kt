@@ -54,6 +54,16 @@ suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =
 suspend fun RulebookEngine.normalizeDocumentId(id: String): String? =
     call("normalizeDocumentId", args(JsonPrimitive(id)), memo = true).valueOrNull().asText()
 
+/** `normalizeDocumentId` for many ids in one trip, in [ids] order. Null when any had no answer. */
+suspend fun RulebookEngine.normalizeDocumentIds(ids: List<String>): List<String>? {
+    if (ids.isEmpty()) return emptyList()
+    val answers = ids.chunked(READ_EACH_PER_TRIP).flatMap { part ->
+        batch(part.map { RuleCall("normalizeDocumentId", args(JsonPrimitive(it))) })
+    }
+    if (answers.size != ids.size) return null
+    return answers.map { it.valueOrNull().asText() ?: return null }
+}
+
 /** `bookingOccupiesDay(status)`: false for a cancelled booking. iOS: `CanonicalBusinessEngine.bookingOccupiesDay`. */
 suspend fun RulebookEngine.bookingOccupiesDay(status: JsonElement?): Boolean? =
     call("bookingOccupiesDay", args(status ?: JsonNull), memo = true).valueOrNull().asBool()
