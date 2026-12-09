@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
@@ -52,11 +53,12 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
         }
     }
     SnackbarHost(snackbar, modifier.padding(16.dp).testTag(tag))
-    when (notice) {
+    // The alerts wait while the app lock is over the app (a save's answer can arrive then).
+    when (val shown = notice.takeIf { !LocalAppLockCovering.current }) {
         is BookingEditRouting.Outcome.NotDeleted -> AlertDialog(
             onDismissRequest = onShown,
             title = { Text(stringResource(R.string.booking_not_deleted)) },
-            text = { Text(notice.text ?: stringResource(R.string.booking_not_deleted_fallback)) },
+            text = { Text(shown.text ?: stringResource(R.string.booking_not_deleted_fallback)) },
             confirmButton = {
                 TextButton(onClick = onShown, modifier = Modifier.testTag("${tag}OK")) { Text(stringResource(R.string.ok)) }
             },
@@ -64,7 +66,7 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
         is BookingEditRouting.Outcome.DeletedWithWarning -> AlertDialog(
             onDismissRequest = onShown,
             title = { Text(stringResource(R.string.booking_deleted)) },
-            text = { Text(notice.warning) },
+            text = { Text(shown.warning) },
             confirmButton = {
                 TextButton(onClick = onShown, modifier = Modifier.testTag("${tag}OK")) { Text(stringResource(R.string.ok)) }
             },

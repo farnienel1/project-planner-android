@@ -20,6 +20,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.applock.AppLockOverlayHost
+import us.projectplanner.android.ui.applock.AppLockViewModel
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.AppLockSignInOfferHost
 import us.projectplanner.android.ui.auth.PasswordResetScreen
 import us.projectplanner.android.ui.auth.SignInScreen
@@ -86,11 +88,17 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
         is EngineState.Failed -> EngineFailedScreen(onRetry = startup::retry)
         is EngineState.Ready -> Box(Modifier.fillMaxSize()) {
             val session: SessionViewModel = hiltViewModel()
-            SessionRoot(session)
-            ForcedUpdateOverlay()
-            // Over everything while someone is signed in, gates and the forced update included (iOS's lock window sits
-            // at alert + 1, above the root view's whole ZStack).
-            AppLockOverlayHost(onSignOut = session::signOut)
+            val appLock: AppLockViewModel = hiltViewModel()
+            val lock by appLock.state.collectAsStateWithLifecycle()
+            // While the lock or the privacy cover is up, the app's own dialogs and sheets that can open by themselves
+            // wait (`LocalAppLockCovering`), so none is added above the lock's window.
+            CompositionLocalProvider(LocalAppLockCovering provides lock.covering) {
+                SessionRoot(session)
+                ForcedUpdateOverlay()
+            }
+            // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at
+            // alert + 1, above the root view's whole ZStack).
+            AppLockOverlayHost(onSignOut = session::signOut, viewModel = appLock)
         }
     }
 }

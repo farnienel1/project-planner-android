@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -55,6 +56,8 @@ import us.projectplanner.android.rulebook.BookingLeaveConflict
 fun BookingLeaveGateHost(gate: BookingLeaveGate) {
     val ui by gate.ui.collectAsStateWithLifecycle()
     val shown = ui ?: return
+    // Waits while the app lock is over the app (the check answers by itself), so it never sits above the lock.
+    if (LocalAppLockCovering.current) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = { gate.cancel(shown.id) }, sheetState = state, modifier = Modifier.testTag("leaveGate.sheet")) {
         LeaveGateContent(

@@ -111,4 +111,7 @@ data class AppLockState(
     val deviceCanLock: Boolean get() = biometry != Biometry.Unavailable
 
     val overlay: AppLockOverlay get() = AppLockPolicy.overlay(uid != null, locked, enabled, authenticating, active)
+
+    /** The lock or the privacy cover is over the app: dialogs that open by themselves wait ([LocalAppLockCovering]). */
+    val covering: Boolean get() = overlay != AppLockOverlay.None
 }

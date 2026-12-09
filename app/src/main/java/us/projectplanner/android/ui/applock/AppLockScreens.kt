@@ -35,6 +35,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -121,39 +122,44 @@ fun appLockErrorText(error: AppLockError): String = stringResource(
 )
 
 /**
- * The lock and the privacy cover over the whole app (iOS `AppLockWindowPresenter`, a window above everything). A
- * full-screen dialog window, so it also covers open sheets and dialogs, as iOS's separate window does. Back does
- * nothing while it shows.
+ * The lock and the privacy cover over the app (iOS `AppLockWindowPresenter`, a window at alert + 1). A full-screen
+ * dialog window, added after (so above) any sheet or dialog already open. Android orders windows by when they are
+ * added, not by level, so the app's dialogs that can open by themselves wait while this is up ([LocalAppLockCovering]).
+ * Back does nothing while it shows.
  */
 @Composable
 fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val overlay = state.overlay
     if (overlay == AppLockOverlay.None) return
-    Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        when (overlay) {
-            AppLockOverlay.Locked -> {
-                // iOS `autoPromptIfActive`: ask once per lock on our own, only while the app is in front and the phone
-                // can be unlocked; after a cancel the person taps the button. Forgotten when the lock goes.
-                var didAutoPrompt by remember { mutableStateOf(false) }
-                LaunchedEffect(state.active, state.deviceCanLock) {
-                    if (state.active && !didAutoPrompt && state.deviceCanLock) {
-                        didAutoPrompt = true
-                        viewModel.unlock()
+    // A new window each time the overlay changes (the privacy cover becoming the lock included): Android stacks windows
+    // in the order they are added, so the lock is added again above anything opened while the cover was up.
+    key(overlay) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            when (overlay) {
+                AppLockOverlay.Locked -> {
+                    // iOS `autoPromptIfActive`: ask once per lock on our own, only while the app is in front and the phone
+                    // can be unlocked; after a cancel the person taps the button. Forgotten when the lock goes.
+                    var didAutoPrompt by remember { mutableStateOf(false) }
+                    LaunchedEffect(state.active, state.deviceCanLock) {
+                        if (state.active && !didAutoPrompt && state.deviceCanLock) {
+                            didAutoPrompt = true
+                            viewModel.unlock()
+                        }
                     }
+                    AppLockContent(state, onUnlock = viewModel::unlock, onSignOut = onSignOut)
                 }
-                AppLockContent(state, onUnlock = viewModel::unlock, onSignOut = onSignOut)
+                AppLockOverlay.Privacy -> AppPrivacyCover()
+                AppLockOverlay.None -> Unit
             }
-            AppLockOverlay.Privacy -> AppPrivacyCover()
-            AppLockOverlay.None -> Unit
         }
     }
 }
@@ -258,7 +264,8 @@ private fun AppLogo() {
 @Composable
 fun AppLockSignInOfferHost(viewModel: AppLockViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    if (!state.showSignInOffer || state.locked) return
+    // Waits while the lock or the privacy cover is up (`LocalAppLockCovering`), so it never sits above them.
+    if (!state.showSignInOffer || state.locked || LocalAppLockCovering.current) return
     val authenticating by rememberUpdatedState(state.authenticating)
     val sheet = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,

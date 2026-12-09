@@ -317,6 +317,24 @@ class AppLockPolicyTest {
         assertEquals(AppLockOverlay.None, lock.state.value.overlay)
     }
 
+    @Test fun dialogsWaitWhileTheLockOrTheCoverIsUp() {
+        store.values[AppLockPolicy.enabledKey("alice")] = true
+        val lock = service()
+        lock.activate("alice")
+        assertTrue("Locked", lock.state.value.covering)
+        lock.deactivate()
+        lock.noteInteractiveSignIn()
+        lock.activate("alice")
+        assertFalse("Unlocked and in front", lock.state.value.covering)
+        lock.appWillResignActive()
+        assertTrue("Privacy cover", lock.state.value.covering)
+        lock.appDidBecomeActive()
+        assertFalse(lock.state.value.covering)
+        lock.deactivate()
+        lock.appWillResignActive()
+        assertFalse("Signed out: nothing waits", lock.state.value.covering)
+    }
+
     @Test fun theSettingsRowFollowsIos() {
         val on = AppLockState(uid = "a", enabled = true, biometry = Biometry.Fingerprint)
         assertEquals(AppLockSubtitle.AsksAfterAway, AppLockPolicy.settingsSubtitle(on))
