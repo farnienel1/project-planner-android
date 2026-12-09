@@ -1,0 +1,63 @@
+package us.projectplanner.android.data.write
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/*
+ * Stand-ins for the writer's tests. The canned answers copy web lib/canonical (writeMetadata.ts, liveSources.ts) for
+ * the cases the tests use; the real rulebook is tested on the emulator (core/rulebook WriteRulesTest).
+ */
+
+/** Answers by function name; a name it does not know gets no answer. */
+internal class CannedEngine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+    val calls = mutableListOf<String>()
+    override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+    override suspend fun start() = Unit
+    override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+        calls += function
+        return answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned")
+    }
+    override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
+        this.calls += c.function
+        answers[c.function]?.let { RuleAnswer.Value(it(c.args)) } ?: RuleAnswer.NoAnswer("not canned")
+    }
+}
+
+internal class Refusal(val code: String) : Exception("refused: $code")
+
+internal class FakeSink : WriteSink {
+    val written = mutableListOf<Pair<String, Map<String, Any?>>>()
+    var finish: ((Throwable?) -> Unit)? = null
+    /** null: the server never answers (offline); otherwise the outcome given at once. */
+    var answerAtOnce: Result<Unit>? = Result.success(Unit)
+    override val serverTimestamp: Any = "SERVER_TIME"
+    override val deleteField: Any = "DELETE"
+    override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) {
+        written += path to fields
+        finish = onComplete
+        answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
+    }
+    override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code
+}
+
+internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    "syncWriteAllowed" to { a -> JsonPrimitive(a[0].jsonPrimitive.content in setOf("userAction", "offlineReplay")) },
+    "writeMetadataFields" to { a ->
+        JsonObject(mapOf("updatedBy" to a[0], "updatedFrom" to a[1]))
+    },
+    "editOfMissingDocumentIsRefused" to { a ->
+        JsonPrimitive(a[0].jsonObject["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found")
+    },
+    "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },
+)
+

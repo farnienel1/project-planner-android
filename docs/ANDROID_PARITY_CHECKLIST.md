@@ -31,16 +31,16 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A4 | Gates: forced update, account deactivated, subscription lapsed, no organisation, organisation deleted, gate account actions | 🟡 plain screens; iPhone icons, wording and Switch / Delete actions missing | 2 | P1 |
 | A5 | Customer terms (`PolicyAcceptanceView`) | ✅ check visuals | 2 | |
 | A6 | App lock, privacy cover, sign-in offer | ⬜ | 1 | |
-| A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | 🟡 basic confirm only | 1 | |
+| A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | 🟡 basic confirm only; queued-changes warning planned in slice 4 | 1 | |
 | A8 | Switch organisation | ⬜ | 2 | |
 | A9 | Main shell: custom bottom bar, role tabs, edit-bar jiggle, booking toast, role-preview banner | 🟡 Material bar: Home, Projects, Small works, More (Leave, Settings). More rows follow `navigationPages` (P17 in rulebook 1.122.2); role tabs are not in the bar yet | 1 | P17 |
 | A10 | Main Menu sheet and More sheet (quick create, NAVIGATE / TOOLS / TEAM / APP & ACCOUNT) | 🟡 More sheet: the catalogue's sections; rows with a page key shown only when `navigationPages` gives that page, "Couldn't load the rules" with no answer. No quick create; other rows' gates are Swift-only | 1 | P17 |
 | A11 | Home: navy header, overview metrics, chips, quick actions (customise), Up next, site map card, maintenance teaser, task-limit banner | 🟡 greeting and today card only | 2 | |
 | A12 | Home profile sheet, admin metrics customise sheet, add quick action | 🟡 read only: the Home avatar (photo or initials, `safeExternalUrl`) opens My Profile with a gear to Settings, as iOS `HomeProfileCardSheet`. Difference: iOS pushes Settings on top of the profile so Back returns to it; Android has no Settings page route (Settings is a tab), so the gear switches to the Settings tab and Back does not return to the profile. No metrics customise sheet or add quick action (they save settings) | 2 | |
 | A13 | Getting started card, insurance reminder card | 🟡 read only: admins (`canManageOrganizationCompliance`) get the insurance reminder (`orgComplianceReminder` over `orgComplianceCounts` of `parseOrgComplianceDocuments`, today from `orgComplianceTodayKey`) and the Getting started card when `onboardingCardVisible` says so (`onboardingChecklist`). The team count is Swift-only, so the checklist is never ready and the card stays hidden until P35 (known issue #35). No Hide (a write); Manage users opens "coming later"; the reminder and the Insurance & accreditations step open the read-only page (A47) | 6 | P35 |
-| A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot | 1 | |
-| A15 | Push registration and tap routing (deep links) | ⬜ | 1 | |
-| A16 | Offline banner, sync queue sheet, Not synced page | ⬜ | 1 | |
+| A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot. Mark as read, bell dot and badge planned in slice 5 | 1 | |
+| A15 | Push registration and tap routing (deep links) | ⬜ planned: slice 6 (push) | 1 | |
+| A16 | Offline banner, sync queue sheet, Not synced page | ⬜ planned: slice 2 (offline banner, online-only controls), slice 4 (sync list, Not synced) | 1 | |
 | A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Data health (A25), Sign out. Switch organisation, password, delete account open "coming later" | 2 | |
 | A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 read only: photo, contact, organisation, pay and employment when private pay allows (`employmentTypeOnDay`), qualifications, masked VAT/UTR (`canViewSensitiveProfile`). No edits, no figures card | 3 | |
 | A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 read only: the rulebook's toggles for the role, shown switched off so they can't be changed. No saving, no check card, no sounds | 3 | |
@@ -104,8 +104,8 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A77 | Local reminders: material cut-off, qualification expiry, deadlines, timesheet submission | ⬜ | 4 | |
 | A78 | Client error reporting, sounds and haptics, welcome chord | ⬜ | 1 | P8 |
 | A79 | Data loading parity: every live listener, read plans, retry, stale-cache watchdog, foreground reload, last-seen heartbeat | 🟡 org data, bookings, jobs, leave, roster | 1 | |
-| A80 | Write layer: write metadata, write acks, bounded waits, write discipline, edit-of-missing refusal | ⬜ | 1 | |
-| A81 | Offline outbox, replay, replace, tombstones, Not synced results | ⬜ | 1 | |
+| A80 | Write layer: write metadata, write acks, bounded waits, write discipline, edit-of-missing refusal | 🟡 write layer in PR #34 (wave 1 slice 1, `FirestoreWriter`: `syncWriteAllowed`, `writeMetadataFields`, bounded wait and Pending sync, `editOfMissingDocumentIsRefused`); legal pack moved onto it. Plan: `docs/reports/WAVE1_WRITES_PLAN.md` | 1 | |
+| A81 | Offline outbox, replay, replace, tombstones, Not synced results | ⬜ planned: wave 1 slice 3 (outbox and replay) | 1 | |
 | A82 | Tests mirrored from iOS (fixtures, contract, data parity, per-release suites, UI and snapshot tests) | 🟡 rulebook parity and contract | every wave | |
 
 ## Part B: build order
