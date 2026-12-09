@@ -1,0 +1,212 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+// Settings, My Profile, My notifications, the notifications inbox and Organisation settings (RULEBOOK §2, §4, §8, §12,
+// §13, §15, §27). Each wrapper names the iOS `CanonicalBusinessEngine` wrapper it mirrors. Kotlin only passes inputs and
+// returns answers. A null return means the engine had no answer: the screen says "Couldn't load the rules — try again".
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.asNumber(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+private fun JsonElement?.asStrings(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+/** An answer that may itself be null (the rule said "nothing"), told apart from no answer at all (the wrapper's null). */
+data class Answered<T>(val value: T?)
+
+private suspend fun RulebookEngine.answer(function: String, vararg values: JsonElement): JsonElement? =
+    call(function, args(*values)).valueOrNull()
+
+private suspend fun RulebookEngine.optionalText(function: String, vararg values: JsonElement): Answered<String>? =
+    when (val v = answer(function, *values)) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+
+// MARK: - Settings hub (iOS SettingsView)
+
+/** `displayOrganizationName(name)`. iOS: `CanonicalBusinessEngine.displayOrganizationName`. */
+suspend fun RulebookEngine.displayOrganizationName(name: String?): String? =
+    answer("displayOrganizationName", str(name)).asText()
+
+/**
+ * `payePaydayBanner({ organization, loaded, viewerIsAdmin })`: the banner text while no PAYE payday is set, or none.
+ * iOS: `CanonicalBusinessEngine.payePaydayBanner` (`Rulebook+Release1320.swift`).
+ */
+suspend fun RulebookEngine.payePaydayBanner(organization: JsonObject?, loaded: Boolean, viewerIsAdmin: Boolean): Answered<String>? =
+    optionalText("payePaydayBanner", JsonObject(mapOf(
+        "organization" to (organization ?: JsonNull),
+        "loaded" to JsonPrimitive(loaded),
+        "viewerIsAdmin" to JsonPrimitive(viewerIsAdmin),
+    )))
+
+/** `dataCheckPanelEnabled(config, organizationId)`. iOS: `DataParityMonitor` through `CanonicalBusinessEngine.dataCheckPanelEnabled`. */
+suspend fun RulebookEngine.dataCheckPanelEnabled(config: JsonObject?, organizationId: String): Boolean? =
+    answer("dataCheckPanelEnabled", config ?: JsonNull, JsonPrimitive(organizationId)).asBool()
+
+/** `dataCheckPanelVisible({ viewerIsAdmin, dataCheckPanelEnabled })`. iOS: `DataParityMonitor.panelVisible`. */
+suspend fun RulebookEngine.dataCheckPanelVisible(viewerIsAdmin: Boolean, enabled: Boolean): Boolean? =
+    answer("dataCheckPanelVisible", JsonObject(mapOf(
+        "viewerIsAdmin" to JsonPrimitive(viewerIsAdmin),
+        "dataCheckPanelEnabled" to JsonPrimitive(enabled),
+    ))).asBool()
+
+// MARK: - My Profile (iOS SettingsProfileDetailView)
+
+/** `readStoredRates({ payBasis, dayRate, hourlyRate })`: `{ payBasis, dayRate, hourlyRate }`. iOS: `CanonicalBusinessEngine.readStoredRates`. */
+suspend fun RulebookEngine.readStoredRates(person: JsonObject): JsonObject? =
+    answer("readStoredRates", JsonObject(mapOf(
+        "payBasis" to (person["payBasis"] ?: JsonNull),
+        "dayRate" to (person["dayRate"] ?: JsonNull),
+        "hourlyRate" to (person["hourlyRate"] ?: JsonNull),
+    ))) as? JsonObject
+
+/** `formatMoney(amount, currencyCode)`. iOS: `OrgMoney.format` through `CanonicalBusinessEngine.formatMoney`. */
+suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String?): String? =
+    answer("formatMoney", JsonPrimitive(amount), str(currencyCode)).asText()
+
+/** `resolveOrganizationCurrency(orgDocument)`. iOS: `CanonicalBusinessEngine.resolveOrganizationCurrency`. */
+suspend fun RulebookEngine.resolveOrganizationCurrency(organization: JsonObject?): String? =
+    answer("resolveOrganizationCurrency", organization ?: JsonObject(emptyMap())).asText()
+
+/** `currencyOption(code)`: `{ code, title, symbol }`. iOS: `OrganizationCurrencyCatalog.option`. */
+suspend fun RulebookEngine.currencyOption(code: String?): JsonObject? =
+    answer("currencyOption", str(code)) as? JsonObject
+
+/**
+ * `employmentTypeOnDay({ employmentType, employmentTypeTransitionFrom, employmentTypeEffectiveAt }, dateIso, timeZone)`:
+ * `paye` or `self_employed`. Moments are ISO-8601 UTC, as iOS passes them (`CanonicalBusinessEngine.employmentTypeOnDay`).
+ */
+suspend fun RulebookEngine.employmentTypeOnDay(user: JsonObject, dateIso: String, timeZone: String): String? =
+    answer("employmentTypeOnDay", user, JsonPrimitive(dateIso), JsonPrimitive(timeZone)).asText()
+
+/** `PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS`: `{ paye, selfEmployed }`. */
+suspend fun RulebookEngine.employmentLabels(): JsonObject? =
+    constant("PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS").valueOrNull() as? JsonObject
+
+/** `personQualifications({ rows, preferredRowId })`: the person's qualifications `{ id, name, … }`. */
+suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferredRowId: String): List<JsonObject>? =
+    answer("personQualifications", JsonObject(mapOf(
+        "rows" to JsonArray(rows),
+        "preferredRowId" to JsonPrimitive(preferredRowId),
+    ))).objects()
+
+/** `canViewSensitiveProfile({ viewerUserId, subjectUserId, viewerRole })`. iOS: `CanonicalBusinessEngine.canViewSensitiveProfile`. */
+suspend fun RulebookEngine.canViewSensitiveProfile(viewerUserId: String, subjectUserId: String, viewerRole: JsonObject): Boolean? =
+    answer("canViewSensitiveProfile", JsonObject(mapOf(
+        "viewerUserId" to JsonPrimitive(viewerUserId),
+        "subjectUserId" to JsonPrimitive(subjectUserId),
+        "viewerRole" to viewerRole,
+    ))).asBool()
+
+/** `sensitiveProfileDocPath(userId)`: `users/{uid}/private/taxIds`. iOS: `CanonicalBusinessEngine.sensitiveProfileDocPath`. */
+suspend fun RulebookEngine.sensitiveProfileDocPath(userId: String): String? =
+    answer("sensitiveProfileDocPath", JsonPrimitive(userId)).asText()
+
+/** `resolveSensitiveProfile({ privateDoc, legacyUser })`: `{ utrNumber, vatNumber, source }`. */
+suspend fun RulebookEngine.resolveSensitiveProfile(privateDoc: JsonObject?, legacyUser: JsonObject): JsonObject? =
+    answer("resolveSensitiveProfile", JsonObject(mapOf(
+        "privateDoc" to (privateDoc ?: JsonNull),
+        "legacyUser" to legacyUser,
+    ))) as? JsonObject
+
+/** `maskSensitiveValue(value)`: "•••• 1234". iOS: `SensitiveFieldEditor` through `CanonicalBusinessEngine.maskSensitiveValue`. */
+suspend fun RulebookEngine.maskSensitiveValue(value: String): String? =
+    answer("maskSensitiveValue", JsonPrimitive(value)).asText()
+
+/** `SENSITIVE_EXPORT_OPTION_LABEL`. iOS: `CanonicalBusinessEngine.sensitiveExportOptionLabel`. */
+suspend fun RulebookEngine.sensitiveExportOptionLabel(): String? =
+    constant("SENSITIVE_EXPORT_OPTION_LABEL").valueOrNull().asText()
+
+/** `payProfilePath(organizationId, subjectId)`. iOS: `FirebaseBackend.loadPayProfile` path. */
+suspend fun RulebookEngine.payProfilePath(organizationId: String, subjectId: String): String? =
+    answer("payProfilePath", JsonPrimitive(organizationId), JsonPrimitive(subjectId)).asText()
+
+/** `parsePayProfileDocument(id, data)`: `{ subjectId, fields }`. */
+suspend fun RulebookEngine.parsePayProfileDocument(id: String, data: JsonObject): JsonObject? =
+    answer("parsePayProfileDocument", JsonPrimitive(id), data) as? JsonObject
+
+/** `overlayPayProfile(person, profile)`: the person with their pay profile laid over. iOS: `AppUser.payShown`. */
+suspend fun RulebookEngine.overlayPayProfile(person: JsonObject, profile: JsonObject?): JsonObject? =
+    answer("overlayPayProfile", person, profile ?: JsonNull) as? JsonObject
+
+/** `safeExternalUrl(url)`: the URL when it is safe to load, else null. iOS: `CanonicalBusinessEngine.safeExternalURL`. */
+suspend fun RulebookEngine.safeExternalUrl(url: String?): Answered<String>? =
+    optionalText("safeExternalUrl", str(url))
+
+// MARK: - My notifications (iOS SettingsNotificationsHubView)
+
+/** `canManageMaterialCatalogue(role)`. iOS: `UserStore.canManageMaterialCatalogue`. */
+suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonObject): Boolean? =
+    answer("canManageMaterialCatalogue", role).asBool()
+
+/** `visibleNotificationPreferenceKeys(audience)`. iOS: `CanonicalBusinessEngine.visibleNotificationPreferenceKeys`. */
+suspend fun RulebookEngine.visibleNotificationPreferenceKeys(audience: JsonObject): List<String>? =
+    answer("visibleNotificationPreferenceKeys", audience).asStrings()
+
+/** `notificationPreferenceCopy(key, audience)`: `{ label, description }`. iOS: `CanonicalBusinessEngine.notificationPreferenceCopy`. */
+suspend fun RulebookEngine.notificationPreferenceCopy(key: String, audience: JsonObject): JsonObject? =
+    answer("notificationPreferenceCopy", JsonPrimitive(key), audience) as? JsonObject
+
+/** `parseUserNotificationPreferences(raw)`: every toggle's value. iOS: `CanonicalBusinessEngine.parseUserNotificationPreferences`. */
+suspend fun RulebookEngine.parseUserNotificationPreferences(raw: JsonObject?): JsonObject? =
+    answer("parseUserNotificationPreferences", raw ?: JsonNull) as? JsonObject
+
+// MARK: - Notifications inbox (iOS NotificationService.listedInbox, NotificationDeepLink)
+
+/** `parseNotificationDocument(id, data, { timeZone, organizationId })` for each document (`readEach`). */
+suspend fun RulebookEngine.parseNotifications(documents: List<StoredDocument>, timeZone: String, organizationId: String): List<JsonObject>? =
+    readEach(
+        "parseNotificationDocument",
+        documents,
+        listOf(JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone), "organizationId" to JsonPrimitive(organizationId)))),
+    )
+
+/**
+ * `inboxNotificationVisibleToUser({ userId, createdAt, type }, ids, now)`. iOS: `CanonicalBusinessEngine.inboxNotificationVisibleToUser`
+ * (`Rulebook+NotificationRecipients.swift`), asked per row with the person's ids (`personIdSet`).
+ */
+suspend fun RulebookEngine.inboxNotificationVisibleToUser(row: JsonObject, ids: List<String>, nowMs: Long): Boolean? =
+    answer("inboxNotificationVisibleToUser", JsonObject(mapOf(
+        "userId" to (row["userId"] ?: JsonNull),
+        "createdAt" to (row["createdAtMs"] ?: JsonNull),
+        "type" to (row["type"] ?: JsonNull),
+    )), JsonArray(ids.map(::JsonPrimitive)), JsonPrimitive(nowMs)).asBool()
+
+/**
+ * `compareInboxNotificationsByCreatedAt(left, right)` (iOS `visibleSortedInboxNotifications` sorts with it). Asked as
+ * `compare({}, row)` for each row, which is that row's place in the rulebook's order: a larger answer sorts first.
+ */
+suspend fun RulebookEngine.inboxOrderKey(row: JsonObject): Double? =
+    answer("compareInboxNotificationsByCreatedAt", JsonObject(emptyMap()), JsonObject(mapOf("createdAt" to (row["createdAtMs"] ?: JsonNull)))).asNumber()
+
+/**
+ * `notificationDestination({ type, relatedId, dayKey, catalogue, role, deepLinkUserId })`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`.
+ * iOS: `CanonicalBusinessEngine.notificationDestination` (`NotificationDeepLink.route`).
+ */
+suspend fun RulebookEngine.notificationDestination(row: JsonObject, role: String): JsonObject? =
+    answer("notificationDestination", JsonObject(mapOf(
+        "type" to (row["type"] ?: JsonNull),
+        "relatedId" to (row["relatedId"] ?: JsonNull),
+        "dayKey" to (row["dayKey"] ?: JsonNull),
+        "catalogue" to (row["catalogue"] ?: JsonNull),
+        "role" to JsonPrimitive(role),
+        "deepLinkUserId" to (row["deepLinkUserId"] ?: row["userId"] ?: JsonNull),
+    ))) as? JsonObject

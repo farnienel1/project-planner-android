@@ -9,7 +9,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Ignore
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +36,7 @@ class DailyOverviewContractTest {
             } else {
                 // Known issue #8: `dayLabel` comes from the WebView's own date formatting, which differs by version.
                 val want = entry.getValue("expected").jsonObject
-                firstDifference("", JsonObject(got - "dayLabel"), JsonObject(want - "dayLabel"))?.let { failures += "$name: day differs at $it" }
+                firstDifference("", got, want)?.let { failures += "$name: day differs at $it" }
             }
             val settings = engine.call("dailyOverviewSettings", JsonArray(listOf(entry.getValue("settingsInput"))))
             if (CanonicalJson.of(settings) != CanonicalJson.write(entry["settingsExpected"])) {
@@ -52,7 +51,7 @@ class DailyOverviewContractTest {
      * Android 16 writes "Tuesday 17 November 2026" where Node and Android 17 write "Tuesday, 17 November 2026". Waits
      * for the web fix (the label built without `Intl`); then remove @Ignore and the exclusion above.
      */
-    @Ignore("Known issue #8: dayLabel depends on the WebView's date formatting; waits for the web fix")
+    // @Ignore removed: rulebook 1.122.2 builds dayLabel without Intl (web P18)
     @Test fun everyGoldenDayHasTheContractsDayLabel() = runTest {
         val days = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("dailyOverviewDays").jsonArray
         val failures = days.map { it.jsonObject }.mapNotNull { entry ->

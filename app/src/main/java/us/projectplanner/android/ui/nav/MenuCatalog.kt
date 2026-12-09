@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.ui.graphics.vector.ImageVector
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.tabs.MainTab
 
 /** The page names. Each feature's page is drawn by [PageRegistry]. */
 object Routes {
@@ -59,12 +60,75 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
+    const val JOB_SCHEDULING = "jobScheduling"
+    /** A job's Tasks page: args `id` and `kind`. */
+    const val JOB_TASKS = "jobTasks"
+    /** A job's Site Location page: args `id` and `kind`. */
+    const val JOB_LOCATION = "jobLocation"
+    /** A job's Manage section not built on Android yet: args `id`, `kind` and `section` (a `JobTile` name). */
+    const val JOB_SECTION = "jobSection"
+    /** A task's page: arg `id`. */
+    const val TASK = "task"
+    /** One deadline of a job: args `id`, `kind` and `deadline`. */
+    const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
     /** A client's details: arg `id` (clients document id). */
     const val CLIENT = "client"
     /** A sub contractor firm's details: arg `id` (subcontractors document id). */
     const val SUBCONTRACTOR = "subcontractor"
+    /** A job's Variations (`JobTile.Variations`): args `id` (job document id) and `kind` (`projects` / `smallWorks`). */
+    const val JOB_VARIATIONS = "jobVariations"
+    /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */
+    const val VARIATION = "variation"
+    /** A job's Site audits (`JobTile.SiteAudit`): args `id` and `kind`. */
+    const val JOB_SITE_AUDITS = "jobSiteAudits"
+    /** One submitted site audit: args `id` (audit id), `job` and `kind`. */
+    const val SITE_AUDIT_DETAIL = "siteAuditDetail"
+    /** The Site audit hub's job browser: arg `kind`. */
+    const val SITE_AUDIT_JOBS = "siteAuditJobs"
+    /** The person's own site audits. */
+    const val PERSONAL_SITE_AUDITS = "personalSiteAudits"
+    /** One personal site audit: arg `id`. */
+    const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
+    /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
+    const val JOB_HEALTH_SAFETY = "jobHealthSafety"
+    /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */
+    const val JOB_MATERIALS = "jobMaterials"
+    /** A job's Quote & order history: args `id` and `kind`, as [JOB_MATERIALS]. */
+    const val JOB_MATERIAL_HISTORY = "jobMaterialHistory"
+    /** One material catalogue item: arg `id` (catalogue document id). */
+    const val MATERIAL_CATALOGUE_ITEM = "materialCatalogueItem"
+    /** One wholesaler: arg `id` (wholesalers document id). */
+    const val WHOLESALER = "wholesaler"
+    /** Settings pages (iOS `SettingsView` rows). */
+    const val MY_PROFILE = "myProfile"
+    const val APPEARANCE = "appearance"
+    const val MY_NOTIFICATIONS = "myNotifications"
+    const val PRIVACY_TERMS = "privacyTerms"
+    const val SWITCH_ORGANISATION = "switchOrganisation"
+    const val SIGN_IN_PASSWORD = "signInPassword"
+    const val DELETE_MY_ACCOUNT = "deleteMyAccount"
+    const val DATA_HEALTH = "dataHealth"
+    /** The Home avatar's profile page (iOS `HomeProfileCardSheet`): My Profile with a gear to Settings. */
+    const val HOME_PROFILE = "homeProfile"
+    /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
+    const val HELP_TOPIC = "helpTopic"
+    /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
+    const val ORGANISATION_SETTINGS_PAGE = "organisationSettingsPage"
+    /** A Team person's leave calendar (Annual leave › Your team): arg `id` (users id, or a catalogue operative's id). */
+    const val PERSON_LEAVE = "personLeave"
+    /** A person's Annual leave report: arg `id` (users id). */
+    const val LEAVE_REPORT = "leaveReport"
+    /**
+     * Insurance & accreditations (admins, `canManageOrganizationCompliance`): opened from Organisation settings ›
+     * Compliance, the Home insurance reminder and Getting started. Their `title` arg is not needed (the page's title is the
+     * rulebook's `ORG_COMPLIANCE_PAGE_TITLE`).
+     */
+    const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
+    /** A job's View page (who the job is hidden from, `JobTile.Visibility`): args `id` and `kind`. */
+    const val JOB_VISIBILITY = "jobVisibility"
 }
 
 /** Where a menu row goes: a page, or a main tab (by `MainTab` name). */
@@ -73,25 +137,38 @@ sealed interface MenuTarget {
     data class Tab(val name: String) : MenuTarget
 }
 
-data class MenuEntry(@StringRes val title: Int, val icon: ImageVector, val target: MenuTarget, val tag: String, @StringRes val subtitle: Int? = null)
+/**
+ * A row of the More sheet. [page] is its `NAVIGATION_PAGE_KEYS` key: the row shows only when the rulebook's
+ * `navigationPages` lists it. A row with no key (no rulebook page rule yet) always shows.
+ */
+data class MenuEntry(
+    @StringRes val title: Int,
+    val icon: ImageVector,
+    val target: MenuTarget,
+    val tag: String,
+    @StringRes val subtitle: Int? = null,
+    val page: String? = null,
+)
 
 data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
 
 /**
  * iOS `MainMenuCatalog`: the same rows, in the same sections and order.
  *
- * Known issue #16: who sees which row is decided on iOS and web in app code, and they disagree (proposal P17), so
- * Android lists every row; each page applies the rulebook's own read and permission rules to what it shows.
+ * Rows with a page key ([MenuEntry.page], the keys iOS `MainMenuCatalog` and web ask `navigationPages` about: Projects,
+ * Small Works, Operatives, Managers, Annual Leave, Wholesalers, Sub Contractors, Settings, Help) show only when the
+ * rulebook gives the person that page (RULEBOOK §35, known issue #16). The other rows have no rulebook page rule yet
+ * and always show; each page still applies the rulebook's own read and permission rules to what it shows.
  */
 object MenuCatalog {
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
             MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients"),
-            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab("Projects"), "menu.projects"),
-            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab("SmallWorks"), "menu.smallWorks"),
-            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives"),
-            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers"),
-            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab("AnnualLeave"), "menu.annualLeave"),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects"),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks"),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives", page = "operatives"),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers", page = "managers"),
+            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave"),
             MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview"),
             MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule"),
             MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings"),
@@ -106,9 +183,9 @@ object MenuCatalog {
             MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications"),
             MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications"),
             MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes"),
-            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers"),
+            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers"),
             MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle),
-            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Open(Routes.SUBCONTRACTORS), "menu.subcontractors"),
+            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Open(Routes.SUBCONTRACTORS), "menu.subcontractors", page = "subContractors"),
         )),
         MenuSection(R.string.menu_section_team, listOf(
             MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser"),
@@ -117,10 +194,18 @@ object MenuCatalog {
         MenuSection(R.string.menu_section_app, listOf(
             MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications"),
             MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings"),
-            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab("Settings"), "menu.settings"),
-            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help"),
+            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings"),
+            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help", page = "help"),
         )),
     )
+
+    /**
+     * The sections as [pages] (the rulebook's `navigationPages` answer) allows: a row with a page key shows only when
+     * [pages] holds it; a section left with no rows is dropped. Order is the catalogue's.
+     */
+    fun sectionsFor(pages: Set<String>): List<MenuSection> = sections
+        .map { section -> section.copy(entries = section.entries.filter { it.page == null || it.page in pages }) }
+        .filter { it.entries.isNotEmpty() }
 
     /** The title of a page, for its header while the page itself is not built yet. */
     fun titleOf(route: String): Int? = sections.flatMap { it.entries }.firstOrNull { (it.target as? MenuTarget.Open)?.route == route }?.title

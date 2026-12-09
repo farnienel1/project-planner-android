@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.works
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,12 +25,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,13 +58,24 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 
 /** The two job lists (iOS `WorksDashboardListStyle`): title, subtitle and accent. */
-enum class WorksKind(val key: String, @StringRes val title: Int, @StringRes val subtitle: Int, val accent: Color, val tint: Color, val tag: String) {
-    Projects("projects", R.string.works_projects_title, R.string.works_projects_subtitle, Color(0xFF0EA97C), Color(0xFFE1F7EF), "projects"),
-    SmallWorks("smallWorks", R.string.works_small_works_title, R.string.works_small_works_subtitle, Color(0xFFE07B22), Color(0xFFFCEEE1), "smallWorks"),
+enum class WorksKind(
+    val key: String,
+    @StringRes val title: Int,
+    @StringRes val subtitle: Int,
+    val accent: Color,
+    val tint: Color,
+    val tag: String,
+    @StringRes val searchPlaceholder: Int,
+    @StringRes val noMatch: Int,
+) {
+    Projects("projects", R.string.works_projects_title, R.string.works_projects_subtitle, Color(0xFF0EA97C), Color(0xFFE1F7EF), "projects", R.string.works_search_projects, R.string.works_no_match_projects),
+    SmallWorks("smallWorks", R.string.works_small_works_title, R.string.works_small_works_subtitle, Color(0xFFE07B22), Color(0xFFFCEEE1), "smallWorks", R.string.works_search_small_works, R.string.works_no_match_small_works),
 }
 
 /** iOS `WorksDashboardPalette`. */
@@ -62,25 +88,70 @@ private object Palette {
     val BlueTint = Color(0xFFE6EFFC)
     val Slate = Color(0xFF64748B)
     val SlateTint = Color(0xFFEDF1F6)
+    val Soft2 = Color(0xFFE3EAF4)
+    val Proj = Color(0xFF0EA97C)
+    val ProjTint = Color(0xFFE1F7EF)
+    val Sw = Color(0xFFE07B22)
+    val SwTint = Color(0xFFFCEEE1)
+    val Amber = Color(0xFFC98400)
+    val AmberTint = Color(0xFFFCF3DA)
+    val Violet = Color(0xFF7A5BF0)
+    val VioletTint = Color(0xFFEEEAFE)
+    val Teal = Color(0xFF12A39A)
+    val TealTint = Color(0xFFE0F5F3)
+    val Red = Color(0xFFD3453F)
+    val RedTint = Color(0xFFFBE8E7)
+
+    /** The rulebook's `jobTypeSwatch` names (iOS `WorksDashboardPalette`): colour and tint. Anything else is slate. */
+    fun swatch(name: String): Pair<Color, Color> = when (name) {
+        "proj" -> Proj to ProjTint
+        "blue" -> Blue to BlueTint
+        "teal" -> Teal to TealTint
+        "amber" -> Amber to AmberTint
+        "violet" -> Violet to VioletTint
+        "sw" -> Sw to SwTint
+        else -> Slate to SlateTint
+    }
+
+    /** `worksCardDeadline`'s tone (iOS chip colours): `ok` proj, `soon` amber, `over` red, `done` slate. */
+    fun tone(name: String): Pair<Color, Color> = when (name) {
+        "ok" -> Proj to ProjTint
+        "soon" -> Amber to AmberTint
+        "over" -> Red to RedTint
+        else -> Slate to SlateTint
+    }
 }
 
 @Composable
 fun WorksListScreen(kind: WorksKind, session: Session, shared: SessionDataViewModel, viewModel: WorksListViewModel) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind.key) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    WorksListContent(kind, ui, onChoose = viewModel::choose)
+    val nav = LocalNavigator.current
+    // The field keeps its own text so typing never waits for the rulebook's search answer.
+    var query by rememberSaveable { mutableStateOf("") }
+    WorksListContent(
+        kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) },
+        query = query, onSearch = { query = it; viewModel.search(it) },
+    )
 }
 
 /** The list for one state, with no live data (tests). */
 @Composable
-internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit) {
+internal fun WorksListContent(
+    kind: WorksKind,
+    ui: WorksUi,
+    onChoose: (String) -> Unit,
+    onOpen: (String) -> Unit = {},
+    query: String = (ui as? WorksUi.Ready)?.query.orEmpty(),
+    onSearch: (String) -> Unit = {},
+) {
     LazyColumn(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .testTag("${kind.tag}.list"),
     ) {
-        item { Header(kind, ui, onChoose) }
+        item { Header(kind, ui, onChoose, query, onSearch) }
         when (ui) {
             WorksUi.Loading -> item {
                 Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -101,6 +172,15 @@ internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -
                     rows == null -> item {
                         Text(stringResource(R.string.works_my_list_loading), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp).testTag("${kind.tag}.myList.loading"))
                     }
+                    // iOS: the tab has jobs but the search keeps none.
+                    rows.isEmpty() && ui.tabHasJobs -> item {
+                        Text(
+                            stringResource(kind.noMatch),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.noMatch"),
+                        )
+                    }
                     rows.isEmpty() -> item {
                         Text(
                             if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
@@ -110,7 +190,7 @@ internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -
                         )
                     }
                     else -> items(rows, key = { it.id }) { row ->
-                        JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp))
+                        JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }
                     }
                 }
                 item { Spacer(Modifier.height(20.dp)) }
@@ -120,7 +200,7 @@ internal fun WorksListContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -
 }
 
 @Composable
-private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit) {
+private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, query: String, onSearch: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -137,7 +217,8 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit) {
             Tile(kind, "upcoming", ready, R.string.works_upcoming, Palette.Blue, Modifier.weight(1f), onChoose)
             Tile(kind, "completed", ready, R.string.works_completed, Palette.Slate, Modifier.weight(1f), onChoose)
         }
-        Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SearchField(kind, query, onSearch, Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (ready.hasMine) Chip(kind, "mine", "${ready.myTabLabel} · ${ready.mineCount ?: "…"}", ready.tab, onChoose)
             Chip(kind, "all", stringResource(R.string.works_chip, stringResource(R.string.works_all), ready.counts["all"] ?: 0), ready.tab, onChoose)
             Chip(kind, "active", stringResource(R.string.works_chip, stringResource(R.string.works_active), ready.counts["active"] ?: 0), ready.tab, onChoose)
@@ -169,6 +250,34 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
     }
 }
 
+/** iOS `WorksDashboardSearchRow` (without its filter menu: the chips below do that). What it keeps is `worksListSearch`'s. */
+@Composable
+private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Unit, modifier: Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White)
+            .border(1.dp, Palette.Line, shape)
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = Palette.Ink3, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text(stringResource(kind.searchPlaceholder), style = MaterialTheme.typography.bodyLarge, color = Palette.Ink3, maxLines = 1)
+            BasicTextField(
+                value = query,
+                onValueChange = onSearch,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Ink),
+                modifier = Modifier.fillMaxWidth().testTag("${kind.tag}.search"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun Chip(kind: WorksKind, tab: String, title: String, selectedTab: String, onChoose: (String) -> Unit) {
     val selected = tab == selectedTab
@@ -186,45 +295,82 @@ private fun Chip(kind: WorksKind, tab: String, title: String, selectedTab: Strin
     )
 }
 
-/** iOS `WorksDashboardCard`, without the progress ring and the days-left tag (iPhone-only rules, proposal P19). */
+/** iOS `WorksDashboardCard`: every value on it is the rulebook's ([WorkRow]); colours map the rulebook's swatch and tone names. */
 @Composable
-private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier: Modifier) {
+private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
+    val (typeColour, typeTint) = Palette.swatch(row.swatch)
     Row(
         modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
+            .alpha(if (row.status == "completed") 0.72f else 1f)
             .clip(shape)
             .background(Color.White)
             .border(1.dp, Palette.Line, shape)
+            .clickable(role = Role.Button, onClick = onClick)
             .testTag("${kind.tag}.row.${row.id}"),
     ) {
-        Box(Modifier.width(6.dp).fillMaxHeight().background(kind.accent))
+        Box(Modifier.width(6.dp).fillMaxHeight().background(typeColour).testTag("${kind.tag}.row.${row.id}.rail.${row.swatch}"))
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1)
-                if (row.type.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        row.type,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = kind.accent,
-                        maxLines = 1,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(kind.tint).padding(horizontal = 9.dp, vertical = 3.dp),
-                    )
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1)
+                        if (row.type.isNotBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                row.type,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = typeColour,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(typeTint).padding(horizontal = 9.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Text(row.siteName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (showClient) row.client?.let { Meta(it, emphasise = true) }
+                        row.address?.let { Meta(it, emphasise = false) }
+                        if (showClient) row.manager?.let { Meta(it, emphasise = true) }
+                        row.dates?.let { Meta(it, emphasise = false) }
+                    }
                 }
+                Spacer(Modifier.width(13.dp))
+                // iOS: slate when Completed, else the type's colour.
+                ProgressRing(row.progress, if (row.status == "completed") Palette.Slate else typeColour, Modifier.testTag("${kind.tag}.row.${row.id}.progress"))
             }
-            Text(row.siteName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
-            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (showClient) row.client?.let { Meta(it, emphasise = true) }
-                row.address?.let { Meta(it, emphasise = false) }
-                if (showClient) row.manager?.let { Meta(it, emphasise = true) }
-                row.dates?.let { Meta(it, emphasise = false) }
+            Box(Modifier.padding(top = 13.dp).fillMaxWidth().height(1.dp).background(Palette.Line))
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.deadline?.let { label ->
+                        val (colour, tint) = Palette.tone(row.deadlineTone)
+                        Tag(label, colour, tint, Modifier.testTag("${kind.tag}.row.${row.id}.deadline.${row.deadlineTone}"))
+                    }
+                    StatusTag(kind, row.status)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = kind.accent, maxLines = 1)
             }
-            Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(Palette.Line))
-            StatusTag(kind, row.status, Modifier.padding(top = 12.dp))
         }
+    }
+}
+
+/** iOS `progressRing`: 74 points, a 7-point track and arc from the top, the percent in the middle. */
+@Composable
+private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
+    val text = stringResource(R.string.works_progress, percent)
+    Box(modifier.size(74.dp).semantics { contentDescription = text }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 7.dp.toPx()
+            val inset = stroke / 2
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(Palette.Soft2, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke))
+            drawArc(colour, -90f, 360f * percent.coerceIn(0, 100) / 100f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colour, maxLines = 1)
     }
 }
 
@@ -234,7 +380,7 @@ private fun Meta(text: String, emphasise: Boolean) {
 }
 
 @Composable
-private fun StatusTag(kind: WorksKind, status: String, modifier: Modifier) {
+private fun StatusTag(kind: WorksKind, status: String) {
     val (label, colour, tint) = when (status) {
         "active" -> Triple(R.string.works_active, kind.accent, kind.tint)
         "upcoming" -> Triple(R.string.works_upcoming, Palette.Blue, Palette.BlueTint)
@@ -242,12 +388,18 @@ private fun StatusTag(kind: WorksKind, status: String, modifier: Modifier) {
         "completed" -> Triple(R.string.works_completed, Palette.Slate, Palette.SlateTint)
         else -> return
     }
+    Tag(stringResource(label), colour, tint, Modifier)
+}
+
+/** iOS `tag`: a dot and a word on a tinted capsule. */
+@Composable
+private fun Tag(label: String, colour: Color, tint: Color, modifier: Modifier) {
     Row(
         modifier.clip(CircleShape).background(tint).padding(horizontal = 11.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour, maxLines = 1)
     }
 }

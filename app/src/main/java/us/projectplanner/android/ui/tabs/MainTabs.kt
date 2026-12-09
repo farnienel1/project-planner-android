@@ -47,6 +47,10 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.MenuCatalog
+import us.projectplanner.android.ui.nav.MenuState
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import us.projectplanner.android.ui.nav.MenuTarget
 import us.projectplanner.android.ui.nav.Page
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,11 +81,18 @@ val MoreTabs = listOf(MainTab.AnnualLeave, MainTab.Settings)
 
 /**
  * The tab bar and the More sheet. [content] draws the selected tab. Back on any tab but Home returns to Home, then
- * leaves the app, as Android expects.
+ * leaves the app, as Android expects. [menu] is the rulebook's `navigationPages` answer: the sheet shows the rows it
+ * allows ([MenuCatalog.sectionsFor]), and "Couldn't load the rules — try again" ([onMenuRetry]) when it has none.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainTabs(selected: MainTab, onSelect: (MainTab) -> Unit, content: @Composable (MainTab) -> Unit) {
+fun MainTabs(
+    selected: MainTab,
+    onSelect: (MainTab) -> Unit,
+    menu: MenuState,
+    onMenuRetry: () -> Unit = {},
+    content: @Composable (MainTab) -> Unit,
+) {
     var moreOpen by rememberSaveable { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
     BackHandler(enabled = selected != MainTab.Home) { onSelect(MainTab.Home) }
@@ -128,7 +139,23 @@ fun MainTabs(selected: MainTab, onSelect: (MainTab) -> Unit, content: @Composabl
                 item {
                     Text(stringResource(R.string.menu_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
                 }
-                MenuCatalog.sections.forEach { section ->
+                when (menu) {
+                    MenuState.Loading -> item {
+                        Box(Modifier.fillMaxWidth().padding(24.dp).testTag("more.loading"), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    MenuState.RulesUnavailable -> item {
+                        Text(
+                            stringResource(R.string.engine_failed),
+                            color = PPInk.Ink,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().clickable(onClick = onMenuRetry).padding(24.dp).testTag("more.rulesUnavailable"),
+                        )
+                    }
+                    is MenuState.Ready -> Unit
+                }
+                (menu as? MenuState.Ready)?.let { MenuCatalog.sectionsFor(it.pages) }.orEmpty().forEach { section ->
                     item { GroupTitle(stringResource(section.title)) }
                     item {
                         PPCard {

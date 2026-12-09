@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A Team person's leave calendar (iOS OperativeAnnualLeaveCalendarView), read only. -->
+    <string name="person_leave_fallback_title">Annual leave</string>
+    <string name="person_leave_not_on_team">This person isn\'t on your annual leave team, so their leave isn\'t shown.</string>
+    <string name="person_leave_calendar_title">Calendar</string>
+    <string name="person_leave_read_only_note">Booking, changing and approving leave for someone on Android is coming. Use the iPhone or web app for now.</string>
+    <string name="person_leave_records_title">Annual leave</string>
+    <string name="person_leave_records_empty">No annual leave booked or requested.</string>
+    <string name="person_leave_report">Annual leave report</string>
+
+    <!-- The Annual leave report (iOS HolidayReportView), read only. -->
+    <string name="leave_report_title">Annual leave report</string>
+    <string name="leave_report_summary">Summary</string>
+    <string name="leave_report_total">%1$s approved in %2$s</string>
+    <string name="leave_report_list">Approved annual leave</string>
+    <string name="leave_report_empty">No approved annual leave for %1$s.</string>
+    <string name="leave_report_this_year">this year</string>
+    <string name="leave_report_not_on_team">This person isn\'t on your annual leave team, so their report isn\'t shown.</string>
+    <string name="leave_report_day">%1$s day</string>
+    <string name="leave_report_days">%1$s days</string>
+</resources>

@@ -1,0 +1,200 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.OnboardingChecklist
+import us.projectplanner.android.rulebook.OrgComplianceReminder
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canManageOrganizationCompliance
+import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
+import us.projectplanner.android.rulebook.onboardingCardVisible
+import us.projectplanner.android.rulebook.onboardingChecklist
+import us.projectplanner.android.rulebook.onboardingText
+import us.projectplanner.android.rulebook.orgComplianceCounts
+import us.projectplanner.android.rulebook.orgComplianceDocumentPath
+import us.projectplanner.android.rulebook.orgComplianceReminder
+import us.projectplanner.android.rulebook.orgComplianceTodayKey
+import us.projectplanner.android.rulebook.parseOrgComplianceDocuments
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
+
+/** Home's admin cards, read only. */
+sealed interface HomeCardsState {
+    data object Loading : HomeCardsState
+
+    /** The engine had no answer: "Couldn't load the rules — try again". Never a guess. */
+    data object RulesUnavailable : HomeCardsState
+
+    data class Ready(
+        /** The "Getting started" checklist while `onboardingCardVisible` says the card shows, else null. */
+        val gettingStarted: OnboardingChecklist?,
+        /** `ONBOARDING_OPTIONAL_LABEL` ("Optional"). */
+        val optionalLabel: String,
+        /** `orgComplianceReminder` over `orgComplianceCounts`, null when nothing needs attention (or not an admin). */
+        val insuranceReminder: OrgComplianceReminder?,
+    ) : HomeCardsState
+}
+
+/**
+ * Home's "Getting started" card (RULEBOOK §32/§33) and insurance reminder card (§31), for admins. iOS:
+ * `GettingStartedHomeCard` and `OrgComplianceHomeReminderCard` through `CanonicalBusinessEngine.canManageOrganizationCompliance`,
+ * `parseOrgComplianceDocuments`, `orgComplianceTodayKey`, `orgComplianceCounts`, `orgComplianceReminder`,
+ * `onboardingChecklist` and `onboardingCardVisible`. Kotlin decides nothing.
+ *
+ * - Who is an admin: `canManageOrganizationCompliance` over the users document with `organizationSuperAdmin` from
+ *   `isOrganizationSuperAdmin` (iOS `AppUser.permissionSubject`), asked once the organisation document has answered.
+ * - The compliance document (`orgComplianceDocumentPath`) is listened to for admins only (the rules refuse others), as
+ *   iOS `OrgComplianceStore`; "today" is `orgComplianceTodayKey` in the organisation's zone, again at each midnight.
+ * - The "Invite your team" count is not passed (known issue #35, proposal P35): iOS and web count the roster without
+ *   the organisation's creator in app code, and the rulebook has no function for it. With that count unknown the
+ *   rulebook's checklist is never `ready`, so `onboardingCardVisible` keeps the card hidden on Android until P35.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeCardsData(
+    private val engine: RulebookEngine,
+    private val org: OrganizationData,
+    private val listener: PlannedListener,
+    private val session: Session,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val zone = session.timeZone
+
+    /** Bumped by [retry]: every rulebook question is asked again (the "Try again" under "Couldn't load the rules"). */
+    private val attempts = MutableStateFlow(0)
+
+    /** Asks the rulebook again after "Couldn't load the rules — try again" (iOS re-asks on its next refresh). */
+    fun retry() {
+        attempts.update { it + 1 }
+    }
+
+    /**
+     * The "Invite your team" counts passed to `onboardingChecklist` (`people`, `pendingInvites`). Null on Android until
+     * proposal P35 (known issue #35), so the card never shows. Tests set it to drive the card's wiring (organisation
+     * document, jobs count, compliance total) end to end; the app never does.
+     */
+    internal var teamCounts: Flow<TeamCounts?> = flowOf(null)
+
+    /** `people` and `pendingInvites` as `onboardingChecklist` takes them. */
+    internal data class TeamCounts(val people: Int, val pendingInvites: Int)
+
+    private sealed interface OrgDoc {
+        /** The organisation document has not answered yet. */
+        data object Waiting : OrgDoc
+
+        /** The stored document (null when it is missing or refused). */
+        data class Known(val data: JsonObject?) : OrgDoc
+    }
+
+    private val organization: Flow<OrgDoc> = listener.listenOrganization(session.organizationId).map { rows ->
+        val doc = rows.documents.firstOrNull()?.data
+        if (doc == null && rows.fromCache && rows.failedSources == 0) OrgDoc.Waiting else OrgDoc.Known(doc)
+    }.distinctUntilChanged()
+
+    /** `canManageOrganizationCompliance(permissionSubject)`; null without an answer, Waiting until the organisation answers. */
+    private sealed interface Admin {
+        data object Waiting : Admin
+        data object RulesUnavailable : Admin
+        data class Known(val admin: Boolean) : Admin
+    }
+
+    private val admin: Flow<Admin> = combine(
+        organization.map { doc -> (doc as? OrgDoc.Known)?.let { it.data?.text("creatorUserId") to true } }.distinctUntilChanged(),
+        attempts,
+    ) { known, _ -> known }
+        .mapLatest { known ->
+            if (known == null) return@mapLatest Admin.Waiting
+            val superAdmin = engine.isOrganizationSuperAdmin(
+                viewerId = session.uid,
+                viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
+                viewerOrganizationId = session.user.text("organizationId"),
+                organizationId = session.organizationId,
+                creatorUserId = known.first,
+            ) ?: return@mapLatest Admin.RulesUnavailable
+            engine.canManageOrganizationCompliance(withOrganizationSuperAdmin(session.userDocument, superAdmin))
+                ?.let { Admin.Known(it) } ?: Admin.RulesUnavailable
+        }
+
+    /** The compliance document's parsed lists (null while it loads), for admins only. */
+    private sealed interface Compliance {
+        data object Off : Compliance
+        data object Loading : Compliance
+        data object RulesUnavailable : Compliance
+        data class Docs(val documents: JsonObject) : Compliance
+    }
+
+    private val compliance: Flow<Compliance> = admin.flatMapLatest { admin ->
+        if (admin !is Admin.Known || !admin.admin) return@flatMapLatest flowOf(Compliance.Off)
+        val path = engine.orgComplianceDocumentPath(session.organizationId) ?: return@flatMapLatest flowOf(Compliance.RulesUnavailable)
+        listener.listenDocument(path).mapLatest { rows ->
+            val stored = rows.documents.firstOrNull()
+            // iOS keeps `documents` nil until the first snapshot; a failed read reads as no documents.
+            if (stored == null && rows.fromCache && rows.failedSources == 0) Compliance.Loading
+            else engine.parseOrgComplianceDocuments(stored?.data, session.organizationId)?.let { Compliance.Docs(it) } ?: Compliance.RulesUnavailable
+        }
+    }.distinctUntilChanged()
+
+    /** The organisation's today (`orgComplianceTodayKey`), again at each organisation midnight. */
+    private val today: Flow<String?> = combine(organizationMidnights(engine, zone, nowMs), attempts) { _, _ -> nowMs() }
+        .mapLatest { engine.orgComplianceTodayKey(it, zone) }
+
+    val state: Flow<HomeCardsState> = flowOf(Unit).flatMapLatest {
+        combine(admin, organization, compliance, org.jobs, today, teamCounts, attempts) { values ->
+            @Suppress("UNCHECKED_CAST")
+            Inputs(values[0] as Admin, values[1] as OrgDoc, values[2] as Compliance, values[3] as Live?, values[4] as String?, values[5] as TeamCounts?)
+        }
+    }.mapLatest { build(it) }.distinctUntilChanged()
+
+    private data class Inputs(
+        val admin: Admin,
+        val doc: OrgDoc,
+        val compliance: Compliance,
+        val jobs: Live?,
+        val today: String?,
+        val team: TeamCounts?,
+    )
+
+    private suspend fun build(inputs: Inputs): HomeCardsState {
+        val admin = when (val a = inputs.admin) {
+            Admin.Waiting -> return HomeCardsState.Loading
+            Admin.RulesUnavailable -> return HomeCardsState.RulesUnavailable
+            is Admin.Known -> a.admin
+        }
+        if (!admin) return HomeCardsState.Ready(null, "", null)
+        val today = inputs.today ?: return HomeCardsState.RulesUnavailable
+        val counts = when (val c = inputs.compliance) {
+            Compliance.RulesUnavailable -> return HomeCardsState.RulesUnavailable
+            Compliance.Off, Compliance.Loading -> null
+            is Compliance.Docs -> engine.orgComplianceCounts(c.documents, today) ?: return HomeCardsState.RulesUnavailable
+        }
+        val reminder = counts?.let { engine.orgComplianceReminder(it) ?: return HomeCardsState.RulesUnavailable }?.value
+        val optional = engine.onboardingText("ONBOARDING_OPTIONAL_LABEL") ?: return HomeCardsState.RulesUnavailable
+        // iOS shows the card only with the organisation document read (`onboardingDocumentJSON`).
+        val orgDoc = (inputs.doc as? OrgDoc.Known)?.data ?: return HomeCardsState.Ready(null, optional, reminder)
+        val jobs = when (val j = inputs.jobs) {
+            Live.RulesUnavailable -> return HomeCardsState.RulesUnavailable
+            // As iOS `ProjectStore.finishedLoadOrganizationId`: the number of job documents once the server answered.
+            is Live.Rows -> j.items.size.takeUnless { j.fromCache }
+            null -> null
+        }
+        val checklist = engine.onboardingChecklist(
+            organization = orgDoc,
+            people = inputs.team?.people,
+            pendingInvites = inputs.team?.pendingInvites,
+            jobs = jobs,
+            complianceDocuments = counts?.total,
+        ) ?: return HomeCardsState.RulesUnavailable
+        val visible = engine.onboardingCardVisible(checklist, viewerIsAdmin = true, organization = orgDoc) ?: return HomeCardsState.RulesUnavailable
+        return HomeCardsState.Ready(checklist.takeIf { visible }, optional, reminder)
+    }
+}

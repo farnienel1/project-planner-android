@@ -17,7 +17,9 @@ class MainActivity : ComponentActivity() {
         // Every screen starts with the navy header (iOS Midnight), so the status bar text is always light.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
-            ProjectPlannerTheme {
+            // Always light for now: the shared page colours (`PPInk`) are fixed light, so Settings → Appearance offers
+            // Light only and shows Dark / System as coming later.
+            ProjectPlannerTheme(darkTheme = false) {
                 AppRoot()
             }
         }
