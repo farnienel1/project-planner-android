@@ -26,10 +26,10 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | # | Screen (iOS file) | Android | Wave | Waits on |
 |---|---|---|---|---|
 | A1 | Design system: PPTheme colours, families, PPIconTile, navy header, content sheet, grouped cards, menu rows, booking components | 🟡 colours and families only | 1 | D1 font |
-| A2 | Login (`AuthenticationView`) | 🟡 layout and glows; check every size and wording | 2 | P12 |
-| A3 | Password reset sheet | 🟡 | 2 | |
+| A2 | Login (`AuthenticationView`) | ✅ visual check (wave 2): every size, spacing, colour and wording against iOS; placeholders white 28 %, 17-point fields, 16-point eye, "Forgot password?" 4 points up as iOS. Form messages still Kotlin (P12); app lock offer after sign-in with A6 | 2 | P12 |
+| A3 | Password reset sheet | ✅ visual check (wave 2): the iOS sheet in dark mode (Cancel, 60-point key, large title, explainer, rounded field, Send Reset Link, spinner, green "Check your email", Done); a full page with system back on Android | 2 | |
 | A4 | Gates: forced update, account deactivated, subscription lapsed, no organisation, organisation deleted, gate account actions | 🟡 plain screens; iPhone icons, wording and Switch / Delete actions missing | 2 | P1 |
-| A5 | Customer terms (`PolicyAcceptanceView`) | ✅ check visuals | 2 | |
+| A5 | Customer terms (`PolicyAcceptanceView`) | ✅ visual check (wave 2): standard bar, iOS sizes and system colours, web links, orange disclaimer, document cards with chevrons, blue / gray Welcome button, "Saving acceptance…" toast. GateAccountActions (switch, delete) with A4 | 2 | |
 | A6 | App lock, privacy cover, sign-in offer | ⬜ | 1 | |
 | A7 | Sign-out confirmation (queued-changes warning, "Finishing sync…") | 🟡 basic confirm only; queued-changes warning planned in slice 4 | 1 | |
 | A8 | Switch organisation | ⬜ | 2 | |
@@ -41,13 +41,13 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A14 | Notifications inbox, bell dot, badge | 🟡 read only: inbox newest first (`inboxNotificationVisibleToUser`, `compareInboxNotificationsByCreatedAt`), tap opens the page (`notificationDestination`). No mark as read, no bell dot. Mark as read, bell dot and badge planned in slice 5 | 1 | |
 | A15 | Push registration and tap routing (deep links) | 🟨 tap routing, channel and prompt built (slice 6); token write waits on P41; another company's tap routes nothing until company switching | 1 | |
 | A16 | Offline banner, sync queue sheet, Not synced page | ⬜ planned: slice 2 (offline banner, online-only controls), slice 4 (sync list, Not synced) | 1 | |
-| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only: profile header, rows, PAYE banner (`payePaydayBanner`), Organisation settings for admins, Help, Privacy, Data health (A25), Sign out. Switch organisation, password, delete account open "coming later" | 2 | |
+| A17 | Settings hub (profile header, PERSONAL, COMPANY-WIDE, DATA HEALTH, SUPPORT & LEGAL, footers) | 🟡 read only, iOS layout (wave 2): inline "Settings", 34-point name, organisation, 26-point role pill, `PPGroupLabel` titles, 31-point tiles, 58-point dividers, PAYE banner as `PayePaydayBannerText`, navy hub card, caption, version / rules / document-count footers. Switch organisation, password, delete account open "coming later". Not yet: the tab's back chevron, the content sheet (A1), Lock with Face ID (A6), the card-style "Sign out" (the gates' shared button), role pill and name fallback (P43, known issue #39) | 2 | P43 |
 | A18 | My Profile, photo, mobile number, billing details (VAT/UTR), My profile figures card | 🟡 read only: photo, contact, organisation, pay and employment when private pay allows (`employmentTypeOnDay`), qualifications, masked VAT/UTR (`canViewSensitiveProfile`). No edits, no figures card | 3 | |
 | A19 | My notifications toggles, notifications check, sounds & haptics | 🟡 read only: the rulebook's toggles for the role, shown switched off so they can't be changed. No saving, no check card, no sounds | 3 | |
-| A20 | Appearance (light / dark / system) | 🟡 Light only: Dark and System shown greyed, "coming later" (known issue #21) | 2 | |
+| A20 | Appearance (light / dark / system) | 🟡 iOS layout (wave 2): COLOUR MODE card and the iOS footer ("phone" for "iPhone"). Light only: Dark and System shown greyed, "coming later" (known issue #21) | 2 | |
 | A21 | Sign-in & password (change password) | ⬜ | 3 | |
 | A22 | Delete my account | ⬜ | 3 | (Play requires it) |
-| A23 | Help (topics, FAQ), Privacy & terms | 🟡 Help topics, steps, tips, FAQ with search; Privacy & terms | 2 | |
+| A23 | Help (topics, FAQ), Privacy & terms | ✅ visual check (wave 2): `SettingsHubChrome` cards, brand-gradient topic tiles, topic card with steps and tips, FAQ chevrons, every text checked word for word; Privacy & terms links, disclaimer and document cards as iOS. Topics open as pages (iOS: a sheet with Done) | 2 | |
 | A24 | File report sheet, in-app document viewer, attachment viewer | ⬜ | 4 | |
 | A25 | Data health panel | 🟡 read only: the page shows the "Data check" panel while `dataCheckPanelVisible` is on, with `dataParitySummary` (organisation zone). Android has no data check yet, so the text is "has not run on this device yet" and there is no "Check now" (known issue #36) | 6 | |
 | A26 | Daily Overview (+ Historic, edit sheets, Book labour entry) | 🟡 read only | 3 | P14, P16, P18 |
@@ -142,6 +142,7 @@ Each wave ends with a side-by-side check against the iPhone, by me first and the
 | P31 (new) | A job's View page: a `jobHiddenFromUser(job, userIds)` check (iOS ticks with an exact `hiddenOperativeUserIds.contains` in Swift; `visibleJobs` matches ids without case or `user:`), and the page's name search (known issue #31) | Job View |
 | P32 (new) | Active users: `jobActiveUsers(input)` (people booked on a job, grouped by person, days, hours by each day's policy, date range, day-by-day rows) and `canViewJobActiveUsers(viewer, job)` (iOS: admin, or a manager assigned to the job, in Swift) (known issue #32) | Job page |
 | P35 (new) | Home "Getting started": the "Invite your team" count. iOS (`GettingStartedHomeCard`) and web (`HomeScreen.tsx`) count the roster without the organisation's creator in app code and pass `pendingInvites: 0`; proposal: `onboardingChecklist` (or a new `onboardingTeamCount(roster, org)`) takes the roster rows and the organisation document and decides who counts. Until then Android passes no count, so the card never shows (known issue #35) | Home |
+| P43 (new, wave 2) | Settings hub header: the role pill (`settingsHubRoleBadge`: Admin for a super admin or admin access, Manager for `permissions.manager`, Operative for `permissions.operativeMode`, otherwise none; Android shows the label for `permissionLevelOf`, which always answers one of the three), the name fallback (`settingsHubDisplayName`: first name and surname, else the email's local part capitalised, else "Account") and the avatar initials (`PlannerUIInitials.from`). Proposal: `settingsProfileHeader(user, authEmail)` → `{ name, initials, roleBadge }` in web `lib/canonical` (known issue #39) | Settings |
 
 Each proposal is checked against web before it is sent: where web already exports the rule, Android calls it and the row is removed.
 
