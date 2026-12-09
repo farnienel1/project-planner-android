@@ -19,6 +19,9 @@ import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
@@ -50,7 +53,15 @@ object DataModule {
     fun provideLegalPack(@ApplicationContext context: Context): LegalPack = LegalPack.load(context)
 
     @Provides @Singleton
-    fun provideLegalPackWriter(engine: RulebookEngine): LegalPackWriter = LegalPackWriter(engine, Firebase.firestore)
+    fun provideLegalPackWriter(engine: RulebookEngine, writer: FirestoreWriter): LegalPackWriter = LegalPackWriter(engine, writer)
+
+    /** The one place shared documents are written (parity A80): rulebook write discipline, bounded wait, Pending sync. */
+    @Provides @Singleton
+    fun providePendingWrites(): PendingWrites = PendingWrites()
+
+    @Provides @Singleton
+    fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
+        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending)
 
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
