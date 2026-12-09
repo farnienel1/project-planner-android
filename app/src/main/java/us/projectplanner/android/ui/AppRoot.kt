@@ -19,6 +19,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.AppLockOverlayHost
 import us.projectplanner.android.ui.applock.AppLockViewModel
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -92,9 +93,12 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
             val lock by appLock.state.collectAsStateWithLifecycle()
             // While the lock or the privacy cover is up, the app's own dialogs and sheets that can open by themselves
             // wait (`LocalAppLockCovering`), so none is added above the lock's window.
+            // The main window itself is also covered then, so nothing shows through while the lock's window is replaced.
             CompositionLocalProvider(LocalAppLockCovering provides lock.covering) {
-                SessionRoot(session)
-                ForcedUpdateOverlay()
+                AppLockMainWindowCover(lock.covering) {
+                    SessionRoot(session)
+                    ForcedUpdateOverlay()
+                }
             }
             // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at
             // alert + 1, above the root view's whole ZStack).

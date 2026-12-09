@@ -1,7 +1,8 @@
 package us.projectplanner.android.ui.applock
 
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -11,7 +12,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,17 +40,22 @@ class AppLockDeferralTest {
         rule.waitForIdle()
     }
 
-    @Test fun aDeferredDialogWaitsForTheUnlock() {
+    @Test fun theMainWindowIsCoveredWhileLocked() {
+        var taps = 0
         rule.setContent {
-            CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
-                AppLockDeferred {
-                    AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Waiting", Modifier.testTag("deferred.dialog")) })
-                }
+            AppLockMainWindowCover(covering.value) {
+                Button(onClick = { taps++ }, modifier = Modifier.fillMaxSize().testTag("under.button")) { Text("Bookings") }
             }
         }
-        rule.onNodeWithTag("deferred.dialog").assertDoesNotExist()
+        // Covered: the page-coloured sheet is there, the content is hidden from the tree, and a tap does not reach it.
+        rule.onNodeWithTag("appLock.mainWindowCover").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("under.button").assertDoesNotExist()
+        rule.onNodeWithText("Bookings").assertDoesNotExist()
+        assertEquals(0, taps)
         unlock()
-        rule.onNodeWithTag("deferred.dialog").assertIsDisplayed()
+        rule.onNodeWithTag("appLock.mainWindowCover").assertDoesNotExist()
+        rule.onNodeWithTag("under.button").assertIsDisplayed().performClick()
+        assertEquals(1, taps)
     }
 
     @Test fun aRefusedReplayAlertWaitsForTheUnlock() {

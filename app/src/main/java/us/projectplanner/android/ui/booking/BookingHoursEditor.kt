@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -834,6 +835,8 @@ private fun figureLine(option: RateOption?): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BreakWarningHost(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
+    // Waits while the app lock is over the app, as the other sheets that open by themselves (`LocalAppLockCovering`).
+    if (LocalAppLockCovering.current) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = actions.onGoBack, sheetState = state, modifier = Modifier.testTag("bookingEditor.breakWarning")) {
         BreakWarningContent(ui, warning, actions)
