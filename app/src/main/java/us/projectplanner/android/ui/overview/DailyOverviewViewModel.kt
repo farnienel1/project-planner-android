@@ -46,7 +46,10 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.ui.booking.followDeleteGate
+import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.Session
@@ -103,6 +106,11 @@ class DailyOverviewViewModel @Inject constructor(
 
     /** Edit booking while it is open (wave 3 slice 3 part C1). */
     val editor: StateFlow<BookingEditorController?> = _editor
+
+    /** "Check these days" after Edit booking's Save, when the slot or times change (known issue #56). */
+    val leaveGate = BookingLeaveGate()
+
+    private val leaveCheck = BookingLeaveCheck(engine)
 
     private val _notice = MutableStateFlow<BookingEditRouting.Notice?>(null)
 
@@ -333,8 +341,8 @@ class DailyOverviewViewModel @Inject constructor(
      * survey row ("Site survey").
      */
     fun openEditor(rowId: String, siteSurveyPlace: String) {
-        // One step: only the first of two quick taps goes on, and never while an editor is open.
-        if (_editor.value != null || !opening.compareAndSet(false, true)) return
+        // One step: only the first of two quick taps goes on, and never while an editor or the leave question is open.
+        if (_editor.value != null || leaveGate.isOpen || !opening.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
                 open(rowId, siteSurveyPlace)
@@ -407,11 +415,27 @@ class DailyOverviewViewModel @Inject constructor(
         if (!_editor.compareAndSet(controller, null)) return
         editorScopes.remove(controller)?.cancel()
         if (request == null) return
+        // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
+        // the launch is cancelled before it starts.
+        if (request is BookingEditRequest.Save) leaveGate.hold()
         viewModelScope.launch {
-            val outcome = when (request) {
-                is BookingEditRequest.Save -> BookingEditRouting.saveOutcome(
-                    bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
-                )
+            when (request) {
+                // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
+                // (iOS `saveOperativeBookingEdit` / `saveManagerBookingEdit`, `leaveGate.runSingle`).
+                is BookingEditRequest.Save -> leaveGate.runSingle(
+                    check = leaveCheck,
+                    target = target,
+                    request = request,
+                    people = leavePeople(session),
+                    timeZone = session.timeZone,
+                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
+                ) {
+                    viewModelScope.launch {
+                        post(BookingEditRouting.saveOutcome(
+                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                        ))
+                    }
+                }
                 BookingEditRequest.Delete -> {
                     val stored = target.booking.stored
                     val summary = SyncSummaryBooking(
@@ -425,14 +449,23 @@ class DailyOverviewViewModel @Inject constructor(
                     // which Daily Overview does not load yet (known issue #57): no warning is shown rather than a guess.
                     // A refused labour or subcontractor delete is the "Booking not deleted" alert (iOS: an alert for labour; for
                     // a firm's booking the refusal sound with the sheet kept open, which Android cannot do, so it says why).
-                    BookingEditRouting.deleteOutcome(
+                    post(BookingEditRouting.deleteOutcome(
                         bookingEditor.delete(session, target.access, target.booking, summary),
                         labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE,
-                    )
+                    ))
                 }
             }
-            post(outcome)
-        }
+        }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
+    }
+
+    /**
+     * The organisation's leave, roster and catalogue as the day's live listeners last gave them (iOS `holidayStore.bookings`,
+     * `userStore.organizationUsers`, `operativeStore.allOperatives` at Save). Null when no day of this session is loaded.
+     */
+    private fun leavePeople(session: Session): LeavePeople? {
+        val (shownSession, state) = shown ?: return null
+        if (shownSession != session) return null
+        return LeavePeople(leave = state.holidays, users = state.users, operatives = state.operatives)
     }
 
     /** The screen has shown the notice [id] (a newer one stays). */

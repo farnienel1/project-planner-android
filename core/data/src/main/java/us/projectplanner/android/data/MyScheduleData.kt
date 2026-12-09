@@ -75,6 +75,11 @@ sealed interface MyScheduleState {
         /** The roster rows (Edit booking's header name, [MyScheduleData.personName]). */
         val users: List<JsonObject> = emptyList(),
         val operatives: List<JsonObject> = emptyList(),
+        /**
+         * The organisation's leave records as `parseHolidayDocuments` gave them (iOS `HolidayStore.bookings`), for Edit
+         * booking's leave clash check (`bookingLeaveConflicts`, known issue #56).
+         */
+        val leave: List<JsonObject> = emptyList(),
     ) : MyScheduleState
 }
 
@@ -213,6 +218,7 @@ class MyScheduleData(
             policies = (listOf(dayBefore) + dayKeys).mapNotNull { key -> (policyOn(key) as? JsonObject)?.let { key to it } }.toMap(),
             users = users.items,
             operatives = operatives.items,
+            leave = leave.items,
         )
     }
 

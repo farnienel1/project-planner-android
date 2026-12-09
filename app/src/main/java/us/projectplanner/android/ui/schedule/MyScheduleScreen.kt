@@ -65,6 +65,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
+import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -106,6 +107,8 @@ fun MyScheduleScreen(session: Session, shared: SessionDataViewModel, viewModel: 
         }
         // Edit booking over the page (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
+        // "Check these days" after Save, when the booking's slot or times change and they clash with leave (#56).
+        BookingLeaveGateHost(viewModel.leaveGate)
     }
 }
 

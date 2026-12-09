@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
+import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -84,6 +85,8 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
         }
         // Edit booking over the day (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
+        // "Check these days" after Save, when the booking's slot or times change and they clash with leave (#56).
+        BookingLeaveGateHost(viewModel.leaveGate)
     }
 }
 

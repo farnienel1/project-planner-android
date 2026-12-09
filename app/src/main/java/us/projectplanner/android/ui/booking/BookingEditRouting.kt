@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.OvertimeRateChoice
+import us.projectplanner.android.rulebook.BookingCollection
 
 /**
  * Edit booking's routing, with no rulebook call (JVM-tested): which fields go to [us.projectplanner.android.data.BookingEditor]
@@ -78,6 +79,23 @@ object BookingEditRouting {
         if (breakRemoved != opened.breakRemoved) out["isBreakRemoved"] = JsonPrimitive(breakRemoved)
         return JsonObject(out)
     }
+
+    /**
+     * The slot or times change with this save (iOS: `updated.timeSlot != booking.timeSlot || updated.workStartTime !=
+     * booking.workStartTime || updated.workEndTime != booking.workEndTime`). [next] holds only what changed ([next]), so
+     * a slot field in it is a change.
+     */
+    fun timesChanged(next: JsonObject): Boolean = SLOT_FIELDS.any { it in next }
+
+    /**
+     * Whether Save asks the leave clash gate first (known issue #56): a labour or manager schedule booking whose slot or
+     * times change, as iOS's five edit saves do. A subcontractor booking never (iOS `SubcontractorBookingEditSheet` has
+     * no gate).
+     */
+    fun leaveGateRuns(collection: String, next: JsonObject): Boolean =
+        (collection == BookingCollection.LABOUR || collection == BookingCollection.MANAGER_SCHEDULE) && timesChanged(next)
+
+    private val SLOT_FIELDS = listOf("timeSlot", "workStartTime", "workEndTime")
 
     /**
      * The rate to pass from `overtimeMultiplierMoveFields`' answer (iOS `savedOtMultiplierOverride`): `{}` keeps the
