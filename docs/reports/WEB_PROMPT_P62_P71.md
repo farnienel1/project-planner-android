@@ -21,7 +21,7 @@ Written 10 Dec 2026 from the Android chat, from the wave 4 plan (PR #50, not mer
   - P67: web's deadline merge (`mergeDeadlinesFirstWriterWins`) is a **different rule** from iOS's (`mergeDeadlineItemMaps`). That is PART A2's owner question.
   - P69: web does not send `material_request`. Its route `/api/materials/send-request-email` renders the email itself and sends `web_rendered_batch`. The request body export is for iOS and Android. The answer reader and the one-wholesaler rule are for all three.
 - **Proposals sent earlier that wave 4 also needs:** P51 (creates with dates), P55 (`notificationDocumentId`), P57 (own slot change), P41 (push tokens), P20, P21, P24, P27. They are not repeated here.
-- **The parity checklist rows for P62–P71** arrive with PR #50. They are not on Android `main` yet.
+- **The parity checklist has no rows for P62–P71.** They are not on Android `main`, and the wave 4 plan PR (#50) does not add them either.
 
 ---
 
