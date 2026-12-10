@@ -59,6 +59,7 @@ import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
 import us.projectplanner.android.ui.materials.CatalogueItemScreen
 import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
 import us.projectplanner.android.ui.materials.JobMaterialsScreen
+import us.projectplanner.android.ui.materials.MaterialSendListScreen
 import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
 import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
@@ -171,7 +172,14 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.JOB_MATERIALS -> JobMaterialsScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
             onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
+            onSend = { day -> nav.open(Routes.JOB_MATERIAL_SEND_LIST, "id" to page.arg("id"), "kind" to page.arg("kind"), "day" to day) },
         )
+        Routes.JOB_MATERIAL_SEND_LIST -> {
+            val id = page.arg("id")
+            val day = page.arg("day")
+            if (id == null || day == null) NotBuiltYet(page)
+            else MaterialSendListScreen(session, shared, hiltViewModel(key = page.encode()), id, day, onBack = nav::back)
+        }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
             session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,

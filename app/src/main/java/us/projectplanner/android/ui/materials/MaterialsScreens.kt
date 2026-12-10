@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Inventory2
@@ -78,15 +79,34 @@ internal object MaterialsTheme {
 // MARK: - A job's materials
 
 @Composable
-fun JobMaterialsScreen(session: Session, shared: SessionDataViewModel, viewModel: JobMaterialsViewModel, jobId: String, onBack: () -> Unit, onHistory: () -> Unit) {
+fun JobMaterialsScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: JobMaterialsViewModel,
+    jobId: String,
+    onBack: () -> Unit,
+    onHistory: () -> Unit,
+    onSend: (String) -> Unit,
+) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobMaterialsContent(ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory)
+    JobMaterialsContent(ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend)
 }
 
-/** The page for one state, with no live data (tests). Read only: Add, edit, delete and send come with the write layer. */
+/**
+ * The page for one state, with no live data (tests). Read only: Add, edit, delete and the Quote / Order emails come with
+ * the write layer. [onSend] opens the selected day's Send list (iOS `AdminManagerMaterialsView` paper plane: staff
+ * outside operative mode, greyed out on a day with no lines); today it offers "Send via WhatsApp" only.
+ */
 @Composable
-internal fun JobMaterialsContent(ui: PageState<JobMaterialsUi>, onBack: () -> Unit, onWeek: (Int) -> Unit, onDay: (Int) -> Unit, onHistory: () -> Unit) {
+internal fun JobMaterialsContent(
+    ui: PageState<JobMaterialsUi>,
+    onBack: () -> Unit,
+    onWeek: (Int) -> Unit,
+    onDay: (Int) -> Unit,
+    onHistory: () -> Unit,
+    onSend: (String) -> Unit = {},
+) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.materials_title),
@@ -96,6 +116,7 @@ internal fun JobMaterialsContent(ui: PageState<JobMaterialsUi>, onBack: () -> Un
     ) {
         stateItems(ui, "materials") { m ->
             item {
+                val sendLabel = stringResource(R.string.materials_send_list)
                 Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
@@ -109,6 +130,22 @@ internal fun JobMaterialsContent(ui: PageState<JobMaterialsUi>, onBack: () -> Un
                             modifier = Modifier.clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
                                 .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
                         )
+                    }
+                    val day = m.days.firstOrNull { it.selected }?.dayKey
+                    if (!m.operativeMode && day != null) {
+                        val enabled = m.lines.isNotEmpty()
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
+                                .clickable(enabled = enabled, role = Role.Button) { onSend(day) }
+                                .semantics { contentDescription = sendLabel }.testTag("materials.send"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Send, contentDescription = null,
+                                tint = if (enabled) MaterialsTheme.Success else PPInk.Ink3.copy(alpha = 0.5f), modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -245,7 +282,7 @@ private fun subtitle(line: MaterialLineUi): String? {
 
 /** iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. */
 @Composable
-private fun StatusPill(status: String, tag: String) {
+internal fun StatusPill(status: String, tag: String) {
     val (label, fg, bg) = when (status) {
         "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, MaterialsTheme.Primary)
         "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, MaterialsTheme.Success)
