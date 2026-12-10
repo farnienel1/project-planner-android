@@ -1,0 +1,249 @@
+{
+ "rulebook": "1.122.2",
+ "note": "Produced with node from the packed canonical-business.js 1.122.2: the readers' rows, and each call with its exact arguments and the rulebook answer.",
+ "organizations": {
+  "ie": {
+   "name": "TEST Electrical",
+   "countryCode": "IE"
+  },
+  "none": {
+   "name": "TEST Electrical"
+  }
+ },
+ "lines": [
+  {
+   "id": "m1",
+   "projectId": "j1",
+   "quantity": 2,
+   "unit": "Length",
+   "orderUnit": "Length",
+   "contentAmount": null,
+   "contentMeasure": null,
+   "quantityText": "2no lengths",
+   "material": "Pipe",
+   "addedBy": "",
+   "addedByUserId": null,
+   "addedAtMs": 1765350000000,
+   "editedBy": null,
+   "editedByUserId": null,
+   "editedAtMs": null,
+   "dayKey": "2026-12-10",
+   "dateMs": 1796904000000,
+   "status": "draft",
+   "catalogueItemId": null,
+   "brand": null,
+   "productCode": null,
+   "category": null,
+   "size": null,
+   "length": null,
+   "lengthUnit": null,
+   "websiteURL": null,
+   "notes": null,
+   "lastSentAtMs": null,
+   "lastSentRequestType": null,
+   "createdAtMs": null,
+   "updatedAtMs": null
+  },
+  {
+   "id": "m2",
+   "projectId": "j1",
+   "quantity": 10,
+   "unit": "Number",
+   "orderUnit": "Each",
+   "contentAmount": null,
+   "contentMeasure": null,
+   "quantityText": "10no",
+   "material": "Back box",
+   "addedBy": "",
+   "addedByUserId": null,
+   "addedAtMs": 1765360000000,
+   "editedBy": null,
+   "editedByUserId": null,
+   "editedAtMs": null,
+   "dayKey": "2026-12-10",
+   "dateMs": 1796904000000,
+   "status": "draft",
+   "catalogueItemId": null,
+   "brand": null,
+   "productCode": null,
+   "category": null,
+   "size": null,
+   "length": null,
+   "lengthUnit": null,
+   "websiteURL": null,
+   "notes": null,
+   "lastSentAtMs": null,
+   "lastSentRequestType": null,
+   "createdAtMs": null,
+   "updatedAtMs": null
+  },
+  {
+   "id": "m3",
+   "projectId": "j1",
+   "quantity": 1,
+   "unit": "Drum",
+   "orderUnit": "Drum",
+   "contentAmount": null,
+   "contentMeasure": null,
+   "quantityText": "1no drum",
+   "material": "Cable",
+   "addedBy": "",
+   "addedByUserId": null,
+   "addedAtMs": null,
+   "editedBy": null,
+   "editedByUserId": null,
+   "editedAtMs": null,
+   "dayKey": "2026-12-11",
+   "dateMs": 1796990400000,
+   "status": "draft",
+   "catalogueItemId": null,
+   "brand": null,
+   "productCode": null,
+   "category": null,
+   "size": null,
+   "length": null,
+   "lengthUnit": null,
+   "websiteURL": null,
+   "notes": null,
+   "lastSentAtMs": null,
+   "lastSentRequestType": null,
+   "createdAtMs": null,
+   "updatedAtMs": null
+  }
+ ],
+ "wholesalers": [
+  {
+   "id": "w1",
+   "name": "zeta Supplies",
+   "address": null,
+   "trade": null,
+   "accountNumber": null,
+   "primaryContactId": "c1",
+   "contacts": [
+    {
+     "id": "c1",
+     "idStored": true,
+     "name": "Sam",
+     "email": "sam@zeta.test",
+     "phone": null,
+     "isPrimary": true,
+     "createdAtMs": null
+    }
+   ],
+   "createdAtMs": null,
+   "updatedAtMs": null
+  },
+  {
+   "id": "w2",
+   "name": "Alpha Wholesale",
+   "address": null,
+   "trade": null,
+   "accountNumber": null,
+   "primaryContactId": "c2",
+   "contacts": [
+    {
+     "id": "c2",
+     "idStored": true,
+     "name": "Kim",
+     "email": "kim@alpha.test",
+     "phone": null,
+     "isPrimary": true,
+     "createdAtMs": null
+    }
+   ],
+   "createdAtMs": null,
+   "updatedAtMs": null
+  }
+ ],
+ "jobs": [
+  {
+   "id": "j1",
+   "kind": "project",
+   "collection": "projects",
+   "jobNumber": "P-104",
+   "siteName": "Acme House",
+   "addressLine1": "",
+   "addressLine2": null,
+   "townCity": "",
+   "postcode": "",
+   "siteAddress": "1 High Street",
+   "client": {
+    "id": "",
+    "idStored": false,
+    "name": "",
+    "email": null,
+    "phone": null
+   },
+   "startMs": null,
+   "startDayKey": null,
+   "endMs": null,
+   "endDayKey": null,
+   "jobType": "",
+   "customJobType": null,
+   "managerName": null,
+   "managerId": null,
+   "managerIds": [],
+   "managerUserIds": [],
+   "isLive": true,
+   "description": null,
+   "notes": null,
+   "latitude": null,
+   "longitude": null,
+   "usesMapPinForLocation": false,
+   "hiddenOperativeUserIds": [],
+   "status": null,
+   "organizationId": null,
+   "createdAtMs": null,
+   "updatedAtMs": null
+  }
+ ],
+ "calls": [
+  {
+   "function": "parseCompanyDetails",
+   "args": [
+    {
+     "name": "TEST Electrical",
+     "countryCode": "IE"
+    }
+   ],
+   "answer": {
+    "name": "TEST Electrical",
+    "hasOfficeAddress": false,
+    "officeAddressLine1": "",
+    "officeAddressLine2": "",
+    "officeCity": "",
+    "officeCounty": "",
+    "officePostcode": "",
+    "countryCode": "IE",
+    "documentAbbreviation": "",
+    "companyLogoURL": "",
+    "defaultLatitude": null,
+    "defaultLongitude": null,
+    "bankHolidayRegionId": "IE"
+   }
+  },
+  {
+   "function": "parseCompanyDetails",
+   "args": [
+    {
+     "name": "TEST Electrical"
+    }
+   ],
+   "answer": {
+    "name": "TEST Electrical",
+    "hasOfficeAddress": false,
+    "officeAddressLine1": "",
+    "officeAddressLine2": "",
+    "officeCity": "",
+    "officeCounty": "",
+    "officePostcode": "",
+    "countryCode": "GB",
+    "documentAbbreviation": "",
+    "companyLogoURL": "",
+    "defaultLatitude": null,
+    "defaultLongitude": null,
+    "bankHolidayRegionId": "GB-ENG-WLS"
+   }
+  }
+ ]
+}

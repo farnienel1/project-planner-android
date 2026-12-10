@@ -116,6 +116,8 @@ object Routes {
     const val JOB_MATERIALS = "jobMaterials"
     /** A job's Quote & order history: args `id` and `kind`, as [JOB_MATERIALS]. */
     const val JOB_MATERIAL_HISTORY = "jobMaterialHistory"
+    /** A job's Send list for one day (WhatsApp part, A49): args `id`, `kind` and `day` (the organisation day key). */
+    const val JOB_MATERIAL_SEND_LIST = "jobMaterialSendList"
     /** One material catalogue item: arg `id` (catalogue document id). */
     const val MATERIAL_CATALOGUE_ITEM = "materialCatalogueItem"
     /** One wholesaler: arg `id` (wholesalers document id). */

@@ -1,0 +1,561 @@
+{
+ "rulebook": "1.122.2",
+ "note": "Produced with node from the packed canonical-business.js 1.122.2 (parseMaterialLineDocument, parseWholesalerDocument, defaultMaterialDeliveryRequiredAt for the list; each call is a function, its exact arguments and the rulebook answer).",
+ "list": {
+  "jobNumber": "P-104",
+  "siteName": "Acme House",
+  "siteAddress": "1 High Street\nLeeds",
+  "countryCode": "GB",
+  "deliveryAt": "2026-12-11T08:00:00.000Z",
+  "lines": [
+   {
+    "id": "m1",
+    "projectId": "j1",
+    "quantity": 2,
+    "unit": "Length",
+    "orderUnit": "Length",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "quantityText": "2no lengths",
+    "material": "Pipe",
+    "addedBy": "",
+    "addedByUserId": null,
+    "addedAtMs": 1765360000000,
+    "editedBy": null,
+    "editedByUserId": null,
+    "editedAtMs": null,
+    "dayKey": "2026-12-10",
+    "dateMs": 1796904000000,
+    "status": "draft",
+    "catalogueItemId": null,
+    "brand": "Wavin",
+    "productCode": "P1",
+    "category": null,
+    "size": null,
+    "length": null,
+    "lengthUnit": null,
+    "websiteURL": null,
+    "notes": null,
+    "lastSentAtMs": null,
+    "lastSentRequestType": null,
+    "createdAtMs": null,
+    "updatedAtMs": null
+   },
+   {
+    "id": "m2",
+    "projectId": "j1",
+    "quantity": 10,
+    "unit": "Number",
+    "orderUnit": "Each",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "quantityText": "10no",
+    "material": "Back box",
+    "addedBy": "",
+    "addedByUserId": null,
+    "addedAtMs": 1765350000000,
+    "editedBy": null,
+    "editedByUserId": null,
+    "editedAtMs": null,
+    "dayKey": "2026-12-10",
+    "dateMs": 1796904000000,
+    "status": "ordered",
+    "catalogueItemId": null,
+    "brand": null,
+    "productCode": null,
+    "category": null,
+    "size": null,
+    "length": null,
+    "lengthUnit": null,
+    "websiteURL": null,
+    "notes": "35mm deep",
+    "lastSentAtMs": null,
+    "lastSentRequestType": null,
+    "createdAtMs": null,
+    "updatedAtMs": null
+   }
+  ],
+  "wholesalers": [
+   {
+    "id": "w1",
+    "name": "TEST-Supplies",
+    "address": null,
+    "trade": null,
+    "accountNumber": null,
+    "primaryContactId": "c1",
+    "contacts": [
+     {
+      "id": "c1",
+      "idStored": true,
+      "name": "Sam",
+      "email": "sam@supplies.test",
+      "phone": "07700 900123",
+      "isPrimary": true,
+      "createdAtMs": null
+     },
+     {
+      "id": "c2",
+      "idStored": true,
+      "name": "Jo",
+      "email": "jo@supplies.test",
+      "phone": null,
+      "isPrimary": false,
+      "createdAtMs": null
+     }
+    ],
+    "createdAtMs": null,
+    "updatedAtMs": null
+   },
+   {
+    "id": "w2",
+    "name": "Another Wholesale",
+    "address": null,
+    "trade": null,
+    "accountNumber": null,
+    "primaryContactId": "c3",
+    "contacts": [
+     {
+      "id": "c3",
+      "idStored": true,
+      "name": "Kim",
+      "email": "kim@another.test",
+      "phone": "+353 87 123 4567",
+      "isPrimary": true,
+      "createdAtMs": null
+     }
+    ],
+    "createdAtMs": null,
+    "updatedAtMs": null
+   }
+  ]
+ },
+ "sender": {
+  "organisationName": "TEST Electrical",
+  "userName": "Ada Admin",
+  "timeZone": "Europe/London"
+ },
+ "calls": [
+  {
+   "function": "materialOrderIncludesDeliveryRequired",
+   "args": [
+    "order"
+   ],
+   "answer": true
+  },
+  {
+   "function": "materialOrderIncludesDeliveryRequired",
+   "args": [
+    "quote"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "order",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": "2026-12-11T08:00:00.000Z",
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "Wavin",
+       "productCode": "P1",
+       "notes": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      },
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c1",
+       "name": "Sam",
+       "wholesalerName": "TEST-Supplies",
+       "phone": "07700 900123"
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c1",
+     "message": "Hi Sam,\n\nPlease see the following material order from TEST Electrical.\n\nMATERIAL ORDER\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: TEST-Supplies\nRequired delivery: Friday 11 December at 08:00\n\nORDER DETAILS\n• Pipe — 2no lengths · Wavin · Code P1\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability and the expected delivery date?\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": true,
+     "digits": "447700900123",
+     "reason": null,
+     "url": "https://wa.me/447700900123?text=Hi%20Sam%2C%0A%0APlease%20see%20the%20following%20material%20order%20from%20TEST%20Electrical.%0A%0AMATERIAL%20ORDER%0AJob%3A%20P-104%0AProject%3A%20Acme%20House%0AProject%20address%3A%0A1%20High%20Street%0ALeeds%0ASupplier%3A%20TEST-Supplies%0ARequired%20delivery%3A%20Friday%2011%20December%20at%2008%3A00%0A%0AORDER%20DETAILS%0A%E2%80%A2%20Pipe%20%E2%80%94%202no%20lengths%20%C2%B7%20Wavin%20%C2%B7%20Code%20P1%0A%E2%80%A2%20Back%20box%20%E2%80%94%2010no%20%C2%B7%2035mm%20deep%0A%0APlease%20can%20you%20confirm%20availability%20and%20the%20expected%20delivery%20date%3F%0A%0AThanks%2C%0AAda%20Admin%0ATEST%20Electrical"
+    }
+   ]
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "quote",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": null,
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "Wavin",
+       "productCode": "P1",
+       "notes": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      },
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c1",
+       "name": "Sam",
+       "wholesalerName": "TEST-Supplies",
+       "phone": "07700 900123"
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c1",
+     "message": "Hi Sam,\n\nPlease see the following quote request from TEST Electrical.\n\nQUOTE REQUEST\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: TEST-Supplies\n\nORDER DETAILS\n• Pipe — 2no lengths · Wavin · Code P1\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability, pricing and the expected delivery date? This is only a quote request.\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": true,
+     "digits": "447700900123",
+     "reason": null,
+     "url": "https://wa.me/447700900123?text=Hi%20Sam%2C%0A%0APlease%20see%20the%20following%20quote%20request%20from%20TEST%20Electrical.%0A%0AQUOTE%20REQUEST%0AJob%3A%20P-104%0AProject%3A%20Acme%20House%0AProject%20address%3A%0A1%20High%20Street%0ALeeds%0ASupplier%3A%20TEST-Supplies%0A%0AORDER%20DETAILS%0A%E2%80%A2%20Pipe%20%E2%80%94%202no%20lengths%20%C2%B7%20Wavin%20%C2%B7%20Code%20P1%0A%E2%80%A2%20Back%20box%20%E2%80%94%2010no%20%C2%B7%2035mm%20deep%0A%0APlease%20can%20you%20confirm%20availability%2C%20pricing%20and%20the%20expected%20delivery%20date%3F%20This%20is%20only%20a%20quote%20request.%0A%0AThanks%2C%0AAda%20Admin%0ATEST%20Electrical"
+    }
+   ]
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "order",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": "2026-12-11T08:00:00.000Z",
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "Wavin",
+       "productCode": "P1",
+       "notes": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      },
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c2",
+       "name": "Jo",
+       "wholesalerName": "TEST-Supplies",
+       "phone": ""
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c2",
+     "message": "Hi Jo,\n\nPlease see the following material order from TEST Electrical.\n\nMATERIAL ORDER\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: TEST-Supplies\nRequired delivery: Friday 11 December at 08:00\n\nORDER DETAILS\n• Pipe — 2no lengths · Wavin · Code P1\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability and the expected delivery date?\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": false,
+     "digits": null,
+     "reason": "No mobile number is saved for this contact.",
+     "url": null
+    }
+   ]
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "order",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": "2026-12-11T08:00:00.000Z",
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "Wavin",
+       "productCode": "P1",
+       "notes": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      },
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c2",
+       "name": "Jo",
+       "wholesalerName": "TEST-Supplies",
+       "phone": "07700 900456"
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c2",
+     "message": "Hi Jo,\n\nPlease see the following material order from TEST Electrical.\n\nMATERIAL ORDER\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: TEST-Supplies\nRequired delivery: Friday 11 December at 08:00\n\nORDER DETAILS\n• Pipe — 2no lengths · Wavin · Code P1\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability and the expected delivery date?\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": true,
+     "digits": "447700900456",
+     "reason": null,
+     "url": "https://wa.me/447700900456?text=Hi%20Jo%2C%0A%0APlease%20see%20the%20following%20material%20order%20from%20TEST%20Electrical.%0A%0AMATERIAL%20ORDER%0AJob%3A%20P-104%0AProject%3A%20Acme%20House%0AProject%20address%3A%0A1%20High%20Street%0ALeeds%0ASupplier%3A%20TEST-Supplies%0ARequired%20delivery%3A%20Friday%2011%20December%20at%2008%3A00%0A%0AORDER%20DETAILS%0A%E2%80%A2%20Pipe%20%E2%80%94%202no%20lengths%20%C2%B7%20Wavin%20%C2%B7%20Code%20P1%0A%E2%80%A2%20Back%20box%20%E2%80%94%2010no%20%C2%B7%2035mm%20deep%0A%0APlease%20can%20you%20confirm%20availability%20and%20the%20expected%20delivery%20date%3F%0A%0AThanks%2C%0AAda%20Admin%0ATEST%20Electrical"
+    }
+   ]
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "order",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": "2026-12-11T08:00:00.000Z",
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "Wavin",
+       "productCode": "P1",
+       "notes": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      },
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c3",
+       "name": "Kim",
+       "wholesalerName": "Another Wholesale",
+       "phone": "+353 87 123 4567"
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c3",
+     "message": "Hi Kim,\n\nPlease see the following material order from TEST Electrical.\n\nMATERIAL ORDER\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: Another Wholesale\nRequired delivery: Friday 11 December at 08:00\n\nORDER DETAILS\n• Pipe — 2no lengths · Wavin · Code P1\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability and the expected delivery date?\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": true,
+     "digits": "353871234567",
+     "reason": null,
+     "url": "https://wa.me/353871234567?text=Hi%20Kim%2C%0A%0APlease%20see%20the%20following%20material%20order%20from%20TEST%20Electrical.%0A%0AMATERIAL%20ORDER%0AJob%3A%20P-104%0AProject%3A%20Acme%20House%0AProject%20address%3A%0A1%20High%20Street%0ALeeds%0ASupplier%3A%20Another%20Wholesale%0ARequired%20delivery%3A%20Friday%2011%20December%20at%2008%3A00%0A%0AORDER%20DETAILS%0A%E2%80%A2%20Pipe%20%E2%80%94%202no%20lengths%20%C2%B7%20Wavin%20%C2%B7%20Code%20P1%0A%E2%80%A2%20Back%20box%20%E2%80%94%2010no%20%C2%B7%2035mm%20deep%0A%0APlease%20can%20you%20confirm%20availability%20and%20the%20expected%20delivery%20date%3F%0A%0AThanks%2C%0AAda%20Admin%0ATEST%20Electrical"
+    }
+   ]
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "order",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": "2026-12-11T08:00:00.000Z",
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c1",
+       "name": "Sam",
+       "wholesalerName": "TEST-Supplies",
+       "phone": "07700 900123"
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c1",
+     "message": "Hi Sam,\n\nPlease see the following material order from TEST Electrical.\n\nMATERIAL ORDER\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: TEST-Supplies\nRequired delivery: Friday 11 December at 08:00\n\nORDER DETAILS\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability and the expected delivery date?\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": true,
+     "digits": "447700900123",
+     "reason": null,
+     "url": "https://wa.me/447700900123?text=Hi%20Sam%2C%0A%0APlease%20see%20the%20following%20material%20order%20from%20TEST%20Electrical.%0A%0AMATERIAL%20ORDER%0AJob%3A%20P-104%0AProject%3A%20Acme%20House%0AProject%20address%3A%0A1%20High%20Street%0ALeeds%0ASupplier%3A%20TEST-Supplies%0ARequired%20delivery%3A%20Friday%2011%20December%20at%2008%3A00%0A%0AORDER%20DETAILS%0A%E2%80%A2%20Back%20box%20%E2%80%94%2010no%20%C2%B7%2035mm%20deep%0A%0APlease%20can%20you%20confirm%20availability%20and%20the%20expected%20delivery%20date%3F%0A%0AThanks%2C%0AAda%20Admin%0ATEST%20Electrical"
+    }
+   ]
+  },
+  {
+   "function": "materialWhatsAppRows",
+   "args": [
+    {
+     "requestType": "order",
+     "organisationName": "TEST Electrical",
+     "requestingUserName": "Ada Admin",
+     "jobNumber": "P-104",
+     "projectName": "Acme House",
+     "projectAddress": "1 High Street\nLeeds",
+     "deliveryAt": "2026-12-11T08:00:00.000Z",
+     "countryCode": "GB",
+     "timeZone": "Europe/London",
+     "materials": [
+      {
+       "material": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "Wavin",
+       "productCode": "P1",
+       "notes": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      },
+      {
+       "material": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "notes": "35mm deep",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "lengthDisplay": null
+      }
+     ],
+     "recipients": [
+      {
+       "id": "c1",
+       "name": "Sam",
+       "wholesalerName": "TEST-Supplies",
+       "phone": "0113 496 0000"
+      }
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "recipientId": "c1",
+     "message": "Hi Sam,\n\nPlease see the following material order from TEST Electrical.\n\nMATERIAL ORDER\nJob: P-104\nProject: Acme House\nProject address:\n1 High Street\nLeeds\nSupplier: TEST-Supplies\nRequired delivery: Friday 11 December at 08:00\n\nORDER DETAILS\n• Pipe — 2no lengths · Wavin · Code P1\n• Back box — 10no · 35mm deep\n\nPlease can you confirm availability and the expected delivery date?\n\nThanks,\nAda Admin\nTEST Electrical",
+     "ok": false,
+     "digits": null,
+     "reason": "This looks like a landline. WhatsApp needs a mobile number.",
+     "url": null
+    }
+   ]
+  }
+ ]
+}

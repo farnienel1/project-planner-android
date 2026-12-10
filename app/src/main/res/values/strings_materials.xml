@@ -86,4 +86,29 @@
     <string name="materials_sent_yesterday">Yesterday</string>
     <string name="materials_sent_days">%1$d days ago</string>
     <string name="materials_history_not_available">Quote &amp; order history isn\'t available for your role.</string>
+    <!-- Send list, WhatsApp part only (iOS MaterialsSendListSheet). Quote and Order emails come in slice 7b. -->
+    <string name="materials_send_list">Send list</string>
+    <string name="materials_send_items">%1$d items</string>
+    <string name="materials_send_in_this_send">Materials in this send</string>
+    <string name="materials_send_wholesalers">WHOLESALERS · %1$d selected</string>
+    <string name="materials_send_group_selected">%1$d selected</string>
+    <string name="materials_send_whatsapp">Send via WhatsApp</string>
+    <string name="materials_send_whatsapp_note">Opens WhatsApp with the message prepared. You press Send there — this does not mark the list as sent.</string>
+    <string name="materials_send_could_not_send">Could not send</string>
+    <string name="materials_send_need_recipient">Select a wholesaler contact or add a one-off recipient first.</string>
+    <string name="materials_send_ok">OK</string>
+
+    <!-- WhatsApp message (iOS MaterialsWhatsAppSheet). The message itself is the rulebook's (materialWhatsAppRows). -->
+    <string name="materials_whatsapp_title">WhatsApp message</string>
+    <string name="materials_whatsapp_order">Order</string>
+    <string name="materials_whatsapp_quote">Quote</string>
+    <string name="materials_whatsapp_contact">Contact</string>
+    <string name="materials_whatsapp_contact_firm">%1$s · %2$s</string>
+    <string name="materials_whatsapp_mobile">Mobile (for WhatsApp)</string>
+    <string name="materials_whatsapp_opens_chat">WhatsApp will open a chat with +%1$s</string>
+    <string name="materials_whatsapp_copy">Copy message</string>
+    <string name="materials_whatsapp_open">Open WhatsApp</string>
+    <string name="materials_whatsapp_copied">Message copied.</string>
+    <string name="materials_whatsapp_opened">WhatsApp opened with your order message prepared. Press Send in WhatsApp yourself — this does not mark the order as sent.</string>
+    <string name="materials_whatsapp_open_failed">Unable to open WhatsApp. Copy the message and paste it there.</string>
 </resources>
