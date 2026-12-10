@@ -1,0 +1,143 @@
+package us.projectplanner.android.data.write
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+
+/** [FirestoreWriter.create], [FirestoreWriter.transaction] and the [CreateGuard] (known issue #49). */
+class FirestoreWriterCreateTest {
+    private val engine = CannedEngine(cannedWriteRules)
+    private val fields = JsonObject(mapOf("status" to JsonPrimitive("Pending")))
+
+    private fun writer(sink: FakeSink, guard: CreateGuard = CreateGuard.UntilP51) =
+        FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, createGuard = guard)
+
+    @Test fun theGuardRefusesTheCollectionsWaitingOnP51() {
+        for (c in listOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")) {
+            assertFalse(c, CreateGuard.UntilP51.allows("organizations/o1/$c/n1"))
+        }
+        assertTrue(CreateGuard.UntilP51.allows("organizations/o1/deletedBookings/b1"))
+        assertTrue(CreateGuard.UntilP51.allows("users/u1"))
+        assertNull(CreateGuard.organizationCollection("organizations/o1/bookings"))
+    }
+
+    @Test fun aGuardedCreateWritesNothing() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).create("organizations/o1/bookings/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
+        assertEquals(WriteResult.NotAllowed, result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aSetOfAGuardedDocumentWritesNothing() = runTest {
+        // A set can create the document, so setMerge and setDocument pass the same guard as create (known issue #49).
+        for (c in listOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")) {
+            val sink = FakeSink()
+            val w = writer(sink)
+            assertEquals(c, WriteResult.NotAllowed, w.setMerge("organizations/o1/$c/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true))
+            assertEquals(c, WriteResult.NotAllowed, w.setDocument("organizations/o1/$c/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true))
+            assertTrue(c, sink.written.isEmpty())
+            assertFalse(c, w.createAllowed("organizations/o1/$c/n1"))
+        }
+    }
+
+    @Test fun aSetOfAnUnguardedDocumentStillWrites() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).setMerge("organizations/o1/worksListPicks/u1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = false)
+        assertEquals(WriteResult.Saved, result)
+        assertTrue(sink.sets.single().third)
+    }
+
+    @Test fun anEditCarryingAnInstantInADateFieldWaitsOnP51() {
+        val w = writer(FakeSink())
+        val path = "organizations/o1/bookings/b1"
+        assertTrue(w.editWaitsOnP51(path, JsonObject(mapOf("date" to JsonPrimitive(1_764_000_000_000L)))))
+        val stamp = JsonObject(mapOf("seconds" to JsonPrimitive(1_764_000_000L), "nanoseconds" to JsonPrimitive(0)))
+        assertTrue(w.editWaitsOnP51(path, JsonObject(mapOf("workStartTime" to stamp))))
+        assertTrue(w.editWaitsOnP51(path, JsonObject(mapOf("workEndTime" to JsonPrimitive(1_764_000_000_000L)))))
+        // Text clock times and other fields are not instants.
+        assertFalse(w.editWaitsOnP51(path, JsonObject(mapOf("workStartTime" to JsonPrimitive("08:00"), "timeSlot" to JsonPrimitive("AM")))))
+        assertFalse(w.editWaitsOnP51(path, JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true)))))
+        // Outside the guarded collections, or with the guard lifted, nothing waits.
+        assertFalse(w.editWaitsOnP51("organizations/o1/projects/p1", JsonObject(mapOf("date" to JsonPrimitive(1L)))))
+        assertFalse(writer(FakeSink(), guard = { true }).editWaitsOnP51(path, JsonObject(mapOf("date" to JsonPrimitive(1L)))))
+    }
+
+    @Test fun aCreateIsAWholeSetNeverAMerge() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).create("organizations/o1/notifications/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
+        assertEquals(WriteResult.Saved, result)
+        val (path, written, merge) = sink.sets.single()
+        assertEquals("organizations/o1/notifications/n1", path)
+        assertFalse(merge)
+        assertEquals(mapOf("status" to "Pending", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"), written)
+    }
+
+    @Test fun aTransactionCommitsItsWritesTogether() = runTest {
+        val sink = FakeSink()
+        sink.docs["a/1"] = fields
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.OFFLINE_REPLAY) {
+            val seen = read("a/1") != null
+            delete("a/1")
+            create("a/2", fields, withMetadata = false, serverTimeFields = listOf("deletedAt"))
+            seen
+        }
+        assertEquals(TransactionResult.Committed(true), result)
+        assertEquals(listOf("a/1" to null, "a/2" to mapOf("status" to "Pending", "deletedAt" to "SERVER_TIME")), sink.committed.single())
+    }
+
+    @Test fun aGuardedCreateEndsTheTransactionWithNothingWritten() = runTest {
+        val sink = FakeSink()
+        sink.docs["organizations/o1/bookings/old"] = fields
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.OFFLINE_REPLAY) {
+            delete("organizations/o1/bookings/old")
+            create("organizations/o1/bookings/n1", fields, withMetadata = true)
+        }
+        assertEquals(TransactionResult.NotAllowed, result)
+        assertTrue(sink.committed.isEmpty())
+        assertTrue("organizations/o1/bookings/old" in sink.docs)
+    }
+
+    @Test fun aDottedKeyIsNeverSet() = runTest {
+        val sink = FakeSink()
+        val dotted = JsonObject(mapOf("a.b" to JsonPrimitive(1)))
+        assertEquals(
+            TransactionResult.NotAllowed,
+            writer(sink).transaction("u1", SyncWriteTrigger.OFFLINE_REPLAY) { create("x/1", dotted, withMetadata = false) },
+        )
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    @Test fun noRulebookAnswerInsideEndsTheTransaction() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.OFFLINE_REPLAY) {
+            delete("x/1")
+            noAnswer()
+        }
+        assertEquals(TransactionResult.RulesUnavailable, result)
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    @Test fun aServerRefusalGivesItsCode() = runTest {
+        val sink = FakeSink()
+        sink.transactionErrors += Refusal("permission-denied")
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.OFFLINE_REPLAY) { delete("x/1") }
+        assertEquals("permission-denied", (result as TransactionResult.Failed).code)
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    @Test fun aTriggerTheRulebookRefusesRunsNothing() = runTest {
+        val sink = FakeSink()
+        assertEquals(TransactionResult.NotAllowed, writer(sink).transaction("u1", "listenerSnapshot") { delete("x/1") })
+        assertEquals(0, sink.transactionRuns)
+        assertEquals(
+            TransactionResult.RulesUnavailable,
+            FirestoreWriter(CannedEngine(emptyMap()), sink, PendingWrites()).transaction("u1", SyncWriteTrigger.OFFLINE_REPLAY) { 1 },
+        )
+    }
+}

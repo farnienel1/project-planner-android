@@ -1,0 +1,380 @@
+{
+ "policy": {
+  "standardDayStart": "07:30",
+  "standardDayEnd": "16:00",
+  "unpaidBreakMinutes": 30,
+  "standardPaidHours": 8,
+  "breakWindowStart": "12:00",
+  "breakWindowEnd": "12:30",
+  "weekdayOutsideStandardMultiplier": 1.5,
+  "saturday": {
+   "allHoursAtMultiplierMode": false,
+   "allHoursMultiplier": 2,
+   "definedWindowStart": "07:30",
+   "definedWindowEnd": "13:00",
+   "countsAsStandardHours": 8,
+   "outsideWindowMultiplier": 2,
+   "sameAsSaturday": false,
+   "breakPaid": true
+  },
+  "sunday": {
+   "allHoursAtMultiplierMode": true,
+   "allHoursMultiplier": 2,
+   "definedWindowStart": "07:30",
+   "definedWindowEnd": "16:00",
+   "countsAsStandardHours": 8,
+   "outsideWindowMultiplier": 2,
+   "sameAsSaturday": false,
+   "breakPaid": true
+  }
+ },
+ "parse": {
+  "custom": {
+   "ok": true,
+   "booking": {
+    "id": "b-custom",
+    "operativeId": "op1",
+    "projectId": "job-1",
+    "dateMs": 1796774400000,
+    "timeSlot": "CUSTOM_HOURS",
+    "status": "Confirmed",
+    "bookedBy": "",
+    "notes": "",
+    "isBreakRemoved": false,
+    "operativeIdIsUuid": false,
+    "projectIdIsUuid": false,
+    "workStartTime": "09:10",
+    "workEndTime": "17:20"
+   },
+   "repairs": [
+    "date_not_timestamp",
+    "status_alias",
+    "booked_by_missing"
+   ]
+  },
+  "am": {
+   "ok": true,
+   "booking": {
+    "id": "b-am",
+    "operativeId": "op1",
+    "projectId": "job-1",
+    "dateMs": 1796774400000,
+    "timeSlot": "AM",
+    "status": "Confirmed",
+    "bookedBy": "",
+    "notes": "",
+    "isBreakRemoved": false,
+    "operativeIdIsUuid": false,
+    "projectIdIsUuid": false
+   },
+   "repairs": [
+    "date_not_timestamp",
+    "status_alias",
+    "booked_by_missing"
+   ]
+  }
+ },
+ "docs": {
+  "custom": {
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "09:10",
+   "workEndTime": "17:20",
+   "isBreakRemoved": false,
+   "date": "2026-12-09",
+   "operativeId": "op1",
+   "projectId": "job-1",
+   "status": "confirmed"
+  },
+  "am": {
+   "timeSlot": "AM",
+   "isBreakRemoved": false,
+   "date": "2026-12-09",
+   "operativeId": "op1",
+   "projectId": "job-1",
+   "status": "confirmed"
+  }
+ },
+ "weekendDay": {
+  "2026-12-09": false,
+  "2026-12-12": true
+ },
+ "allowed": {
+  "2026-12-09": [
+   "FULL DAY",
+   "CUSTOM"
+  ],
+  "2026-12-12": [
+   "CUSTOM"
+  ]
+ },
+ "kind": {
+  "AM": "AM",
+  "PM": "PM",
+  "FULL DAY": "FULL_DAY",
+  "FULL_DAY": "FULL_DAY",
+  "CUSTOM": "CUSTOM",
+  "CUSTOM_HOURS": "CUSTOM",
+  "Evening": "EVENING",
+  "Overtime": "OVERTIME"
+ },
+ "slots": [
+  "AM",
+  "PM",
+  "FULL DAY",
+  "Evening",
+  "Overtime",
+  "CUSTOM_HOURS"
+ ],
+ "breakApplies": {
+  "2026-12-09": true,
+  "2026-12-12": false
+ },
+ "breakText": {
+  "2026-12-09": {
+   "minutes": 30,
+   "window": "12:00–12:30",
+   "paid": false,
+   "label": "30 min unpaid break 12:00–12:30",
+   "deducted": "30 mins deducted 12:00–12:30",
+   "toggleLabel": "Take off unpaid break (30 min, 12:00–12:30)"
+  },
+  "2026-12-12": {
+   "minutes": 30,
+   "window": "12:00–12:30",
+   "paid": true,
+   "label": "30 min paid break 12:00–12:30 (not deducted)",
+   "deducted": "30 min paid break 12:00–12:30 (not deducted)",
+   "toggleLabel": "Take off unpaid break (30 min, 12:00–12:30)"
+  }
+ },
+ "dayBreak": {
+  "2026-12-09": {
+   "start": 720,
+   "end": 750,
+   "minutes": 30,
+   "paid": false
+  },
+  "2026-12-12": {
+   "start": 720,
+   "end": 750,
+   "minutes": 30,
+   "paid": true
+  }
+ },
+ "notes": {
+  "2026-12-09": [],
+  "2026-12-12": [
+   "Saturday is paid on the hours you enter: 07:30–13:00 counts as 8h, hours outside it at 2×. Change it in Working hours."
+  ]
+ },
+ "prefill": {
+  "2026-12-09": {
+   "start": "07:30",
+   "end": "16:00",
+   "kind": "weekday"
+  },
+  "2026-12-12": {
+   "start": "07:30",
+   "end": "13:00",
+   "kind": "weekend"
+  }
+ },
+ "windows": {
+  "day": {
+   "start": 450,
+   "end": 960
+  },
+  "am": {
+   "start": 450,
+   "end": 720
+  },
+  "pm": {
+   "start": 750,
+   "end": 960
+  },
+  "pivot": "break",
+  "breakWindow": {
+   "start": 720,
+   "end": 750
+  }
+ },
+ "clock": {
+  "450": "07:30",
+  "720": "12:00",
+  "750": "12:30",
+  "960": "16:00"
+ },
+ "result": {
+  "totalPaidHours": 8.375,
+  "standardHours": 6.5,
+  "outsideHours": 1.25,
+  "outsideMultiplier": 1.5,
+  "workedHours": 7.75,
+  "unpaidBreakHours": 0.5,
+  "segments": [
+   {
+    "kind": "standardWindow",
+    "clockStart": "09:00",
+    "clockEnd": "16:00",
+    "baseHours": 6.5,
+    "multiplier": 1,
+    "paidHours": 6.5,
+    "workedHours": 6.5,
+    "unpaidBreakHours": 0.5
+   },
+   {
+    "kind": "outsideWindow",
+    "clockStart": "16:00",
+    "clockEnd": "17:15",
+    "baseHours": 1.25,
+    "multiplier": 1.5,
+    "paidHours": 1.875,
+    "workedHours": 1.25
+   }
+  ],
+  "standardPartDayHours": 8,
+  "overtimePartDayHours": 8
+ },
+ "multiplied": {
+  "clockHours": 1.25,
+  "multiplier": 1.5,
+  "breakHours": 0,
+  "paidHours": 1.875,
+  "text": "1.25h × 1.5 = 1.88h"
+ },
+ "count": "8.38 hours",
+ "save": "Save · 8.38 hours",
+ "tiles": [
+  {
+   "kind": "standard",
+   "value": "7",
+   "label": "Standard (−0.5 break)",
+   "paidHours": 6.5
+  },
+  {
+   "kind": "overtime",
+   "value": "1.25",
+   "label": "OT",
+   "paidHours": 1.88
+  }
+ ],
+ "deduction": "30 mins deducted 12:00–12:30",
+ "breakdown": {
+  "summary": "09:00–17:15 · 8.38 paid hours",
+  "range": "09:00–17:15",
+  "summaryHours": "8.38 paid hours",
+  "groups": [
+   {
+    "dayKey": "2026-12-09",
+    "weekdayLabel": "Wednesday",
+    "dayKind": "weekday",
+    "dayType": "full day",
+    "headerDetail": "Wednesday, full day",
+    "range": "09:00–17:15",
+    "summaryHours": "8.38 paid hours",
+    "summary": "09:00–17:15 · 8.38 paid hours",
+    "rows": [
+     {
+      "kind": "normal",
+      "label": "Normal hours",
+      "details": [
+       "09:00–16:00, less 30 min break"
+      ],
+      "value": "6.5h",
+      "hours": 6.5,
+      "accessibilityLabel": "Normal hours, 09:00 to 16:00, less 30 min break, 6.5 hours"
+     },
+     {
+      "kind": "overtime",
+      "label": "Overtime",
+      "details": [
+       "16:00–17:15",
+       "1.25h at ×1.5"
+      ],
+      "value": "1.88h",
+      "hours": 1.88,
+      "accessibilityLabel": "Overtime, 16:00 to 17:15, 1.25 hours at 1.5 times, 1.88 hours"
+     },
+     {
+      "kind": "total",
+      "label": "Total paid hours",
+      "details": [],
+      "value": "8.38h",
+      "hours": 8.38,
+      "accessibilityLabel": "Total paid hours, 8.38 hours"
+     }
+    ],
+    "normalPaidHours": 6.5,
+    "overtimePaidHours": 1.88,
+    "totalPaidHours": 8.38,
+    "dayKeys": [
+     "2026-12-09"
+    ],
+    "weekdayLabels": [
+     "Wednesday"
+    ]
+   }
+  ]
+ },
+ "warnOff": null,
+ "createControl": {
+  "organizationMultiplier": 1.5,
+  "prefill": 1.5,
+  "options": [
+   {
+    "value": 1,
+    "label": "×1",
+    "organization": false
+   },
+   {
+    "value": 1.25,
+    "label": "×1.25",
+    "organization": false
+   },
+   {
+    "value": 1.5,
+    "label": "×1.5 (organisation rate)",
+    "organization": true
+   },
+   {
+    "value": 1.75,
+    "label": "×1.75",
+    "organization": false
+   },
+   {
+    "value": 2,
+    "label": "×2",
+    "organization": false
+   },
+   {
+    "value": 2.25,
+    "label": "×2.25",
+    "organization": false
+   },
+   {
+    "value": 2.5,
+    "label": "×2.5",
+    "organization": false
+   },
+   {
+    "value": 2.75,
+    "label": "×2.75",
+    "organization": false
+   },
+   {
+    "value": 3,
+    "label": "×3",
+    "organization": false
+   }
+  ]
+ },
+ "moveKeep": {},
+ "warn": {
+  "07:30-16:00-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+  "07:30-16:00-true": null,
+  "08:00-16:30-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+  "08:00-16:30-true": null,
+  "07:30-16:30-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+  "07:30-16:30-true": null
+ }
+}

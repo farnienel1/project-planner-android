@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.overview
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,30 +37,69 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.booking.BookingEditNotice
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.PendingSyncBadge
+import us.projectplanner.android.ui.booking.BookingHoursEditor
+import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 /**
  * Daily Overview, in the iPhone's layout (iOS `DailyOverviewView`): a navy header with the day picker and the day at a
- * glance, then Unbooked labour, Half-day unbooked, Annual leave, Other, Site survey and By project. Read only: booking
- * from here comes with the Book labour screen.
+ * glance, then Unbooked labour, Half-day unbooked, Annual leave, Other, Site survey and By project. By project and Site
+ * survey rows the rulebook lets this person edit open Edit booking (wave 3 slice 3 part C1); booking new work from here
+ * comes with the Book labour screen.
  */
 @Composable
 fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val ui by viewModel.selected.collectAsStateWithLifecycle()
-    DailyOverviewContent(ui, onClose = onClose, onToday = viewModel::goToToday, onBack = { viewModel.shift(-1) }, onNext = { viewModel.shift(1) })
+    val editor by viewModel.editor.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val siteSurvey = stringResource(R.string.overview_site_survey)
+    Box(Modifier.fillMaxSize()) {
+        // While Edit booking is open the day underneath is hidden from TalkBack (the editor also takes every touch).
+        Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+            DailyOverviewContent(
+                ui,
+                onClose = onClose,
+                onToday = viewModel::goToToday,
+                onBack = { viewModel.shift(-1) },
+                onNext = { viewModel.shift(1) },
+                onEditRow = { viewModel.openEditor(it, siteSurvey) },
+                notice = notice,
+                onNoticeShown = viewModel::noticeShown,
+            )
+        }
+        // Edit booking over the day (iOS presents it as a sheet); its own back closes it first.
+        editor?.let { BookingHoursEditor(it) }
+        // "Check these days" after Save, when the booking's slot or times change and they clash with leave (#56).
+        BookingLeaveGateHost(viewModel.leaveGate)
+    }
 }
 
 /** The screen for one state, with no live data (tests and previews). */
 @Composable
-internal fun DailyOverviewContent(ui: OverviewUi, onClose: () -> Unit, onToday: () -> Unit, onBack: () -> Unit, onNext: () -> Unit) {
+internal fun DailyOverviewContent(
+    ui: OverviewUi,
+    onClose: () -> Unit,
+    onToday: () -> Unit,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+    onEditRow: (String) -> Unit = {},
+    notice: BookingEditRouting.Notice? = null,
+    onNoticeShown: (Long) -> Unit = {},
+) {
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -107,9 +147,12 @@ internal fun DailyOverviewContent(ui: OverviewUi, onClose: () -> Unit, onToday: 
                     stringResource(R.string.engine_failed),
                     modifier = Modifier.padding(top = 24.dp).testTag("dailyOverview.rulesUnavailable"),
                 )
-                is OverviewUi.Ready -> OverviewBody(state.view)
+                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow)
             }
         }
+    }
+    // The same outcome host as My Schedule (iOS shows the same words and alerts on both).
+    BookingEditNotice(notice, onNoticeShown, tag = "dailyOverview.notice", modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -240,7 +283,7 @@ private fun Legend(count: Int, label: String, colour: Color) {
 }
 
 @Composable
-private fun OverviewBody(view: OverviewView) {
+private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
     if (view.offline || view.fromCache) {
         Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"))
     }
@@ -284,7 +327,7 @@ private fun OverviewBody(view: OverviewView) {
                 CardHeader(placeIcon(group.kind), PPFamily.Plan, group.name, pluralStringResource(R.plurals.overview_people_caption, group.rows.size))
                 group.rows.forEach { row ->
                     HorizontalDivider()
-                    PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People)
+                    PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
                 }
             }
         }
@@ -294,7 +337,7 @@ private fun OverviewBody(view: OverviewView) {
         Card {
             view.siteSurvey.forEachIndexed { index, row ->
                 if (index > 0) HorizontalDivider()
-                PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People)
+                PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
             }
         }
     }
@@ -308,7 +351,13 @@ private fun OverviewBody(view: OverviewView) {
                 }
                 job.people.forEach { row ->
                     HorizontalDivider()
-                    PersonLine(row.name, row.initials, row.subtitle, row.pill, if (row.kind == "subcontractor") PPFamily.Trade else PPFamily.People)
+                    PersonLine(
+                        row.name, row.initials, row.subtitle, row.pill,
+                        if (row.kind == "subcontractor") PPFamily.Trade else PPFamily.People,
+                        onClick = editAction(view, row, onEditRow),
+                        tag = "dailyOverview.row.${row.id}",
+                        pending = pendingLabel(view, row),
+                    )
                 }
             }
         }
@@ -355,10 +404,33 @@ private fun CardHeader(icon: Int, family: PPFamily, title: String, caption: Stri
     }
 }
 
-/** A person row (iOS: 26 pt circle with initials, 13 pt name, 11 pt detail, the hours pill on the right). */
+/** The row's Edit booking action when the rulebook lets this person edit it (iOS `isEditable`); null: read only. */
+private fun editAction(view: OverviewView, row: PersonRow, onEditRow: (String) -> Unit): (() -> Unit)? =
+    if (row.id in view.editableRowIds) ({ onEditRow(row.id) }) else null
+
+/** The row's "Pending sync" words when its booking still has a change on this phone (iOS `PendingSyncIndicator`). */
+private fun pendingLabel(view: OverviewView, row: PersonRow): String? =
+    view.pendingLabel?.takeIf { row.id in view.pendingRowIds }
+
+/**
+ * A person row (iOS: 26 pt circle with initials, 13 pt name, 11 pt detail, the hours pill on the right). With [onClick]
+ * it opens Edit booking and shows the chevron. With [pending] it shows the "Pending sync" chip under the detail.
+ */
 @Composable
-private fun PersonLine(name: String, initials: String?, subtitle: String?, pill: String?, family: PPFamily, icon: Int = R.drawable.ic_place) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun PersonLine(
+    name: String,
+    initials: String?,
+    subtitle: String?,
+    pill: String?,
+    family: PPFamily,
+    icon: Int = R.drawable.ic_place,
+    onClick: (() -> Unit)? = null,
+    tag: String? = null,
+    pending: String? = null,
+) {
+    val tappable = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+    val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
+    Row(Modifier.fillMaxWidth().then(tagged).then(tappable).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(26.dp).clip(CircleShape).background(family.gradient), contentAlignment = Alignment.Center) {
             // The rulebook's initials when the row has them; otherwise an icon (Kotlin never makes initials up).
             if (initials.isNullOrBlank()) Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -368,9 +440,14 @@ private fun PersonLine(name: String, initials: String?, subtitle: String?, pill:
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            pending?.let { PendingSyncBadge(it, tag = "${tag ?: "dailyOverview.row"}.pendingSync") }
         }
         pill?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+        if (onClick != null) {
+            Spacer(Modifier.width(6.dp))
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
     }
 }

@@ -1,0 +1,367 @@
+package us.projectplanner.android.ui.applock
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.settings.SettingsText
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+
+/** The screens' handle on the one [AppLockService]; the checks run in this view model's scope. */
+@HiltViewModel
+class AppLockViewModel @Inject constructor(private val lock: AppLockService) : ViewModel() {
+    val state: StateFlow<AppLockState> = lock.state
+
+    fun unlock() {
+        viewModelScope.launch { lock.unlock() }
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        viewModelScope.launch { lock.setEnabled(enabled) }
+    }
+
+    fun acceptSignInOffer() {
+        viewModelScope.launch { lock.acceptSignInOffer() }
+    }
+
+    fun dismissSignInOffer() = lock.dismissSignInOffer()
+
+    fun refreshBiometry() = lock.refreshBiometry()
+}
+
+/** iOS `Biometry.displayName`. */
+@Composable
+fun biometryName(biometry: Biometry): String = stringResource(
+    when (biometry) {
+        Biometry.Fingerprint -> R.string.app_lock_name_fingerprint
+        Biometry.Face -> R.string.app_lock_name_face
+        Biometry.Biometrics -> R.string.app_lock_name_biometrics
+        Biometry.ScreenLockOnly, Biometry.Unavailable -> R.string.app_lock_name_screen_lock
+    },
+)
+
+/** iOS `Biometry.systemImage`. */
+fun biometryIcon(biometry: Biometry): ImageVector = when (biometry) {
+    Biometry.Fingerprint, Biometry.Biometrics -> Icons.Rounded.Fingerprint
+    Biometry.Face -> Icons.Rounded.Face
+    Biometry.ScreenLockOnly, Biometry.Unavailable -> Icons.Rounded.Lock
+}
+
+/** The sentence for iOS `lastError`. */
+@Composable
+fun appLockErrorText(error: AppLockError): String = stringResource(
+    when (error) {
+        AppLockError.NoScreenLockToTurnOn -> R.string.app_lock_error_set_screen_lock
+        AppLockError.NoScreenLock -> R.string.app_lock_error_no_screen_lock
+        AppLockError.NotConfirmed -> R.string.app_lock_error_not_confirmed
+    },
+)
+
+/**
+ * The lock and the privacy cover over the app (iOS `AppLockWindowPresenter`, a window at alert + 1). A full-screen
+ * dialog window, added after (so above) any sheet or dialog already open. Android orders windows by when they are
+ * added, not by level, so the app's dialogs that can open by themselves wait while this is up ([LocalAppLockCovering]).
+ * Back does nothing while it shows.
+ */
+@Composable
+fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val overlay = state.overlay
+    if (overlay == AppLockOverlay.None) return
+    // A new window each time the overlay changes (the privacy cover becoming the lock included): Android stacks windows
+    // in the order they are added, so the lock is added again above anything opened while the cover was up.
+    key(overlay) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            when (overlay) {
+                AppLockOverlay.Locked -> {
+                    // iOS `autoPromptIfActive`: ask once per lock on our own, only while the app is in front and the phone
+                    // can be unlocked; after a cancel the person taps the button. Forgotten when the lock goes.
+                    var didAutoPrompt by remember { mutableStateOf(false) }
+                    LaunchedEffect(state.active, state.deviceCanLock) {
+                        if (state.active && !didAutoPrompt && state.deviceCanLock) {
+                            didAutoPrompt = true
+                            viewModel.unlock()
+                        }
+                    }
+                    AppLockContent(state, onUnlock = viewModel::unlock, onSignOut = onSignOut)
+                }
+                AppLockOverlay.Privacy -> AppPrivacyCover()
+                AppLockOverlay.None -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * iOS `AppLockView`: 96-point logo (radius 22), "Project Planner is locked" (18 semibold), the last error (13, muted),
+ * "Unlock with …" (blue fill, radius 14, at most 280 wide; faded to 40 % and off when the phone has no screen lock),
+ * and "Sign out" at the bottom, which asks first. Sign out is always offered, so a phone whose screen lock was
+ * removed can still get back in with the account password.
+ */
+@Composable
+fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> Unit) {
+    var askingSignOut by rememberSaveable { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().background(PPInk.Page).systemBarsPadding().testTag("appLock"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Spacer(Modifier.weight(1f))
+        AppLogo()
+        Text(
+            stringResource(R.string.app_lock_locked_title),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.Ink,
+            modifier = Modifier.testTag("appLock.title"),
+        )
+        state.lastError?.let { error ->
+            Text(
+                appLockErrorText(error),
+                fontSize = 13.sp,
+                color = PPInk.Ink3,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 32.dp).testTag("appLock.error"),
+            )
+        }
+        val name = biometryName(state.biometry)
+        Button(
+            onClick = onUnlock,
+            enabled = !state.authenticating && state.deviceCanLock,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = PPColor.BrandLight,
+                contentColor = Color.White,
+                disabledContainerColor = PPColor.BrandLight,
+                disabledContentColor = Color.White,
+            ),
+            modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 50.dp)
+                .alpha(if (state.deviceCanLock) 1f else 0.4f).testTag("appLock.unlock"),
+        ) {
+            Icon(biometryIcon(state.biometry), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.app_lock_unlock_with, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { askingSignOut = true }, modifier = Modifier.padding(bottom = 24.dp).testTag("appLock.signOut")) {
+            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+        }
+    }
+    if (askingSignOut) {
+        // iOS: "Sign Out", "You'll need your email and password to sign back in.", Cancel / Sign Out (destructive).
+        AlertDialog(
+            onDismissRequest = { askingSignOut = false },
+            title = { Text(stringResource(R.string.app_lock_sign_out_title)) },
+            text = { Text(stringResource(R.string.app_lock_sign_out_message)) },
+            confirmButton = {
+                TextButton(onClick = { askingSignOut = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
+                    Text(stringResource(R.string.app_lock_sign_out_title), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askingSignOut = false }, modifier = Modifier.testTag("appLock.signOutCancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+}
+
+/** iOS `AppPrivacyCover`: the logo only, on the page colour. */
+@Composable
+fun AppPrivacyCover() {
+    Box(Modifier.fillMaxSize().background(PPInk.Page).testTag("appLock.privacyCover"), contentAlignment = Alignment.Center) {
+        AppLogo()
+    }
+}
+
+@Composable
+private fun AppLogo() {
+    Image(
+        painterResource(R.drawable.app_logo),
+        contentDescription = null,
+        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)),
+    )
+}
+
+/**
+ * iOS's sheet after a password sign-in (`.sheet(isPresented: $appLock.showSignInOffer, onDismiss: dismissSignInOffer)`
+ * on the signed-in app): shown once per person on this phone. It can't be swiped away while the phone is checking.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppLockSignInOfferHost(viewModel: AppLockViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    // Waits while the lock or the privacy cover is up (`LocalAppLockCovering`), so it never sits above them.
+    if (!state.showSignInOffer || state.locked || LocalAppLockCovering.current) return
+    val authenticating by rememberUpdatedState(state.authenticating)
+    val sheet = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || !authenticating },
+    )
+    ModalBottomSheet(
+        onDismissRequest = { if (!authenticating) viewModel.dismissSignInOffer() },
+        sheetState = sheet,
+        containerColor = PPInk.Page,
+        modifier = Modifier.testTag("appLockOffer.sheet"),
+    ) {
+        AppLockSignInOfferContent(state, onTurnOn = viewModel::acceptSignInOffer, onNotNow = viewModel::dismissSignInOffer)
+    }
+}
+
+/**
+ * iOS `AppLockSignInOfferView` (380 tall): 44-point icon (blue), "Lock the app with …?" (18 semibold), the explainer
+ * (13, muted), the last error (12, red), "Turn on …" (blue fill, radius 14; off while checking) and "Not now".
+ */
+@Composable
+fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNow: () -> Unit) {
+    val name = biometryName(state.biometry)
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 380.dp).padding(bottom = 16.dp).testTag("appLockOffer"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(biometryIcon(state.biometry), contentDescription = null, tint = PPInk.Blue, modifier = Modifier.padding(top = 12.dp).size(44.dp))
+        Text(
+            stringResource(R.string.app_lock_offer_title, name),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.Ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.title"),
+        )
+        Text(
+            stringResource(R.string.app_lock_offer_body, name),
+            fontSize = 13.sp,
+            color = PPInk.Ink3,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.body"),
+        )
+        state.lastError?.let { error ->
+            Text(
+                appLockErrorText(error),
+                fontSize = 12.sp,
+                color = PPInk.Red,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.error"),
+            )
+        }
+        Button(
+            onClick = onTurnOn,
+            enabled = !state.authenticating,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 50.dp).testTag("appLockOffer.turnOn"),
+        ) {
+            Text(stringResource(R.string.app_lock_offer_turn_on, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+        TextButton(onClick = onNotNow, modifier = Modifier.testTag("appLockOffer.notNow")) {
+            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+        }
+    }
+}
+
+/**
+ * iOS `settingsHubAppLockRow`: the tile, "Lock with …", the subtitle, and a switch showing the saved state. Changing
+ * it asks the phone first; the switch springs back if that fails.
+ */
+@Composable
+fun AppLockSettingsRow(state: AppLockState, onChange: (Boolean) -> Unit) {
+    val name = biometryName(state.biometry)
+    val subtitle = when (AppLockPolicy.settingsSubtitle(state)) {
+        AppLockSubtitle.Error -> state.lastError?.let { appLockErrorText(it) }.orEmpty()
+        AppLockSubtitle.NeedsScreenLock -> stringResource(R.string.app_lock_settings_needs_screen_lock)
+        AppLockSubtitle.AsksAfterAway -> stringResource(R.string.app_lock_settings_on, name)
+        AppLockSubtitle.AsksWhenOpening -> stringResource(R.string.app_lock_settings_off, name)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("settings.appLock"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FamilyTile(biometryIcon(state.biometry), PPFamily.System)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(stringResource(R.string.app_lock_settings_title, name), style = SettingsText.Body, color = PPInk.Ink, modifier = Modifier.testTag("settings.appLockTitle"))
+            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.testTag("settings.appLockSubtitle"))
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = state.enabled,
+            onCheckedChange = onChange,
+            enabled = AppLockPolicy.settingsToggleEnabled(state),
+            modifier = Modifier.testTag("settings.appLockToggle"),
+        )
+    }
+}

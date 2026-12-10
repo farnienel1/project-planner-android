@@ -1,6 +1,19 @@
 package us.projectplanner.android.ui.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -43,6 +56,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -89,6 +103,32 @@ class ChangePasswordViewModel @Inject constructor(
         }
     }
 
+    private var visit: String? = null
+
+    /** Bumped by [discard]: a change that ends after it neither shows its note nor closes the page. */
+    private var discards = 0
+
+    /**
+     * The page was entered for [visit] (a token the page keeps with `rememberSaveable`, forgotten when it closes). The
+     * view model outlives the page, so a new visit starts with an empty form and [close] off, even when the last one
+     * was left by system back or by a tab switch; rotation keeps the visit and what was typed.
+     */
+    fun enter(visit: String) {
+        if (this.visit == visit) return
+        if (this.visit != null) discard()
+        this.visit = visit
+    }
+
+    /**
+     * Leaving the page (Continue on "Unsaved changes", a clean Back, or the close after a change): the form goes back
+     * to its first state, so typed passwords do not stay in memory, and [close] is reset so the page can open again.
+     */
+    fun discard() {
+        discards++
+        formState.value = PasswordForm()
+        closeState.value = false
+    }
+
     fun currentChanged(text: String) = formState.update { it.copy(current = text, problem = null, failure = null, changed = false) }
 
     fun newChanged(text: String) = formState.update { it.copy(new = text, problem = null, failure = null, changed = false) }
@@ -112,12 +152,16 @@ class ChangePasswordViewModel @Inject constructor(
 
     private suspend fun send(engine: RulebookEngine, start: PasswordForm) {
         formState.update { it.copy(saving = true, problem = null, failure = null) }
+        val generation = discards
         val result = auth.changePassword(start.current, start.new)
+        // The person left while this was sending: the form is already empty, and nothing more is shown.
+        if (generation != discards) return
         when (result) {
             PasswordChangeResult.Changed -> {
+                // The typed passwords are cleared at once; only "Password changed successfully" stays.
                 formState.value = PasswordForm(changed = true)
                 delay(CLOSE_AFTER_MS)
-                closeState.value = true
+                if (generation == discards) closeState.value = true
             }
             PasswordChangeResult.Offline -> formState.update {
                 it.copy(saving = false, failure = engine.offlineOnlineOnlyMessage())
@@ -142,13 +186,20 @@ data class PasswordActions(
 
 @Composable
 fun ChangePasswordScreen(session: Session, shared: SessionDataViewModel, viewModel: ChangePasswordViewModel, title: String, onBack: () -> Unit) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val form by viewModel.form.collectAsStateWithLifecycle()
     val blocked by viewModel.blocked.collectAsStateWithLifecycle()
     val close by viewModel.close.collectAsStateWithLifecycle()
-    LaunchedEffect(close) { if (close) onBack() }
+    // Every way out through the page empties the form and resets `close` (the view model outlives the page).
+    val leave = {
+        viewModel.discard()
+        onBack()
+    }
+    LaunchedEffect(close) { if (close) leave() }
     ChangePasswordContent(
-        title, form, blocked, onBack,
+        title, form, blocked, leave,
         PasswordActions(viewModel::currentChanged, viewModel::newChanged, viewModel::confirmChanged, viewModel::save),
     )
 }
@@ -168,53 +219,76 @@ internal fun ChangePasswordContent(
         PasswordProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
         null -> form.failure
     }
-    WithSaveBar(
-        bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
-    ) {
-        PPPage(title = title, tag = "changePassword", onBack = onBack) {
-            item { GroupTitle(stringResource(R.string.password_section)) }
-            item {
-                SettingsCard {
-                    Text(
-                        stringResource(R.string.password_intro),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PPInk.Ink3,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                    )
-                    SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
-                    CardDivider(16.dp)
-                    SecureRow(stringResource(R.string.password_new), stringResource(R.string.password_new_hint), form.new, !form.saving, "changePassword.new", actions.onNew)
-                    CardDivider(16.dp)
-                    SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
+    // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while any field is typed in.
+    UnsavedLeaveGuard(dirty = form.dirty, onLeave = onBack) { back ->
+        WithSaveBar(
+            bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
+        ) {
+            PPPage(title = title, tag = "changePassword", onBack = back) {
+                item { GroupTitle(stringResource(R.string.password_section)) }
+                item {
+                    SettingsCard {
+                        Text(
+                            stringResource(R.string.password_intro),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PPInk.Ink3,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        )
+                        SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
+                        CardDivider(16.dp)
+                        SecureRow(stringResource(R.string.password_new), stringResource(R.string.password_new_hint), form.new, !form.saving, "changePassword.new", actions.onNew)
+                        CardDivider(16.dp)
+                        SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
+                    }
                 }
-            }
-            problem?.let { text -> item { SaveNoteLine(text, ok = false, tag = "changePassword.error") } }
-            if (form.changed) {
-                item { SaveNoteLine(stringResource(R.string.password_changed), ok = true, tag = "changePassword.changed") }
+                problem?.let { text -> item { SaveNoteLine(text, ok = false, tag = "changePassword.error") } }
+                if (form.changed) {
+                    item { SaveNoteLine(stringResource(R.string.password_changed), ok = true, tag = "changePassword.changed") }
+                }
             }
         }
     }
 }
 
-/** iOS `labeledSecure`: a label above a password field with its placeholder. */
+/**
+ * iOS `labeledSecure`: a label above a password field with its placeholder, and `CustomSecureField`'s grey eye that
+ * shows or hides what was typed (`eye.slash` while hidden, `eye` while shown; each field on its own).
+ */
 @Composable
-private fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
+internal fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
+    var shown by rememberSaveable(tag) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            if (value.isEmpty()) {
-                Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty()) {
+                    Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                    modifier = Modifier.fillMaxWidth().testTag(tag),
+                )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                enabled = enabled,
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
-                modifier = Modifier.fillMaxWidth().testTag(tag),
-            )
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clickable(role = Role.Button) { shown = !shown }
+                    .testTag("$tag.eye"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (shown) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                    contentDescription = stringResource(if (shown) R.string.hide_password else R.string.show_password),
+                    tint = PPInk.Ink3,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

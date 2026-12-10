@@ -1,0 +1,548 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.MemoryOutboxFile
+import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.cannedBookingRules
+import us.projectplanner.android.data.offline.deletePayload
+import us.projectplanner.android.data.offline.saveEntry
+import us.projectplanner.android.data.offline.savePayload
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+
+/*
+ * The booking editor's routing (wave 3 slice 3B) with a stand-in engine (WriteFakes.kt, BookingFakes.kt) and a fake
+ * sink. The canned answers copy what the packed canonical-business.js answers for the inputs used here, checked with
+ * node (scratch harness): the readers' `{ ok, booking }` rows, `canWriteBooking` (admins every booking, managers the
+ * jobs whose `managerIds` hold their id, operatives never), the builders' `{ set, remove }` (only changed fields, the
+ * slot group together), `overtimeMultiplierWriteFields` / `overtimeMultiplierValidationError` and `bookingJobId`. One
+ * simplification: `bookingDeleteFingerprint` joins only the collection, slot and times (the real one reads every
+ * editable field), so a fingerprint changes when the times do. The real rulebook answers every wrapper on the emulator
+ * (core/rulebook BookingEditRulesTest, BookingOfflineRulesTest).
+ */
+
+private fun JsonElement?.txt(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private val slotGroup = listOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved")
+
+/** `bookingUpdateWriteFields` & co. for these inputs: changed fields only, the slot group together, null removes. */
+private fun diff(before: JsonElement, next: JsonObject): JsonElement {
+    val stored = before as? JsonObject ?: return JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to JsonArray(emptyList())))
+    val changed = next.keys.filter { (stored[it] ?: JsonNull) != next[it] }.toMutableSet()
+    if (changed.any { it in slotGroup }) changed += next.keys.filter { it in slotGroup }
+    val set = LinkedHashMap<String, JsonElement>()
+    val remove = mutableListOf<JsonElement>()
+    for (key in next.keys.filter { it in changed }) {
+        val v = next[key]!!
+        if (v is JsonNull) { if (stored.containsKey(key)) remove += JsonPrimitive(key) } else set[key] = v
+    }
+    return JsonObject(mapOf("set" to JsonObject(set), "remove" to JsonArray(remove)))
+}
+
+/** The readers' rows for these documents (`dateMs` from the stored `date` seconds). An `unreadable` document fails. */
+private fun parsed(id: JsonElement, data: JsonObject, keys: List<String>): JsonObject? {
+    if (data["unreadable"] != null) return null
+    val seconds = data["date"]?.jsonObject?.get("seconds")?.jsonPrimitive?.longOrNull ?: return null
+    val row = LinkedHashMap<String, JsonElement>()
+    row["id"] = id
+    row["dateMs"] = JsonPrimitive(seconds * 1000)
+    keys.forEach { k -> data[k]?.let { row[k] = it } }
+    return JsonObject(row)
+}
+
+private val labourKeys = listOf("operativeId", "projectId", "timeSlot", "workStartTime", "workEndTime", "isBreakRemoved", "status", "otMultiplierOverride")
+private val managerKeys = listOf("userId", "locationType", "locationId", "timeSlot", "workStartTime", "workEndTime", "isBreakRemoved", "otMultiplierOverride")
+
+private fun may(a: JsonArray): JsonElement {
+    val viewer = a[0].jsonObject
+    val booking = a[1].jsonObject
+    val role = viewer["role"]!!.jsonObject
+    val uid = viewer["uid"].txt()
+    if (role["isOperativeMode"]?.jsonPrimitive?.booleanOrNull == true) return JsonPrimitive(false)
+    if (role["isAdmin"]?.jsonPrimitive?.booleanOrNull == true) return JsonPrimitive(true)
+    if (role["isManager"]?.jsonPrimitive?.booleanOrNull != true) return JsonPrimitive(false)
+    val ownPlace = booking["collection"].txt() == "managerSiteBookings" &&
+        booking["locationType"].txt() !in setOf("project", "small_work")
+    if (ownPlace) return JsonPrimitive(booking["userId"].txt() == uid)
+    val job = a[2] as? JsonObject ?: return JsonPrimitive(false)
+    return JsonPrimitive(job["managerIds"]!!.jsonArray.any { it.txt() == uid })
+}
+
+internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBookingRules + mapOf(
+    "parseBookingDocument" to { a ->
+        parsed(a[0], a[1].jsonObject, labourKeys)?.let { JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to it)) }
+            ?: JsonObject(mapOf("ok" to JsonPrimitive(false)))
+    },
+    "parseManagerSiteBookingDocument" to { a ->
+        parsed(a[0], a[1].jsonObject, managerKeys)?.let { JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to it)) }
+            ?: JsonObject(mapOf("ok" to JsonPrimitive(false)))
+    },
+    "parseSubcontractorBookingDocument" to { a -> parsed(a[0], a[1].jsonObject, listOf("projectId", "timeSlot", "workStartTime", "workEndTime")) ?: JsonNull },
+    "canWriteBooking" to { a -> may(a) },
+    "canDeleteBooking" to { a -> may(a) },
+    "bookingRemoveAction" to { a -> JsonPrimitive(if ((may(a) as JsonPrimitive).booleanOrNull == true) "delete" else "none") },
+    "bookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
+    "managerSiteBookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
+    "subcontractorBookingWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
+    "BOOKING_SLOT_WRITE_GROUP" to { _ -> JsonArray(slotGroup.map(::JsonPrimitive)) },
+    // As web payeOvertime.ts: null → the organisation's rate (removed when one is stored); the same rate → nothing.
+    "overtimeMultiplierWriteFields" to { a ->
+        val stored = (a[0] as? JsonPrimitive)?.doubleOrNull
+        val next = (a[1] as? JsonPrimitive)?.doubleOrNull
+        val empty = JsonArray(emptyList())
+        when {
+            next == null -> JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to if (stored != null) JsonArray(listOf(JsonPrimitive("otMultiplierOverride"))) else empty))
+            stored == next -> JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to empty))
+            else -> JsonObject(mapOf("set" to JsonObject(mapOf("otMultiplierOverride" to JsonPrimitive(next))), "remove" to empty))
+        }
+    },
+    // Content, not a label: a copy with other times has another fingerprint.
+    "bookingDeleteFingerprint" to { a ->
+        val b = a[0].jsonObject
+        JsonPrimitive(listOf("collection", "timeSlot", "workStartTime", "workEndTime").joinToString("|") { b[it].txt().orEmpty() })
+    },
+    // As web: a manager booking names a job only at a project or small work; every other booking its `projectId`.
+    "bookingJobId" to { a ->
+        val b = a[0].jsonObject
+        val id = if (b["collection"].txt() == "managerSiteBookings") {
+            b["locationId"].txt()?.takeIf { b["locationType"].txt() in setOf("project", "small_work") }
+        } else b["projectId"].txt()
+        id?.takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull
+    },
+    // 1 to 3 in steps of 0.25 (`OVERTIME_MULTIPLIER_MESSAGE`); null is the organisation's rate.
+    "overtimeMultiplierValidationError" to { a ->
+        val n = (a[0] as? JsonPrimitive)?.doubleOrNull
+        if (n == null || (n in 1.0..3.0 && (n * 4) % 1.0 == 0.0)) JsonNull
+        else JsonPrimitive("Choose an overtime rate from 1 to 3 in steps of 0.25.")
+    },
+    "bookingDeleteSignedTimesheetWarning" to { a ->
+        val day = a[0].jsonPrimitive.content
+        val signed = a[1].jsonArray.map { it.jsonObject }.any { s ->
+            s["signed"]?.jsonPrimitive?.booleanOrNull == true && day >= s["startDayKey"].txt()!! && day <= s["endDayKey"].txt()!!
+        }
+        if (signed) JsonPrimitive("This day is on a signed timesheet.") else JsonNull
+    },
+    // Midnight UTC in November is the same day in London.
+    "dayKeyInOrganizationZone" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) },
+    "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+)
+
+class BookingEditorTest {
+    private val engine = CannedEngine(cannedEditRules)
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+    private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+    private val session = Session(
+        uid = "m1", email = "m1@x.test", organizationId = "o1", organizationName = "Acme", timeZone = "Europe/London",
+        permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+    private var ids = 0
+
+    private fun editor(e: CannedEngine = engine, queue: OutboxStore = store) = BookingEditor(
+        e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), queue, online,
+        inFlightWaitMillis = 3_000, now = { 7L }, newId = { "q${ids++}" },
+    )
+
+    private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
+    private fun json(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map { json(it) })
+        else -> error("unsupported $v")
+    }
+
+    private val manager = obj(
+        "role" to obj("isSuperAdmin" to false, "isAdmin" to false, "isManager" to true, "isOperativeMode" to false),
+        "uid" to "m1", "ids" to listOf("m1"),
+    )
+    private val operative = obj(
+        "role" to obj("isSuperAdmin" to false, "isAdmin" to false, "isManager" to false, "isOperativeMode" to true),
+        "uid" to "op1", "ids" to listOf("op1"),
+    )
+    private val myJob = obj("managerIds" to listOf("m1"))
+    private val otherJob = obj("managerIds" to listOf("m2"))
+    private val mine = BookingAccess(manager, myJob, emptyList())
+
+    private fun labour(start: String = "07:30", rate: Double? = null) = EditableBooking("bookings", "b1", obj(
+        "operativeId" to "op1", "projectId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+        "timeSlot" to "CUSTOM_HOURS", "workStartTime" to start, "workEndTime" to "16:00", "isBreakRemoved" to false,
+        "status" to "Confirmed", "otMultiplierOverride" to rate,
+    ))
+
+    /** The canned `bookingDeleteFingerprint` of a labour booking with these times. */
+    private fun fingerprint(start: String = "07:30", end: String = "16:00") = "bookings|CUSTOM_HOURS|$start|$end"
+
+    private val times = obj("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "17:00", "isBreakRemoved" to false)
+
+    // MARK: - Who may
+
+    @Test fun aRefusedEditWritesAndQueuesNothing() = runTest {
+        val e = editor()
+        assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, BookingAccess(operative, myJob, emptyList()), labour(), times))
+        online.value = false
+        assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun anEditMovingTheBookingToAJobTheViewerDoesNotManageIsRefused() = runTest {
+        val move = obj("projectId" to "job2")
+        assertEquals(
+            BookingEditResult.NotAllowed,
+            editor().saveEdit(session, BookingAccess(manager, myJob, emptyList(), movedToJob = otherJob), labour(), move),
+        )
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditMovingTheJobWithoutTheNewJobIsACallerError() = runTest {
+        val result = editor().saveEdit(session, mine, labour(), obj("projectId" to "job2"))
+        assertTrue(result is BookingEditResult.CallerError)
+        // Naming the same job is not a move.
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, mine, labour(), obj("projectId" to "job1")))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aRefusedDeleteWritesAndQueuesNothing() = runTest {
+        val e = editor()
+        assertEquals(BookingEditResult.NotAllowed, e.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        online.value = false
+        assertEquals(BookingEditResult.NotAllowed, e.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        assertTrue(sink.committed.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun theRemoveControlIsTheRulebooks() = runTest {
+        val e = editor()
+        assertEquals("delete", e.removeAction(mine, labour(), "Europe/London"))
+        assertEquals("none", e.removeAction(BookingAccess(manager, otherJob, emptyList()), labour(), "Europe/London"))
+        assertEquals(true, e.mayEdit(mine, labour(), "Europe/London"))
+    }
+
+    // MARK: - No answer
+
+    @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
+        val noBuilder = editor(CannedEngine(cannedEditRules - "bookingUpdateWriteFields"))
+        assertEquals(BookingEditResult.RulesUnavailable, noBuilder.saveEdit(session, mine, labour(), times))
+        val noPermission = editor(CannedEngine(cannedEditRules - "canWriteBooking"))
+        assertEquals(BookingEditResult.RulesUnavailable, noPermission.saveEdit(session, mine, labour(), times))
+        val noReader = editor(CannedEngine(cannedEditRules - "parseBookingDocument"))
+        assertEquals(BookingEditResult.RulesUnavailable, noReader.saveEdit(session, mine, labour(), times))
+        assertEquals(BookingEditResult.RulesUnavailable, noReader.delete(session, mine, labour()))
+        assertNull(noReader.removeAction(mine, labour(), "Europe/London"))
+        val noTombstone = editor(CannedEngine(cannedEditRules - "bookingTombstoneWriteFields"))
+        assertEquals(BookingEditResult.RulesUnavailable, noTombstone.delete(session, mine, labour()))
+        online.value = false
+        val noFingerprint = editor(CannedEngine(cannedEditRules - "bookingDeleteFingerprint"))
+        assertEquals(BookingEditResult.RulesUnavailable, noFingerprint.saveEdit(session, mine, labour(), times))
+        assertEquals(BookingEditResult.RulesUnavailable, noFingerprint.delete(session, mine, labour()))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committed.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aBookingItsReaderRejectsIsNotWritten() = runTest {
+        val broken = EditableBooking("bookings", "b1", obj("unreadable" to true))
+        assertEquals(BookingEditResult.Unreadable, editor().saveEdit(session, mine, broken, times))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - Edit online
+
+    @Test fun anOnlineEditSendsExactlyTheBuildersFieldsWithMetadata() = runTest {
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, labour(), times))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1/bookings/b1", path)
+        assertEquals(
+            mapOf(
+                "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "17:00", "isBreakRemoved" to false,
+                "updatedBy" to "m1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME",
+            ),
+            fields,
+        )
+        // The builder had the stored booking as `before` and only the changed fields as `next`.
+        assertTrue("bookingUpdateWriteFields" in engine.calls)
+    }
+
+    @Test fun theOvertimeRateRidesOnTheSameWrite() = runTest {
+        val result = editor().saveEdit(session, mine, labour(rate = 1.5), obj(), rate = OvertimeRateChoice(2.0))
+        assertEquals(BookingEditResult.Confirmed, result)
+        assertEquals(2.0, sink.written.single().second["otMultiplierOverride"])
+        // Back to the organisation's rate: the stored override is removed.
+        editor().saveEdit(session, mine, labour(rate = 1.5), obj(), rate = OvertimeRateChoice(null))
+        assertEquals("DELETE", sink.written.last().second["otMultiplierOverride"])
+    }
+
+    @Test fun anInvalidRateShowsTheRulebooksTextAndWritesNothing() = runTest {
+        assertEquals(
+            BookingEditResult.Invalid("Choose an overtime rate from 1 to 3 in steps of 0.25."),
+            editor().saveEdit(session, mine, labour(rate = 1.5), obj(), rate = OvertimeRateChoice(7.0)),
+        )
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aRateForASubcontractorBookingIsACallerErrorNotARefusal() = runTest {
+        val sub = EditableBooking("subcontractorBookings", "c1", obj(
+            "projectId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0), "timeSlot" to "CUSTOM_HOURS",
+        ))
+        assertTrue(editor().saveEdit(session, mine, sub, times, rate = OvertimeRateChoice(1.5)) is BookingEditResult.CallerError)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anUnchangedEditWritesNothing() = runTest {
+        val same = obj("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false)
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, mine, labour(), same))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditCarryingADateAsAnInstantWaitsForP51() = runTest {
+        val moved = obj("date" to obj("seconds" to 1795564800L, "nanoseconds" to 0))
+        val result = editor().saveEdit(session, mine, labour(), moved)
+        assertTrue(result is BookingEditResult.WaitsForUpdate)
+        assertTrue(sink.written.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aManagerBookingTakesTimesAndBreakOnlyUntilP52() = runTest {
+        val own = EditableBooking("managerSiteBookings", "s1", obj(
+            "userId" to "m1", "locationType" to "office", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+            "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false,
+        ))
+        val access = BookingAccess(manager, null, emptyList())
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access, own, times))
+        assertEquals("organizations/o1/managerSiteBookings/s1", sink.written.single().first)
+        assertTrue(editor().saveEdit(session, access, own, obj("locationType" to "home")) is BookingEditResult.WaitsForUpdate)
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun aBookingDeletedElsewhereIsRefusedWithTheRulebooksText() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("not-found"))
+        assertEquals(
+            BookingEditResult.Refused("This was deleted on another device."),
+            editor().saveEdit(session, mine, labour(), times),
+        )
+    }
+
+    // MARK: - Edit offline
+
+    @Test fun anOfflineEditIsQueuedWithItsBaseline() = runTest {
+        online.value = false
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, labour(), times))
+        assertTrue(sink.written.isEmpty())
+        val entry = store.entries.value.single()
+        assertEquals(OutboxOperation.BOOKING_SAVE, entry.operation)
+        assertEquals("booking.edit", entry.actionId)
+        assertEquals("m1", entry.userId)
+        val payload = entry.savePayload()
+        assertFalse(payload.isCreate)
+        assertEquals("b1", payload.documentId)
+        assertEquals(setOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"), payload.set.keys)
+        assertEquals(fingerprint(), payload.baselineFingerprint)
+        assertEquals("Europe/London", payload.timeZone)
+        assertEquals(labour().stored, payload.previous)
+    }
+
+    @Test fun anOnlineEditOfABookingWithAQueuedChangeGoesAfterIt() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "b1", set = mapOf("notes" to "x")), id = "older").copy(userId = "m1"))
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, labour(), times))
+        assertTrue(sink.written.isEmpty())
+        // The two edits joined into the older entry (RULEBOOK §2), so the order is kept.
+        assertEquals(setOf("notes", "timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"), store.entries.value.single().savePayload().set.keys)
+    }
+
+    @Test fun aSubcontractorEditOfflineIsQueuedAsTheRulebookAllows() = runTest {
+        online.value = false
+        val sub = EditableBooking("subcontractorBookings", "c1", obj(
+            "projectId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0), "timeSlot" to "CUSTOM_HOURS",
+        ))
+        // `offlineAvailability('booking.edit')` allows it offline, with no subcontractor exception.
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, sub, times))
+        assertEquals("subcontractorBookings", store.entries.value.single().savePayload().collection)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditTheRulebookKeepsOnlineOnlyIsNotQueued() = runTest {
+        online.value = false
+        val onlineOnlyEdit = CannedEngine(cannedEditRules + ("offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") }))
+        val queue = OutboxStore(onlineOnlyEdit, MemoryOutboxFile(), Dispatchers.Unconfined)
+        assertEquals(
+            BookingEditResult.OnlineOnly("Connect to the internet to change this"),
+            editor(onlineOnlyEdit, queue).saveEdit(session, mine, labour(), times),
+        )
+        assertTrue(queue.entries.value.isEmpty())
+    }
+
+    // MARK: - Delete
+
+    @Test fun anOnlineDeleteWritesTheDeleteAndItsTombstoneTogether() = runTest {
+        assertEquals(BookingEditResult.Confirmed, editor().delete(session, mine, labour()))
+        val writes = sink.committed.single()
+        assertEquals("organizations/o1/bookings/b1" to null, writes[0])
+        assertEquals("organizations/o1/deletedBookings/b1", writes[1].first)
+        // Only the tombstone's fields and the server `deletedAt`: no write metadata (RULEBOOK §2).
+        assertEquals(
+            mapOf("bookingId" to "b1", "collection" to "bookings", "deletedBy" to "m1", "deletedFrom" to "android", "deletedAt" to "SERVER_TIME"),
+            writes[1].second,
+        )
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun anOnlineDeleteThatLosesTheConnectionIsQueued() = runTest {
+        sink.transactionErrors.addLast(Refusal("unavailable"))
+        // The connection drops while the delete is sent.
+        sink.beforeTransaction = { online.value = false }
+        assertEquals(BookingEditResult.Queued, editor().delete(session, mine, labour()))
+        assertEquals(OutboxOperation.BOOKING_DELETE, store.entries.value.single().operation)
+    }
+
+    @Test fun anOnlineDeleteFailureWhileStillOnlineIsNotQueued() = runTest {
+        sink.transactionErrors.addLast(Refusal("unavailable"))
+        assertEquals(BookingEditResult.Failed("refused: unavailable", "unavailable"), editor().delete(session, mine, labour()))
+        sink.transactionErrors.addLast(Refusal("failed-precondition"))
+        assertEquals(BookingEditResult.Failed("refused: failed-precondition", "failed-precondition"), editor().delete(session, mine, labour()))
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun anOnlineDeleteOfABookingWithAQueuedChangeGoesThroughTheQueue() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "b1", baseline = "fp-synced"), id = "older").copy(userId = "m1"))
+        assertEquals(BookingEditResult.Queued, editor().delete(session, mine, labour()))
+        assertTrue(sink.committed.isEmpty())
+        // The delete replaced the queued edit (RULEBOOK §2), nothing overtook it.
+        assertEquals(listOf(OutboxOperation.BOOKING_DELETE), store.entries.value.map { it.operation })
+    }
+
+    @Test fun anOnlineDeleteWaitsForAReplayInFlightThenDeletes() = runTest {
+        // The replay's entry is sent and leaves the queue while the delete waits.
+        store.enqueueBookingSave(saveEntry(movedTo("06:00"), id = "sending").copy(userId = "m1"))
+        store.claim("sending")
+        val e = editor()
+        val delete = async { e.delete(session, mine, labour()) }
+        testScheduler.runCurrent()
+        assertFalse(delete.isCompleted)
+        assertTrue(sink.committed.isEmpty())
+        store.remove("sending")
+        store.release("sending")
+        testScheduler.runCurrent()
+        assertEquals(BookingEditResult.Confirmed, delete.await())
+        assertEquals("organizations/o1/bookings/b1" to null, sink.committed.single()[0])
+    }
+
+    @Test fun anOfflineDeleteIsQueuedWithItsFingerprint() = runTest {
+        online.value = false
+        assertEquals(BookingEditResult.Queued, editor().delete(session, mine, labour()))
+        assertTrue(sink.committed.isEmpty())
+        val entry = store.entries.value.single()
+        assertEquals(OutboxOperation.BOOKING_DELETE, entry.operation)
+        assertEquals("booking.delete", entry.actionId)
+        assertEquals(fingerprint(), entry.deletePayload().fingerprint)
+    }
+
+    @Test fun deletingABookingCreatedOfflineSendsNothing() = runTest {
+        online.value = false
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "b1", isCreate = true)).copy(userId = "m1"))
+        assertEquals(BookingEditResult.DroppedLocal, editor().delete(session, mine, labour()))
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    @Test fun aSubcontractorDeleteIsOnlineOnly() = runTest {
+        online.value = false
+        val sub = EditableBooking("subcontractorBookings", "c1", obj(
+            "projectId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+        ))
+        assertEquals(BookingEditResult.OnlineOnly("Connect to the internet to change this"), editor().delete(session, mine, sub))
+        assertTrue(store.entries.value.isEmpty())
+        online.value = true
+        assertEquals(BookingEditResult.Confirmed, editor().delete(session, mine, sub))
+        assertEquals("organizations/o1/subcontractorBookings/c1" to null, sink.committed.single()[0])
+    }
+
+    /** A queued edit of b1 from the screen's copy to a start at [start]: what the replay sends. */
+    private fun movedTo(start: String) = savePayload(documentId = "b1", set = mapOf("workStartTime" to start), baseline = fingerprint())
+        .copy(previous = labour().stored)
+
+    @Test fun anOfflineDeleteWaitsForAReplayOfTheSameBookingInFlight() = runTest {
+        online.value = false
+        store.enqueueBookingSave(saveEntry(movedTo("06:00"), id = "sending").copy(userId = "m1"))
+        assertTrue(store.claim("sending") != null)
+        assertTrue(store.bookingInFlight("bookings", "B1"))
+        val e = editor()
+        // The screen still shows the copy before the edit being sent.
+        val delete = async { e.delete(session, mine, labour()) }
+        testScheduler.runCurrent()
+        assertFalse(delete.isCompleted)
+        // The replay is sent and leaves the queue: then the delete is queued against the copy the server now holds,
+        // so its replay is not refused as "changed on another device".
+        store.remove("sending")
+        store.release("sending")
+        testScheduler.runCurrent()
+        assertEquals(BookingEditResult.Queued, delete.await())
+        assertEquals(fingerprint(start = "06:00"), store.entries.value.single().deletePayload().fingerprint)
+    }
+
+    @Test fun aDeleteAfterAReplayThatWasNotSentKeepsTheScreensCopy() = runTest {
+        online.value = false
+        store.enqueueBookingSave(saveEntry(movedTo("06:00"), id = "refused").copy(userId = "m1"))
+        store.claim("refused")
+        val e = editor()
+        val delete = async { e.delete(session, mine, labour()) }
+        testScheduler.runCurrent()
+        // Refused: it leaves the queue unsent, so the server still holds the copy before it.
+        store.removeAndRestore("refused")
+        store.release("refused")
+        testScheduler.runCurrent()
+        assertEquals(BookingEditResult.Queued, delete.await())
+        assertEquals(fingerprint(), store.entries.value.single().deletePayload().fingerprint)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun theWaitForAReplayInFlightIsBounded() = runTest {
+        online.value = false
+        store.enqueueBookingSave(saveEntry(movedTo("06:00"), id = "stuck").copy(userId = "m1"))
+        store.claim("stuck")
+        val e = editor()
+        val delete = async { e.delete(session, mine, labour()) }
+        testScheduler.advanceTimeBy(2_999)
+        testScheduler.runCurrent()
+        assertFalse(delete.isCompleted)
+        testScheduler.advanceTimeBy(2)
+        testScheduler.runCurrent()
+        assertEquals(BookingEditResult.Queued, delete.await())
+        // The entry being sent is never taken by the delete; it stays, the delete after it, against the copy that
+        // entry is sending (it is with Firestore now).
+        assertEquals(listOf(OutboxOperation.BOOKING_SAVE, OutboxOperation.BOOKING_DELETE), store.entries.value.map { it.operation })
+        assertEquals(fingerprint(start = "06:00"), store.entries.value.last().deletePayload().fingerprint)
+    }
+
+    @Test fun theSignedTimesheetWarningIsTheRulebooks() = runTest {
+        val sheets = listOf(obj("startDayKey" to "2026-11-23", "endDayKey" to "2026-11-29", "signed" to true))
+        assertEquals("This day is on a signed timesheet.", editor().deleteWarning(labour(), "Europe/London", sheets)?.value)
+        assertNull(editor().deleteWarning(labour(), "Europe/London", emptyList())!!.value)
+    }
+}

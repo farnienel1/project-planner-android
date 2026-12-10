@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,4 +89,49 @@ fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
         color = if (ok) PPInk.Green else PPInk.Red,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
     )
+}
+
+/**
+ * iOS `settingsUnsavedLeave` (`SettingsHubChrome.swift`): while [dirty], the page's back button and Android's system
+ * back ask first, with the alert "Unsaved changes" / "You have changes that have not been saved. Leave this page and
+ * discard them?" and Cancel / Continue; Continue calls [onLeave], which discards the drafts and leaves (iOS
+ * `ProfileLeaveGuard.onLeave`: the page's view model outlives the page). Clean, back leaves at once. If the page becomes
+ * clean while the alert is open (a save finished), the alert closes and is not shown again until Back is pressed.
+ * [content] gets the back action to give the page. Screen state only.
+ */
+@Composable
+fun UnsavedLeaveGuard(dirty: Boolean, onLeave: () -> Unit, content: @Composable (onBack: () -> Unit) -> Unit) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    // A page that became clean forgets the question, so the next keystroke does not bring the alert back unasked.
+    LaunchedEffect(dirty) { if (!dirty) asking = false }
+    BackHandler(enabled = dirty) { asking = true }
+    content {
+        if (dirty) {
+            asking = true
+        } else {
+            onLeave()
+        }
+    }
+    if (asking && dirty) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(stringResource(R.string.unsaved_title)) },
+            text = { Text(stringResource(R.string.unsaved_message)) },
+            dismissButton = {
+                TextButton(onClick = { asking = false }, modifier = Modifier.testTag("settingsUnsavedLeave.cancel")) {
+                    Text(stringResource(R.string.unsaved_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        asking = false
+                        onLeave()
+                    },
+                    modifier = Modifier.testTag("settingsUnsavedLeave.continue"),
+                ) { Text(stringResource(R.string.unsaved_continue)) }
+            },
+            modifier = Modifier.testTag("settingsUnsavedLeave.alert"),
+        )
+    }
 }

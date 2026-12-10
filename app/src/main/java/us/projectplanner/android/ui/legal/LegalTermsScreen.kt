@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.legal
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
+import us.projectplanner.android.ui.theme.PPColor
 
 /** iOS system colours (light) on this screen, which iOS draws with the standard (not navy) bar. */
 private object TermsColor {
@@ -86,6 +88,7 @@ fun LegalTermsScreen(
     isSuperAdmin: Boolean,
     onAccepted: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: (() -> Unit)? = null,
     viewModel: LegalTermsViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(session.uid) { viewModel.keepFor(session.uid) }
@@ -176,9 +179,21 @@ fun LegalTermsScreen(
                     }
                 }
                 item {
-                    // A way out without accepting (iOS `GateAccountActions`; switch organisation and delete come later).
+                    // A way out without accepting (iOS `GateAccountActions(idPrefix: "policyAcceptance")` with its defaults):
+                    // Sign Out and Delete my account (parity A22). iOS also offers Switch organisation here; Android does
+                    // not yet (known issue #62).
                     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         SignOutButton("policyAcceptance", onSignOut)
+                        onDeleteAccount?.let {
+                            TextButton(onClick = it, modifier = Modifier.testTag("policyAcceptance.deleteMyAccount")) {
+                                Text(
+                                    stringResource(R.string.delete_account_button),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -198,7 +213,8 @@ fun LegalTermsScreen(
         }
     }
 
-    ui.error?.let { message ->
+    // Waits while the app lock is over the app (a save's answer can arrive then).
+    ui.error?.takeIf { !LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
             title = { Text(stringResource(R.string.legal_save_failed)) },

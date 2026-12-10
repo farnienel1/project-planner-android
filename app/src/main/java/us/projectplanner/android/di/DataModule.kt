@@ -9,11 +9,19 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.AccountDeleter
+import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.FirebaseAccountDeletionBackend
+import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.FirestorePersonTimesheetReads
+import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.FirestoreDocumentReader
+import us.projectplanner.android.data.FirestoreLinkedRowReads
+import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.FirestoreMembershipQueries
 import us.projectplanner.android.data.MembershipQueries
 import us.projectplanner.android.data.OrganizationMemberships
@@ -27,6 +35,8 @@ import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.offline.OfflineSyncResultStore
+import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
@@ -111,14 +121,35 @@ object DataModule {
     fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine): OutboxStore =
         OutboxStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-outbox.json")))
 
+    /** Refused booking changes kept for "Not synced" (RULEBOOK §2 1.86.0): on this phone only, never Firestore. */
     @Provides @Singleton
-    fun provideOutboxReplayer(store: OutboxStore, writer: FirestoreWriter, engine: RulebookEngine): OutboxReplayer =
-        OutboxReplayer(store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun provideOfflineSyncResultStore(@ApplicationContext context: Context, engine: RulebookEngine): OfflineSyncResultStore =
+        OfflineSyncResultStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-sync-results.json")))
+
+    @Provides @Singleton
+    fun provideOutboxReplayer(
+        @ApplicationContext context: Context,
+        store: OutboxStore,
+        writer: FirestoreWriter,
+        engine: RulebookEngine,
+        results: OfflineSyncResultStore,
+    ): OutboxReplayer = OutboxReplayer(
+        store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        results = results,
+        notifier = AndroidSyncResultNotifier(context),
+    )
 
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton
-    fun provideOfflineSyncControl(store: OutboxStore, replayer: OutboxReplayer, connectivity: Connectivity): OfflineSyncControl =
-        OfflineSyncControl(store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun provideOfflineSyncControl(
+        store: OutboxStore,
+        replayer: OutboxReplayer,
+        connectivity: Connectivity,
+        results: OfflineSyncResultStore,
+    ): OfflineSyncControl = OfflineSyncControl(
+        store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        results = results,
+    )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
     @Provides @Singleton
@@ -133,6 +164,34 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
     ): OwnAccountWriter = OwnAccountWriter(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * Edits and deletes existing bookings (wave 3 slice 3B; parity A26, A29, A32, A33): rulebook permission, builders
+     * and tombstones; online through the writer, offline through the queue.
+     */
+    @Provides @Singleton
+    fun provideBookingEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        store: OutboxStore,
+        connectivity: Connectivity,
+    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * The booked person's timesheets for the signed-timesheet warning after a booking delete (known issue #57; iOS
+     * `SignedTimesheetPeople` + `FirebaseBackend.signedTimesheetCandidates`).
+     */
+    @Provides @Singleton
+    fun provideSignedTimesheetSheets(engine: RulebookEngine): SignedTimesheetSheets =
+        SignedTimesheetSheets(engine, FirestorePersonTimesheetReads(Firebase.firestore))
+
+    /**
+     * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;
+     * iOS `UserStore.linkedRowCopy`).
+     */
+    @Provides @Singleton
+    fun provideLinkedRowCopier(engine: RulebookEngine, writer: FirestoreWriter, reader: DocumentReader): LinkedRowCopier =
+        LinkedRowCopier(engine, writer, FirestoreLinkedRowReads(reader))
 
     /** Where a tapped push opens (parity A15). */
     @Provides @Singleton
@@ -154,6 +213,26 @@ object DataModule {
         store.changes,
         replayer,
     )
+
+    /**
+     * Delete my account (parity A22): the rulebook's `accountDeletionPath` and checks, Firebase reauthentication, and
+     * the web account-deletion service iOS calls (`POST /api/account/delete`). Android writes nothing to Firestore.
+     */
+    @Provides @Singleton
+    fun provideAccountDeleter(engine: RulebookEngine): AccountDeleter =
+        AccountDeleter(engine, FirebaseAccountDeletionBackend(Firebase.auth))
+
+    /**
+     * Sends Delete my account one press at a time, in a scope that lives as long as the app, so leaving the page cannot
+     * cancel the request or the clean-up after the server deleted the login (forget this phone's queue, then sign out;
+     * iOS `finishDeletedLogin`).
+     */
+    @Provides @Singleton
+    fun provideAccountDeletionRunner(deleter: AccountDeleter, offlineSync: OfflineSyncControl, auth: AuthRepository): AccountDeletionRunner =
+        AccountDeletionRunner(deleter, CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
+            offlineSync.clearOnSignOut()
+            auth.signOut()
+        }
 
     /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
     @Provides @Singleton

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,13 +26,16 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.booking.BookingEditNotice
+import us.projectplanner.android.ui.booking.PendingSyncBadge
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.BookingHoursEditor
+import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -79,7 +89,28 @@ fun MyScheduleScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's day: never show it.
     val ui = if (shown == visit) latest else MyScheduleUi.Loading
-    MyScheduleContent(ui, onClose = onClose, onShift = viewModel::shift, onSelect = viewModel::select, onOpenWarnings = onOpenWarnings)
+    val editor by viewModel.editor.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize()) {
+        // While Edit booking is open the page underneath is hidden from TalkBack (the editor also takes every touch).
+        Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+            MyScheduleContent(
+                ui,
+                onClose = onClose,
+                onShift = viewModel::shift,
+                onSelect = viewModel::select,
+                onOpenWarnings = onOpenWarnings,
+                onEdit = { b -> viewModel.openEditor(b.id, labour = b.kind == MyScheduleViewModel.LABOUR) },
+                onDelete = { b -> viewModel.deleteRow(b.id, labour = b.kind == MyScheduleViewModel.LABOUR) },
+                notice = notice,
+                onNoticeShown = viewModel::noticeShown,
+            )
+        }
+        // Edit booking over the page (iOS presents it as a sheet); its own back closes it first.
+        editor?.let { BookingHoursEditor(it) }
+        // "Check these days" after Save, when the booking's slot or times change and they clash with leave (#56).
+        BookingLeaveGateHost(viewModel.leaveGate)
+    }
 }
 
 /** The screen for one state, with no live data (tests). */
@@ -90,43 +121,71 @@ internal fun MyScheduleContent(
     onShift: (Int) -> Unit,
     onSelect: (String) -> Unit,
     onOpenWarnings: () -> Unit,
+    onEdit: (ScheduleBookingUi) -> Unit = {},
+    onDelete: (ScheduleBookingUi) -> Unit = {},
+    notice: BookingEditRouting.Notice? = null,
+    onNoticeShown: (Long) -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
-    val state: PageState<MyScheduleUi.Ready> = when (ui) {
-        MyScheduleUi.Loading -> PageState.Loading
-        MyScheduleUi.RulesUnavailable -> PageState.RulesUnavailable
-        MyScheduleUi.Locked -> PageState.Ready(MyScheduleUi.Ready(false, "", "", "", "", emptyList(), false))
-        is MyScheduleUi.Ready -> PageState.Ready(ui, ui.offline)
-    }
-    PPPage(
-        title = stringResource(R.string.schedule_title),
-        tag = "schedule",
-        onBack = onClose,
-        header = {
-            when {
-                ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
-                ui is MyScheduleUi.Ready -> {
-                    DayNavigator(ui, onShift)
-                    WeekStrip(ui, onSelect)
-                }
-            }
-        },
-    ) {
-        if (ui is MyScheduleUi.Locked) {
-            item {
-                PPCard(tag = "schedule.locked") {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
-                        Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+    // The row trash asks first (owner question Q22, suggested; iOS deletes at once), with Edit booking's own words.
+    var deleting by remember { mutableStateOf<ScheduleBookingUi?>(null) }
+    val rowActions = RowActions(onEdit = onEdit, onDelete = { deleting = it })
+    Box(Modifier.fillMaxSize()) {
+        val state: PageState<MyScheduleUi.Ready> = when (ui) {
+            MyScheduleUi.Loading -> PageState.Loading
+            MyScheduleUi.RulesUnavailable -> PageState.RulesUnavailable
+            MyScheduleUi.Locked -> PageState.Ready(MyScheduleUi.Ready(false, "", "", "", "", emptyList(), false))
+            is MyScheduleUi.Ready -> PageState.Ready(ui, ui.offline)
+        }
+        PPPage(
+            title = stringResource(R.string.schedule_title),
+            tag = "schedule",
+            onBack = onClose,
+            header = {
+                when {
+                    ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
+                    ui is MyScheduleUi.Ready -> {
+                        DayNavigator(ui, onShift)
+                        WeekStrip(ui, onSelect)
                     }
                 }
+            },
+        ) {
+            if (ui is MyScheduleUi.Locked) {
+                item {
+                    PPCard(tag = "schedule.locked") {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                        }
+                    }
+                }
+                return@PPPage
             }
-            return@PPPage
+            stateItems(state, "schedule") { ready ->
+                if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions) { marker = it }
+            }
         }
-        stateItems(state, "schedule") { ready ->
-            if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready) { marker = it }
-        }
+        BookingEditNotice(notice, onNoticeShown, tag = "schedule.notice", modifier = Modifier.align(Alignment.BottomCenter))
+    }
+    deleting?.let { b ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            modifier = Modifier.testTag("schedule.delete.sheet"),
+            title = { Text(stringResource(R.string.booking_delete_title)) },
+            text = { Text(stringResource(R.string.booking_delete_message)) },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; onDelete(b) }, modifier = Modifier.testTag("schedule.delete.confirm")) {
+                    Text(stringResource(R.string.booking_delete_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }, modifier = Modifier.testTag("schedule.delete.keep")) {
+                    Text(stringResource(R.string.booking_delete_keep))
+                }
+            },
+        )
     }
     marker?.let { m ->
         AlertDialog(
@@ -191,7 +250,7 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
 @Composable
 private fun Dot(colour: Color, tag: String) = Box(Modifier.padding(top = 3.dp).size(6.dp).clip(CircleShape).background(colour).testTag(tag))
 
-private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, onMarker: (ClashMarkerUi) -> Unit) {
+private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
     if (day.leaveSlot != null) {
         item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
@@ -201,11 +260,11 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, onMarker: (ClashMar
     if (!day.hasBookings) {
         item { EmptyCard(stringResource(R.string.schedule_no_bookings_day), "schedule.empty") }
     } else {
-        for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker) }
+        for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
     if (day.onSite.isNotEmpty()) {
         item { SectionTitle(stringResource(R.string.schedule_projects_section)) }
-        for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker) }
+        for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
 }
 
@@ -268,11 +327,11 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
         }
         if (day.attendance.isNotEmpty()) {
             item(key = "cap-a-${day.dayKey}") { Caption(stringResource(R.string.schedule_your_attendance)) }
-            for (b in day.attendance) item(key = "a-${day.dayKey}-${b.id}") { BookingRow(b, onMarker) }
+            for (b in day.attendance) item(key = "a-${day.dayKey}-${b.id}") { BookingRow(b, onMarker, pendingLabel = ui.pendingLabel) }
         }
         if (day.onSite.isNotEmpty()) {
             item(key = "cap-o-${day.dayKey}") { Caption(stringResource(R.string.schedule_on_site)) }
-            for (b in day.onSite) item(key = "o-${day.dayKey}-${b.id}") { BookingRow(b, onMarker) }
+            for (b in day.onSite) item(key = "o-${day.dayKey}-${b.id}") { BookingRow(b, onMarker, pendingLabel = ui.pendingLabel) }
         }
     }
 }
@@ -283,17 +342,31 @@ private fun Caption(text: String) =
 
 // MARK: Shared rows
 
-/** iOS `MyScheduleBookingStripeRow`, read only: icon by location, place, times and hours, OT chip, clash marker. */
+/** The manager view's row actions (iOS `MyScheduleBookingStripeRow`'s `onEdit` / `onDelete`). */
+internal class RowActions(val onEdit: (ScheduleBookingUi) -> Unit, val onDelete: (ScheduleBookingUi) -> Unit)
+
+/**
+ * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, OT chip, clash marker. With [actions] (the
+ * manager view), a row the rulebook lets this person edit opens Edit booking from its title or the "Edit" link, and one
+ * it lets them delete shows the trash. Operative-mode rows pass none and stay read only. A row whose booking still has a
+ * change in the queue shows the "Pending sync" chip ([pendingLabel], the rulebook's word) in both views, as iOS.
+ */
 @Composable
-internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit) {
+internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit, actions: RowActions? = null, pendingLabel: String? = null) {
     val (icon, family) = iconFor(b.kind)
+    val canEdit = actions != null && b.canEdit
+    val canDelete = actions != null && b.canDelete
     PPCard(tag = "schedule.booking.${b.id}") {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, Color.White, family.bottom)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier.weight(1f)
+                    .then(if (canEdit && actions != null) Modifier.clickable(role = Role.Button) { actions.onEdit(b) }.testTag("schedule.booking.${b.id}.open") else Modifier),
+            ) {
                 Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                if (b.pendingSync && pendingLabel != null) PendingSyncBadge(pendingLabel, tag = "schedule.booking.${b.id}.pendingSync")
                 b.overtime?.let {
                     Text(
                         stringResource(R.string.schedule_ot_chip, it),
@@ -309,6 +382,23 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit)
                         .semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.marker"),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) }
+            }
+        }
+        if (actions != null && (canEdit || canDelete)) {
+            HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = PPInk.Line)
+            Row(Modifier.padding(start = 52.dp, end = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (canEdit) {
+                    TextButton(onClick = { actions.onEdit(b) }, modifier = Modifier.testTag("schedule.booking.${b.id}.edit")) {
+                        Text(stringResource(R.string.schedule_edit), fontWeight = FontWeight.SemiBold, color = PPInk.Blue)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (canDelete) {
+                    val label = stringResource(R.string.booking_edit_delete_a11y)
+                    IconButton(onClick = { actions.onDelete(b) }, modifier = Modifier.semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.delete")) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.Ink3)
+                    }
+                }
             }
         }
     }

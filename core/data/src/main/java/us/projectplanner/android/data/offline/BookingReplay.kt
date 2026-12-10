@@ -1,0 +1,414 @@
+package us.projectplanner.android.data.offline
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingRef
+import us.projectplanner.android.rulebook.OfflineDeleteDecision
+import us.projectplanner.android.rulebook.OfflineRefusalDecision
+import us.projectplanner.android.rulebook.OfflineReplaceDecision
+import us.projectplanner.android.rulebook.OfflineReplaceResult
+import us.projectplanner.android.rulebook.OfflineSyncResultKind
+import us.projectplanner.android.rulebook.OfflineSyncResultReason
+import us.projectplanner.android.rulebook.QueuedBookingDelete
+import us.projectplanner.android.rulebook.QueuedReplaceTarget
+import us.projectplanner.android.rulebook.ReplaceLiveTarget
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.bookingReplaceWrites
+import us.projectplanner.android.rulebook.bookingReplayRefusedIsFinal
+import us.projectplanner.android.rulebook.bookingTombstonePath
+import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
+import us.projectplanner.android.rulebook.offlineDeleteReplayDecision
+import us.projectplanner.android.rulebook.offlineReplaceRefusalDecision
+import us.projectplanner.android.rulebook.offlineReplaceReplayDecision
+import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.replayRefusedIsFinal
+import us.projectplanner.android.rulebook.textConstant
+
+/**
+ * Replays queued booking and leave changes (RULEBOOK §2). The twin of the booking half of iOS
+ * `OfflineSyncCoordinator` (`execute`, `replayDelete`, `replayReplace`, `recordEditRefused`) with
+ * `FirebaseBackend+OfflineDelete.swift` and `+OfflineReplace.swift`. Every decision is the rulebook's:
+ *
+ * - an edit is a partial update; a refusal is final only when `bookingReplayRefusedIsFinal` says so, and then the
+ *   person reads `BOOKING_REPLAY_REFUSED_MESSAGE` and a "Not synced" row (`edit`, reason from
+ *   `offlineDeleteRefusalDecision`: not-found → `missing`, permission-denied → `permission`);
+ * - a create (and a leave request) goes through [FirestoreWriter.create], which refuses it until web P51: it stays
+ *   queued, not counted as a try (known issue #49). An edit whose fields carry a date-like field as an instant
+ *   ([FirestoreWriter.editWaitsOnP51]) waits the same way;
+ * - a delete reads the live booking and its tombstone in one transaction and asks `offlineDeleteReplayDecision`; only
+ *   `apply` writes (the delete and its tombstone, `bookingTombstoneWriteFields` + server `deletedAt`). A server
+ *   refusal is `offlineDeleteRefusalDecision`'s;
+ * - a Replace reads the new booking, every replaced booking and their tombstones in one transaction and asks
+ *   `offlineReplaceReplayDecision`; `apply` / `createOnly` write the create and the deletes it lists
+ *   (`bookingReplaceWrites`). A refusal is `offlineReplaceRefusalDecision`'s: decide once more, a second
+ *   permission-denied is final.
+ *
+ * `mayDelete` / `mayCreate` are not passed yet: missing is read as allowed and the security rules decide, as iOS does
+ * when it cannot judge (slice 3 passes `canDeleteBooking` / `canWriteBooking`). The zone a fingerprint is compared in
+ * is the one it was taken in, kept with the queued item.
+ */
+internal class BookingReplay(
+    private val writer: FirestoreWriter,
+    private val engine: RulebookEngine,
+    private val results: OfflineSyncResultStore?,
+    private val now: () -> Long,
+) {
+    /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
+    suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
+        val path = bookingPath(entry, payload.collection, payload.documentId)
+        // An edit carrying a date-like field as an instant has the create's P51 hazard (a number in `date` drops the
+        // booking out of every `date >=` listener): it waits like a create, nothing written (known issue #49).
+        if (!payload.isCreate && writer.editWaitsOnP51(path, payload.set)) {
+            return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
+        }
+        val result = if (payload.isCreate) {
+            writer.create(
+                path = path,
+                fields = payload.set,
+                uid = entry.userId,
+                trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+                withMetadata = true,
+                serverTimeFields = payload.serverTimeFields,
+                onSettledAfterTimeout = late,
+            )
+        } else {
+            writer.update(
+                path = path,
+                write = RulebookWrite(payload.set, payload.remove),
+                uid = entry.userId,
+                trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+                withMetadata = true,
+                serverTimeFields = payload.serverTimeFields,
+                onSettledAfterTimeout = late,
+            )
+        }
+        return saveOutcome(entry, payload, path, result)
+    }
+
+    /**
+     * What a save's [result] comes to, for the immediate answer and for a late one (a write Firestore held past its
+     * wait, then failed: [OutboxReplayer] reads it here so a final refusal is recorded for "Not synced" either way).
+     */
+    suspend fun saveOutcome(entry: OutboxEntry, payload: BookingSavePayload, result: WriteResult): ReplayOutcome =
+        saveOutcome(entry, payload, bookingPath(entry, payload.collection, payload.documentId), result)
+
+    private suspend fun saveOutcome(entry: OutboxEntry, payload: BookingSavePayload, path: String, result: WriteResult): ReplayOutcome {
+        return when (result) {
+            WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
+            WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
+            // A create before web P51 (or a trigger the rulebook no longer allows): kept, not a try.
+            WriteResult.NotAllowed -> ReplayOutcome.Retry(
+                if (payload.isCreate && !writer.createAllowed(path)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                countsAsAttempt = false,
+            )
+            // The writer read a not-found on an edit as gone (`editOfMissingDocumentIsRefused`).
+            is WriteResult.Refused -> refusedSave(entry, payload, "not-found")
+            is WriteResult.Failed -> when (engine.bookingReplayRefusedIsFinal(result.code, isCreate = payload.isCreate)) {
+                null -> ReplayOutcome.NoRules
+                true -> refusedSave(entry, payload, result.code)
+                false -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
+            }
+        }
+    }
+
+    private suspend fun refusedSave(entry: OutboxEntry, payload: BookingSavePayload, code: String?): ReplayOutcome {
+        val message = engine.textConstant("BOOKING_REPLAY_REFUSED_MESSAGE") ?: return ReplayOutcome.NoRules
+        // iOS `recordEditRefused`: an edit only; the reason is the rulebook's reading of the code.
+        if (!payload.isCreate) {
+            when (engine.offlineDeleteRefusalDecision(code)) {
+                OfflineRefusalDecision.ALREADY_GONE -> OfflineSyncResultReason.MISSING
+                OfflineRefusalDecision.REFUSE_PERMISSION -> OfflineSyncResultReason.PERMISSION
+                else -> null
+            }?.let { reason -> record(entry, OfflineSyncResultKind.EDIT, reason, attempted = payload.summary) }
+        }
+        return ReplayOutcome.Refused(message)
+    }
+
+    /** A queued delete with its tombstone. */
+    suspend fun delete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome {
+        val path = bookingPath(entry, payload.collection, payload.documentId)
+        val tombstonePath = engine.bookingTombstonePath(entry.organizationId, payload.documentId) ?: return ReplayOutcome.NoRules
+        val tombstone = engine.bookingTombstoneWriteFields(payload.documentId, payload.collection, entry.userId)
+            ?: return ReplayOutcome.NoRules
+        val tombstoneAt = tombstonePath.value
+        val tombstoneFields = tombstone.value
+        // The rulebook can't build them (an unusable id): this item can never be sent. It waits for Discard.
+        if (tombstoneAt == null || tombstoneFields == null) return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
+        val queued = QueuedBookingDelete(payload.documentId, payload.collection, payload.fingerprint, createdOffline = false)
+
+        var live: JsonObject? = null
+        val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
+            val liveNow = read(path)
+            val tombstoned = read(tombstoneAt) != null
+            live = liveNow
+            val decision = engine.offlineDeleteReplayDecision(queued, liveNow, tombstoned, mayDelete = null, timeZone = payload.timeZone)
+                ?: noAnswer()
+            if (decision == OfflineDeleteDecision.APPLY) {
+                delete(path)
+                create(tombstoneAt, tombstoneFields, withMetadata = false, serverTimeFields = listOf(TOMBSTONE_DELETED_AT))
+            }
+            decision
+        }
+        return when (result) {
+            is TransactionResult.Committed -> when (result.value) {
+                OfflineDeleteDecision.APPLY, OfflineDeleteDecision.ALREADY_GONE, OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
+                OfflineDeleteDecision.REFUSE_CHANGED -> {
+                    val message = engine.textConstant("OFFLINE_DELETE_CHANGED_MESSAGE") ?: return ReplayOutcome.NoRules
+                    val liveCopy = live?.let { liveSummary(payload.collection, payload.documentId, it, payload.timeZone) }
+                    record(entry, OfflineSyncResultKind.DELETE, OfflineSyncResultReason.CHANGED, attempted = payload.summary, live = liveCopy, liveRead = true)
+                    ReplayOutcome.Refused(message)
+                }
+                OfflineDeleteDecision.REFUSE_PERMISSION -> refusedDelete(entry, payload)
+                // A word this build does not know: never removed on a guess.
+                else -> ReplayOutcome.Retry(OutboxReplayer.UNKNOWN_OPERATION, countsAsAttempt = false)
+            }
+            TransactionResult.RulesUnavailable -> ReplayOutcome.NoRules
+            TransactionResult.NotAllowed -> ReplayOutcome.Retry(OutboxReplayer.NOT_ALLOWED, countsAsAttempt = false)
+            is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(result.code)) {
+                null -> ReplayOutcome.NoRules
+                OfflineRefusalDecision.ALREADY_GONE -> ReplayOutcome.Sent
+                // RULEBOOK §2: refused only after a fresh read shows the booking still there. A fresh read that fails
+                // is read as still there, as iOS `replayDelete` does (`stillLive == false` is the only way out): the
+                // rulebook's refusePermission stands and the Not synced row is recorded.
+                OfflineRefusalDecision.REFUSE_PERMISSION -> when (stillLive(path, tombstoneAt, entry.userId)) {
+                    false -> ReplayOutcome.Sent
+                    true, null -> refusedDelete(entry, payload)
+                }
+                else -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
+            }
+        }
+    }
+
+    private suspend fun refusedDelete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome {
+        val message = engine.textConstant("OFFLINE_DELETE_REFUSED_MESSAGE") ?: return ReplayOutcome.NoRules
+        record(entry, OfflineSyncResultKind.DELETE, OfflineSyncResultReason.PERMISSION, attempted = payload.summary)
+        return ReplayOutcome.Refused(message)
+    }
+
+    /**
+     * After a permission-denied: true when the booking is still there and not tombstoned, false when it is gone (the
+     * delete already happened), null when it could not be read. A read-only transaction (iOS reads from the server).
+     */
+    private suspend fun stillLive(path: String, tombstonePath: String, uid: String): Boolean? {
+        val answer = writer.transaction(uid, SyncWriteTrigger.OFFLINE_REPLAY) { read(path) != null && read(tombstonePath) == null }
+        return when (answer) {
+            is TransactionResult.Committed -> answer.value
+            else -> null
+        }
+    }
+
+    /** A queued Replace, as one transaction. */
+    suspend fun replace(entry: OutboxEntry, payload: BookingReplacePayload): ReplayOutcome {
+        val newBooking = payload.booking
+        val newRef = BookingRef(newBooking.collection, newBooking.documentId)
+        val newTombstone = engine.bookingTombstonePath(entry.organizationId, newBooking.documentId) ?: return ReplayOutcome.NoRules
+        val newTombstoneAt = newTombstone.value ?: return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
+        // Rows created offline are never sent; the rule still sees them in `queued`.
+        val sendable = payload.replaced.filterNot { it.createdOffline }
+        val plan = if (sendable.isEmpty()) null else {
+            val answer = engine.bookingReplaceWrites(
+                organizationId = entry.organizationId,
+                booking = newRef,
+                replaced = sendable.map { BookingRef(it.collection, it.documentId) },
+                deletedBy = entry.userId,
+            ) ?: return ReplayOutcome.NoRules
+            // No plan is not a refusal: nothing is written and the item stays queued (iOS review of #293).
+            answer.value ?: return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
+        }
+        val newPath = plan?.bookingPath ?: bookingPath(entry, newBooking.collection, newBooking.documentId)
+        val queued = payload.replaced.map { QueuedReplaceTarget(it.collection, it.documentId, it.fingerprint, it.createdOffline) }
+
+        for (attempt in 1..2) {
+            var reads: List<ReplaceLiveTarget> = emptyList()
+            val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
+                val exists = read(newPath) != null
+                val tombstoned = read(newTombstoneAt) != null
+                val rows = plan?.deletes.orEmpty().map { d ->
+                    ReplaceLiveTarget(d.collection, d.bookingId, read(d.path), read(d.tombstonePath) != null, mayDelete = null)
+                }
+                reads = rows
+                val decision = engine.offlineReplaceReplayDecision(
+                    booking = newRef,
+                    queuedReplaced = queued,
+                    newBookingDeleted = false,
+                    newBookingExists = exists,
+                    newBookingTombstoned = tombstoned,
+                    replaced = rows,
+                    mayCreate = null,
+                    timeZone = newBooking.timeZone,
+                ) ?: noAnswer()
+                if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
+                    // A plain create (never a merge, RULEBOOK 1.20.2); refused until web P51 (CreateGuard).
+                    create(newPath, newBooking.set, withMetadata = true, serverTimeFields = newBooking.serverTimeFields)
+                    val deleting = decision.deletes
+                    plan?.deletes.orEmpty().filter { d -> deleting.any { it.collection == d.collection && it.bookingId.equals(d.bookingId, ignoreCase = true) } }
+                        .forEach { d ->
+                            delete(d.path)
+                            create(d.tombstonePath, d.tombstone, withMetadata = false, serverTimeFields = listOf(TOMBSTONE_DELETED_AT))
+                        }
+                }
+                decision
+            }
+            when (result) {
+                is TransactionResult.Committed -> return replaceDecided(entry, payload, result.value, reads)
+                TransactionResult.RulesUnavailable -> return ReplayOutcome.NoRules
+                // A create before web P51: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed` false)
+                // is not "waits for an update": it reads as every other such refusal does.
+                TransactionResult.NotAllowed -> return ReplayOutcome.Retry(
+                    if (!writer.createAllowed(newPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                    countsAsAttempt = false,
+                )
+                is TransactionResult.Failed -> {
+                    val refusal = engine.offlineReplaceRefusalDecision(result.code) ?: return ReplayOutcome.NoRules
+                    val readAgain = refusal == OfflineRefusalDecision.ALREADY_GONE || refusal == OfflineRefusalDecision.REFUSE_PERMISSION
+                    // Read again and decide once more; a second permission-denied is final, a second not-found retries.
+                    if (readAgain && attempt < 2) continue
+                    if (refusal == OfflineRefusalDecision.REFUSE_PERMISSION) {
+                        val message = engine.textConstant("OFFLINE_REPLACE_REFUSED_MESSAGE") ?: return ReplayOutcome.NoRules
+                        recordReplace(entry, payload, OfflineSyncResultReason.PERMISSION, live = null, liveRead = false)
+                        return ReplayOutcome.Refused(message)
+                    }
+                    return ReplayOutcome.Retry(result.message, countsAsAttempt = true)
+                }
+            }
+        }
+        // Not reached: the second attempt always returns.
+        return ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = true)
+    }
+
+    private suspend fun replaceDecided(
+        entry: OutboxEntry,
+        payload: BookingReplacePayload,
+        result: OfflineReplaceResult,
+        reads: List<ReplaceLiveTarget>,
+    ): ReplayOutcome = when (result.decision) {
+        OfflineReplaceDecision.APPLY, OfflineReplaceDecision.CREATE_ONLY, OfflineReplaceDecision.ALREADY_APPLIED -> ReplayOutcome.Sent
+        // Nothing was sent; the replaced bookings' taken changes go back in the queue.
+        OfflineReplaceDecision.DROP_LOCAL -> ReplayOutcome.Dropped
+        OfflineReplaceDecision.REFUSE_PERMISSION -> {
+            val message = result.message ?: engine.textConstant("OFFLINE_REPLACE_REFUSED_MESSAGE") ?: return ReplayOutcome.NoRules
+            recordReplace(entry, payload, OfflineSyncResultReason.PERMISSION, live = null, liveRead = false)
+            ReplayOutcome.Refused(message)
+        }
+        OfflineReplaceDecision.REFUSE_CHANGED -> {
+            val message = result.message ?: engine.textConstant("OFFLINE_REPLACE_CHANGED_MESSAGE") ?: return ReplayOutcome.NoRules
+            // What changed, from the first changed replaced booking as the transaction read it (iOS reads it again).
+            val changed = result.targets.firstOrNull { it.outcome == OfflineReplaceDecision.REFUSE_CHANGED }
+            val read = changed?.let { c -> reads.firstOrNull { it.collection == c.collection && it.bookingId.equals(c.bookingId, ignoreCase = true) } }
+            val liveCopy = read?.let { r -> r.live?.let { liveSummary(r.collection, r.bookingId, it, payload.booking.timeZone) } }
+            recordReplace(entry, payload, OfflineSyncResultReason.CHANGED, live = liveCopy, liveRead = read != null)
+            ReplayOutcome.Refused(message)
+        }
+        else -> ReplayOutcome.Retry(OutboxReplayer.UNKNOWN_OPERATION, countsAsAttempt = false)
+    }
+
+    /** A queued new document (a leave request): a plain create, refused until web P51. */
+    suspend fun create(entry: OutboxEntry, payload: DocumentCreatePayload, late: (Throwable?) -> Unit): ReplayOutcome =
+        when (val result = writer.create(
+            path = payload.documentPath,
+            fields = payload.set,
+            uid = entry.userId,
+            trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+            withMetadata = payload.withMetadata,
+            serverTimeFields = payload.serverTimeFields,
+            onSettledAfterTimeout = late,
+        )) {
+            WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
+            WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
+            WriteResult.NotAllowed -> ReplayOutcome.Retry(
+                if (!writer.createAllowed(payload.documentPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                countsAsAttempt = false,
+            )
+            is WriteResult.Refused -> ReplayOutcome.Refused(result.message)
+            is WriteResult.Failed -> when (engine.replayRefusedIsFinal(result.code, isCreate = true)) {
+                null -> ReplayOutcome.NoRules
+                true -> ReplayOutcome.Refused(null)
+                false -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
+            }
+        }
+
+    /**
+     * The live booking as "Not synced" shows it: its day, times and slot as the rulebook's booking readers read them
+     * (`parseBookingDocument` / `parseManagerSiteBookingDocument`, the day by `dayKeyInOrganizationZone`). No place:
+     * the job or place label is the booking screens' (slice 3), so the rule never says "now at" a guessed place. A
+     * document the reader rejects gives an empty summary, which the rule words "Changed on another device".
+     */
+    private suspend fun liveSummary(collection: String, documentId: String, live: JsonObject, timeZone: String): SyncSummaryBooking {
+        val docs = listOf(StoredDocument(documentId, live))
+        val parsed = if (collection == BookingCollection.MANAGER_SCHEDULE) engine.parseManagerSiteBookings(docs, timeZone)
+        else engine.parseBookings(docs, timeZone)
+        val row = parsed?.firstOrNull() ?: return SyncSummaryBooking()
+        val dateMs = (row["dateMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toLong()
+        return SyncSummaryBooking(
+            dayKey = dateMs?.let { engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(it), timeZone) },
+            startTime = row.text("workStartTime"),
+            endTime = row.text("workEndTime"),
+            timeSlot = row.text("timeSlot"),
+        )
+    }
+
+    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private suspend fun recordReplace(
+        entry: OutboxEntry,
+        payload: BookingReplacePayload,
+        reason: String,
+        live: SyncSummaryBooking?,
+        liveRead: Boolean,
+    ) = record(
+        entry, OfflineSyncResultKind.REPLACE, reason,
+        attempted = payload.booking.summary,
+        replaced = payload.replaced.mapNotNull { it.summary },
+        live = live,
+        liveRead = liveRead,
+    )
+
+    private suspend fun record(
+        entry: OutboxEntry,
+        kind: String,
+        reason: String,
+        attempted: SyncSummaryBooking?,
+        replaced: List<SyncSummaryBooking> = emptyList(),
+        live: SyncSummaryBooking? = null,
+        liveRead: Boolean = false,
+    ) {
+        val store = results ?: return
+        runCatching {
+            store.record(OfflineSyncResultRecord(
+                id = entry.id,
+                organizationId = entry.organizationId,
+                userId = entry.userId,
+                kind = kind,
+                reason = reason,
+                attempted = attempted,
+                replaced = replaced,
+                live = live,
+                liveRead = liveRead,
+                atMs = now(),
+            ))
+        }
+    }
+
+    private fun bookingPath(entry: OutboxEntry, collection: String, documentId: String) =
+        "organizations/${entry.organizationId}/$collection/$documentId"
+
+    companion object {
+        /** The tombstone's server-time field (RULEBOOK §2: "the app adds the server `deletedAt`"; `BOOKING_TOMBSTONE_FIELDS`). */
+        const val TOMBSTONE_DELETED_AT = "deletedAt"
+
+        /** Kotlin-side text (proposal P38): a create kept until web P51 is synced and the app is updated. */
+        const val WAITS_FOR_UPDATE = "This change will be sent after an app update."
+    }
+}

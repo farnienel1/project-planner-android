@@ -28,6 +28,7 @@
     <string name="schedule_ot_chip">OT %1$s</string>
     <string name="schedule_clash_marker">Booking clash</string>
     <string name="schedule_close">Close</string>
+    <string name="schedule_edit">Edit</string>
 
     <!-- Job scheduling page (iOS ProjectDetailView scheduling grid) -->
     <string name="jobgrid_title">Scheduling</string>

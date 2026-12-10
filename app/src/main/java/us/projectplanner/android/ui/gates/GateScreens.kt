@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.gates
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
@@ -136,16 +137,16 @@ fun ForcedUpdateScreen() {
 
 /**
  * iOS `AccountDeactivatedView`: `person.crop.circle.badge.xmark` and the message; a spinner while the person's other
- * companies load, then the blue Switch organisation button when there are any ([hasOther]); then Sign Out. iOS also
- * offers Delete my account here (not on Android yet: it calls the web account-deletion service, parity A4).
+ * companies load, then the blue Switch organisation button when there are any ([hasOther]); then Sign Out and Delete my
+ * account ([onDelete], parity A22).
  */
 @Composable
-fun AccountDeactivatedGate(hasOther: Boolean?, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+fun AccountDeactivatedGate(hasOther: Boolean?, onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
     GateLayout(
         icon = Icons.Outlined.PersonOff,
         title = stringResource(R.string.account_deactivated),
         titleTag = "accountDeactivated.title",
-        bottom = { GateAccountActions("accountDeactivated", onSwitch = null, onSignOut = onSignOut) },
+        bottom = { GateAccountActions("accountDeactivated", onSwitch = null, onSignOut = onSignOut, onDelete = onDelete) },
     ) {
         when (hasOther) {
             null -> CircularProgressIndicator(Modifier.padding(top = 4.dp).size(24.dp).testTag("accountDeactivated.loading"))
@@ -174,30 +175,30 @@ fun OrganizationDeletedGate(name: String, message: String, hasOther: Boolean?, o
 
 /**
  * iOS `SubscriptionLapsedView`: `exclamationmark.circle`, `SUBSCRIPTION_LAPSED_MESSAGE` (the same words for everyone,
- * no detail, no link, no price), the blue Switch organisation button, then Sign Out (and, on iOS, Delete my account).
+ * no detail, no link, no price), the blue Switch organisation button, then Sign Out and Delete my account ([onDelete]).
  */
 @Composable
-fun SubscriptionLapsedGate(message: String, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+fun SubscriptionLapsedGate(message: String, onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
     GateLayout(
         icon = Icons.Outlined.ErrorOutline,
         title = message,
         titleTag = "subscriptionLapsed.headline",
-        bottom = { GateAccountActions("subscriptionLapsed", onSwitch = null, onSignOut = onSignOut) },
+        bottom = { GateAccountActions("subscriptionLapsed", onSwitch = null, onSignOut = onSignOut, onDelete = onDelete) },
     ) {
         PrimaryGateButton(stringResource(R.string.gate_switch_organisation), "subscriptionLapsed.switchOrganisation", onSwitch)
     }
 }
 
-/** iOS `NoOrganisationView`: `building.2`, the title and body, then Switch organisation and Sign Out. */
+/** iOS `NoOrganisationView`: `building.2`, the title and body, then Switch organisation, Sign Out and Delete my account. */
 @Composable
-fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit) {
+fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
     GateLayout(
         icon = Icons.Outlined.Apartment,
         title = stringResource(R.string.no_org_title),
         titleTag = "noOrganisation.title",
         body = stringResource(R.string.no_org_body),
         bodyTag = "noOrganisation.body",
-        bottom = { GateAccountActions("noOrganisation", onSwitch = onSwitch, onSignOut = onSignOut) },
+        bottom = { GateAccountActions("noOrganisation", onSwitch = onSwitch, onSignOut = onSignOut, onDelete = onDelete) },
     )
 }
 
@@ -206,23 +207,24 @@ fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit) {
  * person's home one can't be opened here yet. Switch organisation (back to their own) and Sign Out.
  */
 @Composable
-fun OrganizationNotOnAndroidGate(name: String, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+fun OrganizationNotOnAndroidGate(name: String, onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
     GateLayout(
         icon = Icons.Outlined.Business,
         title = name,
         titleTag = "organizationNotOnAndroid.title",
         body = stringResource(R.string.switch_org_not_on_android_message),
         bodyTag = "organizationNotOnAndroid.body",
-        bottom = { GateAccountActions("organizationNotOnAndroid", onSwitch = onSwitch, onSignOut = onSignOut) },
+        bottom = { GateAccountActions("organizationNotOnAndroid", onSwitch = onSwitch, onSignOut = onSignOut, onDelete = onDelete) },
     )
 }
 
 /**
- * iOS `GateAccountActions`: "Switch organisation" (15 semibold) when [onSwitch] is given, and "Sign Out" in red (it
- * asks first). Delete my account is not here yet (parity A4).
+ * iOS `GateAccountActions`: "Switch organisation" (15 semibold) when [onSwitch] is given, "Sign Out" in red (it asks
+ * first), and "Delete my account" (14 medium, red at 85%) when [onDelete] is given (parity A22; never on the
+ * deleted-organisation screen, iOS `showsDeleteAccount: false`).
  */
 @Composable
-fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Unit) {
+fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         onSwitch?.let {
             TextButton(onClick = it, modifier = Modifier.testTag("$tag.switchOrganisation")) {
@@ -230,6 +232,16 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
             }
         }
         SignOutButton(tag, onSignOut, asText = true)
+        onDelete?.let {
+            TextButton(onClick = it, modifier = Modifier.testTag("$tag.deleteMyAccount")) {
+                Text(
+                    stringResource(R.string.delete_account_button),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                )
+            }
+        }
     }
 }
 
@@ -311,7 +323,11 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
     } else {
         OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
     }
-    if (asking && waiting > 0) {
+    // The questions and "Finishing sync…" wait while the app lock is over the app ("ask again" can open one by itself).
+    val covered = LocalAppLockCovering.current
+    if (covered) {
+        // Nothing over the lock; `asking` and the sync keep their state for afterwards.
+    } else if (asking && waiting > 0) {
         AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text(stringResource(R.string.sign_out_waiting_title)) },
@@ -342,7 +358,7 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
             dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    if (finishing) {
+    if (finishing && !covered) {
         // The screen is covered so taps don't stack (iOS "Finishing sync…").
         Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.testTag("$tag.finishingSync")) {

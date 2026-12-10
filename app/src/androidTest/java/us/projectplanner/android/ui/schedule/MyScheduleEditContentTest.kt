@@ -1,0 +1,159 @@
+package us.projectplanner.android.ui.schedule
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.booking.BookingEditRouting
+
+/**
+ * My Schedule's manager-view row actions (wave 3 slice 3 part C3; iOS `MyScheduleBookingStripeRow`): the title and
+ * "Edit" open Edit booking, the trash asks "Delete this booking?" first (owner question Q22, suggested), operative-mode
+ * rows stay read only, and outcomes show as messages (Q23).
+ */
+@RunWith(AndroidJUnit4::class)
+class MyScheduleEditContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
+    private val labour = ScheduleBookingUi("b1", "labour", "C1 One", "07:30", "16:00", "8h", null, null, canEdit = true, canDelete = true)
+    private val office = ScheduleBookingUi("m1", "office", "Office", "08:00", "16:30", "8h", null, null, canEdit = true, canDelete = false)
+    private val locked = ScheduleBookingUi("m2", "custom", "Yard", "08:00", "12:00", "4h", null, null)
+
+    private fun ready(operative: Boolean) = MyScheduleUi.Ready(
+        operative = operative,
+        selectedKey = "2026-12-08",
+        todayKey = "2026-12-08",
+        weekStartKey = "2026-12-07",
+        weekEndKey = "2026-12-13",
+        days = week.map { key ->
+            ScheduleDayUi(
+                dayKey = key,
+                isToday = key == "2026-12-08",
+                leaveSlot = null,
+                leavePending = false,
+                attendance = if (key == "2026-12-08") listOf(office, locked) else emptyList(),
+                onSite = if (key == "2026-12-08") listOf(labour) else emptyList(),
+            )
+        },
+        offline = false,
+    )
+
+    private val edited = mutableListOf<String>()
+    private val deleted = mutableListOf<String>()
+    private val shown = mutableListOf<Long>()
+
+    private fun show(ui: MyScheduleUi, notice: BookingEditRouting.Notice? = null) = rule.setContent {
+        MyScheduleContent(
+            ui,
+            onClose = {},
+            onShift = {},
+            onSelect = {},
+            onOpenWarnings = {},
+            onEdit = { edited += it.id },
+            onDelete = { deleted += it.id },
+            notice = notice,
+            onNoticeShown = { shown += it },
+        )
+    }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun theTitleAndEditOpenTheEditor() {
+        show(ready(operative = false))
+        rule.onNodeWithTag("schedule.booking.m1.edit", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("schedule.booking.m1.open", useUnmergedTree = true).performClick()
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.edit", useUnmergedTree = true).performClick()
+        assertEquals(listOf("m1", "m1", "b1"), edited)
+    }
+
+    @Test fun onlyWhatTheRulebookAllowsIsShown() {
+        show(ready(operative = false))
+        // m1: `canWriteBooking` yes, `bookingRemoveAction` none: Edit, no trash. m2: neither.
+        rule.onNodeWithTag("schedule.booking.m1.delete", useUnmergedTree = true).assertDoesNotExist()
+        scrollTo("schedule.booking.m2")
+        rule.onNodeWithTag("schedule.booking.m2.edit", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.booking.m2.open", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun theTrashAsksFirst() {
+        show(ready(operative = false))
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.delete", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("Delete this booking?").assertIsDisplayed()
+        rule.onNodeWithText("This removes it from the schedule, daily overview, warnings, weekly report, timesheets, and My Schedule.").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.delete.keep").performClick()
+        assertEquals(emptyList<String>(), deleted)
+        rule.onNodeWithTag("schedule.booking.b1.delete", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("schedule.delete.confirm").performClick()
+        assertEquals(listOf("b1"), deleted)
+    }
+
+    @Test fun operativeRowsStayReadOnly() {
+        show(ready(operative = true))
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.edit", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.booking.b1.delete", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.booking.b1.open", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun aRefusedLabourDeleteIsAnAlert() {
+        show(ready(operative = false), BookingEditRouting.Notice(7, BookingEditRouting.Outcome.NotDeleted(null)))
+        rule.onNodeWithText("Booking not deleted").assertIsDisplayed()
+        rule.onNodeWithText("This booking could not be deleted.").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.noticeOK").performClick()
+        assertEquals(listOf(7L), shown)
+    }
+
+    /** The snackbar stays up for its short duration; the clock is driven by hand so it is read while showing. */
+    @Test fun aDeleteIsAShortMessage() {
+        rule.mainClock.autoAdvance = false
+        show(ready(operative = false), BookingEditRouting.Notice(3, BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.DELETED)))
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+    }
+
+    /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */
+    @Test fun aDeleteOnASignedTimesheetIsTheBookingDeletedAlert() {
+        val warning = "This day is on a signed timesheet. If it has not been exported, it goes back to the person to review " +
+            "and sign again. An exported timesheet does not change."
+        show(ready(operative = false), BookingEditRouting.Notice(4, BookingEditRouting.Outcome.DeletedWithWarning(warning)))
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithTag("schedule.noticeOK").performClick()
+        assertEquals(listOf(4L), shown)
+    }
+
+    /** A row whose booking has a change in the queue shows the rulebook's "Pending sync" (iOS `PendingSyncIndicator`). */
+    private fun pending(operative: Boolean): MyScheduleUi.Ready {
+        val base = ready(operative)
+        return base.copy(
+            pendingLabel = "Pending sync",
+            days = base.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(pendingSync = true) }) },
+        )
+    }
+
+    @Test fun aRowWithAQueuedChangeShowsPendingSync() {
+        show(pending(operative = false))
+        rule.onNodeWithTag("schedule.booking.m1.pendingSync", useUnmergedTree = true).assertDoesNotExist()
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Operative-mode rows show it too (iOS passes `pendingSyncEntityId` there as well). */
+    @Test fun anOperativeRowWithAQueuedChangeShowsPendingSync() {
+        show(pending(operative = true))
+        scrollTo("schedule.booking.b1")
+        rule.onNodeWithTag("schedule.booking.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+    }
+}

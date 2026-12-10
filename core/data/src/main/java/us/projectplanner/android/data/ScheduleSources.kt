@@ -32,7 +32,6 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.payrollHoursResult
 import us.projectplanner.android.rulebook.payrollMultipliedHours
 import us.projectplanner.android.rulebook.resolvedWarningKeys
-import us.projectplanner.android.rulebook.rosterPeopleRows
 import us.projectplanner.android.rulebook.slotInterval
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningResolutionRecords
@@ -242,26 +241,8 @@ class ScheduleSources(
      * former and same-email ids (`rosterPeople`), and the `operatives` rows (id, email). iOS: `myScheduleClashMarkerMap`
      * `people`, `ScheduleLeaveMarksInput.roster`.
      */
-    suspend fun people(users: List<JsonObject>, operatives: List<JsonObject>, managers: List<JsonObject> = emptyList()): JsonObject? {
-        val roster = engine.rosterPeopleRows(users) ?: return null
-        return JsonObject(mapOf(
-            "accounts" to JsonArray(roster.map { user ->
-                JsonObject(mapOf(
-                    "id" to (user["id"] ?: JsonNull),
-                    "email" to (user.text("emailKey")?.let(::JsonPrimitive) ?: user["email"] ?: JsonNull),
-                    "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
-                    "aliasIds" to (user["sameEmailUserIds"] ?: JsonArray(emptyList())),
-                ))
-            }),
-            "operatives" to JsonArray(operatives.map { idAndEmail(it) }),
-            "managers" to JsonArray(managers.map { idAndEmail(it) }),
-        ))
-    }
-
-    private fun idAndEmail(row: JsonObject) = JsonObject(mapOf(
-        "id" to (row["id"] ?: JsonNull),
-        "email" to (row.text("emailKey")?.let(::JsonPrimitive) ?: row["email"] ?: JsonNull),
-    ))
+    suspend fun people(users: List<JsonObject>, operatives: List<JsonObject>, managers: List<JsonObject> = emptyList()): JsonObject? =
+        engine.bookingPersonInput(users, operatives, managers)
 
     companion object {
         /** The reader's stored instant (`dateMs`, UTC milliseconds). */

@@ -55,6 +55,12 @@ sealed interface Live {
         val fromCache: Boolean,
         /** Sources that failed and are retrying: the offline "Last updated" state. */
         val failedSources: Int,
+        /**
+         * The documents as stored ([FirestoreJson.document]), for the lists a screen edits from (the labour, manager
+         * schedule and subcontractor bookings: Edit booking's `EditableBooking`, iOS `RowDocuments`). Empty for every
+         * other list.
+         */
+        val stored: List<StoredDocument> = emptyList(),
     ) : Live
 }
 
@@ -119,6 +125,7 @@ class OrganizationData(
     private fun read(
         queries: List<PlannedQuery>?,
         dateFromMs: Long? = null,
+        keepStored: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live> {
         if (queries == null) return flowOf(Live.RulesUnavailable)
@@ -126,7 +133,7 @@ class OrganizationData(
             .distinctUntilChanged()
             .map { rows ->
                 val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
-                Live.Rows(items, rows.fromCache, rows.failedSources)
+                Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList())
             }
             .distinctUntilChanged()
     }
@@ -254,22 +261,30 @@ class OrganizationData(
         data class Ready(val queries: List<PlannedQuery>, val dateFromMs: Long?) : Planned
     }
 
-    private fun Flow<Planned>.rows(filter: (PlannedQuery) -> Boolean, parse: suspend (List<StoredDocument>) -> List<JsonObject>?): Flow<Live?> =
+    private fun Flow<Planned>.rows(
+        filter: (PlannedQuery) -> Boolean,
+        keepStored: Boolean = false,
+        parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
+    ): Flow<Live?> =
         flatMapLatest { planned ->
             when (planned) {
                 Planned.Loading -> flowOf(null)
                 Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
-                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, parse)
+                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, parse)
             }
         }
 
-    private fun bookingsOf(collection: String, parse: suspend (List<StoredDocument>) -> List<JsonObject>?): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, parse).shareIn(scope, sharing, 1)
+    private fun bookingsOf(
+        collection: String,
+        keepStored: Boolean = false,
+        parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
+    ): Flow<Live?> =
+        bookingPlan.rows({ it.collection == collection }, keepStored, parse).shareIn(scope, sharing, 1)
 
-    /** Labour bookings. Null while loading. */
-    val bookings: Flow<Live?> = bookingsOf("bookings") { engine.parseBookings(it, zone) }
-    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings") { engine.parseManagerSiteBookings(it, zone) }
-    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings") { engine.parseSubcontractorBookings(it, zone) }
+    /** Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading. */
+    val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
+    val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true) { engine.parseManagerSiteBookings(it, zone) }
+    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true) { engine.parseSubcontractorBookings(it, zone) }
 
     // MARK: Jobs (iOS ProjectStore)
 

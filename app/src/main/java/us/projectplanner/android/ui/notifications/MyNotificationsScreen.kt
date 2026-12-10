@@ -1,11 +1,14 @@
 package us.projectplanner.android.ui.notifications
 
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -58,6 +61,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.StickySaveBar
+import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.settings.WithSaveBar
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
@@ -95,6 +99,28 @@ class MyNotificationsViewModel @Inject constructor(
         }
     }
 
+    private var visit: String? = null
+
+    /** Bumped by [discard]: a save that ends after it keeps what it queued but brings back no draft and no note. */
+    private var discards = 0
+
+    /**
+     * The page was entered for [visit] (a token the page keeps with `rememberSaveable`, forgotten when it closes). The
+     * view model outlives the page, so a new visit starts clean even when the last one was left by system back or by a
+     * tab switch, which do not pass through the page's Back; rotation keeps the visit and its drafts.
+     */
+    fun enter(visit: String) {
+        if (this.visit == visit) return
+        if (this.visit != null) discard()
+        this.visit = visit
+    }
+
+    /** Continue on "Unsaved changes" (iOS `settingsUnsavedLeave`): the flipped switches and the notes go. */
+    fun discard() {
+        discards++
+        editState.update { it.discarded() }
+    }
+
     fun flip(row: NotificationToggle, on: Boolean) = editState.update { it.flipped(row, on) }
 
     fun dismissAlert() = editState.update { it.copy(alert = null, rulesUnavailable = false) }
@@ -107,6 +133,7 @@ class MyNotificationsViewModel @Inject constructor(
         if (start.saving || !start.dirty(rows)) return
         val changed = start.changes(rows)
         editState.update { it.copy(saving = true, alert = null, rulesUnavailable = false, pendingLabel = null, savedOffline = false) }
+        val generation = discards
         viewModelScope.launch {
             var next = editState.value
             try {
@@ -123,7 +150,12 @@ class MyNotificationsViewModel @Inject constructor(
                 }
             } finally {
                 val done = next
-                editState.update { done.copy(saving = false) }
+                if (generation != discards) {
+                    // The person left with Continue while this was saving: keep only what was queued.
+                    editState.update { it.copy(saving = false, queued = done.queued) }
+                } else {
+                    editState.update { done.copy(saving = false) }
+                }
             }
         }
     }
@@ -138,11 +170,14 @@ data class NotificationActions(
 
 @Composable
 fun MyNotificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: MyNotificationsViewModel, onBack: () -> Unit) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val toggles by viewModel.toggles.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
+    // Continue on "Unsaved changes" (and a clean Back) throws the drafts away before leaving.
     MyNotificationsContent(
-        toggles, onBack, edit,
+        toggles, { viewModel.discard(); onBack() }, edit,
         NotificationActions(onFlip = viewModel::flip, onSave = viewModel::save, onDismissAlert = viewModel::dismissAlert),
     )
 }
@@ -159,51 +194,55 @@ internal fun MyNotificationsContent(
     actions: NotificationActions = NotificationActions(),
 ) {
     val rows = (toggles as? AccountLoad.Ready)?.value
-    WithSaveBar(
-        bar = {
-            if (!rows.isNullOrEmpty()) {
-                StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save")
-            }
-        },
-    ) {
-        PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = onBack) {
-            stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
-                item { GroupTitle(stringResource(R.string.my_notifications_section)) }
-                if (list.isEmpty()) {
-                    item {
-                        SettingsCard(tag = "settingsNotificationsHub.empty") {
-                            Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
-                        }
-                    }
-                } else {
-                    item {
-                        SettingsCard {
-                            list.forEachIndexed { index, row ->
-                                if (index > 0) CardDivider(16.dp)
-                                EditableSwitchRow(
-                                    title = row.label,
-                                    subtitle = row.description,
-                                    on = edit.shown(row),
-                                    enabled = !edit.saving,
-                                    tag = "settingsNotificationsHub.row.${row.key}.toggle",
-                                    onChange = { actions.onFlip(row, it) },
-                                )
+    // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while a switch is flipped and not saved.
+    UnsavedLeaveGuard(dirty = !rows.isNullOrEmpty() && edit.dirty(rows), onLeave = onBack) { back ->
+        WithSaveBar(
+            bar = {
+                if (!rows.isNullOrEmpty()) {
+                    StickySaveBar(dirty = edit.dirty(rows), saving = edit.saving, onSave = actions.onSave, tag = "settingsNotificationsHub.save")
+                }
+            },
+        ) {
+            PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
+                stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
+                    item { GroupTitle(stringResource(R.string.my_notifications_section)) }
+                    if (list.isEmpty()) {
+                        item {
+                            SettingsCard(tag = "settingsNotificationsHub.empty") {
+                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
                             }
                         }
+                    } else {
+                        item {
+                            SettingsCard {
+                                list.forEachIndexed { index, row ->
+                                    if (index > 0) CardDivider(16.dp)
+                                    EditableSwitchRow(
+                                        title = row.label,
+                                        subtitle = row.description,
+                                        on = edit.shown(row),
+                                        enabled = !edit.saving,
+                                        tag = "settingsNotificationsHub.row.${row.key}.toggle",
+                                        onChange = { actions.onFlip(row, it) },
+                                    )
+                                }
+                            }
+                        }
+                        edit.pendingLabel?.let { label ->
+                            item { SaveNoteLine(label, ok = true, tag = "settingsNotificationsHub.message") }
+                        }
+                        if (edit.savedOffline) {
+                            item { SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = "settingsNotificationsHub.message") }
+                        }
+                        item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                     }
-                    edit.pendingLabel?.let { label ->
-                        item { SaveNoteLine(label, ok = true, tag = "settingsNotificationsHub.message") }
-                    }
-                    if (edit.savedOffline) {
-                        item { SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = "settingsNotificationsHub.message") }
-                    }
-                    item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                 }
             }
         }
     }
     val reason = if (edit.rulesUnavailable) stringResource(R.string.engine_failed) else edit.alert
-    if (reason != null) {
+    // Waits while the app lock is over the app (a save's answer can arrive then).
+    if (reason != null && !LocalAppLockCovering.current) {
         AlertDialog(
             onDismissRequest = actions.onDismissAlert,
             title = { Text(stringResource(R.string.my_notifications_not_saved_title)) },

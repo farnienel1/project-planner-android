@@ -1,0 +1,104 @@
+package us.projectplanner.android.ui.booking
+
+/**
+ * What Edit booking shows (iOS `OperativeCustomHoursSheet`, docs/design/booking-ui 3.5). Shape only: every figure, label
+ * and note is copied from a rulebook answer by [BookingEditorController]; the composable decides nothing.
+ */
+data class BookingEditorUi(
+    val personName: String,
+    val initials: String,
+    val subtitle: String,
+    /** `bookingRemoveAction` said `delete`: the trash in the bar, else Save there. */
+    val canDelete: Boolean,
+    /** The opening rules did not answer: only "Couldn't load the rules — try again" and Cancel. */
+    val rulesUnavailable: Boolean = false,
+    /** Still asking the rulebook for the first figures. */
+    val loading: Boolean = false,
+    /** "HH:mm" on the wheels, and the same as minutes from midnight (the wheels and the timeline only). */
+    val startText: String = "",
+    val endText: String = "",
+    val startMinutes: Int = 0,
+    val endMinutes: Int = 0,
+    val glance: Glance? = null,
+    /** `bookingBreakText.label` after the times in THE DAY card ("· 30 min unpaid break 12:00–12:30"). */
+    val dayBreakLabel: String? = null,
+    val timeline: Timeline? = null,
+    val legendShowsBreak: Boolean = false,
+    val weekendNotes: List<String> = emptyList(),
+    /** AM / PM / Full day / Custom chips (`allowedTimeSlotsOnDay` + the stored slot); empty: none shown. */
+    val slotChips: List<String> = emptyList(),
+    val selectedSlot: String = BookingEditRouting.CUSTOM,
+    /** Which wheel is open: [TimeField.START], [TimeField.END] or none. */
+    val openField: TimeField? = null,
+    val breakCard: BreakCard? = null,
+    val rateCard: RateCard? = null,
+    val rateSheet: RateSheet? = null,
+    val breakdown: Breakdown? = null,
+    val error: EditorMessage? = null,
+    /** The live time guard's banner (auto-hides). */
+    val banner: EditorMessage? = null,
+    /** `saveHoursLabel` ("Save · 11.75 hours"); null: the plain "Save". */
+    val saveLabel: String? = null,
+    val breakWarning: BreakWarning? = null,
+    val confirmDelete: Boolean = false,
+    /** The job grid's START / FINISH wheels, always open side by side (iOS `showsInlineWheels`). */
+    val inlineWheels: Boolean = false,
+    /** One colour for the whole bar, no legend (iOS `forceSolidBlueTimeline`, subcontractor bookings). */
+    val solidTimeline: Boolean = false,
+    /**
+     * The trash is greyed out with this text under it (iOS `deleteDisabledReason`): the rulebook's
+     * `OFFLINE_ONLINE_ONLY_MESSAGE` while offline for an online-only delete (`booking.delete_subcontractor`).
+     */
+    val deleteDisabledReason: String? = null,
+)
+
+enum class TimeField { START, END }
+
+/** "This booking at a glance": `bookingHoursCountText`, the on-site hours, `bookingHoursTiles`. */
+data class Glance(val primary: String, val onSiteHours: String, val tiles: List<Tile>)
+
+data class Tile(val value: String, val label: String, val detail: String?, val overtime: Boolean)
+
+/** The 00–24 bar: `payrollHoursResult.segments` and the day's break (`payrollBreakOnDay`), in minutes. */
+data class Timeline(val segments: List<Segment>, val breakStart: Int?, val breakEnd: Int?)
+
+data class Segment(val start: Int, val end: Int, val overtime: Boolean)
+
+/** "Unpaid break": the switch (on = deducted) and its caption. */
+data class BreakCard(val on: Boolean, val caption: String, val removedNote: Boolean)
+
+/** "Overtime rate": the quick chips. */
+data class RateCard(val chips: List<RateChip>)
+
+/** One rate: [value] null is the organisation's. [title] e.g. "1.5" (shown as "×1.5"); [paid] the overtime paid hours. */
+data class RateChip(val value: Double?, val title: String, val paid: String?, val selected: Boolean)
+
+/** "More rates". */
+data class RateSheet(
+    /** Null when `overtimeRateControl` did not answer ("Overtime rates are not available for this booking."). */
+    val organizationLabel: String?,
+    val overtimeClockHours: String?,
+    val overtimeSpans: List<Pair<String, String>>,
+    val organization: RateOption?,
+    val custom: List<RateOption>,
+    val picked: Double?,
+    /** `bookingHoursCountText` of the picked rate's total, for "Use ×n · 17.5 hours". */
+    val useTotal: String?,
+    val useTitle: String,
+)
+
+/** A rate's "4h → 6h" (clock → paid overtime hours); null figures: "No overtime". */
+data class RateOption(val value: Double?, val title: String, val clockHours: String?, val paidHours: String?)
+
+/** "HOW THE HOURS ADD UP" (`bookingHoursBreakdownDays`). */
+data class Breakdown(val headerDetail: String, val rows: List<BreakdownRow>)
+
+data class BreakdownRow(val kind: String, val label: String, val details: List<String>, val value: String)
+
+/** The unpaid-break warning sheet (`customHoursBreakWarning`). */
+data class BreakWarning(
+    val message: String,
+    val deductedMinutes: Int,
+    val keepHours: String,
+    val payHours: String,
+)

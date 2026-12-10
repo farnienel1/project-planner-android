@@ -2,10 +2,12 @@ package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import us.projectplanner.android.rulebook.OfflineSyncResultRow
 
 /**
  * What the screens may do with the queue (parity A16, A81): the sync list's Retry now, Retry and Discard, the refusal
@@ -14,6 +16,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * Nothing is sent while [online] is false (iOS `refreshConnectionAndSync` syncs only when online): a send offline
  * would only hand the change to Firestore's own queue, out of the sync list and the sign-out warning.
+ *
+ * Bookings (wave 3): Undo delete / Undo replace in the sync list, and the refused changes kept for "Not synced"
+ * ([results], RULEBOOK §2 1.86.0).
  */
 class OfflineSyncControl(
     private val store: OutboxStore,
@@ -21,11 +26,45 @@ class OfflineSyncControl(
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val finishSyncMillis: Long = FINISH_SYNC_TIMEOUT_MILLIS,
+    private val results: OfflineSyncResultStore? = null,
 ) {
     init {
         // The saved queue is read at once (iOS `OfflineOutboxStore.init`), so the banner, the sync list and the
-        // sign-out warning count it from the first screen, offline too.
+        // sign-out warning count it from the first screen, offline too. "Not synced" is read the same way.
         scope.launch { safely { store.load() } }
+        results?.let { r -> scope.launch { safely { r.load() } } }
+    }
+
+    /** Every "Not synced" record on this phone (every account's; [notSyncedRows] shows the signed-in one's). */
+    val notSynced: StateFlow<List<OfflineSyncResultRecord>> = results?.records ?: MutableStateFlow(emptyList())
+
+    /** The red "Not synced" banner shows (notifications were off when changes were refused). */
+    val showsNotSyncedBanner: StateFlow<Boolean> = results?.showsBanner ?: MutableStateFlow(false)
+
+    /** The signed-in account's records ([userId]), as the sync list counts them. */
+    fun visibleNotSynced(records: List<OfflineSyncResultRecord>, userId: String?): List<OfflineSyncResultRecord> =
+        results?.visible(records, userId).orEmpty()
+
+    /** The "Not synced" rows from the rulebook (`offlineSyncResultRows`); null without its answer. */
+    suspend fun notSyncedRows(records: List<OfflineSyncResultRecord>, userId: String?, timeZone: String): List<OfflineSyncResultRow>? =
+        results?.rows(records, userId, timeZone) ?: emptyList<OfflineSyncResultRow>().takeIf { results == null }
+
+    /** "Got it" on a "Not synced" row. */
+    fun dismissNotSynced(id: String) {
+        val r = results ?: return
+        scope.launch { safely { r.dismiss(id) } }
+    }
+
+    /** "Not synced" was opened: the banner has done its job. */
+    fun notSyncedSeen() {
+        val r = results ?: return
+        scope.launch { safely { r.markSeen() } }
+    }
+
+    /** "Undo delete" / "Undo replace" in the sync list (RULEBOOK §2). Not while a pass sends. */
+    fun undo(entryId: String) {
+        if (replayer.syncing.value) return
+        scope.launch { safely { replayer.undo(entryId) } }
     }
 
     /** Every queued change on this phone, oldest first. */

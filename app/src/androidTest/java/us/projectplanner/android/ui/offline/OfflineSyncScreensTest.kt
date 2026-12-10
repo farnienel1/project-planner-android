@@ -18,6 +18,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.rulebook.OfflineSyncResultRow
+import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.ui.gates.SignOutButton
 
@@ -29,6 +32,8 @@ class OfflineSyncScreensTest {
     private val retried = mutableListOf<String>()
     private val discarded = mutableListOf<String>()
     private val acknowledged = mutableListOf<String>()
+    private val undone = mutableListOf<String>()
+    private var notSyncedOpened = 0
 
     private fun frame(ui: OfflineSyncUi) = rule.setContent {
         OfflineFrame(
@@ -38,6 +43,8 @@ class OfflineSyncScreensTest {
             onRetry = { retried += it },
             onDiscard = { discarded += it },
             onAcknowledge = { acknowledged += it },
+            onUndo = { undone += it },
+            onOpenNotSynced = { notSyncedOpened++ },
         ) {}
     }
 
@@ -78,6 +85,98 @@ class OfflineSyncScreensTest {
         rule.onNodeWithText("This was deleted on another device.").assertIsDisplayed()
         rule.onNodeWithTag("offlineBanner.refusedOK").performClick()
         assertEquals(listOf("a"), acknowledged)
+    }
+
+    // MARK: - Bookings (wave 3 slice 2)
+
+    private fun booking(id: String, operation: String, collection: String = "bookings") =
+        QueuedChange(id, "booking.x", null, false, operation, collection)
+
+    @Test fun aQueuedDeleteOffersUndoDelete() {
+        frame(OfflineSyncUi(changes = listOf(booking("d1", OutboxOperation.BOOKING_DELETE, "managerSiteBookings"))))
+        rule.onNodeWithTag("offlineBanner.waiting").performClick()
+        rule.onNodeWithText("Delete schedule booking").assertIsDisplayed()
+        rule.onNodeWithTag("offlineSyncQueue.undoReplace").assertDoesNotExist()
+        rule.onNodeWithTag("offlineSyncQueue.undoDelete").performClick()
+        assertEquals(listOf("d1"), undone)
+    }
+
+    @Test fun aQueuedReplaceOffersUndoReplace() {
+        frame(OfflineSyncUi(changes = listOf(booking("r1", OutboxOperation.BOOKING_REPLACE))))
+        rule.onNodeWithTag("offlineBanner.waiting").performClick()
+        rule.onNodeWithText("Replace booking").assertIsDisplayed()
+        rule.onNodeWithTag("offlineSyncQueue.undoReplace").performClick()
+        assertEquals(listOf("r1"), undone)
+    }
+
+    @Test fun anEditHasNoUndo() {
+        frame(OfflineSyncUi(changes = listOf(booking("e1", OutboxOperation.BOOKING_SAVE))))
+        rule.onNodeWithTag("offlineBanner.waiting").performClick()
+        rule.onNodeWithText("Labour booking").assertIsDisplayed()
+        rule.onNodeWithTag("offlineSyncQueue.undoDelete").assertDoesNotExist()
+        rule.onNodeWithTag("offlineSyncQueue.undoReplace").assertDoesNotExist()
+    }
+
+    /** iOS: the red row first, with the rulebook's words; a tap opens "Not synced". */
+    @Test fun theNotSyncedBannerOpensThePage() {
+        frame(OfflineSyncUi(notSyncedCount = 2, notSyncedTitle = "Not synced", notSyncedBanner = "Some changes from this phone were not synced. Tap to see what happened."))
+        rule.onNodeWithTag("offlineBanner.notSynced").assertIsDisplayed()
+        rule.onNodeWithText("Some changes from this phone were not synced. Tap to see what happened.").performClick()
+        assertEquals(1, notSyncedOpened)
+    }
+
+    @Test fun theSyncListOpensNotSynced() {
+        frame(OfflineSyncUi(changes = listOf(change("a", false)), notSyncedCount = 2, notSyncedTitle = "Not synced"))
+        rule.onNodeWithTag("offlineBanner.notSynced").assertDoesNotExist()
+        rule.onNodeWithTag("offlineBanner.waiting").performClick()
+        rule.onNodeWithText("Not synced (2)").performClick()
+        assertEquals(1, notSyncedOpened)
+    }
+
+    private val row = OfflineSyncResultRow(
+        id = "x1",
+        title = "Delete: Tue 24 Nov · FULL DAY",
+        detail = "Changed on another device — not deleted",
+        whenText = "Today 09:14",
+        dayKey = "2026-11-24",
+        openDayLabel = "Open day",
+        dismissLabel = "Got it",
+    )
+    private val texts = OfflineSyncResultTexts("Not synced", "banner", "Everything on this phone has synced.")
+
+    @Test fun notSyncedShowsTheRulebooksRows() {
+        val opened = mutableListOf<String>()
+        val gotIt = mutableListOf<String>()
+        var done = false
+        rule.setContent {
+            NotSyncedPage(NotSyncedUi.Ready(texts, listOf(row)), onOpenDay = { opened += it }, onGotIt = { gotIt += it }, onDone = { done = true })
+        }
+        rule.onNodeWithTag("notSynced.title").assertIsDisplayed()
+        rule.onNodeWithText("Delete: Tue 24 Nov · FULL DAY").assertIsDisplayed()
+        rule.onNodeWithText("Changed on another device — not deleted").assertIsDisplayed()
+        rule.onNodeWithText("Today 09:14").assertIsDisplayed()
+        rule.onNodeWithTag("notSynced.x1.openDay").performClick()
+        rule.onNodeWithTag("notSynced.x1.gotIt").performClick()
+        rule.onNodeWithTag("notSynced.done").performClick()
+        assertEquals(listOf("2026-11-24"), opened)
+        assertEquals(listOf("x1"), gotIt)
+        assertTrue(done)
+    }
+
+    @Test fun aRowWithoutADayHasNoOpenDay() {
+        rule.setContent { NotSyncedPage(NotSyncedUi.Ready(texts, listOf(row.copy(dayKey = null))), {}, {}, {}) }
+        rule.onNodeWithTag("notSynced.x1.openDay").assertDoesNotExist()
+        rule.onNodeWithTag("notSynced.x1.gotIt").assertIsDisplayed()
+    }
+
+    @Test fun notSyncedEmptyAndNoRules() {
+        rule.setContent { NotSyncedPage(NotSyncedUi.Ready(texts, emptyList()), {}, {}, {}) }
+        rule.onNodeWithText("Everything on this phone has synced.").assertIsDisplayed()
+    }
+
+    @Test fun notSyncedWithoutTheRulesSaysSo() {
+        rule.setContent { NotSyncedPage(NotSyncedUi.NoRules, {}, {}, {}) }
+        rule.onNodeWithTag("notSynced.rulesUnavailable").assertIsDisplayed()
     }
 
     private class FakeQueue(count: Int) : SignOutQueue {

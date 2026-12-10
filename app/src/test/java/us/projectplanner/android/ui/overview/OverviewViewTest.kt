@@ -45,5 +45,12 @@ class OverviewViewTest {
         assertNull("no leave answer stays 'could not be worked out', never an empty list", view.leave)
         assertTrue("a failing source shows Last updated", view.offline)
         assertTrue("bank holidays that did not load show a notice", view.holidaysMissing)
+        assertTrue(view.pendingRowIds.isEmpty())
+
+        // "Pending sync" marks (iOS `PendingSyncIndicator`): only with the rulebook's label; without one, no mark.
+        val marked = OverviewView.from(state, label, leave = null, pendingRowIds = setOf("b1"), pendingLabel = "Pending sync")
+        assertEquals(setOf("b1"), marked.pendingRowIds)
+        assertEquals("Pending sync", marked.pendingLabel)
+        assertTrue(OverviewView.from(state, label, leave = null, pendingRowIds = setOf("b1"), pendingLabel = null).pendingRowIds.isEmpty())
     }
 }

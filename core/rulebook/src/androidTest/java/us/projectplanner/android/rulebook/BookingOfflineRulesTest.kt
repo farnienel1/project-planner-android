@@ -1,0 +1,236 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The booking delete, tombstone and Replace wrappers (BookingOfflineRules.kt), the "Not synced" wrappers
+ * (OfflineSyncResultRules.kt) and the notification create wrappers (NotificationCreateRules.kt) answer from the real
+ * packed rulebook (RULEBOOK §2, §13). Every expected value was checked with node against canonical-business.js.
+ */
+@RunWith(AndroidJUnit4::class)
+class BookingOfflineRulesTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+
+    /** 24 Nov 2026 00:00 UTC (London is on GMT), a labour booking as rulebook JSON with its collection. */
+    private val booking = JsonObject(mapOf(
+        "collection" to JsonPrimitive("bookings"),
+        "operativeId" to JsonPrimitive("OP-1"),
+        "projectId" to JsonPrimitive("Job-1"),
+        "date" to JsonObject(mapOf("seconds" to JsonPrimitive(1795478400L), "nanoseconds" to JsonPrimitive(0))),
+        "timeSlot" to JsonPrimitive("FULL DAY"),
+        "status" to JsonPrimitive("Confirmed"),
+    ))
+    private val fingerprint = "bookings|op-1|job-1|||2026-11-24|FULL DAY|||||Confirmed|"
+
+    @Test fun theFingerprintIsTakenInTheOrganisationsZone() = runTest {
+        assertEquals(fingerprint, engine.bookingDeleteFingerprint(booking, zone))
+    }
+
+    @Test fun tombstonePathAndFields() = runTest {
+        assertEquals("organizations/o1/deletedBookings/b1", engine.bookingTombstonePath("o1", "b1")?.value)
+        assertNull(engine.bookingTombstonePath("o1", "")!!.value)
+        assertEquals(
+            JsonObject(mapOf(
+                "bookingId" to JsonPrimitive("b1"),
+                "collection" to JsonPrimitive("bookings"),
+                "deletedBy" to JsonPrimitive("u1"),
+                "deletedFrom" to JsonPrimitive("android"),
+            )),
+            engine.bookingTombstoneWriteFields("b1", "bookings", "u1")?.value,
+        )
+    }
+
+    @Test fun deleteActionsAndRefusals() = runTest {
+        assertEquals("booking.delete", engine.bookingDeleteOfflineAction("managerSiteBookings"))
+        assertEquals("booking.delete_subcontractor", engine.bookingDeleteOfflineAction("subcontractorBookings"))
+        assertEquals(OfflineRefusalDecision.ALREADY_GONE, engine.offlineDeleteRefusalDecision("not-found"))
+        assertEquals(OfflineRefusalDecision.REFUSE_PERMISSION, engine.offlineDeleteRefusalDecision("permission-denied"))
+        assertEquals(OfflineRefusalDecision.RETRY, engine.offlineDeleteRefusalDecision("unavailable"))
+        assertEquals(OfflineRefusalDecision.RETRY, engine.offlineReplaceRefusalDecision(null))
+        assertEquals(true, engine.bookingReplayRefusedIsFinal("not-found", isCreate = false))
+        assertEquals(false, engine.bookingReplayRefusedIsFinal("not-found", isCreate = true))
+        assertEquals(true, engine.bookingReplayRefusedIsFinal("permission-denied", isCreate = true))
+        assertEquals(false, engine.bookingReplayRefusedIsFinal("unavailable", isCreate = false))
+    }
+
+    @Test fun eachDeleteDecision() = runTest {
+        val queued = QueuedBookingDelete("b1", "bookings", fingerprint)
+        suspend fun decide(live: JsonObject?, tombstoned: Boolean = false, mayDelete: Boolean? = null, q: QueuedBookingDelete = queued) =
+            engine.offlineDeleteReplayDecision(q, live, tombstoned, mayDelete, zone)
+        assertEquals(OfflineDeleteDecision.APPLY, decide(booking))
+        assertEquals(OfflineDeleteDecision.ALREADY_GONE, decide(null))
+        assertEquals(OfflineDeleteDecision.ALREADY_GONE, decide(booking, tombstoned = true))
+        assertEquals(OfflineDeleteDecision.REFUSE_PERMISSION, decide(booking, mayDelete = false))
+        val cancelled = JsonObject(booking + ("status" to JsonPrimitive("Cancelled")))
+        assertEquals(OfflineDeleteDecision.REFUSE_CHANGED, decide(cancelled))
+        assertEquals(OfflineDeleteDecision.DROP_LOCAL, decide(null, q = queued.copy(createdOffline = true)))
+    }
+
+    @Test fun replaceWritesPlan() = runTest {
+        val plan = engine.bookingReplaceWrites("o1", BookingRef("bookings", "new1"), listOf(BookingRef("bookings", "old1")), "u1")!!.value!!
+        assertEquals("organizations/o1/bookings/new1", plan.bookingPath)
+        val delete = plan.deletes.single()
+        assertEquals("organizations/o1/bookings/old1", delete.path)
+        assertEquals("organizations/o1/deletedBookings/old1", delete.tombstonePath)
+        assertEquals(JsonPrimitive("android"), delete.tombstone["deletedFrom"])
+        assertNull(engine.bookingReplaceWrites("o1", BookingRef("bookings", "new1"), emptyList(), "u1")!!.value)
+    }
+
+    @Test fun eachReplaceDecision() = runTest {
+        val newRef = BookingRef("bookings", "new1")
+        val queued = listOf(QueuedReplaceTarget("bookings", "old1", fingerprint))
+        suspend fun decide(
+            live: JsonObject?,
+            tombstoned: Boolean = false,
+            exists: Boolean = false,
+            mayDelete: Boolean? = null,
+            deleted: Boolean = false,
+        ) = engine.offlineReplaceReplayDecision(
+            newRef, queued, deleted, exists, false,
+            listOf(ReplaceLiveTarget("bookings", "old1", live, tombstoned, mayDelete)), null, zone,
+        )!!
+        val apply = decide(booking)
+        assertEquals(OfflineReplaceDecision.APPLY, apply.decision)
+        assertEquals(listOf(BookingRef("bookings", "old1")), apply.deletes)
+        assertNull(apply.message)
+        assertEquals(OfflineReplaceDecision.CREATE_ONLY, decide(null, tombstoned = true).decision)
+        val changed = decide(JsonObject(booking + ("timeSlot" to JsonPrimitive("AM"))))
+        assertEquals(OfflineReplaceDecision.REFUSE_CHANGED, changed.decision)
+        assertEquals("Changed on another device — not replaced", changed.message)
+        assertEquals(OfflineReplaceDecision.REFUSE_CHANGED, changed.targets.single().outcome)
+        val refused = decide(booking, mayDelete = false)
+        assertEquals(OfflineReplaceDecision.REFUSE_PERMISSION, refused.decision)
+        assertEquals(
+            "Not replaced — you can no longer remove the existing booking, so both bookings are as they were",
+            refused.message,
+        )
+        assertEquals(OfflineReplaceDecision.ALREADY_APPLIED, decide(null, tombstoned = true, exists = true).decision)
+        assertEquals(OfflineReplaceDecision.DROP_LOCAL, decide(null, deleted = true).decision)
+    }
+
+    @Test fun replaceOrganisationRead() = runTest {
+        assertEquals(OfflineOrganizationReadDecision.REFUSE_PERMISSION, engine.offlineReplaceOrganizationReadDecision("permission-denied", null))
+        assertEquals(OfflineOrganizationReadDecision.WAIT, engine.offlineReplaceOrganizationReadDecision("unavailable", null))
+    }
+
+    @Test fun messages() = runTest {
+        assertEquals("This booking was cancelled or deleted on another device.", engine.textConstant("BOOKING_REPLAY_REFUSED_MESSAGE"))
+        assertEquals("Changed on another device — not deleted", engine.textConstant("OFFLINE_DELETE_CHANGED_MESSAGE"))
+        assertEquals(
+            "Not deleted — you can no longer delete this booking, so it is back on the schedule",
+            engine.textConstant("OFFLINE_DELETE_REFUSED_MESSAGE"),
+        )
+    }
+
+    // MARK: - Not synced
+
+    @Test fun notSyncedRowsNewestFirstInTheOrganisationsZone() = runTest {
+        val at = 1795511640000L  // 24 Nov 2026 09:14 UTC
+        val changed = JsonObject(mapOf(
+            "id" to JsonPrimitive("x1"),
+            "kind" to JsonPrimitive("delete"),
+            "reason" to JsonPrimitive("changed"),
+            "atMs" to JsonPrimitive(at),
+            "attempted" to JsonObject(mapOf(
+                "dayKey" to JsonPrimitive("2026-11-24"),
+                "place" to JsonPrimitive("J-1 · Station Road"),
+                "timeSlot" to JsonPrimitive("FULL DAY"),
+            )),
+            "live" to JsonObject(mapOf("dayKey" to JsonPrimitive("2026-11-25"), "timeSlot" to JsonPrimitive("AM"))),
+        ))
+        val missing = JsonObject(mapOf(
+            "id" to JsonPrimitive("x2"),
+            "kind" to JsonPrimitive("edit"),
+            "reason" to JsonPrimitive("missing"),
+            "atMs" to JsonPrimitive(at + 60_000),
+            "attempted" to JsonObject(mapOf(
+                "dayKey" to JsonPrimitive("2026-11-24"),
+                "startTime" to JsonPrimitive("07:00"),
+                "endTime" to JsonPrimitive("16:00"),
+            )),
+        ))
+        val gone = JsonObject(mapOf(
+            "id" to JsonPrimitive("x4"),
+            "kind" to JsonPrimitive("delete"),
+            "reason" to JsonPrimitive("changed"),
+            "atMs" to JsonPrimitive(at),
+            "attempted" to JsonObject(mapOf("dayKey" to JsonPrimitive("2026-11-24"))),
+            "live" to JsonNull,
+        ))
+        val rows = engine.offlineSyncResultRows(listOf(changed, missing, gone), zone)!!
+        assertEquals(listOf("x2", "x1", "x4"), rows.map { it.id })
+        assertEquals(
+            OfflineSyncResultRow(
+                "x2", "You tried to change Tue 24 Nov · 07:00–16:00", "Deleted on another device", "24 Nov, 09:15",
+                "2026-11-24", "Open day", "Got it",
+            ),
+            rows[0],
+        )
+        assertEquals("You tried to delete Tue 24 Nov · J-1 · Station Road · Full day", rows[1].title)
+        assertEquals("Now Wed 25 Nov, now AM", rows[1].detail)
+        assertEquals("2026-11-25", rows[1].dayKey)
+        assertEquals("Deleted on another device", rows[2].detail)
+    }
+
+    @Test fun notSyncedTextsAndNotification() = runTest {
+        assertEquals(
+            OfflineSyncResultTexts(
+                "Not synced",
+                "Some changes from this phone were not synced. Tap to see what happened.",
+                "Everything on this phone has synced.",
+            ),
+            engine.offlineSyncResultTexts(),
+        )
+        assertEquals(
+            OfflineSyncNotificationText("Some changes were not synced", "2 changes from this phone were not saved. Tap to see what happened."),
+            engine.offlineSyncResultNotificationText(2),
+        )
+        assertEquals(
+            "Tue 24 Nov · J-1 · Station Road · 07:00–16:00",
+            engine.offlineSyncBookingText(JsonObject(mapOf(
+                "dayKey" to JsonPrimitive("2026-11-24"),
+                "place" to JsonPrimitive("J-1 · Station Road"),
+                "startTime" to JsonPrimitive("07:00"),
+                "endTime" to JsonPrimitive("16:00"),
+            ))),
+        )
+    }
+
+    // MARK: - Notification create (no call site yet: P55)
+
+    @Test fun notificationCreateFields() = runTest {
+        val input = JsonObject(mapOf(
+            "organizationId" to JsonPrimitive("o1"),
+            "type" to JsonPrimitive("holiday_request_submitted"),
+            "title" to JsonPrimitive("T"),
+            "message" to JsonPrimitive("M"),
+            "userId" to JsonPrimitive("u2"),
+            "relatedId" to JsonPrimitive("h1"),
+            "serverTimestamp" to JsonPrimitive("@@SERVER"),
+        ))
+        val set = engine.notificationCreateFields(input, null)!!.value!!
+        assertEquals(JsonPrimitive("u2"), set["userId"])
+        assertEquals(JsonPrimitive(false), set["isRead"])
+        assertEquals(JsonPrimitive("h1"), set["relatedId"])
+        // Already stored: nothing is written again.
+        assertNull(engine.notificationCreateFields(input, JsonObject(mapOf("isRead" to JsonPrimitive(true))))!!.value)
+        val noUser = JsonObject(input - "userId")
+        assertNull(engine.notificationCreateFields(noUser, null)!!.value)
+    }
+
+    @Test fun notificationRelatedId() = runTest {
+        val input = JsonObject(mapOf("holidayBookingId" to JsonPrimitive("h1")))
+        assertEquals("h1", engine.notificationRelatedId("holiday_request_submitted", input)?.value)
+        assertNull(engine.notificationRelatedId("timesheet_signed_by_manager", input)!!.value)
+        assertNull(engine.notificationRelatedId("not_a_type", input)!!.value)
+    }
+}

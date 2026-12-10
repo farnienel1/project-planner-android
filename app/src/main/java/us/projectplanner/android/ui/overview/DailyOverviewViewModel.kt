@@ -3,16 +3,19 @@ package us.projectplanner.android.ui.overview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -23,6 +26,34 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.EditableBooking
+import us.projectplanner.android.data.JobScheduleData
+import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.offline.BookingPendingSync
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingRemoveAction
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.canScheduleOperatives
+import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.parseSubcontractorBookings
+import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.ui.booking.BookingDeleteWarning
+import us.projectplanner.android.ui.booking.BookingEditRequest
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.BookingEditTarget
+import us.projectplanner.android.ui.booking.BookingEditOptions
+import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.BookingLeaveGate
+import us.projectplanner.android.ui.booking.followDeleteGate
+import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.Session
@@ -31,6 +62,7 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.rulebook.siteMapLeavePeople
 import us.projectplanner.android.rulebook.organizationDayStartMs
@@ -57,17 +89,59 @@ sealed interface OverviewUi {
 @HiltViewModel
 class DailyOverviewViewModel @Inject constructor(
     private val engine: RulebookEngine,
+    private val bookingEditor: BookingEditor,
+    private val offlineGate: OfflineGate,
+    private val connectivity: Connectivity,
+    private val signedTimesheets: SignedTimesheetSheets,
+    outbox: OutboxStore,
+    pendingWrites: PendingWrites,
 ) : ViewModel() {
+    /** Which bookings still have a change on this phone the server has not confirmed (the rows' "Pending sync"). */
+    private val pending = BookingPendingSync.snapshots(outbox, pendingWrites)
+
     private val data = MutableStateFlow<Pair<Session, DailyOverviewData>?>(null)
     private val todayKey = MutableStateFlow<String?>(null)
     private val selectedKey = MutableStateFlow<String?>(null)
     private var needDays: (List<String>) -> Unit = {}
 
+    /** The day shown on the Daily Overview screen as last built, for Edit booking (iOS `RowDocuments`). */
+    @Volatile private var shown: Pair<Session, DailyOverviewState.Ready>? = null
+
     /** Today, always (Home's card). */
-    val today: StateFlow<OverviewUi> = dayFlow(todayKey)
+    val today: StateFlow<OverviewUi> = dayFlow(todayKey, withEdits = false)
 
     /** The day the Daily Overview screen shows. */
-    val selected: StateFlow<OverviewUi> = dayFlow(selectedKey)
+    val selected: StateFlow<OverviewUi> = dayFlow(selectedKey, withEdits = true)
+
+    private val _editor = MutableStateFlow<BookingEditorController?>(null)
+
+    /** Edit booking while it is open (wave 3 slice 3 part C1). */
+    val editor: StateFlow<BookingEditorController?> = _editor
+
+    /** "Check these days" after Edit booking's Save, when the slot or times change (known issue #56). */
+    val leaveGate = BookingLeaveGate()
+
+    private val leaveCheck = BookingLeaveCheck(engine)
+
+    private val _notice = MutableStateFlow<BookingEditRouting.Notice?>(null)
+
+    /**
+     * What the last save or delete came to, until the screen has shown it (owner question Q23). Each carries a new id,
+     * so the same message twice shows twice.
+     */
+    val notice: StateFlow<BookingEditRouting.Notice?> = _notice
+
+    private val noticeIds = java.util.concurrent.atomic.AtomicLong(0)
+
+    private fun post(outcome: BookingEditRouting.Outcome) {
+        _notice.value = BookingEditRouting.Notice(noticeIds.incrementAndGet(), outcome)
+    }
+
+    /** Set while a row's editor is being opened, so two quick taps open one editor. */
+    private val opening = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The open editor's own scope, by controller (cancelled when it closes). */
+    private val editorScopes = java.util.concurrent.ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
     /**
      * Whether this person may open Daily Overview: not in operative mode (`taskViewerRole`) and the `dailyOverview`
@@ -167,16 +241,18 @@ class DailyOverviewViewModel @Inject constructor(
         if (keys.isNotEmpty()) needDays(keys)
     }
 
-    private fun dayFlow(key: StateFlow<String?>): StateFlow<OverviewUi> =
+    private fun dayFlow(key: StateFlow<String?>, withEdits: Boolean): StateFlow<OverviewUi> =
         combine(data, key) { d, k -> if (d == null || k == null) null else Triple(d.first, d.second, k) }
             .flatMapLatest { triple ->
                 if (triple == null) return@flatMapLatest flowOf<OverviewUi>(OverviewUi.Loading)
                 val (session, overview, dayKey) = triple
-                overview.day(dayKey).map { state -> present(session, state) }
+                // The screen's rows show "Pending sync" (iOS `PendingSyncIndicator`); Home's card does not.
+                val marks = if (withEdits) pending else flowOf(BookingPendingSync.NONE)
+                combine(overview.day(dayKey), marks) { state, queued -> present(session, state, withEdits, queued) }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUi.Loading)
 
-    private suspend fun present(session: Session, state: DailyOverviewState): OverviewUi = when (state) {
+    private suspend fun present(session: Session, state: DailyOverviewState, withEdits: Boolean, queued: BookingPendingSync): OverviewUi = when (state) {
         DailyOverviewState.Loading -> OverviewUi.Loading
         DailyOverviewState.RulesUnavailable -> OverviewUi.RulesUnavailable
         is DailyOverviewState.Ready -> {
@@ -188,8 +264,15 @@ class DailyOverviewViewModel @Inject constructor(
             )))
             // No leave answer: the day still shows, with iOS's "could not be worked out" line in Annual leave.
             val leave = leaveRows(session, state)
+            val editable = if (withEdits) {
+                shown = session to state
+                editableRows(session, state)
+            } else emptySet()
+            val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptySet()
+            // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
+            val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
             if (label == null) OverviewUi.RulesUnavailable
-            else OverviewUi.Ready(OverviewView.from(state, label, leave))
+            else OverviewUi.Ready(OverviewView.from(state, label, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel))
         }
     }
 
@@ -219,7 +302,225 @@ class DailyOverviewViewModel @Inject constructor(
             LeaveRow(id = id, name = person?.text("name"), slot = slot)
         }
     }
+
+    /**
+     * The rows (their `id`) whose stored booking still has a change on this phone the server has not confirmed (RULEBOOK
+     * §2 "Pending sync"), as iOS `DailyOverviewView` marks them: By project labour and manager rows
+     * (`PendingSyncIndicator(booking:)` / `(managerBooking:)`), and the manager rows of Other and Site survey
+     * (`managerBookingRevampRow`). A row whose stored booking is not loaded, or a firm's row, has no mark.
+     */
+    private fun pendingRows(session: Session, state: DailyOverviewState.Ready, queued: BookingPendingSync): Set<String> {
+        val out = HashSet<String>()
+        fun mark(row: JsonObject, labourToo: Boolean) {
+            val rowId = row.text("id") ?: return
+            val bookingId = row.text("bookingId") ?: return
+            val collection = when (row.text("kind")) {
+                "operative" -> BookingCollection.LABOUR.takeIf { labourToo && bookingId in state.labourDocuments }
+                "manager" -> BookingCollection.MANAGER_SCHEDULE.takeIf { bookingId in state.managerDocuments }
+                else -> null
+            } ?: return
+            if (queued.isPending(session.organizationId, collection, bookingId)) out += rowId
+        }
+        for (card in state.day.objects("jobCards")) for (row in card.objects("people")) mark(row, labourToo = true)
+        for (group in state.day.objects("otherGroups")) for (row in group.objects("rows")) mark(row, labourToo = false)
+        for (row in state.day.objects("siteSurveyRows")) mark(row, labourToo = false)
+        return out
+    }
+
+    // MARK: - Edit booking (wave 3 slice 3 part C1; iOS DailyOverviewView.openEditSheet / dailyOverviewEditSheet)
+
+    /**
+     * A row's stored booking (iOS `RowDocuments`): labour (`op-`), manager schedule (`mgr-`) and subcontractor rows. A
+     * subcontractor row carries no `bookingId`; its id is `sub-{booking id}` (`dailyOverviewDay`, iOS DailyOverviewView
+     * `openEditSheet` reads it the same way).
+     */
+    private fun storedBooking(row: JsonObject, state: DailyOverviewState.Ready): EditableBooking? {
+        return when (row.text("kind")) {
+            "operative" -> row.text("bookingId")?.let { id -> state.labourDocuments[id]?.let { EditableBooking(BookingCollection.LABOUR, id, it) } }
+            "manager" -> row.text("bookingId")?.let { id -> state.managerDocuments[id]?.let { EditableBooking(BookingCollection.MANAGER_SCHEDULE, id, it) } }
+            "subcontractor" -> row.text("id")?.takeIf { it.startsWith(SUB_ROW_PREFIX) }?.removePrefix(SUB_ROW_PREFIX)?.let { id ->
+                state.subcontractorDocuments[id]?.let { EditableBooking(BookingCollection.SUBCONTRACTOR, id, it) }
+            }
+            else -> null
+        }
+    }
+
+    /** A row Edit booking can open, with the job its card names (null for Site survey). */
+    private data class EditRow(val row: JsonObject, val booking: EditableBooking, val job: JsonObject?, val place: String?)
+
+    /**
+     * The By project and Site survey rows that open Edit booking. "Other" rows stay read only, and an "Unknown job" card
+     * (no loaded job) too, as iOS.
+     */
+    private fun editRows(state: DailyOverviewState.Ready): List<EditRow> {
+        val out = mutableListOf<EditRow>()
+        for (card in state.day.objects("jobCards")) {
+            val jobId = card.text("jobId") ?: continue
+            val job = state.jobs.firstOrNull { it.text("id") == jobId } ?: continue
+            val place = "${card.text("jobNumber").orEmpty()} ${card.text("siteName").orEmpty()}".trim()
+            for (row in card.objects("people")) storedBooking(row, state)?.let { out += EditRow(row, it, job, place) }
+        }
+        for (row in state.day.objects("siteSurveyRows")) storedBooking(row, state)?.let { out += EditRow(row, it, null, null) }
+        return out
+    }
+
+    /**
+     * `canScheduleOperatives` (iOS `canOpenJobScheduling`, `canBookLabour`) and `canWriteBooking` for each row's booking
+     * ([BookingEditor.mayEdit]). No answer: not editable (never a guess).
+     */
+    private suspend fun editableRows(session: Session, state: DailyOverviewState.Ready): Set<String> {
+        if (engine.canScheduleOperatives(session.userDocument) != true) return emptySet()
+        val viewer = state.viewer ?: return emptySet()
+        return editRows(state).filter { r ->
+            bookingEditor.mayEdit(BookingAccess(viewer, r.job, state.managers), r.booking, session.timeZone) == true
+        }.mapNotNull { it.row.text("id") }.toSet()
+    }
+
+    /**
+     * Opens Edit booking for the row [rowId] of the day shown. [siteSurveyPlace] is the iPhone's place word for a Site
+     * survey row ("Site survey").
+     */
+    fun openEditor(rowId: String, siteSurveyPlace: String) {
+        // One step: only the first of two quick taps goes on, and never while an editor or the leave question is open.
+        if (_editor.value != null || leaveGate.isOpen || !opening.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                open(rowId, siteSurveyPlace)
+            } finally {
+                opening.set(false)
+            }
+        }
+    }
+
+    private suspend fun open(rowId: String, siteSurveyPlace: String) {
+        val (session, state) = shown ?: return
+        val edit = editRows(state).firstOrNull { it.row.text("id") == rowId } ?: return
+        val viewer = state.viewer ?: return
+        val access = BookingAccess(viewer, edit.job, state.managers)
+        // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
+        val policy = state.settings["payrollPolicy"] as? JsonObject
+        val organization = state.organization
+        val dayLabel = engine.timesheetChangeDayLabel(state.dayKey)
+        val remove = bookingEditor.removeAction(access, edit.booking, session.timeZone)
+        if (policy == null || organization == null || dayLabel == null) {
+            post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
+            return
+        }
+        val place = edit.place ?: siteSurveyPlace
+        val subcontractor = edit.booking.collection == BookingCollection.SUBCONTRACTOR
+        // A firm's booking (iOS `SubcontractorBookingEditSheet`): the firm's name in the header, its day as the subtitle
+        // (in the organisation's calendar, not the phone's). No "Operatives on site" until P75 (known issue #59).
+        val name = if (subcontractor) firmName(edit.booking, state, session.timeZone) ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
+        val target = BookingEditTarget(
+            booking = edit.booking,
+            access = access,
+            dayKey = state.dayKey,
+            personName = name,
+            initials = edit.row.text("initials").orEmpty(),
+            subtitle = if (subcontractor || place.isEmpty()) dayLabel else if (dayLabel.isEmpty()) place else "$dayLabel · $place",
+            place = place,
+            policy = policy,
+            organization = organization,
+            canDelete = remove == BookingRemoveAction.DELETE,
+            options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
+        )
+        val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
+        lateinit var controller: BookingEditorController
+        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        editorScopes[controller] = scope
+        // Never two editors: if one is already open, this one is dropped with its scope.
+        if (!_editor.compareAndSet(null, controller)) {
+            editorScopes.remove(controller)
+            scope.cancel()
+            return
+        }
+        // An online-only delete (a firm's booking) is greyed out while offline, with the rulebook's message.
+        followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+    }
+
+    /**
+     * A firm's booking: the firm's name. The booking through its reader (`parseSubcontractorBookingDocument`:
+     * `subcontractorId`), the firm matched by `normalizeDocumentId`. Null when the booking does not read or the firm is
+     * not loaded.
+     */
+    private suspend fun firmName(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): String? {
+        val row = engine.parseSubcontractorBookings(listOf(StoredDocument(booking.id, booking.stored)), zone)?.firstOrNull() ?: return null
+        val wanted = engine.normalizeDocumentId(row.text("subcontractorId") ?: return null) ?: return null
+        return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }?.text("name")
+    }
+
+    /** The editor closed (iOS sets `bookingEditTarget = nil` first), then the save or delete runs and its outcome shows. */
+    private fun finishEdit(controller: BookingEditorController, session: Session, target: BookingEditTarget, request: BookingEditRequest?) {
+        // Only the open editor, once: a late second answer from it (or from one already closed) does nothing.
+        if (!_editor.compareAndSet(controller, null)) return
+        editorScopes.remove(controller)?.cancel()
+        if (request == null) return
+        // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
+        // the launch is cancelled before it starts.
+        if (request is BookingEditRequest.Save) leaveGate.hold()
+        viewModelScope.launch {
+            when (request) {
+                // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
+                // (iOS `saveOperativeBookingEdit` / `saveManagerBookingEdit`, `leaveGate.runSingle`).
+                is BookingEditRequest.Save -> leaveGate.runSingle(
+                    check = leaveCheck,
+                    target = target,
+                    request = request,
+                    people = leavePeople(session),
+                    timeZone = session.timeZone,
+                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
+                ) {
+                    viewModelScope.launch {
+                        post(BookingEditRouting.saveOutcome(
+                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                        ))
+                    }
+                }
+                BookingEditRequest.Delete -> {
+                    val stored = target.booking.stored
+                    val summary = SyncSummaryBooking(
+                        dayKey = target.dayKey,
+                        place = target.place,
+                        startTime = stored.text("workStartTime"),
+                        endTime = stored.text("workEndTime"),
+                        timeSlot = stored.text("timeSlot"),
+                    )
+                    // A refused labour or subcontractor delete is the "Booking not deleted" alert (iOS: an alert for labour; for
+                    // a firm's booking the refusal sound with the sheet kept open, which Android cannot do, so it says why).
+                    // A delete that went ahead on a day of a signed timesheet is iOS's "Booking deleted" alert with
+                    // `bookingDeleteSignedTimesheetWarning` (known issue #57).
+                    val people = leavePeople(session)
+                    post(BookingDeleteWarning.deleteOutcome(
+                        delete = { bookingEditor.delete(session, target.access, target.booking, summary) },
+                        outcome = { BookingEditRouting.deleteOutcome(it, labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE) },
+                        sheets = {
+                            people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }
+                        },
+                        warning = { sheets -> bookingEditor.deleteWarning(target.booking, session.timeZone, sheets)?.value },
+                    ))
+                }
+            }
+        }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
+    }
+
+    /**
+     * The organisation's leave, roster and catalogue as the day's live listeners last gave them (iOS `holidayStore.bookings`,
+     * `userStore.organizationUsers`, `operativeStore.allOperatives` at Save). Null when no day of this session is loaded.
+     */
+    private fun leavePeople(session: Session): LeavePeople? {
+        val (shownSession, state) = shown ?: return null
+        if (shownSession != session) return null
+        return LeavePeople(leave = state.holidays, users = state.users, operatives = state.operatives)
+    }
+
+    /** The screen has shown the notice [id] (a newer one stays). */
+    fun noticeShown(id: Long) {
+        _notice.update { if (it?.id == id) null else it }
+    }
 }
+
+/** `dailyOverviewDay`'s id prefix for a subcontractor booking row (`sub-{booking id}`). */
+private const val SUB_ROW_PREFIX = "sub-"
 
 /** A rulebook answer's boolean field (true only when the rulebook said true). */
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"

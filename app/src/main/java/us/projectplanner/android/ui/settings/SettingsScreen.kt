@@ -52,6 +52,9 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.ui.applock.AppLockSettingsRow
+import us.projectplanner.android.ui.applock.AppLockState
+import us.projectplanner.android.ui.applock.AppLockViewModel
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -69,10 +72,14 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     shared: SessionDataViewModel = hiltViewModel(),
     viewModel: SettingsViewModel = hiltViewModel(),
+    appLock: AppLockViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
+    // iOS `onAppear { appLock.refreshBiometry() }`: a fingerprint or screen lock set up meanwhile shows at once.
+    LaunchedEffect(Unit) { appLock.refreshBiometry() }
     val rules by viewModel.rulesLabel.collectAsStateWithLifecycle()
     val hub by viewModel.hub.collectAsStateWithLifecycle()
+    val lock by appLock.state.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     SettingsContent(
         hub = hub,
@@ -81,10 +88,15 @@ fun SettingsScreen(
         rulesLabel = rules,
         onOpen = { route, args -> nav.open(route, *args.toList().toTypedArray()) },
         onSignOut = onSignOut,
+        appLock = lock,
+        onAppLockChange = appLock::setEnabled,
     )
 }
 
-/** The hub for one state, with no live data (tests). [onOpen] opens a page by route with its arguments. */
+/**
+ * The hub for one state, with no live data (tests). [onOpen] opens a page by route with its arguments. [appLock] is the
+ * app lock's state for the "Lock with …" row (parity A6); without it the row is left out.
+ */
 @Composable
 internal fun SettingsContent(
     hub: AccountLoad<SettingsHub>,
@@ -92,6 +104,8 @@ internal fun SettingsContent(
     rulesLabel: String?,
     onOpen: (String, Map<String, String>) -> Unit,
     onSignOut: () -> Unit,
+    appLock: AppLockState? = null,
+    onAppLockChange: (Boolean) -> Unit = {},
 ) {
     val ready = (hub as? AccountLoad.Ready)?.value
     val fallbackName = stringResource(R.string.account_fallback_name)
@@ -104,7 +118,7 @@ internal fun SettingsContent(
     ) {
         stateItems(hub.asPageState(), "settings") { value ->
             item { SettingsSectionTitle(stringResource(R.string.account_section_personal), top = 22.dp) }
-            item { PersonalCard(value, appearance, onOpen) }
+            item { PersonalCard(value, appearance, onOpen, appLock, onAppLockChange) }
             if (value.companyWide) {
                 item { SettingsSectionTitle(stringResource(R.string.account_section_company_wide), top = 22.dp) }
                 value.payeBanner?.let { banner -> item { PayeBanner(banner) { onOpen(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "payRuns")) } } }
@@ -235,7 +249,13 @@ private fun RolePill(text: String) {
 }
 
 @Composable
-private fun PersonalCard(hub: SettingsHub, appearance: ThemeChoice, onOpen: (String, Map<String, String>) -> Unit) {
+private fun PersonalCard(
+    hub: SettingsHub,
+    appearance: ThemeChoice,
+    onOpen: (String, Map<String, String>) -> Unit,
+    appLock: AppLockState?,
+    onAppLockChange: (Boolean) -> Unit,
+) {
     HubCard {
         val switchTitle = stringResource(R.string.account_switch_organisation)
         FamilyMenuRow(switchTitle, Icons.Rounded.Apartment, PPFamily.Plan, "settings.building2Fill", { onOpen(Routes.SWITCH_ORGANISATION, mapOf("title" to switchTitle)) }, hub.organizationName)
@@ -247,6 +267,11 @@ private fun PersonalCard(hub: SettingsHub, appearance: ThemeChoice, onOpen: (Str
         val passwordTitle = stringResource(R.string.account_sign_in_password)
         FamilyMenuRow(passwordTitle, Icons.Rounded.Key, PPFamily.People, "settings.keyFill", { onOpen(Routes.SIGN_IN_PASSWORD, mapOf("title" to passwordTitle)) }, stringResource(R.string.account_sign_in_password_subtitle))
         CardDivider(HUB_DIVIDER_INSET)
+        // iOS: "Lock with Face ID" between Sign-in & password and My notifications.
+        appLock?.let {
+            AppLockSettingsRow(it, onAppLockChange)
+            CardDivider(HUB_DIVIDER_INSET)
+        }
         FamilyMenuRow(stringResource(R.string.account_my_notifications), Icons.Rounded.Notifications, PPFamily.Trade, "settings.navigationLink", { onOpen(Routes.MY_NOTIFICATIONS, emptyMap()) }, stringResource(R.string.account_my_notifications_subtitle))
         CardDivider(HUB_DIVIDER_INSET)
         val deleteTitle = stringResource(R.string.account_delete_account)

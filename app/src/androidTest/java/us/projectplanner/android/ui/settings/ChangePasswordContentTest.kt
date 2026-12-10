@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -68,5 +72,22 @@ class ChangePasswordContentTest {
     @Test fun aChangedPasswordSaysSo() {
         rule.setContent { ChangePasswordContent("Sign-in & password", PasswordForm(changed = true), blocked = null, onBack = {}) }
         rule.onNodeWithText("Password changed successfully").assertIsDisplayed()
+    }
+
+    // iOS `CustomSecureField`: each field hides what was typed until its eye is tapped, then shows it; tapped again,
+    // hidden again. The other fields stay hidden.
+    @Test fun theEyeShowsAndHidesOneField() {
+        rule.setContent {
+            ChangePasswordContent("Sign-in & password", PasswordForm(current = "old", new = "secret12"), blocked = null, onBack = {})
+        }
+        val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
+        val shown = SemanticsMatcher.keyNotDefined(SemanticsProperties.Password)
+        rule.onNodeWithTag("changePassword.new").assert(hidden)
+        rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Show password").performClick()
+        rule.onNodeWithTag("changePassword.new").assert(shown)
+        rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Hide password")
+        rule.onNodeWithTag("changePassword.current").assert(hidden)
+        rule.onNodeWithTag("changePassword.new.eye").performClick()
+        rule.onNodeWithTag("changePassword.new").assert(hidden)
     }
 }

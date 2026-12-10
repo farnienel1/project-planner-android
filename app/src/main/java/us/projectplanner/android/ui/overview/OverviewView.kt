@@ -42,9 +42,29 @@ data class OverviewView(
     val offline: Boolean,
     /** The region's bank holidays could not be loaded: the day was worked out without them (a small notice). */
     val holidaysMissing: Boolean = false,
+    /**
+     * The rows (their `id`) that open Edit booking: `canScheduleOperatives` and `canWriteBooking` for that booking
+     * (iOS `canBookLabour && userStore.canWriteBooking(on:)`), By project and Site survey only. Worked out by the view
+     * model from the rulebook; empty on Home's card.
+     */
+    val editableRowIds: Set<String> = emptySet(),
+    /**
+     * The rows (their `id`) whose booking still has a change on this phone the server has not confirmed: they show
+     * [pendingLabel] (`OFFLINE_PENDING_SYNC_LABEL`, iOS `PendingSyncIndicator`). Worked out by the view model from the
+     * queue; empty on Home's card, and when the rulebook gave no label.
+     */
+    val pendingRowIds: Set<String> = emptySet(),
+    val pendingLabel: String? = null,
 ) {
     companion object {
-        fun from(state: DailyOverviewState.Ready, label: JsonObject, leave: List<LeaveRow>?): OverviewView {
+        fun from(
+            state: DailyOverviewState.Ready,
+            label: JsonObject,
+            leave: List<LeaveRow>?,
+            editableRowIds: Set<String> = emptySet(),
+            pendingRowIds: Set<String> = emptySet(),
+            pendingLabel: String? = null,
+        ): OverviewView {
             val d = state.day
             return OverviewView(
                 dayKey = state.dayKey,
@@ -72,6 +92,9 @@ data class OverviewView(
                 fromCache = state.fromCache,
                 offline = state.failedSources > 0,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
+                editableRowIds = editableRowIds,
+                pendingRowIds = if (pendingLabel == null) emptySet() else pendingRowIds,
+                pendingLabel = pendingLabel,
             )
         }
     }
@@ -84,7 +107,16 @@ data class LeaveRow(val id: String, val name: String?, val slot: String)
 
 data class PlaceGroup(val kind: String, val name: String, val rows: List<PersonRow>)
 
-data class PersonRow(val id: String, val name: String, val initials: String, val subtitle: String, val pill: String, val kind: String) {
+/** A person row. [bookingId] is the stored booking the row names (`dailyOverviewDay`'s `bookingId`), for Edit booking. */
+data class PersonRow(
+    val id: String,
+    val name: String,
+    val initials: String,
+    val subtitle: String,
+    val pill: String,
+    val kind: String,
+    val bookingId: String? = null,
+) {
     companion object {
         fun from(row: JsonObject) = PersonRow(
             id = row.text("id").orEmpty(),
@@ -93,6 +125,7 @@ data class PersonRow(val id: String, val name: String, val initials: String, val
             subtitle = row.text("subtitle").orEmpty(),
             pill = row.text("pillText").orEmpty(),
             kind = row.text("kind").orEmpty(),
+            bookingId = row.text("bookingId"),
         )
     }
 }

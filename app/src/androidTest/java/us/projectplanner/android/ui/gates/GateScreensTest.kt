@@ -59,6 +59,30 @@ class GateScreensTest {
         assertEquals(1, switches)
     }
 
+    @Test fun theStuckGatesOfferDeleteMyAccount() {
+        var deletes = 0
+        var gate by mutableStateOf("deactivated")
+        rule.setContent {
+            when (gate) {
+                "deactivated" -> AccountDeactivatedGate(false, onSwitch = {}, onSignOut = {}, onDelete = { deletes++ })
+                "lapsed" -> SubscriptionLapsedGate("Lapsed.", onSwitch = {}, onSignOut = {}, onDelete = { deletes++ })
+                else -> NoOrganisationGate(onSwitch = {}, onSignOut = {}, onDelete = { deletes++ })
+            }
+        }
+        rule.onNodeWithTag("accountDeactivated.deleteMyAccount").assertIsDisplayed().performClick()
+        gate = "lapsed"
+        rule.onNodeWithTag("subscriptionLapsed.deleteMyAccount").performClick()
+        gate = "none"
+        rule.onNodeWithTag("noOrganisation.deleteMyAccount").performClick()
+        assertEquals(3, deletes)
+        rule.onNodeWithText(text(R.string.delete_account_button)).assertIsDisplayed()
+    }
+
+    @Test fun aDeletedOrganisationNeverOffersDelete() {
+        rule.setContent { OrganizationDeletedGate("Acme Build", "This organisation has been deleted.", hasOther = true, onSwitch = {}, onSignOut = {}) }
+        rule.onNodeWithTag("organizationDeleted.deleteMyAccount").assertDoesNotExist()
+    }
+
     @Test fun forcedUpdateHasTheIphoneWords() {
         rule.setContent { ForcedUpdateScreen() }
         rule.onNodeWithTag("forcedUpdate.title").assertIsDisplayed()

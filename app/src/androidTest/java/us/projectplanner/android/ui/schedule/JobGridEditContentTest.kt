@@ -1,0 +1,147 @@
+package us.projectplanner.android.ui.schedule
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.BookingEditRouting.MessageKind
+
+/** The job grid's Edit booking parts for hand-made states: tile taps, the chooser and the save alerts. */
+@RunWith(AndroidJUnit4::class)
+class JobGridEditContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
+
+    private fun tile(day: String, headline: String?, opens: Boolean = false) =
+        GridTileUi(day, if (headline == null) null else "standard", headline, null, null, null, null, false, bookings = if (headline == null) emptyList() else listOf("bookings/$day"), opens = opens)
+
+    private fun grid() = JobSchedulingUi.Ready(
+        jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
+        people = listOf(
+            GridRowUi("ollie", "Ollie Op", false, week.map {
+                when (it) {
+                    "2026-12-08" -> tile(it, "8h", opens = true)
+                    "2026-12-09" -> tile(it, "4h", opens = false)
+                    else -> tile(it, null)
+                }
+            }),
+        ),
+        subcontractors = emptyList(),
+        legend = listOf("Standard"),
+        offline = false,
+    )
+
+    private val hasClick = SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)
+
+    @Test fun aTileTheRulebookLetsYouEditOpensIt() {
+        val taps = mutableListOf<String>()
+        rule.setContent { JobSchedulingContent(grid(), onClose = {}, onShift = {}, onTile = { row, day -> taps += "$row/$day" }) }
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-08").assert(hasClick).performClick()
+        // Not editable, and empty: no tap at all (quick add is a later slice).
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-09").assert(!hasClick)
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-10").assert(!hasClick)
+        assertEquals(listOf("ollie/2026-12-08"), taps)
+    }
+
+    private val chooser = GridChooserUi(
+        rowKey = "ollie",
+        dayKey = "2026-12-08",
+        title = "Ollie Op",
+        headline = "16h · 2 bookings",
+        choices = listOf(
+            GridChoiceUi("bookings/b1", BookingCollection.LABOUR, "07:30", "16:00", "8h", editable = true),
+            GridChoiceUi("managerSiteBookings/m1", BookingCollection.MANAGER_SCHEDULE, "16:00", "20:00", "4h", editable = false),
+        ),
+    )
+
+    @Test fun theChooserListsEveryBookingAndOpensThePick() {
+        val picks = mutableListOf<String>()
+        var cancelled = 0
+        rule.setContent { GridChooserContent(chooser, "C1 One", onPick = { picks += it }, onCancel = { cancelled++ }) }
+        rule.onNodeWithText("Ollie Op").assertIsDisplayed()
+        rule.onNodeWithText("Tuesday, 8 Dec").assertIsDisplayed()
+        rule.onNodeWithText("16h · 2 bookings").assertIsDisplayed()
+        rule.onNodeWithText("07:30–16:00 · 8h").assertIsDisplayed()
+        rule.onNodeWithText("Labour · C1 One").assertIsDisplayed()
+        rule.onNodeWithText("Manager schedule · C1 One").assertIsDisplayed()
+        rule.onNodeWithText("Pick the booking to open.").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.chooser.bookings/b1").performClick()
+        rule.onNodeWithTag("jobgrid.chooser.managerSiteBookings/m1").assert(!hasClick)
+        rule.onNodeWithTag("jobgrid.chooser.cancel").performClick()
+        assertEquals(listOf("bookings/b1"), picks)
+        assertEquals(1, cancelled)
+    }
+
+    private fun notice(outcome: GridEditRouting.Outcome, shown: MutableList<Long>) = rule.setContent {
+        GridNoticeHost(GridEditRouting.Notice(7, outcome), onShownId = { shown += it })
+    }
+
+    @Test fun aSaveShowsBookingSaved() {
+        val shown = mutableListOf<Long>()
+        notice(GridEditRouting.Outcome.Saved, shown)
+        rule.onNodeWithText("Booking saved").assertIsDisplayed()
+        rule.onNodeWithText("Booking saved.").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.noticeOK").performClick()
+        assertEquals(listOf(7L), shown)
+    }
+
+    @Test fun aQueuedSaveShowsPendingSync() {
+        notice(GridEditRouting.Outcome.PendingSync, mutableListOf())
+        rule.onNodeWithText("Booking saved — Pending sync").assertIsDisplayed()
+        rule.onNodeWithText("Saved on this phone. Pending sync — it will sync when the connection recovers.").assertIsDisplayed()
+    }
+
+    @Test fun aRefusalShowsBookingNotSavedWithItsText() {
+        notice(GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(MessageKind.TEXT, "Missing or insufficient permissions.")), mutableListOf())
+        rule.onNodeWithText("Booking not saved").assertIsDisplayed()
+        rule.onNodeWithText("Missing or insufficient permissions.").assertIsDisplayed()
+    }
+
+    @Test fun aRefusalWithNoTextUsesTheIPhonesWords() {
+        notice(GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(MessageKind.NOT_SAVED)), mutableListOf())
+        rule.onNodeWithText("This booking could not be saved.").assertIsDisplayed()
+    }
+
+    @Test fun aRefusedDeleteIsBookingNotDeleted() {
+        notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.NotDeleted("Connect to the internet to change this")), mutableListOf())
+        rule.onNodeWithText("Booking not deleted").assertIsDisplayed()
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+    }
+
+    /** Edit booking could not open (no rulebook answer): the rules message alone, no "Booking not saved" title. */
+    /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */
+    @Test fun aDeleteOnASignedTimesheetIsTheBookingDeletedAlert() {
+        val shown = mutableListOf<Long>()
+        val warning = "This day is on a signed timesheet. If it has not been exported, it goes back to the person to review " +
+            "and sign again. An exported timesheet does not change."
+        notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.DeletedWithWarning(warning)), shown)
+        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.noticeText").assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.noticeOK").performClick()
+        assertEquals(listOf(7L), shown)
+    }
+
+    @Test fun noRulesIsTheRulesMessageWithNoSaveTitle() {
+        rule.mainClock.autoAdvance = false
+        notice(GridEditRouting.Outcome.RulesUnavailable, mutableListOf())
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onAllNodesWithText("Booking not saved").assertCountEquals(0)
+    }
+}

@@ -4,8 +4,13 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.FirestoreJson
 
-/** [WriteSink] on Firestore: a partial `update` of one document, or a `set` (merged or whole) where the rules ask. */
+/**
+ * [WriteSink] on Firestore: a partial `update` of one document, a `set` (merged or whole) where the rules ask, or one
+ * transaction (a booking delete with its tombstone, a Replace).
+ */
 class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
     override val serverTimestamp: Any get() = FieldValue.serverTimestamp()
     override val deleteField: Any get() = FieldValue.delete()
@@ -18,6 +23,26 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
         val ref = db.document(path)
         val task = if (merge) ref.set(fields, SetOptions.merge()) else ref.set(fields)
         task.addOnCompleteListener { done -> onComplete(done.exception) }
+    }
+
+    override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+        db.runTransaction { tx ->
+            body(object : TransactionScope {
+                override fun read(path: String): JsonObject? {
+                    val snapshot = tx.get(db.document(path))
+                    return if (snapshot.exists()) FirestoreJson.document(snapshot.data) else null
+                }
+
+                override fun set(path: String, fields: Map<String, Any?>) {
+                    tx.set(db.document(path), fields)
+                }
+
+                override fun delete(path: String) {
+                    tx.delete(db.document(path))
+                }
+            })
+            Unit
+        }.addOnCompleteListener { done -> onComplete(done.exception) }
     }
 
     /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */

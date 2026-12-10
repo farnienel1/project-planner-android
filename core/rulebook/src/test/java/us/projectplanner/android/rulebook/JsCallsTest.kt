@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,6 +31,29 @@ class JsCallsTest {
         assertTrue(code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"SUBSCRIPTION_LAPSED_MESSAGE\")"))
         assertTrue("a function is not a constant", code.contains("typeof v==='function'"))
         assertTrue("never called", !code.contains(".apply("))
+    }
+
+    @Test fun mapKeysTurnTheNamedObjectsIntoMapsLikeIos() {
+        // iOS `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`: `new Map(Object.entries(v))` for each named key whose
+        // value is a plain object, then the call with the same input.
+        val input = JsonObject(mapOf("emailClaims" to JsonObject(mapOf("a@x.test" to JsonPrimitive("u1")))))
+        val code = JsCalls.batch(listOf(RuleCall("linkedRosterRowFor", JsonArray(listOf(input)), mapKeys = listOf("emailClaims"))))
+        assertTrue(code.contains("var a=[{\"emailClaims\":{\"a@x.test\":\"u1\"}}];var i=a[0];var k=[\"emailClaims\"];"))
+        assertTrue(code.contains("i[k[n]]=new Map(Object.entries(v))"))
+        assertTrue("null and arrays are left alone", code.contains("if(v&&typeof v==='object'&&!Array.isArray(v))"))
+        assertTrue(code.contains("var r=f.apply(null,a);"))
+        assertTrue("own exports only", code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"linkedRosterRowFor\")"))
+    }
+
+    @Test fun aCallWithoutMapKeysIsBuiltAsBefore() {
+        val code = JsCalls.batch(calls.take(1))
+        assertTrue(!code.contains("new Map("))
+        assertTrue(!code.contains("var a="))
+    }
+
+    @Test fun aMapKeyCannotBreakOutOfItsString() {
+        val code = JsCalls.batch(listOf(RuleCall("f", JsonArray(listOf(JsonObject(emptyMap()))), mapKeys = listOf("a\"];alert(1);//"))))
+        assertTrue(code.contains("var k=[\"a\\\"];alert(1);//\"];"))
     }
 
     @Test fun aFunctionNameCannotBreakOutOfItsString() {
