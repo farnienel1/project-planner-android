@@ -1,0 +1,338 @@
+{
+ "rulebook": "1.122.2",
+ "note": "Produced with node from the packed canonical-business.js 1.122.2: each call is a function, its exact arguments and the rulebook answer.",
+ "refs": {
+  "tokened": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fu1_1765000000000.pdf?alt=media&token=abc",
+  "tokenless": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media",
+  "gs": "gs://pp-test.appspot.com/organizations/org1/healthSafety/job1/rams/old.pdf",
+  "bare": "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg",
+  "plain": "https://files.example.com/docs/site-plan.png",
+  "http": "http://files.example.com/a.pdf",
+  "file": "file:///var/mobile/a.pdf",
+  "name": "rams.pdf",
+  "fresh": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media&token=fresh",
+  "freshGs": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fold.pdf?alt=media&token=fresh2",
+  "freshCert": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2Foperatives%2Fop1%2Fqualifications%2Fq1%2Fcertificates%2Fcert.jpg?alt=media&token=t3"
+ },
+ "calls": [
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fu1_1765000000000.pdf?alt=media&token=abc"
+   ],
+   "answer": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fu1_1765000000000.pdf?alt=media&token=abc"
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fu1_1765000000000.pdf?alt=media&token=abc"
+   ],
+   "answer": "organizations/org1/healthSafety/job1/rams/u1_1765000000000.pdf"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/healthSafety/job1/rams/u1_1765000000000.pdf"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "u1_1765000000000.pdf",
+    "ownerUserId": null,
+    "kind": "health_safety"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media"
+   ],
+   "answer": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media"
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media"
+   ],
+   "answer": "organizations/org1/healthSafety/job1/other/coshh.pdf"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/healthSafety/job1/other/coshh.pdf"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "coshh.pdf",
+    "ownerUserId": null,
+    "kind": "health_safety"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "gs://pp-test.appspot.com/organizations/org1/healthSafety/job1/rams/old.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "gs://pp-test.appspot.com/organizations/org1/healthSafety/job1/rams/old.pdf"
+   ],
+   "answer": "organizations/org1/healthSafety/job1/rams/old.pdf"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/healthSafety/job1/rams/old.pdf"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "old.pdf",
+    "ownerUserId": null,
+    "kind": "health_safety"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg"
+   ],
+   "answer": null
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg"
+   ],
+   "answer": "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "cert.jpg",
+    "ownerUserId": null,
+    "kind": "qualification_certificate"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "https://files.example.com/docs/site-plan.png"
+   ],
+   "answer": "https://files.example.com/docs/site-plan.png"
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "https://files.example.com/docs/site-plan.png"
+   ],
+   "answer": null
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "http://files.example.com/a.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "http://files.example.com/a.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "file:///var/mobile/a.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "file:///var/mobile/a.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "rams.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "rams.pdf"
+   ],
+   "answer": "rams.pdf"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "rams.pdf"
+   ],
+   "answer": null
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media&token=fresh"
+   ],
+   "answer": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media&token=fresh"
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media&token=fresh"
+   ],
+   "answer": "organizations/org1/healthSafety/job1/other/coshh.pdf"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/healthSafety/job1/other/coshh.pdf"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "coshh.pdf",
+    "ownerUserId": null,
+    "kind": "health_safety"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fold.pdf?alt=media&token=fresh2"
+   ],
+   "answer": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fold.pdf?alt=media&token=fresh2"
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fold.pdf?alt=media&token=fresh2"
+   ],
+   "answer": "organizations/org1/healthSafety/job1/rams/old.pdf"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/healthSafety/job1/rams/old.pdf"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "old.pdf",
+    "ownerUserId": null,
+    "kind": "health_safety"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2Foperatives%2Fop1%2Fqualifications%2Fq1%2Fcertificates%2Fcert.jpg?alt=media&token=t3"
+   ],
+   "answer": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2Foperatives%2Fop1%2Fqualifications%2Fq1%2Fcertificates%2Fcert.jpg?alt=media&token=t3"
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2Foperatives%2Fop1%2Fqualifications%2Fq1%2Fcertificates%2Fcert.jpg?alt=media&token=t3"
+   ],
+   "answer": "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg"
+  },
+  {
+   "function": "storedFileKind",
+   "args": [
+    "organizations/org1/operatives/op1/qualifications/q1/certificates/cert.jpg"
+   ],
+   "answer": {
+    "organizationId": "org1",
+    "objectName": "cert.jpg",
+    "ownerUserId": null,
+    "kind": "qualification_certificate"
+   }
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    null
+   ],
+   "answer": null
+  },
+  {
+   "function": "fileReportStoragePath",
+   "args": [
+    null
+   ],
+   "answer": null
+  },
+  {
+   "function": "safeExternalUrl",
+   "args": [
+    ""
+   ],
+   "answer": null
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     37,
+     80,
+     68,
+     70,
+     45,
+     49,
+     46,
+     55,
+     10
+    ]
+   ],
+   "answer": "application/pdf"
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "answer": null
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     9
+    ]
+   ],
+   "answer": null
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     137,
+     80,
+     78,
+     71,
+     13,
+     10,
+     26,
+     10
+    ]
+   ],
+   "answer": "image/png"
+  }
+ ]
+}

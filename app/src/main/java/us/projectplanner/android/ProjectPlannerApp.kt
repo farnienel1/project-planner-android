@@ -3,8 +3,10 @@ package us.projectplanner.android
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.push.PushChannel
@@ -14,6 +16,7 @@ import javax.inject.Inject
 class ProjectPlannerApp : Application() {
     @Inject lateinit var engine: RulebookEngine
     @Inject lateinit var outboxSync: OutboxSync
+    @Inject lateinit var storedFiles: StoredFileFetcher
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -28,5 +31,7 @@ class ProjectPlannerApp : Application() {
         outboxSync.start(appScope)
         // The channel pushes arrive on (wave 1 slice 6); creating it again changes nothing.
         PushChannel.ensure(this)
+        // The in-app viewers' temporary files left by a killed process or kept after Share, older than an hour (A24).
+        appScope.launch(Dispatchers.IO) { storedFiles.sweepStale() }
     }
 }

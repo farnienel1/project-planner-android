@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- In-app document viewer (iOS InAppRemoteDocumentViewer) and attachment viewer (iOS TaskAttachmentViewerSheet), parity A24. -->
+    <string name="viewer_done">Done</string>
+    <string name="viewer_close">Close</string>
+    <string name="viewer_share">Share</string>
+    <string name="viewer_loading">Loading %1$s…</string>
+    <string name="viewer_opening">Opening…</string>
+    <string name="viewer_couldnt_open">Couldn’t open %1$s</string>
+    <string name="viewer_server_status">Server returned status %1$d.</string>
+    <string name="viewer_empty">The %1$s file was empty.</string>
+    <string name="viewer_unreadable_pdf">This file doesn’t look like a readable PDF.</string>
+    <string name="viewer_unsupported">Unsupported %1$s format. Use PDF or an image.</string>
+    <string name="viewer_cannot_open">This file could not be opened. Try again.</string>
+    <string name="viewer_unreachable">The file couldn’t be downloaded. Check your connection and try again.</string>
+    <string name="viewer_attachment_failed">This file can\'t be opened. Check your connection and try again.</string>
+    <string name="viewer_page">Page %1$d</string>
+    <!-- iOS words for each screen that opens the document viewer. -->
+    <string name="viewer_certificate_title">Certificate</string>
+    <string name="viewer_certificate_noun">certificate</string>
+    <string name="viewer_evidence_title">Evidence</string>
+    <string name="viewer_noun_document">document</string>
+    <string name="viewer_noun_rams">RAMS</string>
+</resources>

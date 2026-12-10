@@ -45,7 +45,8 @@ data class HsIssueView(
 )
 
 /**
- * A RAMS document. [url] is `safeExternalUrl` of its file (null: "No file"). [uploadedText] is `variationDateText`
+ * A RAMS document. [url] is the file reference a viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link, or
+ * a `gs://` / Storage path the rulebook names; null: "No file"). [uploadedText] is `variationDateText`
  * of [uploadedAtMs] in the organisation zone (null when there is no upload moment).
  */
 data class HsRamsView(val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?)
@@ -112,7 +113,9 @@ class HealthSafetyData(
         val ramsRows = parsed.siteRows("ramsDocuments")
         val otherRows = parsed.siteRows("otherDocuments")
         val statuses = engine.healthSafetyIssueStatuses(issues, signatures) ?: return SiteState.RulesUnavailable
-        val urls = engine.safeExternalUrls((ramsRows + otherRows).map { it.text("fileURL") }) ?: return SiteState.RulesUnavailable
+        val fileRefs = (ramsRows + otherRows).map { it.text("fileURL") }
+        val safeUrls = engine.safeExternalUrls(fileRefs) ?: return SiteState.RulesUnavailable
+        val urls = engine.openableStoredFileRefs(fileRefs, safeUrls) ?: return SiteState.RulesUnavailable
 
         // Day texts from the rulebook: `taskDateText` for the week's day key, `variationDateText` for moments.
         val weekKeys = issues.map { if (it.text("ramsDocumentId") == null) it.text("weekCommencingDayKey") else null }

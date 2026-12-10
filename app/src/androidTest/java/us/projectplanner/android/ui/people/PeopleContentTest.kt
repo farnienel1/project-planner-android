@@ -108,6 +108,16 @@ class PeopleContentTest {
         rule.onNodeWithText("Expires 20 Dec 2026").assertIsDisplayed()
     }
 
+    @Test fun aCertificateOpensInTheViewer() {
+        val quals = listOf(QualificationUi("cscs", "CSCS", "20 Dec 2026", "expiringSoon", "https://files.test/cscs.pdf"))
+        val opened = mutableListOf<String>()
+        rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Hidden, quals)), {}, onOpenCertificate = { opened += it }) }
+        rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.qualification.cscs"))
+        rule.onNodeWithTag("userProfile.viewCertificate", useUnmergedTree = true).performClick()
+        // The screen opens iOS's document viewer ("Certificate" / "certificate") with this link (parity A24).
+        assertEquals(listOf("https://files.test/cscs.pdf"), opened)
+    }
+
     @Test fun hiddenPayIsNotShown() {
         rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Hidden)), {}) }
         rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()

@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,6 +61,9 @@ import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.util.Locale
 import javax.inject.Inject
 
@@ -100,8 +102,10 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { openSafeLink(context, it) })
+    // iOS `HSRowFileButton` → `InAppRemoteDocumentViewer` (parity A24): the file opens inside the app.
+    var viewing by rememberFileViewerRequest()
+    HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it })
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /**
@@ -115,7 +119,7 @@ internal fun HealthSafetyContent(
     tab: String?,
     onTab: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenFile: (String) -> Unit,
+    onOpenFile: (FileViewerRequest) -> Unit,
 ) {
     val page = (state as? PageState.Ready)?.value
     val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("rams", "other")
@@ -178,6 +182,7 @@ internal fun HealthSafetyContent(
                             uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
                             badge = doc.status.replaceFirstChar { it.titlecase(Locale.UK) },
                             url = doc.url,
+                            noun = stringResource(R.string.viewer_noun_rams),
                             onOpenFile = onOpenFile,
                         )
                     }
@@ -196,6 +201,7 @@ internal fun HealthSafetyContent(
                             uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
                             badge = null,
                             url = doc.url,
+                            noun = stringResource(R.string.viewer_noun_document),
                             onOpenFile = onOpenFile,
                         )
                     }
@@ -255,7 +261,8 @@ private fun DocumentRow(
     uploaded: String?,
     badge: String?,
     url: String?,
-    onOpenFile: (String) -> Unit,
+    noun: String,
+    onOpenFile: (FileViewerRequest) -> Unit,
 ) {
     PPCard(tag = tag) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -276,7 +283,7 @@ private fun DocumentRow(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = HS.Blue,
-                        modifier = Modifier.clip(shape).background(HS.BlueBg).clickable(role = Role.Button) { onOpenFile(url) }
+                        modifier = Modifier.clip(shape).background(HS.BlueBg).clickable(role = Role.Button) { onOpenFile(FileViewerRequest(url, title, noun)) }
                             .padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.view"),
                     )
                 } else {

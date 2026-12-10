@@ -36,13 +36,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +66,9 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -461,14 +464,18 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
 fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    PersonContent(ui, onBack)
+    // iOS `UserProfileSummaryView`: `InAppRemoteDocumentViewer(remoteURL:, title: "Certificate")`, noun "certificate" (A24).
+    var viewing by rememberFileViewerRequest()
+    val title = stringResource(R.string.viewer_certificate_title)
+    val noun = stringResource(R.string.viewer_certificate_noun)
+    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) })
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /** The profile summary for one state, with no live data (tests). */
 @Composable
-internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit) {
+internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCertificate: (String) -> Unit = {}) {
     val tag = "userProfile"
-    val uri = LocalUriHandler.current
     PPPage(title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { value ->
             when (value) {
@@ -488,7 +495,7 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit) {
                     item { CardTitle(stringResource(R.string.person_details)) }
                     item { DetailsCard(value, tag) }
                     item { CardTitle(stringResource(R.string.person_qualifications)) }
-                    item { QualificationsCard(value.qualifications, tag) { uri.openUri(it) } }
+                    item { QualificationsCard(value.qualifications, tag, onOpenCertificate) }
                 }
             }
         }

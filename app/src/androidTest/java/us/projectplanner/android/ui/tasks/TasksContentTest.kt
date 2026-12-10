@@ -94,6 +94,26 @@ class TasksContentTest {
         rule.onNodeWithText("spec.pdf").assertIsDisplayed()
     }
 
+    @Test fun attachmentsOpenTheAttachmentViewer() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            TaskDetailContent(
+                TaskDetailUi.Ready(
+                    card = late, createdDay = "20 Nov", removedNote = null, checklist = emptyList(), photos = 1, hasFile = true, fileName = "spec.pdf",
+                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = 0, completionFiles = 0, offline = false,
+                    fileUrl = "https://files.test/spec.pdf", imageUrls = listOf("https://files.test/p1.jpg"),
+                ),
+                onBack = {},
+                onOpenAttachment = { url, title -> opened += "$url|$title" },
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
+        rule.onNodeWithTag("task.attachment.file", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("task.attachment.image.1", useUnmergedTree = true).performClick()
+        // iOS `TaskAttachmentViewerItem(url:, title:)`; the viewer itself asks `safeExternalUrl` (parity A24).
+        assertEquals(listOf("https://files.test/spec.pdf|spec.pdf", "https://files.test/p1.jpg|Photo 1"), opened)
+    }
+
     @Test fun aTaskThatIsGone() {
         rule.setContent { TaskDetailContent(TaskDetailUi.NotFound, {}) }
         rule.onNodeWithTag("task.notFound").assertIsDisplayed()
