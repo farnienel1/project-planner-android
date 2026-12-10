@@ -1,0 +1,63 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The stored-file wrappers the in-app viewers use (StoredFileRules.kt, parity A24) answer from the real packed rulebook:
+ * RULEBOOK §24 "Where files live" (`storedFileKind`), the file report path (`fileReportStoragePath`) and links
+ * (`safeExternalUrl`, AccountRules.kt).
+ */
+@RunWith(AndroidJUnit4::class)
+class StoredFileRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private val bucket = "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/"
+
+    @Test fun aDownloadLinkGsLinkOrBarePathNamesItsObject() = runTest {
+        assertEquals(
+            "organizations/org1/healthSafety/job1/rams/a.pdf",
+            engine.fileReportStoragePath("${bucket}organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fa.pdf?alt=media&token=t")!!.value,
+        )
+        assertEquals("organizations/org1/tasks/t1/files/x.pdf", engine.fileReportStoragePath("gs://pp-test.appspot.com/organizations/org1/tasks/t1/files/x.pdf")!!.value)
+        assertEquals("organizations/org1/compliance/u_1.pdf", engine.fileReportStoragePath("organizations/org1/compliance/u_1.pdf")!!.value)
+    }
+
+    @Test fun otherLinksNameNoObject() = runTest {
+        assertNull(engine.fileReportStoragePath("https://files.example.com/a.pdf")!!.value)
+        assertNull(engine.fileReportStoragePath("file:///var/mobile/a.pdf")!!.value)
+        assertNull(engine.fileReportStoragePath(null)!!.value)
+        assertNull(engine.fileReportStoragePath("")!!.value)
+    }
+
+    @Test fun eachFolderHasItsKind() = runTest {
+        val rams = engine.storedFileKind("organizations/org1/healthSafety/job1/rams/a.pdf")!!.value!!
+        assertEquals("health_safety", rams.kind)
+        assertEquals("org1", rams.organizationId)
+        assertEquals("a.pdf", rams.objectName)
+        assertNull(rams.ownerUserId)
+        assertEquals("task_attachment", engine.storedFileKind("organizations/org1/tasks/t1/files/x.pdf")!!.value!!.kind)
+        assertEquals("qualification_certificate", engine.storedFileKind("organizations/org1/operatives/op1/qualifications/q1/certificates/c.jpg")!!.value!!.kind)
+        assertEquals("org_compliance_document", engine.storedFileKind("organizations/org1/compliance/u_1.pdf")!!.value!!.kind)
+        val claim = engine.storedFileKind("organizations/org1/payeClaims/u1/r.jpg")!!.value!!
+        assertEquals("paye_claim_evidence", claim.kind)
+        assertEquals("u1", claim.ownerUserId)
+    }
+
+    @Test fun aPathNoRuleAllowsHasNoKind() = runTest {
+        assertNull(engine.storedFileKind("rams.pdf")!!.value)
+        assertNull(engine.storedFileKind("organizations/org1/weird/x.pdf")!!.value)
+        assertNull(engine.storedFileKind("organizations/org1/../org2/tasks/t/x.pdf")!!.value)
+    }
+
+    @Test fun onlyHttpsLinksOpen() = runTest {
+        assertEquals("https://files.example.com/a.pdf", engine.safeExternalUrl(" https://files.example.com/a.pdf ")!!.value)
+        assertNull(engine.safeExternalUrl("http://files.example.com/a.pdf")!!.value)
+        assertNull(engine.safeExternalUrl("gs://pp-test.appspot.com/organizations/org1/a.pdf")!!.value)
+        assertNull(engine.safeExternalUrl("javascript:alert(1)")!!.value)
+    }
+}

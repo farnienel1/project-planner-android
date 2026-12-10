@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.tasks
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,12 +30,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +62,9 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.ViewerStyle
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -302,11 +310,14 @@ private fun TaskDetailUi.pageState(): PageState<TaskDetailUi.Ready> = when (this
 fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: TaskDetailViewModel, taskId: String, onBack: () -> Unit) {
     LaunchedEffect(session, taskId) { viewModel.open(session, shared, taskId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    TaskDetailContent(ui, onBack)
+    // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
+    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    TaskDetailContent(ui, onBack, onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) })
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 @Composable
-internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit) {
+internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit, onOpenAttachment: (url: String, title: String) -> Unit = { _, _ -> }) {
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
         title = ready?.card?.title ?: stringResource(R.string.task_title),
@@ -371,8 +382,15 @@ internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit) {
                 item { GroupTitle(stringResource(R.string.task_attachments_caps, files)) }
                 item {
                     PPCard(tag = "task.attachments") {
-                        (1..task.photos).forEach { InfoRow(stringResource(R.string.task_photo, it), null) }
-                        if (task.hasFile) InfoRow(stringResource(R.string.task_file), task.fileName)
+                        (1..task.photos).forEach { number ->
+                            val label = stringResource(R.string.task_photo, number)
+                            val url = task.imageUrls.getOrNull(number - 1)
+                            AttachmentRow(url, label, "task.attachment.image.$number", onOpenAttachment) { InfoRow(label, null) }
+                        }
+                        if (task.hasFile) {
+                            val title = task.fileName ?: stringResource(R.string.task_file)
+                            AttachmentRow(task.fileUrl, title, "task.attachment.file", onOpenAttachment) { InfoRow(stringResource(R.string.task_file), task.fileName) }
+                        }
                     }
                 }
             }
@@ -387,4 +405,11 @@ internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** One attachment row: a tap opens the attachment viewer with the stored link (the viewer asks `safeExternalUrl`). */
+@Composable
+private fun AttachmentRow(url: String?, title: String, tag: String, onOpen: (String, String) -> Unit, content: @Composable () -> Unit) {
+    val modifier = if (url != null) Modifier.clickable(role = Role.Button) { onOpen(url, title) } else Modifier
+    Box(modifier.testTag(tag)) { content() }
 }

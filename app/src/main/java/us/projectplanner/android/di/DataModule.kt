@@ -18,7 +18,9 @@ import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
+import us.projectplanner.android.data.HttpDownloader
 import us.projectplanner.android.data.StorageFileLinks
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.FirestoreDocumentReader
 import us.projectplanner.android.data.FirestoreLinkedRowReads
 import us.projectplanner.android.data.LinkedRowCopier
@@ -248,6 +250,15 @@ object DataModule {
     /** Stored files' download links (read only), opened only after `safeExternalUrl` accepts them. */
     @Provides @Singleton
     fun provideFileLinks(): FileLinks = StorageFileLinks()
+
+    /**
+     * The in-app viewers' file fetcher (parity A24): links and Storage objects only as the rulebook allows them
+     * (`safeExternalUrl`, `fileReportStoragePath`, `storedFileKind`), downloaded into `cache/viewer` (shared through the
+     * viewer's FileProvider), deleted when the viewer closes. Read only.
+     */
+    @Provides @Singleton
+    fun provideStoredFileFetcher(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks): StoredFileFetcher =
+        StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, "viewer") })
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
@@ -211,6 +212,12 @@ sealed interface TaskDetailUi {
         val completionPhotos: Int,
         val completionFiles: Int,
         val offline: Boolean,
+        /**
+         * The stored attachment links as the task holds them (`attachedFileURL`, `attachedImageURLs`), for the attachment
+         * viewer, which opens only what `safeExternalUrl` accepts (iOS `TaskAttachmentViewerSheet`, parity A24).
+         */
+        val fileUrl: String? = null,
+        val imageUrls: List<String> = emptyList(),
     ) : TaskDetailUi
 }
 
@@ -255,6 +262,8 @@ class TaskDetailViewModel @Inject constructor() : ViewModel() {
                         completionPhotos = count(task, "completionImages"),
                         completionFiles = count(task, "completionFiles"),
                         offline = state.board.failedSources > 0,
+                        fileUrl = task.text("attachedFileURL")?.takeIf { it.isNotBlank() },
+                        imageUrls = (task["attachedImageURLs"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() }.orEmpty(),
                     )
                 }
             }

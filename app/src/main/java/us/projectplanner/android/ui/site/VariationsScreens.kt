@@ -34,13 +34,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -76,6 +76,8 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
 import javax.inject.Inject
 
 /** A job's variations, live (RULEBOOK §22, [VariationsData]). One per page (keyed by the page). */
@@ -284,8 +286,12 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
 fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, variationId: String, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    VariationDetailContent(state.asPage(), variationId, session.timeZone, onBack = onBack, onOpenFile = { file -> file.url?.let { openSafeLink(context, it) } })
+    // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
+    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    val title = stringResource(R.string.viewer_evidence_title)
+    val noun = stringResource(R.string.viewer_noun_document)
+    VariationDetailContent(state.asPage(), variationId, session.timeZone, onBack = onBack, onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } })
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /** One variation for one state (tests drive this). A variation that is gone (or removed) says "Variation not found". */

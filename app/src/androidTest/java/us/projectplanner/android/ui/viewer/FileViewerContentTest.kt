@@ -1,0 +1,171 @@
+package us.projectplanner.android.ui.viewer
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.FetchMode
+import us.projectplanner.android.data.FetchOutcome
+import java.io.File
+import java.util.UUID
+
+/**
+ * The in-app viewers (parity A24) with a fake fetch: iOS `InAppRemoteDocumentViewer`'s "Loading {noun}…" and
+ * "Couldn’t open {noun}" with the reason, and `TaskAttachmentViewerSheet`'s "Opening…", failure and Try again. The
+ * phone's own PDF renderer and image decoder read real files written here. The rulebook's link answers are tested in
+ * `StoredFileFetcherTest` (JVM) and `StoredFileRulesTest` (core:rulebook).
+ */
+@RunWith(AndroidJUnit4::class)
+class FileViewerContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val folder get() = File(rule.activity.cacheDir, "viewer").apply { mkdirs() }
+
+    private fun png(): File = File(folder, "view-${UUID.randomUUID()}").apply {
+        val bitmap = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun pdf(pages: Int): File = File(folder, "view-${UUID.randomUUID()}").apply {
+        val document = PdfDocument()
+        repeat(pages) { index ->
+            val page = document.startPage(PdfDocument.PageInfo.Builder(300, 400, index + 1).create())
+            page.canvas.drawText("Page ${index + 1}", 40f, 60f, Paint())
+            document.finishPage(page)
+        }
+        outputStream().use { document.writeTo(it) }
+        document.close()
+    }
+
+    private fun show(request: FileViewerRequest, onClose: () -> Unit = {}, fetch: suspend (String, FetchMode) -> FetchOutcome) {
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            val controller = remember { FileViewerController(request, scope, fetch, AndroidFileInspector) }
+            FileViewerScreen(controller, onClose)
+        }
+    }
+
+    private val rams = FileViewerRequest("https://files.test/rams.pdf", "Roof RAMS", "RAMS")
+    private val certificate = FileViewerRequest("https://files.test/cert.jpg", "Certificate", "certificate")
+    private val photo = FileViewerRequest("https://files.test/a.jpg", "Photo 1", style = ViewerStyle.Attachment)
+
+    @Test fun documentLoadingSaysTheNoun() {
+        val never = CompletableDeferred<FetchOutcome>()
+        show(rams) { _, _ -> never.await() }
+        rule.onNodeWithText("Loading RAMS…").assertIsDisplayed()
+        rule.onNodeWithText("Roof RAMS").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.done").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.share").assertDoesNotExist()
+    }
+
+    @Test fun aServerRefusalShowsCouldntOpenWithTheStatus() {
+        show(rams) { _, _ -> FetchOutcome.HttpStatus(403) }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Couldn’t open RAMS").assertIsDisplayed()
+        rule.onNodeWithText("Server returned status 403.").assertIsDisplayed()
+        // The document viewer has no Try again (iOS): Done closes it.
+        rule.onNodeWithTag("fileViewer.retry").assertDoesNotExist()
+    }
+
+    @Test fun anEmptyFileAndAnUnreadableFileSaySo() {
+        val empty = File(folder, "view-empty").apply { writeBytes(ByteArray(0)) }
+        show(certificate) { _, _ -> FetchOutcome.Fetched(empty, "cert.jpg", "image/jpeg") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Couldn’t open certificate").assertIsDisplayed()
+        rule.onNodeWithText("The certificate file was empty.").assertIsDisplayed()
+    }
+
+    @Test fun aWordFileIsUnsupported() {
+        val word = File(folder, "view-word").apply { writeBytes("PK\u0003\u0004 not an image".toByteArray()) }
+        show(certificate) { _, _ -> FetchOutcome.Fetched(word, "cert.docx", null) }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Unsupported certificate format. Use PDF or an image.").assertIsDisplayed()
+    }
+
+    @Test fun aPdfShowsItsPagesAndShare() {
+        val file = pdf(2)
+        show(rams) { _, _ -> FetchOutcome.Fetched(file, "rams.pdf", "application/pdf") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.pdf.page.0")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("fileViewer.pdf").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.share").assertIsDisplayed()
+    }
+
+    @Test fun anImageShows() {
+        val file = png()
+        show(certificate) { _, _ -> FetchOutcome.Fetched(file, "cert.png", "image/png") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.image")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("fileViewer.share").assertIsDisplayed()
+    }
+
+    @Test fun theAttachmentViewerFailsThenTriesAgain() {
+        var calls = 0
+        val file = png()
+        show(photo) { _, mode ->
+            assertEquals(FetchMode.Attachment, mode)
+            calls++
+            if (calls == 1) FetchOutcome.Unreachable else FetchOutcome.Fetched(file, "a.png", "image/png")
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("This file can't be opened. Check your connection and try again.").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.close").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.retry").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.image")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("fileViewer.retry").assertDoesNotExist()
+        assertEquals(2, calls)
+    }
+
+    @Test fun attachmentLoadingSaysOpening() {
+        val never = CompletableDeferred<FetchOutcome>()
+        show(photo) { _, _ -> never.await() }
+        rule.onNodeWithText("Opening…").assertIsDisplayed()
+    }
+
+    @Test fun noRulesSaysSoWithTryAgain() {
+        var calls = 0
+        show(rams) { _, _ -> calls++; FetchOutcome.RulesUnavailable }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.rulesUnavailable")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.retry").performClick()
+        rule.waitUntil(5_000) { calls == 2 }
+    }
+
+    @Test fun doneClosesAndTheFileIsDeleted() {
+        val file = png()
+        val fetch: suspend (String, FetchMode) -> FetchOutcome = { _, _ -> FetchOutcome.Fetched(file, "cert.png", "image/png") }
+        rule.setContent {
+            var open by remember { mutableStateOf(true) }
+            if (open) {
+                val scope = rememberCoroutineScope()
+                val controller = remember { FileViewerController(certificate, scope, fetch, AndroidFileInspector) }
+                FileViewerScreen(controller, onClose = { open = false })
+            }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.image")).fetchSemanticsNodes().isNotEmpty() }
+        val shown = folder.listFiles()!!.single { it.name.startsWith(file.name) }
+        rule.onNodeWithTag("fileViewer.done").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        // Leaving the screen deletes the temporary copy (iOS deletes it on close too).
+        assertFalse(shown.exists())
+    }
+
+    private fun hasTag(tag: String) = androidx.compose.ui.test.hasTestTag(tag)
+}

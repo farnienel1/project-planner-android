@@ -43,11 +43,12 @@ class HealthSafetyContentTest {
 
     @Test fun ramsOpenTheirSafeFile() {
         val opened = mutableListOf<String>()
-        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "rams", onTab = {}, onBack = {}, onOpenFile = { opened += it }) }
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "rams", onTab = {}, onBack = {}, onOpenFile = { opened += "${it.ref}|${it.title}|${it.noun}" }) }
         rule.onNodeWithText("Roofing · v2").assertIsDisplayed()
         rule.onNodeWithText("Uploaded 1 Dec 2026").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.rams.R1.view", useUnmergedTree = true).performClick()
-        assertEquals(listOf("https://files.test/rams.pdf"), opened)
+        // iOS `HSDocumentPreviewItem(title: doc.title, remoteURL:, noun: "RAMS")` (parity A24).
+        assertEquals(listOf("https://files.test/rams.pdf|Roof RAMS|RAMS"), opened)
     }
 
     @Test fun otherDocumentsWithNoFile() {
