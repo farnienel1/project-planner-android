@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +63,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.util.Locale
 import javax.inject.Inject
 
@@ -103,7 +103,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     // iOS `HSRowFileButton` → `InAppRemoteDocumentViewer` (parity A24): the file opens inside the app.
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it })
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }

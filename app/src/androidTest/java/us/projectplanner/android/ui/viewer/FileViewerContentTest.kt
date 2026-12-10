@@ -10,7 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -165,6 +170,29 @@ class FileViewerContentTest {
         rule.onNodeWithTag("fileViewer").assertDoesNotExist()
         // Leaving the screen deletes the temporary copy (iOS deletes it on close too).
         assertFalse(shown.exists())
+    }
+
+    @Test fun anImageThePhoneCannotDecodeSaysSo() {
+        // A real PNG header (so the header check passes) cut short before its pixels.
+        val whole = png().readBytes()
+        val cut = File(folder, "view-cut").apply { writeBytes(whole.copyOf(40)) }
+        show(certificate) { _, _ -> FetchOutcome.Fetched(cut, "cert.png", "image/png") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("This file could not be opened. Try again.").assertIsDisplayed()
+    }
+
+    @Test fun anOpenViewerSurvivesARotation() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            var viewing by rememberFileViewerRequest()
+            Text(
+                viewing?.let { "${it.title}|${it.noun}|${it.style}" } ?: "closed",
+                modifier = Modifier.testTag("host").clickable { viewing = photo },
+            )
+        }
+        rule.onNodeWithTag("host").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Photo 1|document|Attachment").assertIsDisplayed()
     }
 
     private fun hasTag(tag: String) = androidx.compose.ui.test.hasTestTag(tag)

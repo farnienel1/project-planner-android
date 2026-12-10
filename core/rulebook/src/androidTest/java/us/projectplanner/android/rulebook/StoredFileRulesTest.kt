@@ -60,4 +60,12 @@ class StoredFileRulesTest {
         assertNull(engine.safeExternalUrl("gs://pp-test.appspot.com/organizations/org1/a.pdf")!!.value)
         assertNull(engine.safeExternalUrl("javascript:alert(1)")!!.value)
     }
+
+    @Test fun theTypeIsReadFromTheFirstBytes() = runTest {
+        assertEquals("application/pdf", engine.detectUploadContentType("%PDF-1.7\n".toByteArray())!!.value)
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        assertEquals("image/png", engine.detectUploadContentType(png)!!.value)
+        assertEquals("image/jpeg", engine.detectUploadContentType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))!!.value)
+        assertNull(engine.detectUploadContentType(byteArrayOf(1, 2, 3))!!.value)
+    }
 }

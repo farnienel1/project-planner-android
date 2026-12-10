@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.viewer
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,16 +92,14 @@ object ViewerFiles {
     fun looksLikePdf(name: String, head: ByteArray): Boolean =
         extension(name) == "pdf" || (head.size >= 4 && head.copyOf(4).contentEquals(PDF_MAGIC))
 
-    /** The content type Share hands over for an image: the server's when it is an image type, else from the name. */
-    fun imageMimeType(name: String, served: String?): String {
-        served?.takeIf { it.startsWith("image/") }?.let { return it }
-        return when (extension(name)) {
-            "png" -> "image/png"
-            "heic", "heif" -> "image/heic"
-            "gif" -> "image/gif"
-            "webp" -> "image/webp"
-            else -> "image/jpeg"
-        }
+    /**
+     * The type Share hands over: what the rulebook's `detectUploadContentType` read in the file (`application/pdf`,
+     * `image/png`…), else the generic `application/pdf` / any image type for what the phone showed (known issue #64).
+     */
+    fun shareType(detected: String?, pdf: Boolean): String = when {
+        pdf -> "application/pdf"
+        detected != null && detected.startsWith("image/") -> detected
+        else -> "image/*"
     }
 
     /** The extension the temporary file gets once its kind is known, so a shared copy opens in other apps. */
@@ -116,7 +116,7 @@ object ViewerFiles {
 /**
  * One viewer's state (both styles). [fetch] downloads the file (`StoredFileFetcher.fetch` in the app), [inspector]
  * says what the phone can read. Loads on [load]; a new [load] (Try again) cancels the one before. [close] deletes the
- * temporary file, and a load that finishes after [close] deletes its file at once.
+ * temporary file (not one that was shared), and a load cancelled or finishing after [close] deletes what it downloaded.
  *
  * Which links may open is never decided here: the fetcher asks the rulebook (`safeExternalUrl`, `fileReportStoragePath`,
  * `storedFileKind`); this only turns its outcome into what the screen shows, as iOS `InAppRemoteDocumentViewer.loadDocument`
@@ -133,8 +133,11 @@ class FileViewerController(
     val phase: StateFlow<ViewerPhase> = _phase.asStateFlow()
 
     private var job: Job? = null
-    @Volatile private var file: File? = null
-    @Volatile private var closed = false
+
+    /** The file on screen (set only when a load is published, on the caller's thread). */
+    private var file: File? = null
+    private var shared = false
+    private var closed = false
 
     fun load() {
         if (closed) return
@@ -143,17 +146,35 @@ class FileViewerController(
         _phase.value = ViewerPhase.Loading
         job = scope.launch {
             val mode = if (request.style == ViewerStyle.Attachment) FetchMode.Attachment else FetchMode.Document
-            val outcome = fetch(request.ref, mode)
-            val next = withContext(io) { present(outcome) }
-            if (closed) {
-                discard()
-                return@launch
+            var outcome: FetchOutcome? = null
+            var shown: Shown? = null
+            try {
+                val fetched = fetch(request.ref, mode)
+                outcome = fetched
+                // Kept as soon as it exists: a cancel landing as the file is read still finds what to delete.
+                val result = withContext(io) { present(fetched).also { shown = it } }
+                ensureActive()
+                if (closed) {
+                    result.delete()
+                    return@launch
+                }
+                file = result.file
+                _phase.value = result.phase
+            } catch (e: CancellationException) {
+                // Closed or Try again while loading: nothing this load downloaded or renamed is kept.
+                (outcome as? FetchOutcome.Fetched)?.file?.delete()
+                shown?.delete()
+                throw e
             }
-            _phase.value = next
         }
     }
 
-    /** The viewer closed: its temporary file is deleted. */
+    /** Share handed the file to another app: it is kept on close and removed later by the fetcher's one-hour sweep. */
+    fun shared() {
+        shared = true
+    }
+
+    /** The viewer closed: its temporary file is deleted (unless it was shared). */
     fun close() {
         closed = true
         job?.cancel()
@@ -161,43 +182,51 @@ class FileViewerController(
     }
 
     private fun discard() {
-        file?.delete()
+        if (!shared) file?.delete()
         file = null
+        shared = false
+    }
+
+    /** What a load shows, and the file it downloaded (renamed), if any. */
+    private class Shown(val phase: ViewerPhase, val file: File?, val other: File?) {
+        fun delete() {
+            file?.delete()
+            other?.delete()
+        }
     }
 
     private fun failed(problem: ViewerProblem): ViewerPhase =
         ViewerPhase.Failed(if (request.style == ViewerStyle.Attachment) ViewerProblem.AttachmentFailed else problem)
 
-    private fun present(outcome: FetchOutcome): ViewerPhase = when (outcome) {
-        FetchOutcome.RulesUnavailable -> ViewerPhase.RulesUnavailable
-        FetchOutcome.CannotOpen -> failed(ViewerProblem.CannotOpen)
-        FetchOutcome.Unreachable -> failed(ViewerProblem.Unreachable)
-        is FetchOutcome.HttpStatus -> failed(ViewerProblem.ServerStatus(outcome.code))
+    private fun present(outcome: FetchOutcome): Shown = when (outcome) {
+        FetchOutcome.RulesUnavailable -> Shown(ViewerPhase.RulesUnavailable, null, null)
+        FetchOutcome.CannotOpen -> Shown(failed(ViewerProblem.CannotOpen), null, null)
+        FetchOutcome.Unreachable -> Shown(failed(ViewerProblem.Unreachable), null, null)
+        is FetchOutcome.HttpStatus -> Shown(failed(ViewerProblem.ServerStatus(outcome.code)), null, null)
         is FetchOutcome.Fetched -> inspect(outcome)
     }
 
-    private fun inspect(fetched: FetchOutcome.Fetched): ViewerPhase {
+    private fun inspect(fetched: FetchOutcome.Fetched): Shown {
         val downloaded = fetched.file
-        file = downloaded
-        if (downloaded.length() == 0L) return failed(ViewerProblem.Empty)
+        if (downloaded.length() == 0L) return Shown(failed(ViewerProblem.Empty), downloaded, null)
         val head = ViewerFiles.head(downloaded)
         if (ViewerFiles.looksLikePdf(fetched.name, head)) {
             val named = rename(downloaded, "pdf")
             val pages = inspector.pdfPages(named)
-            return if (pages != null && pages > 0) ViewerPhase.Pdf(named, pages) else failed(ViewerProblem.UnreadablePdf)
+            val phase = if (pages != null && pages > 0) ViewerPhase.Pdf(named, pages) else failed(ViewerProblem.UnreadablePdf)
+            return Shown(phase, named, downloaded)
         }
         val named = rename(downloaded, ViewerFiles.imageExtension(fetched.name))
-        return if (inspector.isImage(named)) {
-            ViewerPhase.Image(named, ViewerFiles.imageMimeType(fetched.name, fetched.mimeType))
+        val phase = if (inspector.isImage(named)) {
+            ViewerPhase.Image(named, ViewerFiles.shareType(fetched.contentType, pdf = false))
         } else {
             failed(ViewerProblem.Unsupported)
         }
+        return Shown(phase, named, downloaded)
     }
 
     private fun rename(source: File, extension: String): File {
         val target = File(source.parentFile, "${source.name}.$extension")
-        val moved = if (source.renameTo(target)) target else source
-        file = moved
-        return moved
+        return if (source.renameTo(target)) target else source
     }
 }

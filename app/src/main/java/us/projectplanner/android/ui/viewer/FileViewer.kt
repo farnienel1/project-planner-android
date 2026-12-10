@@ -41,10 +41,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -111,7 +116,11 @@ fun FileViewerScreen(controller: FileViewerController, onClose: () -> Unit) {
     }
     val phase by controller.phase.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    FileViewerContent(controller.request, phase, onClose, onRetry = controller::load, onShare = { file, type -> shareViewerFile(context, file, type) })
+    FileViewerContent(controller.request, phase, onClose, onRetry = controller::load, onShare = { file, type ->
+        // A shared file is kept on close (the other app may still be reading it); the one-hour sweep removes it.
+        controller.shared()
+        shareViewerFile(context, file, type)
+    })
 }
 
 /**
@@ -177,7 +186,13 @@ fun FileViewerContent(
                         Failure(request.noun, problemText(phase.problem, request.noun))
                     }
                     is ViewerPhase.Pdf -> PdfPages(phase.file, phase.pages)
-                    is ViewerPhase.Image -> FittedImage(phase.file)
+                    is ViewerPhase.Image -> FittedImage(phase.file) {
+                        if (document) {
+                            Failure(request.noun, stringResource(R.string.viewer_cannot_open))
+                        } else {
+                            Retry(stringResource(R.string.viewer_attachment_failed), "fileViewer.failed", onRetry)
+                        }
+                    }
                 }
             }
         }
@@ -242,15 +257,25 @@ private fun PdfPages(file: File, pages: Int) {
         val widthPx = with(LocalDensity.current) { (maxWidth - 16.dp).roundToPx() }.coerceIn(1, MAX_PDF_PAGE_PX)
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(pages) { index ->
-                val page by produceState<Pair<ImageBitmap, Float>?>(null, opened, index, widthPx) { value = opened.render(index, widthPx) }
+                // Each page is drawn while it is on screen and its bitmap freed when it scrolls away, so a long PDF
+                // holds only the visible pages in memory.
+                val page by produceState<RenderedPage?>(null, opened, index, widthPx) {
+                    val rendered = opened.render(index, widthPx)
+                    value = rendered
+                    awaitDispose {
+                        value = null
+                        rendered?.bitmap?.recycle()
+                    }
+                }
                 val shown = page
                 val pageLabel = stringResource(R.string.viewer_page, index + 1)
                 if (shown != null) {
+                    val image = remember(shown) { shown.bitmap.asImageBitmap() }
                     Image(
-                        shown.first,
+                        image,
                         contentDescription = pageLabel,
                         contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(shown.second).background(Color.White).testTag("fileViewer.pdf.page.$index"),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(shown.ratio).background(Color.White).testTag("fileViewer.pdf.page.$index"),
                     )
                 } else {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(PAGE_RATIO_GUESS).background(Color.White))
@@ -260,13 +285,16 @@ private fun PdfPages(file: File, pages: Int) {
     }
 }
 
+/** One drawn PDF page and its width / height ratio. */
+private class RenderedPage(val bitmap: Bitmap, val ratio: Float)
+
 /** A `PdfRenderer` and its file, used one page at a time (the renderer allows one open page). */
 private class OpenPdf(private val descriptor: ParcelFileDescriptor, private val renderer: PdfRenderer) {
     private val lock = Mutex()
     private var closed = false
 
     /** Page [index] drawn [widthPx] wide on white, with its width / height ratio. Null once closed or on a bad page. */
-    suspend fun render(index: Int, widthPx: Int): Pair<ImageBitmap, Float>? = withContext(Dispatchers.IO) {
+    suspend fun render(index: Int, widthPx: Int): RenderedPage? = withContext(Dispatchers.IO) {
         lock.withLock {
             if (closed) return@withLock null
             runCatching {
@@ -276,7 +304,7 @@ private class OpenPdf(private val descriptor: ParcelFileDescriptor, private val 
                     val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
                     bitmap.eraseColor(AndroidColor.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmap.asImageBitmap() to ratio
+                    RenderedPage(bitmap, ratio)
                 }
             }.getOrNull()
         }
@@ -295,12 +323,24 @@ private class OpenPdf(private val descriptor: ParcelFileDescriptor, private val 
     }
 }
 
-/** iOS: the image `scaledToFit` in a vertical scroll, with padding. Large photos are decoded smaller (sampled). */
+/**
+ * iOS: the image `scaledToFit` in a vertical scroll, with padding. Large photos are decoded smaller (sampled). A file
+ * whose header looked like an image but that the phone then can't decode shows [failed].
+ */
 @Composable
-private fun FittedImage(file: File) {
-    val image by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { decodeSampled(file, MAX_IMAGE_EDGE_PX) } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("fileViewer.image")) {
-        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
+private fun FittedImage(file: File, failed: @Composable () -> Unit) {
+    // null: decoding; Result.failure: the phone couldn't decode it.
+    val image by produceState<Result<ImageBitmap>?>(null, file) {
+        value = withContext(Dispatchers.IO) { decodeSampled(file, MAX_IMAGE_EDGE_PX) }?.let { Result.success(it) }
+            ?: Result.failure(IllegalStateException("undecodable"))
+    }
+    val decoded = image
+    when {
+        decoded == null -> Box(Modifier.fillMaxSize().testTag("fileViewer.image"))
+        decoded.isFailure -> failed()
+        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("fileViewer.image")) {
+            Image(decoded.getOrThrow(), contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -329,6 +369,25 @@ object AndroidFileInspector : FileInspector {
     }
 }
 
+/**
+ * The viewers' own FileProvider (manifest authority `{applicationId}.viewerfiles`), reading only `cache/viewer`
+ * (`res/xml/viewer_file_paths.xml`). Its own class, so a later provider in the app can't clash with it.
+ */
+class ViewerFileProvider : FileProvider(R.xml.viewer_file_paths)
+
+/** Keeps an open viewer's request across a rotation (the file is downloaded again). */
+val FileViewerRequestSaver: Saver<FileViewerRequest?, Any> = listSaver(
+    save = { request -> request?.let { listOf(it.ref, it.title, it.noun, it.style.name) } ?: emptyList() },
+    restore = { saved ->
+        if (saved.size < 4) null else FileViewerRequest(saved[0], saved[1], saved[2], ViewerStyle.valueOf(saved[3]))
+    },
+)
+
+/** The screen's open viewer, if any: null when closed. Survives a rotation. */
+@Composable
+fun rememberFileViewerRequest(): MutableState<FileViewerRequest?> =
+    rememberSaveable(stateSaver = FileViewerRequestSaver) { mutableStateOf(null) }
+
 /** iOS Share (`UIActivityViewController`): the system share sheet with a read-only copy of the shown file. */
 fun shareViewerFile(context: Context, file: File, mimeType: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file)
@@ -343,6 +402,6 @@ fun shareViewerFile(context: Context, file: File, mimeType: String) {
     }
 }
 
-private const val MAX_PDF_PAGE_PX = 2048
+private const val MAX_PDF_PAGE_PX = 1440
 private const val MAX_IMAGE_EDGE_PX = 2048
 private const val PAGE_RATIO_GUESS = 0.707f

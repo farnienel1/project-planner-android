@@ -2,10 +2,12 @@ package us.projectplanner.android.ui.viewer
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,7 +70,7 @@ class FileViewerControllerTest {
     }
 
     @Test fun anImageShowsWithItsType() = runTest {
-        val c = controller(document) { _, _ -> FetchOutcome.Fetched(file("view-3", pngBytes), "plan.png", null) }
+        val c = controller(document) { _, _ -> FetchOutcome.Fetched(file("view-3", pngBytes), "plan.png", "image/png") }
         c.load()
         advanceUntilIdle()
         val shown = c.phase.value as ViewerPhase.Image
@@ -144,26 +146,76 @@ class FileViewerControllerTest {
     @Test fun closingCancelsTheLoad() = runTest {
         val gate = CompletableDeferred<Unit>()
         val downloaded = file("view-6", pdfBytes)
-        val c = controller(document) { _, _ -> gate.await(); FetchOutcome.Fetched(downloaded, "a.pdf", null) }
+        // A fetch that finishes even though the viewer was closed meanwhile (a download that ignored the cancel).
+        val c = controller(document) { _, _ -> withContext(NonCancellable) { gate.await() }; FetchOutcome.Fetched(downloaded, "a.pdf", null) }
         c.load()
         advanceUntilIdle()
         c.close()
         gate.complete(Unit)
         advanceUntilIdle()
-        // The load was cancelled with the viewer; the file it would have shown is not kept and nothing is shown.
         assertEquals(ViewerPhase.Loading, c.phase.value)
+        assertFalse(downloaded.exists())
+        assertTrue(temp.root.listFiles()!!.isEmpty())
+        c.load() // a closed viewer never loads again
+        advanceUntilIdle()
+        assertEquals(ViewerPhase.Loading, c.phase.value)
+    }
+
+    @Test fun closingWhileTheFileIsBeingReadLeavesNothing() = runTest {
+        // Close lands after the fetch returned, while the PDF is being checked (and renamed).
+        lateinit var c: FileViewerController
+        val inspector = object : FileInspector {
+            override fun pdfPages(file: File): Int? {
+                c.close()
+                return 3
+            }
+            override fun isImage(file: File) = false
+        }
+        c = controller(document, inspector) { _, _ -> FetchOutcome.Fetched(file("view-7", pdfBytes), "a.pdf", null) }
         c.load()
         advanceUntilIdle()
         assertEquals(ViewerPhase.Loading, c.phase.value)
+        assertTrue(temp.root.listFiles()!!.isEmpty())
+    }
+
+    @Test fun tryAgainWhileTheFileIsBeingReadLeavesOnlyTheNewFile() = runTest {
+        lateinit var c: FileViewerController
+        var first = true
+        val inspector = object : FileInspector {
+            override fun pdfPages(file: File): Int? {
+                if (first) { first = false; c.load() }
+                return 1
+            }
+            override fun isImage(file: File) = false
+        }
+        var n = 0
+        c = controller(document, inspector) { _, _ -> FetchOutcome.Fetched(file("view-t${n++}", pdfBytes), "a.pdf", null) }
+        c.load()
+        advanceUntilIdle()
+        val shown = (c.phase.value as ViewerPhase.Pdf).file
+        assertEquals(listOf(shown.name), temp.root.listFiles()!!.map { it.name })
+    }
+
+    @Test fun aSharedFileIsKeptOnClose() = runTest {
+        val c = controller(document) { _, _ -> FetchOutcome.Fetched(file("view-8", pdfBytes), "a.pdf", null) }
+        c.load()
+        advanceUntilIdle()
+        val shown = (c.phase.value as ViewerPhase.Pdf).file
+        c.shared()
+        c.close()
+        // Left for the other app; the fetcher's one-hour sweep removes it.
+        assertTrue(shown.exists())
     }
 
     @Test fun pdfAndImageFilesAreReadAsTheIphoneReadsThem() {
         assertTrue(ViewerFiles.looksLikePdf("rams.PDF", ByteArray(0)))
         assertTrue(ViewerFiles.looksLikePdf("", pdfBytes))
         assertFalse(ViewerFiles.looksLikePdf("plan.png", pngBytes))
-        assertEquals("image/webp", ViewerFiles.imageMimeType("a.webp", null))
-        assertEquals("image/png", ViewerFiles.imageMimeType("a", "image/png"))
-        assertEquals("image/jpeg", ViewerFiles.imageMimeType("a", "application/octet-stream"))
+        // Share's type is the rulebook's `detectUploadContentType` answer (given by the fetcher), else generic.
+        assertEquals("image/png", ViewerFiles.shareType("image/png", pdf = false))
+        assertEquals("image/*", ViewerFiles.shareType(null, pdf = false))
+        assertEquals("image/*", ViewerFiles.shareType("application/zip", pdf = false))
+        assertEquals("application/pdf", ViewerFiles.shareType(null, pdf = true))
         assertEquals("jpg", ViewerFiles.imageExtension("cert"))
         assertEquals("heic", ViewerFiles.imageExtension("IMG_1.HEIC"))
     }

@@ -1,6 +1,6 @@
 {
  "rulebook": "1.122.2",
- "note": "Produced with node from the packed canonical-business.js 1.122.2 (viewers/canned.js in the build session): each call is a function, its exact arguments and the rulebook answer.",
+ "note": "Produced with node from the packed canonical-business.js 1.122.2: each call is a function, its exact arguments and the rulebook answer.",
  "refs": {
   "tokened": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Frams%2Fu1_1765000000000.pdf?alt=media&token=abc",
   "tokenless": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2FhealthSafety%2Fjob1%2Fother%2Fcoshh.pdf?alt=media",
@@ -280,6 +280,59 @@
     ""
    ],
    "answer": null
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     37,
+     80,
+     68,
+     70,
+     45,
+     49,
+     46,
+     55,
+     10
+    ]
+   ],
+   "answer": "application/pdf"
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "answer": null
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     9
+    ]
+   ],
+   "answer": null
+  },
+  {
+   "function": "detectUploadContentType",
+   "args": [
+    [
+     137,
+     80,
+     78,
+     71,
+     13,
+     10,
+     26,
+     10
+    ]
+   ],
+   "answer": "image/png"
   }
  ]
 }

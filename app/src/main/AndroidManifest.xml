@@ -35,16 +35,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Parity A24: Share from the in-app viewers hands other apps a read-only copy of the viewer's temporary file. -->
+        <!-- Parity A24: Share from the in-app viewers hands other apps a read-only copy of the viewer's temporary file
+             (paths in res/xml/viewer_file_paths.xml, passed by ViewerFileProvider itself). -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".ui.viewer.ViewerFileProvider"
             android:authorities="${applicationId}.viewerfiles"
             android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/viewer_file_paths" />
-        </provider>
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

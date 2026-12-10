@@ -2,7 +2,15 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -10,6 +18,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -18,8 +27,10 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * The viewers' fetcher (parity A24) against canned rulebook answers. `stored-file-canned.json` was produced by running
@@ -77,8 +88,8 @@ class StoredFileFetcherTest {
 
     private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
 
-    private fun fetcher(engine: RulebookEngine, links: FileLinks, downloader: Downloader) =
-        StoredFileFetcher(engine, links, downloader, { File(temp.root, "viewer") })
+    private fun fetcher(engine: RulebookEngine, links: FileLinks, downloader: Downloader, timeoutMs: Long = StoredFileFetcher.DOWNLOAD_TIMEOUT_MS, now: () -> Long = System::currentTimeMillis) =
+        StoredFileFetcher(engine, links, downloader, { File(temp.root, "viewer") }, now, timeoutMs)
 
     @Test fun aLinkTheRulebookAcceptsIsDownloadedAsIs() = runTest {
         val url = refs.getValue("tokened")
@@ -87,25 +98,24 @@ class StoredFileFetcherTest {
         val outcome = fetcher(engine(), links, downloads).fetch(url, FetchMode.Document)
         outcome as FetchOutcome.Fetched
         assertEquals("u1_1765000000000.pdf", outcome.name)
-        assertEquals("application/pdf", outcome.mimeType)
+        // The type comes from the file's first bytes, as the rulebook's `detectUploadContentType` reads them.
+        assertEquals("application/pdf", outcome.contentType)
         assertTrue(outcome.file.readBytes().contentEquals(pdf))
         assertEquals(File(temp.root, "viewer"), outcome.file.parentFile)
         assertEquals(listOf(url), downloads.asked)
         assertTrue(links.asked.isEmpty())
     }
 
-    @Test fun aRefusedLinkToAStorageObjectAsksStorageForAFreshLink() = runTest {
-        // A Firebase link without its token answers 403; the rulebook names its object, so Storage gives a fresh link.
+    @Test fun aRefusedLinkIsTheStatusNeverStorage() = runTest {
+        // A Firebase link without its token answers 403. The rulebook accepts it as a link, so it is opened as that
+        // link only (iOS / web send it to Storage with a pattern in app code: P78, known issue #64).
         val stale = refs.getValue("tokenless")
-        val fresh = refs.getValue("fresh")
-        val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/other/coshh.pdf" to fresh))
-        val downloads = FakeDownloader(mapOf(stale to (403 to ByteArray(0)), fresh to (200 to pdf)))
-        val outcome = fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document)
-        assertTrue(outcome is FetchOutcome.Fetched)
-        assertEquals(listOf(stale, fresh), downloads.asked)
-        assertEquals(listOf("organizations/org1/healthSafety/job1/other/coshh.pdf"), links.asked)
-        // The failed download left nothing behind; only the shown file is in the folder.
-        assertEquals(1, File(temp.root, "viewer").listFiles()!!.size)
+        val links = FakeLinks(mapOf("organizations/org1/healthSafety/job1/other/coshh.pdf" to refs.getValue("fresh")))
+        val downloads = FakeDownloader(mapOf(stale to (403 to ByteArray(0))))
+        assertEquals(FetchOutcome.HttpStatus(403), fetcher(engine(), links, downloads).fetch(stale, FetchMode.Document))
+        assertEquals(listOf(stale), downloads.asked)
+        assertTrue(links.asked.isEmpty())
+        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
     }
 
     @Test fun aGsLinkOrABarePathOpensThroughStorage() = runTest {
@@ -120,6 +130,8 @@ class StoredFileFetcherTest {
         assertTrue(f.fetch(refs.getValue("gs"), FetchMode.Document) is FetchOutcome.Fetched)
         val cert = f.fetch(refs.getValue("bare"), FetchMode.Document)
         assertEquals("cert.jpg", (cert as FetchOutcome.Fetched).name)
+        // Bytes the rulebook doesn't recognise: no type (Share then says "image/*").
+        assertEquals(null, cert.contentType)
         assertEquals(listOf(refs.getValue("freshGs"), refs.getValue("freshCert")), downloads.asked)
     }
 
@@ -187,6 +199,69 @@ class StoredFileFetcherTest {
             open,
         )
         assertEquals(null, engine(setOf("storedFileKind")).openableStoredFileRefs(listOf(refs.getValue("gs")), listOf(null)))
+    }
+
+    @Test fun noAnswerForTheFilesTypeIsRulesUnavailableAndTheFileIsDeleted() = runTest {
+        val url = refs.getValue("tokened")
+        val f = fetcher(engine(setOf("detectUploadContentType")), FakeLinks(emptyMap()), FakeDownloader(mapOf(url to (200 to pdf))))
+        assertEquals(FetchOutcome.RulesUnavailable, f.fetch(url, FetchMode.Document))
+        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+    }
+
+    /** Writes a few bytes, then waits (a slow server) until cancelled. */
+    private class SlowDownloader : Downloader {
+        override suspend fun download(url: String, into: File): DownloadAnswer {
+            into.writeBytes(byteArrayOf(1, 2, 3))
+            delay(10 * 60_000L)
+            return DownloadAnswer(200, null)
+        }
+    }
+
+    @Test fun theTimeLimitStopsADownloadAndDeletesThePart() = runTest {
+        val f = fetcher(engine(), FakeLinks(emptyMap()), SlowDownloader(), timeoutMs = 5_000)
+        assertEquals(FetchOutcome.Unreachable, f.fetch(refs.getValue("plain"), FetchMode.Document))
+        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+    }
+
+    @Test fun closingTheViewerStopsADownloadAndDeletesThePart() = runTest {
+        val f = fetcher(engine(), FakeLinks(emptyMap()), SlowDownloader())
+        val job = launch { f.fetch(refs.getValue("plain"), FetchMode.Document) }
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(1, File(temp.root, "viewer").listFiles()!!.size)
+        job.cancel()
+        job.join()
+        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+    }
+
+    @Test fun theCopyStopsOnCancelMidStream() = runBlocking {
+        // A slow stream (one byte every 20 ms, real time): the copy stops at the cancel, not at the stream's end.
+        var reads = 0
+        val slow = object : InputStream() {
+            override fun read(): Int = read(ByteArray(1), 0, 1)
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                Thread.sleep(20)
+                reads++
+                b[off] = 7
+                return 1
+            }
+        }
+        val out = ByteArrayOutputStream()
+        val copied = withTimeoutOrNull(300) { withContext(Dispatchers.IO) { slow.copyToCancellable(out) } }
+        assertEquals(null, copied)
+        val stoppedAt = reads
+        Thread.sleep(100)
+        assertEquals(stoppedAt, reads)
+        assertTrue(reads in 1..40)
+    }
+
+    @Test fun theSweepRemovesOnlyFilesOlderThanAnHour() {
+        val dir = File(temp.root, "viewer").apply { mkdirs() }
+        val old = File(dir, "view-old").apply { writeText("x"); setLastModified(1_000_000L) }
+        val fresh = File(dir, "view-new").apply { writeText("x"); setLastModified(1_000_000L + 3_000_000L) }
+        fetcher(engine(), FakeLinks(emptyMap()), FakeDownloader(emptyMap()), now = { 1_000_000L + 3_700_000L }).sweepStale()
+        assertFalse(old.exists())
+        assertTrue(fresh.exists())
     }
 
     @Test fun nameIsTheDecodedLastPart() {

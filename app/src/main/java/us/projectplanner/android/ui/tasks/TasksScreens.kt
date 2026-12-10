@@ -30,8 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +62,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
@@ -311,7 +310,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     LaunchedEffect(session, taskId) { viewModel.open(session, shared, taskId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     TaskDetailContent(ui, onBack, onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) })
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }

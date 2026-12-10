@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +77,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import javax.inject.Inject
 
 /** A job's variations, live (RULEBOOK §22, [VariationsData]). One per page (keyed by the page). */
@@ -287,7 +287,7 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_evidence_title)
     val noun = stringResource(R.string.viewer_noun_document)
     VariationDetailContent(state.asPage(), variationId, session.timeZone, onBack = onBack, onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } })

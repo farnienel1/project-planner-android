@@ -2,14 +2,20 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.detectUploadContentType
 import us.projectplanner.android.rulebook.fileReportStoragePath
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.storedFileKind
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -32,9 +38,10 @@ enum class FetchMode {
 sealed interface FetchOutcome {
     /**
      * The file, downloaded into the viewer's temporary folder (the caller deletes it on close). [name] is the last part
-     * of the link's decoded path (its extension is the file's, when it has one); [mimeType] the server's content type.
+     * of the link's decoded path (its extension is the file's, when it has one); [contentType] is what the rulebook's
+     * `detectUploadContentType` reads in its first bytes (null: a kind it does not know).
      */
-    data class Fetched(val file: File, val name: String, val mimeType: String?) : FetchOutcome
+    data class Fetched(val file: File, val name: String, val contentType: String?) : FetchOutcome
 
     /** The server answered [code] (not 2xx). Nothing is kept. */
     data class HttpStatus(val code: Int) : FetchOutcome
@@ -60,19 +67,42 @@ fun interface Downloader {
     suspend fun download(url: String, into: File): DownloadAnswer
 }
 
-/** [Downloader] over `HttpURLConnection` (the same client the app's profile photos use). */
+/**
+ * Copies [this] into [output] a chunk at a time, stopping with [CancellationException] as soon as the coroutine is
+ * cancelled (Done, a rotation, the time limit), so a stopped viewer never keeps downloading.
+ */
+suspend fun InputStream.copyToCancellable(output: OutputStream) {
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val read = read(buffer)
+        if (read < 0) break
+        output.write(buffer, 0, read)
+    }
+}
+
+/**
+ * [Downloader] over `HttpURLConnection` (the same client the app's profile photos use). The blocking work runs on the IO
+ * pool; when the caller is cancelled the connection is closed at once, which ends a read waiting on the network.
+ */
 class HttpDownloader : Downloader {
-    override suspend fun download(url: String, into: File): DownloadAnswer = withContext(Dispatchers.IO) {
+    override suspend fun download(url: String, into: File): DownloadAnswer = coroutineScope {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         connection.instanceFollowRedirects = true
-        try {
+        val work = async(Dispatchers.IO) {
             val status = connection.responseCode
             if (status in 200..299) {
-                connection.inputStream.use { input -> into.outputStream().use { input.copyTo(it) } }
+                connection.inputStream.use { input -> into.outputStream().use { input.copyToCancellable(it) } }
             }
             DownloadAnswer(status, connection.contentType?.substringBefore(';')?.trim()?.lowercase()?.ifEmpty { null })
+        }
+        try {
+            work.await()
+        } catch (e: CancellationException) {
+            connection.disconnect()
+            throw e
         } finally {
             connection.disconnect()
         }
@@ -85,10 +115,11 @@ class HttpDownloader : Downloader {
  * Storage object's download link comes from [links] (the signed-in member's read rule, as iOS
  * `Storage.reference(withPath:).downloadURL()`), and is opened only when `safeExternalUrl` accepts it.
  *
- * iOS and web choose between the link and Storage with a pattern in app code (`StoredFileTarget`, web
- * `lib/healthSafety/storedFile.ts`: a Firebase object link without `token=` goes to Storage). Android does not copy that
- * pattern (proposal P78, known issue #64): a link the rulebook accepts is tried first, and only when the server refuses
- * it (not 2xx) and the rulebook names a Storage object for it is Storage asked for a fresh link.
+ * Strictly as the rulebook answers: a reference `safeExternalUrl` accepts is opened as that link only; otherwise one whose
+ * `fileReportStoragePath` names an object `storedFileKind` knows is read through Storage; anything else is no file. iOS
+ * and web also send a Firebase link without `token=` to Storage, with a pattern in app code (`StoredFileTarget`, web
+ * `lib/healthSafety/storedFile.ts`); Android does not copy it (AGENTS.md rule 3), so such a link the server refuses shows
+ * "Server returned status 403." until the rulebook exports the choice (proposal P78, known issue #64).
  *
  * Writes nothing anywhere but [folder] (the app's cache). The caller deletes the file when the viewer closes.
  */
@@ -98,31 +129,26 @@ class StoredFileFetcher(
     private val downloader: Downloader,
     private val folder: () -> File,
     private val now: () -> Long = System::currentTimeMillis,
+    private val downloadTimeoutMs: Long = DOWNLOAD_TIMEOUT_MS,
 ) {
     suspend fun fetch(ref: String, mode: FetchMode): FetchOutcome {
         val safe = engine.safeExternalUrl(ref) ?: return FetchOutcome.RulesUnavailable
-        if (mode == FetchMode.Attachment) {
-            val url = safe.value ?: return FetchOutcome.CannotOpen
-            return download(url)
-        }
+        safe.value?.let { return download(it) }
+        if (mode == FetchMode.Attachment) return FetchOutcome.CannotOpen
         val path = engine.fileReportStoragePath(ref) ?: return FetchOutcome.RulesUnavailable
-        val storagePath = path.value?.let { candidate ->
-            val kind = engine.storedFileKind(candidate) ?: return FetchOutcome.RulesUnavailable
-            candidate.takeIf { kind.value != null }
-        }
-        val direct = safe.value
-        if (direct != null) {
-            val first = download(direct)
-            if (first !is FetchOutcome.HttpStatus || storagePath == null) return first
-        }
-        if (storagePath == null) return FetchOutcome.CannotOpen
+        val storagePath = path.value ?: return FetchOutcome.CannotOpen
+        val kind = engine.storedFileKind(storagePath) ?: return FetchOutcome.RulesUnavailable
+        if (kind.value == null) return FetchOutcome.CannotOpen
         return fromStorage(storagePath)
     }
 
-    /** The viewer's temporary files older than an hour (left by a closed app), removed before each new download. */
-    private fun sweep(dir: File) {
+    /**
+     * Removes the viewer's temporary files older than an hour: a file someone shared (kept on close so the other app
+     * can still read it) or one left by a process that was killed. Runs at app start and before each download.
+     */
+    fun sweepStale() {
         val cutoff = now() - STALE_MS
-        dir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        folder().listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
     }
 
     private suspend fun fromStorage(path: String): FetchOutcome {
@@ -141,10 +167,10 @@ class StoredFileFetcher(
 
     private suspend fun download(url: String): FetchOutcome {
         val dir = folder().apply { mkdirs() }
-        sweep(dir)
+        sweepStale()
         val target = File(dir, "view-${UUID.randomUUID()}")
         val answer = try {
-            withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { downloader.download(url, target) }
+            withTimeoutOrNull(downloadTimeoutMs) { downloader.download(url, target) }
         } catch (e: CancellationException) {
             target.delete()
             throw e
@@ -160,13 +186,31 @@ class StoredFileFetcher(
             return FetchOutcome.HttpStatus(answer.status)
         }
         if (!target.exists()) target.createNewFile()
-        return FetchOutcome.Fetched(target, nameOf(url), answer.mimeType)
+        // The kind for Share comes from the file's own first bytes, as the rulebook reads an upload's.
+        val head = try {
+            target.inputStream().use { input -> ByteArray(HEAD_BYTES).let { it.copyOf(input.read(it).coerceAtLeast(0)) } }
+        } catch (e: IOException) {
+            ByteArray(0)
+        }
+        val contentType = if (head.isEmpty()) {
+            null
+        } else {
+            val answer = engine.detectUploadContentType(head) ?: run {
+                target.delete()
+                return FetchOutcome.RulesUnavailable
+            }
+            answer.value
+        }
+        return FetchOutcome.Fetched(target, nameOf(url), contentType)
     }
 
     companion object {
         const val LINK_TIMEOUT_MS = 15_000L
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
         private const val STALE_MS = 60 * 60 * 1000L
+
+        /** How many first bytes are read for the content type (`UPLOAD_HEAD_BYTES` is 1024). */
+        private const val HEAD_BYTES = 1024
 
         /**
          * The last part of [url]'s decoded path ("a.pdf" for `…/o/organizations%2F…%2Fa.pdf?alt=media`), as iOS reads
@@ -179,10 +223,10 @@ class StoredFileFetcher(
 
 /**
  * Which stored file references a viewer may open, for rows that show "View" or "No file" (iOS
- * `StoredFileTarget.canOpen` through `storedFileURL`). [safe] is `safeExternalUrl` of each reference (already asked by
- * the caller). A reference the rulebook accepts as a link gives that link; otherwise one naming a Storage object that
- * `storedFileKind` knows (a `gs://` URL, a bare `organizations/…` path) gives the reference itself, which the viewer
- * resolves through Storage; anything else gives null ("No file"). Null for the whole list when the engine had no answer.
+ * `StoredFileTarget.canOpen` through `storedFileURL`), exactly as [StoredFileFetcher.fetch] will open them. [safe] is
+ * `safeExternalUrl` of each reference (already asked by the caller). A reference the rulebook accepts as a link gives that
+ * link; otherwise one naming a Storage object that `storedFileKind` knows (a `gs://` URL, a bare `organizations/…` path)
+ * gives the reference itself, which the viewer reads through Storage; anything else gives null ("No file"). Null for the whole list when the engine had no answer.
  */
 suspend fun RulebookEngine.openableStoredFileRefs(refs: List<String?>, safe: List<String?>): List<String?>? =
     refs.mapIndexed { index, ref ->

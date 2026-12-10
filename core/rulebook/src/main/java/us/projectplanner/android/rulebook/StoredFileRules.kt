@@ -54,3 +54,18 @@ suspend fun RulebookEngine.fileReportStoragePath(fileRef: String?): Answered<Str
         JsonNull -> Answered(null)
         else -> answer.asText()?.let { Answered(it.ifEmpty { null }) }
     }
+
+/**
+ * `detectUploadContentType(headBytes)`: the content type the rulebook reads in a file's first bytes (magic numbers, §24
+ * "What may be uploaded"), e.g. `application/pdf`, `image/png`, `image/heic`; `.value` null for a kind it does not know.
+ * Null when the engine had no answer. The viewers use it for the type Share hands over. iOS has no wrapper of its own:
+ * it reaches the same export inside `CanonicalBusinessEngine.uploadAllowed` (`Rulebook+UploadPolicy.swift`).
+ */
+suspend fun RulebookEngine.detectUploadContentType(headBytes: ByteArray): Answered<String>? {
+    val bytes = JsonArray(headBytes.map { JsonPrimitive(it.toInt() and 0xFF) })
+    return when (val answer = call("detectUploadContentType", args(bytes)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> answer.asText()?.let { Answered(it.ifEmpty { null }) }
+    }
+}
