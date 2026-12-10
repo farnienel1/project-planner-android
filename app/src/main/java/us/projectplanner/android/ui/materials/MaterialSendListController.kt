@@ -49,8 +49,11 @@ data class WhatsAppUi(
     val recipient: MaterialWhatsAppRecipient? get() = recipients.firstOrNull { it.id == recipientId } ?: recipients.firstOrNull()
 }
 
-/** The Send list's choices (iOS `selectedMaterialIds`, `selectedContactIds`). */
-data class SendListSelection(val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val started: Boolean = false)
+/**
+ * The Send list's choices (iOS `selectedMaterialIds`, `selectedContactIds`). [touched]: the person has changed a line's
+ * tick; until then every line shown is ticked, also lines the server adds after the page opened.
+ */
+data class SendListSelection(val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val touched: Boolean = false)
 
 /** Who sends: the organisation's name, the person's name (`displayName` as `parseUserDocument` reads it) and the zone. */
 data class WhatsAppSender(val organisationName: String, val userName: String, val timeZone: String)
@@ -78,12 +81,15 @@ class MaterialSendListController(private val engine: RulebookEngine, private val
     private var opened: Pair<MaterialSendList, List<JsonObject>>? = null
     private var asking: Job? = null
 
-    /** The first time the list is ready, every line of the day is ticked (iOS `.task`: `selectedMaterialIds = all`). */
+    /**
+     * Every line shown is ticked (iOS `.task`: `selectedMaterialIds = all` when the sheet opens), each time the list
+     * changes, until the person changes a line's tick; after that their choice is kept.
+     */
     fun listReady(list: MaterialSendList) {
-        _selection.update { s -> if (s.started) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.toSet(), started = true) }
+        _selection.update { s -> if (s.touched) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.toSet()) }
     }
 
-    fun toggleLine(id: String) = _selection.update { s -> s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id) }
+    fun toggleLine(id: String) = _selection.update { s -> s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id, touched = true) }
 
     fun toggleContact(id: String) = _selection.update { s -> s.copy(contactIds = if (id in s.contactIds) s.contactIds - id else s.contactIds + id) }
 
@@ -165,13 +171,17 @@ class MaterialSendListController(private val engine: RulebookEngine, private val
     /** What the phone did with the link. */
     fun openResult(opened: Boolean) = _whatsApp.update { it?.copy(hint = if (opened) WhatsAppHint.Opened else WhatsAppHint.OpenFailed) }
 
-    /** Asks the rulebook for the chosen contact's row with the typed mobile (iOS `row`); a newer question replaces it. */
+    /**
+     * Asks the rulebook for the chosen contact's row with the typed mobile (iOS `row`); a newer question replaces it.
+     * The last answered row stays on screen while the next is worked out (no flicker per keystroke); Loading shows only
+     * before the first answer or after no answer.
+     */
     private fun ask() {
         val ui = _whatsApp.value ?: return
         val (list, lines) = opened ?: return
         val recipient = ui.recipient?.copy(phone = ui.phone) ?: return
         asking?.cancel()
-        _whatsApp.update { it?.copy(row = WhatsAppRowState.Loading) }
+        _whatsApp.update { if (it != null && it.row !is WhatsAppRowState.Ready) it.copy(row = WhatsAppRowState.Loading) else it }
         asking = scope.launch {
             val withDelivery = engine.materialOrderIncludesDeliveryRequired(ui.type.script)
             val rows = withDelivery?.let {

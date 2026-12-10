@@ -48,17 +48,18 @@ class MaterialsWhatsAppContentTest {
     private val toggledContacts = mutableListOf<String>()
     private var whatsAppPressed = 0
     private var dismissed = 0
+    private var listRetries = 0
 
     private fun showList(selection: SendListSelection, needsRecipient: Boolean = false, ui: PageState<SendListUi> = PageState.Ready(list)) = rule.setContent {
         MaterialSendListContent(
             ui, selection, needsRecipient,
-            onBack = {}, onToggleLine = { toggledLines += it }, onToggleContact = { toggledContacts += it },
+            onBack = {}, onRetry = { listRetries++ }, onToggleLine = { toggledLines += it }, onToggleContact = { toggledContacts += it },
             onWhatsApp = { whatsAppPressed++ }, onDismissNeedsRecipient = { dismissed++ },
         )
     }
 
     @Test fun theSendListShowsTheJobLinesAndWholesalers() {
-        showList(SendListSelection(lineIds = setOf("m1", "m2"), contactIds = setOf("c1"), started = true))
+        showList(SendListSelection(lineIds = setOf("m1", "m2"), contactIds = setOf("c1")))
         rule.onNodeWithTag("materialsSendList.title").assertTextEquals("Send list")
         rule.onNodeWithTag("materialsSendList.jobNumber").assertTextEquals("P-104")
         rule.onNodeWithTag("materialsSendList.count").assertTextEquals("2 items")
@@ -81,13 +82,13 @@ class MaterialsWhatsAppContentTest {
     }
 
     @Test fun noLineTickedGreysWhatsAppOut() {
-        showList(SendListSelection(lineIds = emptySet(), started = true))
+        showList(SendListSelection(lineIds = emptySet()))
         rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.whatsApp"))
         rule.onNodeWithTag("materialsSendList.whatsApp").assertIsNotEnabled()
     }
 
     @Test fun noContactShowsTheAlert() {
-        showList(SendListSelection(lineIds = setOf("m1"), started = true), needsRecipient = true)
+        showList(SendListSelection(lineIds = setOf("m1")), needsRecipient = true)
         rule.onNodeWithText("Could not send").assertIsDisplayed()
         rule.onNodeWithTag("materialsSendList.needRecipient").assertTextEquals("Select a wholesaler contact or add a one-off recipient first.")
         rule.onNodeWithTag("materialsSendList.sendErrorOk").performClick()
@@ -96,7 +97,9 @@ class MaterialsWhatsAppContentTest {
 
     @Test fun noRulesSaysSo() {
         showList(SendListSelection(), ui = PageState.RulesUnavailable)
-        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("materialsSendList.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("materialsSendList.retry").performClick()
+        assertEquals(1, listRetries)
     }
 
     // MARK: - WhatsApp message

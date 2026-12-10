@@ -2,6 +2,10 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -9,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.rulebook.EngineState
@@ -24,6 +29,7 @@ import us.projectplanner.android.rulebook.text
  * tests check the day's lines are the reader's `dayKey` ones, the order is display order only, the country is the
  * company parser's, and a missing answer is "Couldn't load the rules — try again".
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MaterialSendListDataTest {
     private val canned: JsonObject =
         Json.parseToJsonElement(javaClass.getResource("/material-send-list-canned.json")!!.readText()).jsonObject
@@ -56,15 +62,16 @@ class MaterialSendListDataTest {
 
     private val delivery = "2026-12-11T08:00:00.000Z"
 
-    @Test fun theDaysLinesNewestFirstWithTheJobAndCountry() = runTest {
+    @Test fun theDaysLinesInTheReadersOrderWithTheJobAndCountry() = runTest {
         val state = MaterialSendListData.assemble(engine(), sources(), "j1", "2026-12-10", delivery) as ReadState.Ready
         val list = state.value
         assertEquals("P-104", list.jobNumber)
         assertEquals("Acme House", list.siteName)
         assertEquals("1 High Street", list.siteAddress)
-        // m3 is another day; m2 was added after m1.
-        assertEquals(listOf("m2", "m1"), list.lines.map { it.text("id") })
-        assertEquals(listOf("Alpha Wholesale", "zeta Supplies"), list.wholesalers.map { it.text("name") })
+        // m3 is another day. The order is the reader's (iOS passes the lines unsorted; m2 was added later but stays
+        // second), and the wholesalers keep the query's order (iOS `loadWholesalers` does not sort): P79 (d).
+        assertEquals(listOf("m1", "m2"), list.lines.map { it.text("id") })
+        assertEquals(listOf("zeta Supplies", "Alpha Wholesale"), list.wholesalers.map { it.text("name") })
         assertEquals("IE", list.countryCode)
         assertEquals(delivery, list.deliveryAt)
     }
@@ -89,6 +96,23 @@ class MaterialSendListDataTest {
         assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(setOf("parseCompanyDetails")), sources(), "j1", "2026-12-10", delivery))
         assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(), sources(lines = Live.RulesUnavailable), "j1", "2026-12-10", delivery))
         assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(engine(), sources(orgDoc = live(emptyList())), "j1", "2026-12-10", delivery))
+    }
+
+    @Test fun noDeliveryAnswerThenTryAgainReachesReady() = runTest {
+        val retries = MutableStateFlow(0)
+        var asked = 0
+        val states = mutableListOf<ReadState<MaterialSendList>>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            MaterialSendListData.stateOf(
+                flowOf(sources()), retries,
+                delivery = { asked++; if (asked == 1) null else delivery },
+            ) { s, d -> MaterialSendListData.assemble(engine(), s, "j1", "2026-12-10", d) }.toList(states)
+        }
+        assertEquals(listOf<ReadState<MaterialSendList>>(ReadState.RulesUnavailable), states)
+        retries.value = 1
+        assertEquals(2, states.size)
+        assertEquals(delivery, (states.last() as ReadState.Ready).value.deliveryAt)
+        job.cancel()
     }
 
     @Test fun aFailedSourceIsCounted() = runTest {

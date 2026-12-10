@@ -137,8 +137,8 @@ class MaterialSendListViewModel @Inject constructor() : ViewModel() {
     private val _controller = MutableStateFlow<MaterialSendListController?>(null)
     val controller: StateFlow<MaterialSendListController?> = _controller
 
-    /** The list as read (for the controller's actions), and the page's state. */
-    private val list: StateFlow<ReadState<MaterialSendList>> = data
+    /** The list as read (for the controller's actions and its ticks), and the page's state. */
+    internal val list: StateFlow<ReadState<MaterialSendList>> = data
         .flatMapLatest { it?.first?.state ?: flowOf(ReadState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
@@ -147,10 +147,7 @@ class MaterialSendListViewModel @Inject constructor() : ViewModel() {
             when (state) {
                 ReadState.Loading -> PageState.Loading
                 ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> {
-                    _controller.value?.listReady(state.value)
-                    PageState.Ready(sendListUi(state.value, data.value?.second.orEmpty()), offline = state.failedSources > 0)
-                }
+                is ReadState.Ready -> PageState.Ready(sendListUi(state.value, data.value?.second.orEmpty()), offline = state.failedSources > 0)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
@@ -160,6 +157,11 @@ class MaterialSendListViewModel @Inject constructor() : ViewModel() {
         val name = session.user.text("displayName")?.trim().orEmpty()
         _controller.value = MaterialSendListController(shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone))
         data.value = MaterialSendListData(shared.engine, shared.organization(session), shared.listener, session, jobId, dayKey, viewModelScope) to session.timeZone
+    }
+
+    /** "Try again" on "Couldn't load the rules — try again". */
+    fun retry() {
+        data.value?.first?.retry()
     }
 
     fun beginWhatsApp() {
@@ -174,12 +176,15 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
+    // Each list the page shows ticks its lines until the person changes a tick (iOS ticks the lines on open).
+    LaunchedEffect(c) { viewModel.list.collect { state -> (state as? ReadState.Ready)?.let { c.listReady(it.value) } } }
     val selection by c.selection.collectAsState()
     val needsRecipient by c.needsRecipient.collectAsState()
     val whatsApp by c.whatsApp.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    val clipLabel = stringResource(R.string.materials_whatsapp_title)
     val open = whatsApp
     if (open != null) {
         BackHandler(onBack = c::closeWhatsApp)
@@ -191,7 +196,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
             onPhone = c::setPhone,
             onRetry = c::retry,
             onCopy = { message ->
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("WhatsApp message", message))) }
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabel, message))) }
                 c.copied()
             },
             onOpen = { c.linkToOpen()?.let { link -> c.openResult(openWhatsAppLink(context, link)) } },
@@ -201,6 +206,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     MaterialSendListContent(
         ui, selection, needsRecipient,
         onBack = onBack,
+        onRetry = viewModel::retry,
         onToggleLine = c::toggleLine,
         onToggleContact = c::toggleContact,
         onWhatsApp = viewModel::beginWhatsApp,
@@ -237,6 +243,7 @@ internal fun MaterialSendListContent(
     selection: SendListSelection,
     needsRecipient: Boolean,
     onBack: () -> Unit,
+    onRetry: () -> Unit,
     onToggleLine: (String) -> Unit,
     onToggleContact: (String) -> Unit,
     onWhatsApp: () -> Unit,
@@ -245,7 +252,14 @@ internal fun MaterialSendListContent(
     var linesOpen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
     PPPage(title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
-        stateItems(ui, "materialsSendList") { list ->
+        if (ui is PageState.RulesUnavailable) item {
+            // As `stateItems`, with Try again: a missing answer (the default delivery) is asked again.
+            Column(Modifier.padding(24.dp)) {
+                Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("materialsSendList.rulesUnavailable"))
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onRetry, modifier = Modifier.testTag("materialsSendList.retry")) { Text(stringResource(R.string.try_again)) }
+            }
+        } else stateItems(ui, "materialsSendList") { list ->
             item { Spacer(Modifier.height(12.dp)) }
             item { ProjectCard(list, selection, linesOpen, onToggleOpen = { linesOpen = !linesOpen }, onToggleLine = onToggleLine) }
             item {

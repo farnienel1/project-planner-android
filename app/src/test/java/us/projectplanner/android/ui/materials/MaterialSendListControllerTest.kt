@@ -79,6 +79,33 @@ class MaterialSendListControllerTest {
         assertEquals(setOf("m2"), c.selection.value.lineIds)
     }
 
+    @Test fun linesTheServerAddsAreTickedUntilATickIsChanged() = runTest {
+        val c = MaterialSendListController(engine(), this, sender)
+        c.listReady(list.copy(lines = list.lines.take(1)))
+        assertEquals(setOf("m1"), c.selection.value.lineIds)
+        c.listReady(list)
+        assertEquals(setOf("m1", "m2"), c.selection.value.lineIds)
+        c.toggleLine("m2")
+        c.listReady(list)
+        assertEquals(setOf("m1"), c.selection.value.lineIds)
+    }
+
+    @Test fun theLastRowStaysWhileTheNextIsWorkedOut() = runTest {
+        val c = controller()
+        c.toggleContact("c1")
+        c.beginWhatsApp(list)
+        assertEquals(WhatsAppRowState.Loading, c.whatsApp.value!!.row)
+        advanceUntilIdle()
+        val order = c.row()
+        c.setType(WhatsAppType.Quote)
+        // No flicker: the order's row (Copy and Open usable) until the quote's answer arrives.
+        assertEquals(order, c.row())
+        advanceUntilIdle()
+        assertTrue(c.row().message.contains("QUOTE REQUEST"))
+        c.setPhone("0113 496 0000")
+        assertTrue(c.row().message.contains("QUOTE REQUEST"))
+    }
+
     @Test fun noContactTickedShowsTheAlertAndOpensNothing() = runTest {
         val c = controller()
         c.beginWhatsApp(list)
