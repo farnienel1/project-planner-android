@@ -5,8 +5,8 @@ Written 10 Dec 2026 from the Android chat, from the wave 4 plan (PR #50, not mer
 ## For you (6 lines)
 
 1. **Don't paste this yet.** Paste it only after the earlier prompts have gone in, in this order: `WEB_PROMPT_P36_P59.md` PART A, then `WEB_PROMPT_P60_P74.md`, then `WEB_PROMPT_P76_P77.md`. Also answer **Q19** first (wave 4 plan: "send P62–P71 to web in one prompt, in this order?"). Q13–Q20 are all still open. **Q14** (do actions that send a notice wait for P63's words?) decides how much of wave 4 waits on PART A.
-2. Open a **web** chat in `project-planner-web` and paste **PART A**. It will stop and ask you up to nine plain questions (listed at the end of PART A). Let it finish, get its independent review, and merge it when green.
-3. Then paste **PART A2** (deadlines, P67) into a web chat on its own. It is the largest piece, and splitting it lets web ship the rest first. It asks you one question.
+2. Open a **web** chat in `project-planner-web` and paste **PART A**. It will stop and ask you up to ten plain questions (listed at the end of PART A). Let it finish, get its independent review, and merge it when green.
+3. Then paste **PART A2** (deadlines, P67) into a web chat on its own. It is the largest piece, and splitting it lets web ship the rest first. It asks you two questions.
 4. Open an **iOS** chat in `project-planner-ios` and paste **PART B**. Section 1 asks you four questions first. Section 2 waits for PART A's release (and A2's for deadlines).
 5. When web reports a new rulebook version, type `rulebook <VERSION> merged` in the Android chat. Android syncs it in its own "Sync rulebook <VERSION>" PR.
 6. Until these ship, wave 4 slices 4–10 wait (wave 4 plan, "The slices"). Slices 1, 2 and the catalogue half of slice 3 do not wait on web (Q13).
@@ -50,9 +50,9 @@ Today each app adds or converts the date fields itself:
 - materialSendRecordCreateFields (about L698) passes sentAt, materialsDate and deliveryRequiredAt through. iOS FirebaseBackend.materialSendRecordPayload (about L11562) turns all three into Timestamps in Swift.
 - warningResolutionWriteFields (scheduleSources.ts about L523) has no resolvedAt. firestore.rules warningResolutions (about L2307) requires resolvedAt to be a timestamp, and iOS WarningResolutionStore adds the phone's time (Timestamp(date: Date()), about L411, L567, L602; acceptedAt about L558).
 - holidayDecisionWriteFields (leaveRequests.ts about L230) has no approvedAt. iOS decideHolidayBooking adds server time.
-- annualLeaveAdjustmentCreateFields (annualLeaveAdjustments.ts about L124) and fileReportWriteFields (fileReports.ts about L142) have no createdAt. The rules require createdAt == request.time (annualLeaveAdjustments about L2098; fileReports about L2324, which also allows no write metadata).
+- annualLeaveAdjustmentCreateFields (annualLeaveAdjustments.ts about L124) and fileReportWriteFields (fileReports.ts about L142) have no createdAt. The rules require createdAt == request.time (annualLeaveAdjustments about L2098; fileReports about L2324, whose exact key list at about L2325 refuses updatedAt / updatedBy / updatedFrom).
 - deadlineAssignmentWriteFields (workDocumentReaders.ts about L1045) has no updatedAt. iOS writeDeadlineAssignments (FirebaseBackend.swift about L13352) writes the phone's time.
-Ask: each answer says which fields are Firestore timestamps (timestampFields) and which are the server's time (serverTimestampFields), as materialContactCreateFields already does, so no app chooses a date type or a clock. OWNER QUESTION 1 decides server time or the phone's time where iOS uses the phone's.
+Ask: each answer says which fields are the server's time (serverTimestampFields, the key materialContactCreateFields already returns, materialSafeSender.ts about L40) and which are Firestore timestamps (timestampFields, a new key: nothing returns it today), so no app chooses a date type or a clock. OWNER QUESTION 1 decides server time or the phone's time where iOS uses the phone's.
 
 P63 — Inbox notice words and row ids for wave 4
 iOS writes these in Swift (Core/NotificationService.swift): "Warning dismissed by {name}" with the type label (notifyWarningRemoved about L956); "New Task Assigned" (notifyTaskCreated about L1019); "Task Completed" (notifyTaskCompleted about L982); "Deadline assigned" (notifyDeadlineAssigned about L1083); "Annual Leave Approved" / "Annual Leave Declined" (notifyHolidayRequestDecisionToUser about L1262); "Annual Leave Cancelled" (about L1300); "Annual Leave Kept" (about L1347); "Annual Leave Booking Confirmation" (about L1382); "Material added" (notifyMaterialAdded about L855); the line-manager peer notices (notifyLineManagerPeerAction about L1467, and notifyAnnualLeavePeerManagers in Views/AnnualLeaveDashboardUI.swift about L517).
@@ -65,12 +65,12 @@ Ask: one builder per notice type, e.g. warningRemovedNotice, taskCreatedNotice, 
 P65 — Approver leave changes
 (a) Keep Booking: holidayCancellationRefusalWriteFields(record) → { cancellationRequestedAt: null, cancellationRequestedByUserId: null } (iOS HolidayStore.refuseCancellation about L804, through saveBooking / changedFields about L686).
 (b) An approver changing the slot of someone's approved day: the approver path of P57's builder (iOS HolidayStore.saveBooking about L591, changedFields), with its allowance check.
-(c) The leave_cancelled email's dateText: move web annualLeaveDecisionDateText (lib/annualLeave/notifyHolidayRequestDecision.ts about L73) into lib/canonical unchanged. iOS AnnualLeaveNoticeText.decisionDateText already gives the same words in the organisation's zone.
+(c) The leave_cancelled email's dateText: move web annualLeaveDecisionDateText (lib/annualLeave/notifyHolidayRequestDecision.ts about L73) into lib/canonical with the same output, written with englishText.ts (it uses Intl.DateTimeFormat today, which the rulebook does not allow). iOS AnnualLeaveNoticeText.decisionDateText already gives the same words in the organisation's zone.
 
 P66 — Task files
 (a) taskAttachmentStoragePath({ orgId, taskId, kind: 'image' | 'file', objectName }). Web writes organizations/{orgId}/tasks/{taskId}/{object} (lib/firebase/storageUtils.ts about L364). iOS writes .../tasks/{taskId}/images/{object} and .../files/{object} (FirebaseBackend.swift uploadTaskImage about L3267, uploadTaskFile about L3091). storage.rules (about L293) allows both. OWNER QUESTION 5: which layout should new uploads use?
-(b) iOS's photo words and starting JPEG quality: uploadTaskImage passes initialQuality 0.8 and "Image is too large. It must be 10 MB or smaller." (about L3263–L3265). The rulebook's taskAttachmentCheck says "{name} is {size}. The limit is 10 MB." Export the message (and the quality, if it is a shared rule) so every app uses the same.
-(c) The proof-of-work time stamp burned into a completion photo: iOS ProjectDetailView.swift watermarkText (about L6160) uses DateFormatter "dd MMM yyyy HH:mm:ss" with no zone or language set, so it shows the phone's clock and zone. Add taskProofPhotoStampText(instant, timeZone). OWNER QUESTION 6.
+(b) The too-big photo message. iOS uploadTaskImage passes initialQuality 0.8 and "Image is too large. It must be 10 MB or smaller." (FirebaseBackend.swift about L3263–L3265). The rulebook's taskAttachmentCheck (taskRules.ts about L610) says "{name} is {size}. The limit is 10 MB." OWNER QUESTION 6 decides which words every app shows. Export the answer, and the starting quality too if it is a shared rule.
+(c) The proof-of-work time stamp burned into a completion photo: iOS ProjectDetailView.swift watermarkText (about L6160) uses DateFormatter "dd MMM yyyy HH:mm:ss" with no zone or language set, so it shows the phone's clock and zone. Add taskProofPhotoStampText(instant, timeZone). OWNER QUESTION 7.
 
 P68 — Materials and wholesaler documents
 (a) wholesalerFields(input, storedContacts): iOS FirebaseBackend.wholesalerPayload (about L10939; saveWholesaler about L10930) drops blank contacts, chooses the primary and keeps the stored contact rows. Web lib/stores/wholesalerStore.ts builds its own. Feed the result to wholesalerWriteFields.
@@ -84,32 +84,33 @@ P69 — Sending a materials list
 (d) "Orders can only go to one wholesaler at a time." (iOS Views/MaterialsSendListSheet.swift about L150) as a rule plus its text, and the resend review sections (already quoted / already ordered / new).
 
 P64 — Warnings: card words and the dismiss writes
-(a) Card words and severity per warning type (Android known issue #23).
+(a) Card titles, words and severity per warning type. iOS writes them in Swift: the cards in Views/WarningsDetailView.swift (warningCard about L681 and the card views it opens), and the type labels in Core/NotificationService.swift notifyWarningRemoved (about L958–L967: "Operative booking clash", "Unbooked labour", "Annual leave", "Materials cut-off", "Qualification expiry", "Operative not verified"). Web has its own in lib/warnings (WARNING_DISMISS_TYPE_LABELS in warningDismissRequest.ts).
 (b) One unbooked card per organisation day, and its Dismiss clears every unbooked row on that day: iOS warningsToDismiss (Views/WarningsDetailView.swift about L1220, grouped by londonDayKey about L675, which is the organisation's zone despite its name).
 (c) qualificationDismissWriteFields({ operativeId, qualificationId, expiryDayKey, dismissedByUserId }) for dismissedWarnings/{qualificationDismissKey}: kind 'qualification_expired', dismissKey, operativeId, qualificationId, expiryDayKey, dismissedByUserId, dismissedAt as server time. iOS FirebaseBackend.dismissExpiredQualification (about L9353). Web lib/warnings/dismissedWarningStorage.ts (about L62) writes the same in app code.
-(d) Whether deleting a booking from a clash card also writes a permanent dismissal. iOS removeOperativeBooking / removeManagerBooking (WarningsDetailView.swift about L1255) call dismissWarning after the delete. OWNER QUESTION 7.
+(d) Whether deleting a booking from a clash card also writes a permanent dismissal. iOS removeOperativeBooking / removeManagerBooking (WarningsDetailView.swift about L1255) call dismissWarning after the delete. OWNER QUESTION 8.
 (e) The keys a dismissal writes for a clash cluster, as one rulebook answer: iOS WarningResolutionStore.dismissResolutionKeys (about L435), written in one batch (dismiss about L390).
 
 P71 — Offline ids for wave 4
-List in OFFLINE_ACTIONS as onlineOnly, so every app uses the same ids: the four iOS already names in Swift (Core/Offline/OfflinePolicy.swift UnlistedOfflineAction about L79: materials.save_line, materials.delete_line, materials.send_request, deadlines.save), plus warnings.dismiss, tasks.save, catalogue.save, wholesalers.save, annual_leave.adjust, files.report. iOS does not gate a warning dismissal offline today (the batch is left to the SDK's queue), while view.warnings is readOnlyOffline. OWNER QUESTION 8.
+List in OFFLINE_ACTIONS as onlineOnly, so every app uses the same ids: the four wave 4 cases iOS already names in Swift (Core/Offline/OfflinePolicy.swift UnlistedOfflineAction about L79–L90: materials.save_line, materials.delete_line, materials.send_request, deadlines.save; its other two cases, variations.renumber and health_safety.sign_toolbox_talk, are not part of this), plus warnings.dismiss (online only or queued: OWNER QUESTION 9), tasks.save, catalogue.save, wholesalers.save, annual_leave.adjust, files.report. iOS does not gate a warning dismissal offline today (the batch is left to the SDK's queue), while view.warnings is readOnlyOffline. OWNER QUESTION 9.
 
 P70 — Reminder plans for the phone
 materialCutOffReminderPlan({ cutOff, viewer, preferences, now, timeZone }), qualificationExpiryReminderPlan({ viewer, people, rows, now, timeZone }), deadlineReminderPlan({ deadlines, viewer, now, timeZone }) → [{ id, fireAtIso, title, body, deepLink }] for the next N days, plus who gets them. iOS today:
-- Cut-off: "Material order cut off" (title and body) on weekdays, Saturday and Sunday if switched on, for admins and managers not in operative mode (Core/LocalNotificationService.swift scheduleDailyMaterialCutOffReminder about L263; MaterialCutOffReminderPlan about L383, whose DateComponents carry no time zone, so it fires at that clock in the phone's zone). OWNER QUESTION 9.
+- Cut-off: "Material order cut off" (title and body) on weekdays, Saturday and Sunday if switched on, for admins and managers not in operative mode (Core/LocalNotificationService.swift scheduleDailyMaterialCutOffReminder about L263; MaterialCutOffReminderPlan about L383, whose DateComponents carry no time zone, so it fires at that clock in the phone's zone). OWNER QUESTION 10.
 - Qualification expiry: 3 months, 1 month, 1 week and 1 day before, at 09:00 in the organisation's zone, to the person and their line managers (NotificationService.scheduleQualificationExpiryReminders about L400).
 - Deadlines: N days before (reminderDaysBefore) and on the due day, at 08:00 in the organisation's zone, for open deadlines assigned to you (Core/WorkAccess.swift DeadlineLocalNotifications about L340); also written as future inbox rows (NotificationService.syncDeadlineInboxNotifications about L1120).
 - Timesheet reminder: already rulebook (dueTimesheetSubmissionNotices). Add the "ready to write" test iOS applies (it waits until the switches and the person's pay record have loaded).
 
 OWNER QUESTIONS (ask each in plain English, one at a time; build only what he answers)
-1. P62: where the iPhone stamps "when" with the phone's own clock (a dismissed or approved warning, a deadline's assignees), should every app use the server's time instead (it can't be wrong on a phone with the wrong clock), or keep the phone's time as the iPhone does?
+1. P62: where the iPhone stamps "when" with the phone's own clock (a dismissed or approved warning, a deadline's assignees), should every app use the server's time instead, or keep the phone's time as the iPhone does?
 2. P63: who should get "New Task Assigned": only logins in operative mode for the operatives picked and logins not in operative mode for the managers picked (iPhone), or any active login with that person's id or email (website)?
 3. P63: should "Annual Leave Booking Confirmation" show the dates in the company's time zone with the website's wording, or in the phone's own date style as the iPhone does today?
 4. P63: should tapping "Warning dismissed by …" open the warning (website sends a link to it), or open nothing (iPhone)?
 5. P66: where should new task photos and files be stored: one folder per task (website) or separate "images" and "files" folders (iPhone)? Both stay readable.
-6. P66: should the time stamped on proof-of-work photos be the company's time zone, or the phone's own time as the iPhone does today?
-7. P64: when someone deletes a booking from a double-booking warning, should the warning also be dismissed for good (iPhone today), or just disappear because the clash is gone?
-8. P71: should dismissing a warning need an internet connection on every app (Android's plan), or be allowed to queue offline as the iPhone does today?
-9. P70: should the material cut-off reminder go off at the cut-off time in the company's time zone, or the phone's (iPhone today)? They differ only for someone whose phone is in another time zone.
+6. P66: when a task photo is too big, which words should every app show: "Image is too large. It must be 10 MB or smaller." (iPhone) or "{file name} is {size}. The limit is 10 MB." (the shared rules and the website)?
+7. P66: should the time stamped on proof-of-work photos be the company's time zone, or the phone's own time as the iPhone does today?
+8. P64: when someone deletes a booking from a double-booking warning, should the warning also be dismissed for good (iPhone today), or just disappear because the clash is gone?
+9. P71: should dismissing a warning need an internet connection on every app (Android's plan), or be allowed to queue offline as the iPhone does today?
+10. P70: should the material cut-off reminder go off at the cut-off time in the company's time zone, or the phone's (iPhone today)? They differ only for someone whose phone is in another time zone.
 
 REPORT BACK: PR link(s), new version(s), the exports added, the existing exports reused, the owner's answers, any web/iOS difference you stopped on.
 ```
@@ -119,9 +120,18 @@ REPORT BACK: PR link(s), new version(s), the exports added, the existing exports
 ## PART A2 — paste into a web chat after PART A (deadlines, P67)
 
 ```text
-Task: one rulebook release moving the deadline rules from web app code into lib/canonical, so iOS and Android stop keeping their own copies (Android proposal P67). Android leaves deadlines read only until this ships: a job's deadlines are one shared list in settings/deadlines_{kind}_{KEY}, any member may write it (firestore.rules settings about L1685), and a wrong merge deletes other people's deadlines.
+Task: one rulebook release moving the deadline rules from web app code into lib/canonical, so iOS and Android stop keeping their own copies (Android proposal P67). Android leaves deadlines read only until this ships: a job's deadlines are one shared list in settings/deadlines_{kind}_{KEY}, any member may write it (firestore.rules: the settings block starts about L1685; its deadlines_ clause is about L1805 and L1813), and a wrong merge deletes other people's deadlines.
 
-CONTEXT and RULES: as in PART A (Android and iOS read only; npm run rulebook:handoff; minor version bump with changelog; search lib/canonical first and reuse — parseDeadlineDocument, parseDeadlineItem, deadlineDisplay, deadlineTabCounts, deadlineDayText, deadlinesDocumentId, deadlineReopenFields, deadlineMovedNote, deadlineRescheduleReasonError, deadlineLocationWriteFields, deadlineAssignmentWriteFields, deadlineAssignedRecipients, deadlineProjectKey; keep the iPhone's behaviour; stop and ask on a difference; plain JSON, organisation zone, englishText.ts; own branch, independent review, fixtures, no merge without the owner).
+CONTEXT
+- The Android app (project-planner-android) runs the packed rulebook (lib/canonical → dist/canonical-business.js) through RulebookEngine, the twin of iOS CanonicalBusinessEngine.swift. It never writes a business rule in Kotlin.
+- Android and iOS are read only from here. Do not change either repo. Write the iOS hand-off with npm run rulebook:handoff.
+- Rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md.
+
+RULES FOR THIS JOB
+- Keep behaviour identical to the iPhone today. Where web already does the same thing differently, STOP and ask the owner (plain English, one question per difference). The differences already found are under OWNER QUESTIONS below.
+- Before adding a function, search lib/canonical for one that already does it, and reuse it. Known ones: parseDeadlineDocument, parseDeadlineItem, deadlineDisplay, deadlineTabCounts, deadlineDayText, deadlinesDocumentId, deadlineReopenFields, deadlineMovedNote, deadlineRescheduleReasonError, deadlineLocationWriteFields, deadlineAssignmentWriteFields, deadlineAssignedRecipients, deadlineProjectKey.
+- Plain JSON in and out. Days YYYY-MM-DD, moments ISO-8601 UTC or epoch ms, the organisation's IANA zone (never the device's). No Intl / toLocale text: use englishText.ts.
+- Own branch, independent review, npm run build:canonical, canonical-manifest.json updated, contract fixtures in cross-platform-contract.json, tests in canonical.test.ts. Do not merge without the owner.
 
 ITEMS (from lib/deadlines/codec.ts and lib/deadlines/logic.ts)
 (a) deadlineItemFields(item) and deadlineChangeFields(change): codec.ts serializeDeadline (about L124) and serializeDeadlineChange (about L32). iOS builds the same maps in Swift (FirebaseBackend.swift deadlineMap about L12974).
@@ -129,15 +139,17 @@ ITEMS (from lib/deadlines/codec.ts and lib/deadlines/logic.ts)
 (c) The timeline, sort, group and filter: timelineItems, timelineWindowStart, offsetDays (about L399–L417), sortDeadlines, DEADLINE_SORTS, groupDeadlines, filterDeadlines, deadline toolbar filters and options, emptyDeadlineCopy.
 (d) deadlineListMerge({ stored, base, next, ownIds }) → { items, notApplied, changed }. The two apps do this differently today (OWNER QUESTION):
     - Web mergeDeadlinesFirstWriterWins (logic.ts about L526, used by lib/stores/deadlineStore.ts about L164): the other device's version wins, except for the deadlines this save is for, which are always written (owner 25 Nov).
-    - iOS FirebaseBackend.mergeDeadlineItemMaps (about L13139, in saveDeadlineChanges about L13220): an item changed or deleted on another device since this screen loaded it is not saved, and the screen says "Not saved — changed or deleted on another device: {titles}. Check it and try again." (Views/ProjectDeadlinesView.swift about L260).
+    - iOS FirebaseBackend.mergeDeadlineItemMaps (about L13139–L13208, in saveDeadlineChanges about L13220): an item changed or deleted on another device since this screen loaded it is not saved, and the screen says "Not saved — changed or deleted on another device: {titles}. Check it and try again." (Views/ProjectDeadlinesView.swift about L260).
+    - Deletions differ too. Web's merge starts from the stored list and adds back every local item it lacks, so a deadline another device deleted comes back, and a deadline this device deleted is kept when the stored list still has it. iOS removes an item this person deleted (unless it changed elsewhere) and never brings back one deleted elsewhere.
 (e) canManageDeadlines(viewer, job): iOS uses "not in operative mode" in Swift.
 (f) The storage path of a deadline's file (iOS uploads it through the health and safety upload, category deadlines).
 P21 (sent earlier) still covers the operative filter and the created date. Do not redo it here.
 
-OWNER QUESTION (ask in plain English; build the merge only after he answers)
-When two people change the same job's deadlines at the same time, should the second person's change to a deadline the first person also changed be refused with "Not saved — changed on another device" (iPhone), or be saved over it (website)?
+OWNER QUESTIONS (ask each in plain English, one at a time; build the merge only after he answers)
+1. When two people change the same job's deadlines at the same time, should the second person's change to a deadline the first person also changed be refused with "Not saved — changed on another device" (iPhone), or be saved over it (website)?
+2. Should a deadline someone deleted come back if another person saved at the same time (website today), or stay deleted (iPhone)?
 
-REPORT BACK: PR link, new version, the exports added, the existing exports reused, the owner's answer.
+REPORT BACK: PR link, new version, the exports added, the existing exports reused, the owner's answers.
 ```
 
 ---
@@ -149,10 +161,10 @@ Task: (section 1) four questions for the owner and, where he says yes, small iOS
 
 Rules: nothing the user sees changes unless named below or answered by the owner in web's release. If the engine has no answer, show "Couldn't load the rules — try again" or hide the item; never fall back to the old Swift.
 
-SECTION 1 — ask the owner first (one plain-English question each), then fix what he approves
+SECTION 1 — ask the owner first (one plain-English question each), then fix what he approves. The web chat asks him some of the same questions (P70, P63, P66, P71): if he already answered one there, give the same answer here.
 
 1. Material cut-off reminder follows the phone's time zone. Core/LocalNotificationService.swift MaterialCutOffReminderPlan.replacement (about L409–L420) builds DateComponents with weekday, hour and minute and no time zone, and scheduleDailyMaterialCutOffReminder (about L295) repeats them, so the alert fires at the cut-off clock in the phone's zone. Qualification and deadline reminders already use the organisation's zone. Question: should the cut-off reminder use the company's time zone too? Fix (if approved): set the organisation's zone on the components (RULEBOOK §1).
-2. "Annual Leave Booking Confirmation" dates. Core/NotificationService.swift notifyAnnualLeaveBookingConfirmation (about L1393–L1397) formats the dates with .formatted(date: .abbreviated, time: .omitted), which is the phone's language and zone. Every other leave notice uses AnnualLeaveNoticeText (organisation zone). Question: should this one use the company's time zone like the others? Fix (if approved): use AnnualLeaveNoticeText.decisionDateText.
+2. "Annual Leave Booking Confirmation" dates. Core/NotificationService.swift notifyAnnualLeaveBookingConfirmation (about L1393–L1397) formats the dates with .formatted(date: .abbreviated, time: .omitted), which is the phone's language and zone. Every other leave notice uses AnnualLeaveNoticeText (organisation zone). Question: should this one use the company's time zone like the others? Fix (if approved): use AnnualLeaveNoticeText.decisionDateText, and drop the " (\(timeSlot.rawValue))" the message adds (about L1407), because decisionDateText already ends with the slot (Core/Rulebook+NotificationRecipients.swift about L364–L370).
 3. Proof-of-work photo time stamp. Views/ProjectDetailView.swift watermarkText (about L6160) uses a DateFormatter with no zone or language, so the stamp is the phone's clock and zone. Question: should it be the company's time zone? Fix (if approved): set the organisation's zone and en_GB, same pattern.
 4. Dismissing a warning offline. Core/WarningResolutionStore.swift dismiss (about L390) commits the batch with no connection check, so offline it waits in the SDK's queue, while Approve / Un-approve are online only and view.warnings is read only offline. Question: should Dismiss also need a connection? Fix (if approved): gate it like Approve, with the online-only message.
 
@@ -170,7 +182,7 @@ SECTION 2 — after web's releases (read web docs/ios-handoff/LATEST.md for each
    - P68: wholesalerPayload, MaterialCatalogDuplicateDetection and materialCanBeManagedByCurrentUser use the exports.
    - P69: MaterialRequestEmailClient (body, MaterialRequestRetryIds, contentSignature, the outcome reader) and the one-wholesaler line use the exports.
    - P70: MaterialCutOffReminderPlan, scheduleQualificationExpiryReminders, DeadlineLocalNotifications and syncDeadlineInboxNotifications use the plans.
-   - P71: UnlistedOfflineAction's cases read offlineAvailability for the new OFFLINE_ACTIONS ids, and the enum goes.
+   - P71: the four wave 4 cases of UnlistedOfflineAction (materials.save_line, materials.delete_line, materials.send_request, deadlines.save) read offlineAvailability for the new OFFLINE_ACTIONS ids, and those four cases go. variations.renumber and health_safety.sign_toolbox_talk stay.
 4. Prove it: build and tests green; contract fixtures pass; screenshots before/after of a dismissed warning's inbox row, a new task's notice, a leave decision notice, a deadline saved from two phones, a materials send result, and a cut-off reminder with the phone set to another time zone.
 
 REPORT BACK: PR links, the owner's four answers, the side-by-side differences, screenshots.
