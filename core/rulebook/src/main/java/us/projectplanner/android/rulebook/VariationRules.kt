@@ -114,3 +114,82 @@ suspend fun RulebookEngine.safeExternalUrls(urls: List<String?>): List<String?>?
     return batch(urls.map { RuleCall("safeExternalUrl", args(it?.let(::JsonPrimitive) ?: JsonNull)) })
         .map { answer -> (answer as? RuleAnswer.Value ?: return null).json.textOrNull() }
 }
+
+// MARK: - Workbook (RULEBOOK §22; iOS `Rulebook+Variations.swift` "Workbook", `VariationWorkbookBuilder.swift`)
+
+/** One cell of the variations workbook: a number, a text or empty. iOS: `RulebookVariationExportCell`. */
+sealed interface VariationExportCell {
+    data class Number(val value: Double) : VariationExportCell
+    data class Text(val value: String) : VariationExportCell
+    data object Empty : VariationExportCell
+
+    companion object {
+        /** As iOS reads a cell: a JSON number is a number, a non-empty string is text, anything else (null, "", true) is empty. */
+        fun of(value: JsonElement?): VariationExportCell {
+            val primitive = value as? JsonPrimitive ?: return Empty
+            if (primitive is JsonNull) return Empty
+            if (primitive.isString) return if (primitive.content.isEmpty()) Empty else Text(primitive.content)
+            if (primitive.booleanOrNull != null) return Empty
+            return primitive.doubleOrNull?.let(::Number) ?: Empty
+        }
+    }
+}
+
+/** A workbook column: the rulebook's key and heading (`VARIATION_EXPORT_SUMMARY_COLUMNS` / `VARIATION_EXPORT_LINE_COLUMNS`). */
+data class VariationExportColumn(val key: String, val label: String)
+
+/**
+ * `variationExportRows(...)`: the columns and the rows of both sheets, keyed by column key, with `VARIATION_EXPORT_COST_KEYS`
+ * (the money columns). iOS: `RulebookVariationExport`.
+ */
+data class VariationExport(
+    val currency: String,
+    val includeCost: Boolean,
+    val summaryColumns: List<VariationExportColumn>,
+    val lineColumns: List<VariationExportColumn>,
+    val summaryRows: List<Map<String, VariationExportCell>>,
+    val summaryTotals: Map<String, VariationExportCell>,
+    val lineRows: List<Map<String, VariationExportCell>>,
+    /** `VARIATION_EXPORT_COST_KEYS`: drawn in the currency, and left out when [includeCost] is false. */
+    val costKeys: Set<String>,
+)
+
+/**
+ * `variationExportRows(variations, { timeZone, currency, includeCost })` with `VARIATION_EXPORT_COST_KEYS`, in one trip.
+ * [variations] are the rows as the readers give them (removed ones are left out by the rule). Null when the engine had
+ * no answer for either, or the answer is not the expected shape. iOS: `CanonicalBusinessEngine.variationExportRows`.
+ */
+suspend fun RulebookEngine.variationExportRows(variations: List<JsonObject>, timeZone: String, currency: String, includeCost: Boolean): VariationExport? {
+    val options = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone), "currency" to JsonPrimitive(currency), "includeCost" to JsonPrimitive(includeCost)))
+    val answers = batch(
+        listOf(
+            RuleCall("variationExportRows", args(JsonArray(variations), options)),
+            RuleCall("VARIATION_EXPORT_COST_KEYS", JsonArray(emptyList()), constant = true),
+        ),
+    )
+    val result = answers[0].valueOrNull() as? JsonObject ?: return null
+    val costKeys = (answers[1].valueOrNull() as? JsonArray)?.map { it.textOrNull() ?: return null } ?: return null
+    fun columns(name: String): List<VariationExportColumn>? = result[name].objects()?.map { row ->
+        val key = row["key"].textOrNull() ?: return null
+        VariationExportColumn(key, row["label"].textOrNull() ?: key)
+    }
+    fun cells(row: JsonObject): Map<String, VariationExportCell> = row.mapValues { (_, value) -> VariationExportCell.of(value) }
+    return VariationExport(
+        currency = result["currency"].textOrNull() ?: currency,
+        includeCost = result["includeCost"].boolOrNull() ?: includeCost,
+        summaryColumns = columns("summaryColumns") ?: return null,
+        lineColumns = columns("lineColumns") ?: return null,
+        summaryRows = result["summaryRows"].objects()?.map(::cells) ?: return null,
+        summaryTotals = (result["summaryTotals"] as? JsonObject)?.let(::cells) ?: return null,
+        lineRows = result["lineRows"].objects()?.map(::cells) ?: return null,
+        costKeys = costKeys.toSet(),
+    )
+}
+
+/** `variationExportFileName(jobNumber)`: "{job number}-variations.xlsx". iOS: `CanonicalBusinessEngine.variationExportFileName`. */
+suspend fun RulebookEngine.variationExportFileName(jobNumber: String): String? =
+    call("variationExportFileName", args(JsonPrimitive(jobNumber)), memo = true).valueOrNull().textOrNull()
+
+/** `currencySymbol(currencyCode)`: "£" for GBP. iOS: `OrgMoney.symbol(currencyCode:)` (`RulebookFoundation.swift`). */
+suspend fun RulebookEngine.currencySymbol(currencyCode: String): String? =
+    call("currencySymbol", args(JsonPrimitive(currencyCode)), memo = true).valueOrNull().textOrNull()

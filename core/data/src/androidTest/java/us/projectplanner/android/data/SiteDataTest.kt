@@ -21,6 +21,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.variationExportRows
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -135,6 +136,23 @@ class SiteDataTest {
         assertEquals("£300.00", page.cost)
         // `openVariationCount`: v1 and v5 (v3 is removed).
         assertEquals(2, page.openCount)
+    }
+
+    /** The Excel export's inputs (A52, iOS `VariationsListView.exportWorkbook`): every variation as read, costs, currency. */
+    @Test fun theExportGetsEveryVariationOfTheJob() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        val ids = page.exportRows.map { it.text("id") }
+        assertTrue(ids.containsAll(listOf("v1", "v2", "v4", "v5")))
+        assertTrue("vx" !in ids && "v9" !in ids)
+        assertTrue(page.canSeeCosts)
+        assertEquals("GBP", page.currency)
+        // `variationExportRows` leaves the removed one out and sorts by number.
+        val rows = engine.variationExportRows(page.exportRows, w.session.timeZone, page.currency, page.canSeeCosts)!!
+        assertEquals(
+            listOf("VO-001", "VO-002", "VO-004", "VO-005"),
+            rows.summaryRows.map { (it["voNumber"] as us.projectplanner.android.rulebook.VariationExportCell.Text).value },
+        )
     }
 
     @Test fun aVariationsCardAndDetailComeFromTheRulebook() = runTest(timeout = 120.seconds) {
