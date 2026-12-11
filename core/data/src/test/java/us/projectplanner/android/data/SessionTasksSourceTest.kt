@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -30,25 +29,34 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Known issue #18: one live tasks listener per session, shared by every page that shows tasks (Home's active count, the
  * Projects and Small works lists, the Tasks hub, a job's Tasks page, a task's page, the data check), and a new one for
- * another session (a company switch or another account), the old one stopping with its session. Plumbing only: the
- * only rulebook answer is the listen register (`liveCollection("tasks")`), canned here as the packed rulebook gives it;
- * with no task documents no reader is asked.
+ * another session (a company switch or another account), the old one stopping at once with its session's store.
+ * Plumbing only. The rulebook answers are canned: the listen register (`liveCollection("tasks")`) as the packed rulebook gives it, and a
+ * reader stand-in that keeps each task's id.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionTasksSourceTest {
-    /** Only `liveCollection("tasks")`: the path the packed rulebook's register gives. Anything else has no answer. */
+    /**
+     * `liveCollection("tasks")` as the packed rulebook's register gives it, and a stand-in for `parseTaskDocument` that
+     * keeps the id. Anything else has no answer.
+     */
     private object RegisterEngine : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
-            val answer: JsonElement? = if (c.function == "liveCollection" && c.args == JsonArray(listOf(JsonPrimitive("tasks")))) {
-                JsonObject(mapOf("path" to JsonPrimitive("organizations/{orgId}/tasks")))
-            } else null
+            val answer: JsonElement? = when {
+                c.function == "liveCollection" && c.args == JsonArray(listOf(JsonPrimitive("tasks"))) ->
+                    JsonObject(mapOf("path" to JsonPrimitive("organizations/{orgId}/tasks")))
+                // A reader stand-in that keeps only the id, so each organisation's rows can be told apart.
+                c.function == "parseTaskDocument" -> JsonObject(mapOf("id" to c.args[0]))
+                else -> null
+            }
             answer?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}")
         }
     }
@@ -62,7 +70,8 @@ class SessionTasksSourceTest {
             return flow {
                 opened[organizationId] = (opened[organizationId] ?: 0) + 1
                 try {
-                    emit(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
+                    // One task per organisation, tagged with it, so a leak would show another company's row.
+                    emit(PlannedRows(listOf(StoredDocument("task-$organizationId", JsonObject(emptyMap()))), fromCache = false, failedSources = 0))
                     awaitCancellation()
                 } finally {
                     closed[organizationId] = (closed[organizationId] ?: 0) + 1
@@ -106,40 +115,40 @@ class SessionTasksSourceTest {
         assertEquals(emptyMap<String, Int>(), listener.closed)
     }
 
-    @Test fun aCompanySwitchOrAnotherAccountGetsItsOwnListenerAndTheOldOneStops() = runTest {
+    @Test fun aCompanySwitchOrAnotherAccountGetsItsOwnListenerAndTheOldOneStopsAtOnce() = runTest {
         val listener = CountingListener()
-        // The session's view-model scope (SessionDataViewModel lives in SessionViewModelScope).
-        val sessionScope = child(backgroundScope)
-        val keyed = SessionKeyed { s -> organization(listener, s, sessionScope) }
-
+        // One session's view-model store (SessionDataViewModel's scope). `SessionStores.store(key)` clears every other
+        // session's store when a new session opens, and sign-out clears it, so a switch ends the old scope at once.
+        val firstSession = child(backgroundScope)
+        val keyed = SessionKeyed { s -> organization(listener, s, firstSession) }
         val first = keyed.get(session("ann", "org-1"))
         assertSame("the same session gets the same data", first, keyed.get(session("ann", "org-1")))
-        val firstPage = child(sessionScope)
-        collect(firstPage, TasksData(RegisterEngine, first, session("ann", "org-1"), sessionScope).tasks, first.parityHolds.last())
+        val held = AtomicReference<Live?>(null)
+        firstSession.launch { first.tasks.collect { held.set(it) } }
+        collect(firstSession, TasksData(RegisterEngine, first, session("ann", "org-1"), firstSession).tasks, first.parityHolds.last())
         assertEquals(mapOf("org-1" to 1), listener.opened)
+        assertEquals("org-1's rows only", listOf("task-org-1"), taskIds(held.get()))
+        // Within one store a different key also gets new data (SessionKeyed), never org-1's.
+        assertNotSame(first, keyed.get(session("ann", "org-2")))
 
-        // Company switch: a new OrganizationData and a new tasks listener for the new company.
-        val switched = keyed.get(session("ann", "org-2"))
-        assertNotSame(first, switched)
-        firstPage.cancel() // the old company's pages go
-        val secondPage = child(sessionScope)
-        collect(secondPage, TasksData(RegisterEngine, switched, session("ann", "org-2"), sessionScope).tasks)
-        assertEquals(mapOf("org-1" to 1, "org-2" to 1), listener.opened)
-        // The old company's listener stops once its pages have gone (the 5 s every shared list keeps).
-        advanceTimeBy(5_001)
+        // Company switch: the old session's store is cleared at once, which stops its listener with no 5 s wait.
+        firstSession.cancel()
         runCurrent()
         assertEquals(mapOf("org-1" to 1), listener.closed)
+        val secondSession = child(backgroundScope)
+        val switched = SessionKeyed { s -> organization(listener, s, secondSession) }.get(session("ann", "org-2"))
+        val switchedRows = AtomicReference<Live?>(null)
+        secondSession.launch { switched.tasks.collect { switchedRows.set(it) } }
+        collect(secondSession, TasksData(RegisterEngine, switched, session("ann", "org-2"), secondSession).tasks)
+        assertEquals(mapOf("org-1" to 1, "org-2" to 1), listener.opened)
+        assertEquals("the new company sees only its own tasks", listOf("task-org-2"), taskIds(switchedRows.get()))
 
-        // Another account in the same company: its own listener too.
-        val other = keyed.get(session("bob", "org-2"))
-        assertNotSame(switched, other)
-        val thirdPage = child(sessionScope)
-        collect(thirdPage, other.tasks)
-        assertEquals(mapOf("org-1" to 1, "org-2" to 2), listener.opened)
-
-        // Sign-out clears the session's view-model store: its scope ends and every listener stops at once.
-        sessionScope.cancel()
+        // Sign-out (or another account) clears that store too: every listener has stopped.
+        secondSession.cancel()
         runCurrent()
-        assertEquals(mapOf("org-1" to 1, "org-2" to 2), listener.closed)
+        assertEquals(mapOf("org-1" to 1, "org-2" to 1), listener.closed)
     }
+
+    private fun taskIds(live: Live?): List<String>? =
+        (live as? Live.Rows)?.items?.map { (it["id"] as JsonPrimitive).content }
 }

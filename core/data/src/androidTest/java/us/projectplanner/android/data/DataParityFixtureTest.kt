@@ -62,8 +62,9 @@ import java.util.concurrent.atomic.AtomicReference
  * **Known issue #85:** Android's listener has no cache-snapshot rule (RULEBOOK §27 "Cache snapshots": a cache snapshot
  * only adds and updates; only a server snapshot removes a row). Each snapshot replaces what the listener held, so the
  * fixture's partial and empty cache snapshots shrink Android's lists, and operatives (no later server snapshot in the
- * fixture) stay short to the end. Those differences, and only those, are listed in [KNOWN_GAP_85]: any other difference
- * fails, and so does a listed one that no longer happens (then #85 is fixed and its entry goes). Owner question Q137.
+ * fixture) stay short to the end. Those differences, and only those, are listed in [KNOWN_GAP_85] with exactly what
+ * Android gives today (the ids held or shown, the check's `reloadKeys` in order): a different value, any other
+ * difference, or a listed one that no longer happens (then #85 is fixed and its entry goes) fails. Owner question Q137.
  *
  * The admin of the fixture company is signed in (every list is read whole, as for iOS's and web's stores). Collections
  * the fixture does not hold (tasks, leave, manager site bookings…) answer empty from the server.
@@ -159,7 +160,8 @@ class DataParityFixtureTest {
 
             val states = lists.associateWith { PlannedSourceStates(1) }
             val refused = mutableSetOf<String>()
-            val differences = linkedMapOf<String, String>()
+            /** Each difference from the fixture: what Android gives, and what the fixture expects. */
+            val differences = linkedMapOf<String, Pair<List<String>, List<String>>>()
             val steps = fixture.getValue("steps").jsonArray.map { it.jsonObject }
             assertEquals(7, steps.size)
 
@@ -224,24 +226,31 @@ class DataParityFixtureTest {
                 val expectedHeld = step.getValue("expectedHeld").jsonObject
                 for (list in lists) {
                     val want = strings(expectedHeld[list]).let { if (list in rawLists) it.sorted() else lowerSorted(it) }
-                    if (held[list] != want) differences["$stepId held $list"] = "holds ${held[list]}, fixture ${want}"
+                    if (held[list] != want) differences["$stepId held $list"] = held.getValue(list) to want
                 }
                 val expectedVisible = step.getValue("expectedVisible").jsonObject
                 for (kind in JOB_LISTS) {
                     val visible = lowerSorted(ids(requireNotNull(engine.worksListMembership(jobRows, kind)) { "$stepId: worksListMembership did not answer" }))
                     val want = lowerSorted(strings(expectedVisible[kind]))
-                    if (visible != want) differences["$stepId visible $kind"] = "shows $visible, fixture $want"
+                    if (visible != want) differences["$stepId visible $kind"] = visible to want
                 }
                 val check = requireNotNull(monitor.firstLook()) { "$stepId: dataParityCheck did not answer" }
                 val wantReload = strings(step["expectedParityMismatches"])
-                if (check.reloadKeys != wantReload) differences["$stepId check"] = "reloads ${check.reloadKeys}, fixture $wantReload"
+                if (check.reloadKeys != wantReload) differences["$stepId check"] = check.reloadKeys to wantReload
             }
 
-            val unexpected = differences.filterKeys { it !in KNOWN_GAP_85 }
-            val gone = KNOWN_GAP_85 - differences.keys
-            if (unexpected.isNotEmpty() || gone.isNotEmpty()) {
+            // Every difference must be listed with exactly what Android gives today; anything else, or a listed
+            // difference that no longer happens (#85 fixed: remove it), fails.
+            val wrong = differences.filter { (key, value) -> KNOWN_GAP_85[key] != value.first }
+            val gone = KNOWN_GAP_85.keys - differences.keys
+            if (wrong.isNotEmpty() || gone.isNotEmpty()) {
                 fail(buildString {
-                    if (unexpected.isNotEmpty()) append("Android's data layer differs from the fixture:\n").append(unexpected.entries.joinToString("\n") { "  ${it.key}: ${it.value}" })
+                    if (wrong.isNotEmpty()) {
+                        append("Android's data layer differs from the fixture other than as known issue #85 lists:\n")
+                        append(wrong.entries.joinToString("\n") { (key, value) ->
+                            "  $key: Android ${value.first}, fixture ${value.second}, KNOWN_GAP_85 ${KNOWN_GAP_85[key]}"
+                        })
+                    }
                     if (gone.isNotEmpty()) append("\nNo longer different (known issue #85 fixed? remove from KNOWN_GAP_85): $gone")
                 })
             }
@@ -299,19 +308,34 @@ class DataParityFixtureTest {
         const val POLL_MS = 50L
 
         /**
-         * Known issue #85 (no cache-snapshot rule on Android). Each entry is "step held|visible list" or "step check".
-         * Empty this when #85 is fixed.
+         * Known issue #85 (no cache-snapshot rule on Android): every difference from the fixture, with exactly what
+         * Android gives today. "step held|visible list" is the ids held or shown (case folded and sorted, except the raw
+         * lists, which keep their case); "step check" is the data check's `reloadKeys`, in `DATA_PARITY_CHECKS` order.
+         * Each entry goes when #85 is fixed; the map is then empty.
          */
-        val KNOWN_GAP_85 = setOf(
-            "cache-partial held projects", "cache-partial held bookings", "cache-partial held operatives",
-            "cache-partial visible projects", "cache-partial check",
-            "cache-empty held projects", "cache-empty held smallWorks", "cache-empty held users", "cache-empty held bookings",
-            "cache-empty held operatives", "cache-empty held clients",
-            "cache-empty visible projects", "cache-empty visible smallWorks", "cache-empty check",
-            "server-changes held operatives", "server-changes check",
-            "refused held operatives", "refused check",
-            "reattach held operatives", "reattach check",
-            "twin-removal held operatives", "twin-removal check",
+        val KNOWN_GAP_85: Map<String, List<String>> = mapOf(
+            "cache-partial held projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
+            "cache-partial held bookings" to listOf("e5000000-0000-4000-8000-000000000001"),
+            "cache-partial held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
+            "cache-partial visible projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
+            "cache-partial check" to listOf("projects", "operatives", "bookings"),
+            "cache-empty held projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
+            "cache-empty held smallWorks" to emptyList(),
+            "cache-empty held users" to emptyList(),
+            "cache-empty held bookings" to listOf("e5000000-0000-4000-8000-000000000001"),
+            "cache-empty held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
+            "cache-empty held clients" to emptyList(),
+            "cache-empty visible projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
+            "cache-empty visible smallWorks" to emptyList(),
+            "cache-empty check" to listOf("projects", "smallWorks", "users", "operatives", "clients", "bookings"),
+            "server-changes held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
+            "server-changes check" to listOf("operatives"),
+            "refused held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
+            "refused check" to listOf("projects", "operatives"),
+            "reattach held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
+            "reattach check" to listOf("operatives"),
+            "twin-removal held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
+            "twin-removal check" to listOf("operatives"),
         )
     }
 }
