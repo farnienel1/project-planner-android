@@ -47,7 +47,7 @@ async function webFiles() {
   if (local) {
     const web = resolve(local)
     return {
-      where: web,
+      where: `the web checkout ${web}`,
       commit: execFileSync('git', ['-C', web, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       packSource: readFileSync(join(web, PACK), 'utf8'),
       processorsSource: readFileSync(join(web, PROCESSORS), 'utf8'),
@@ -92,4 +92,4 @@ if (wantText !== haveText) {
   console.error('rulebook is behind too: two of the pack\'s sentences come from the mirrored rulebook). Never edit the file.')
   process.exit(1)
 }
-console.log(`Legal pack ${have.version} matches web ${web.where} (${web.commit.slice(0, 7)}) (the stamped web commit is not compared).`)
+console.log(`Legal pack ${have.version} matches ${web.where} (${web.commit.slice(0, 7)}) (the stamped web commit is not compared).`)
