@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,13 +85,14 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
     val controller = remember(session.uid, session.organizationId, person, start, end) { vm.open(session, shared, person, start, end) }
     val ui by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
     LaunchedEffect(ui.share) {
         val rows = ui.share ?: return@LaunchedEffect
-        val content = OvertimeReportContent.from(rows)
-        val file = content?.let {
-            withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.write(context, it, "overtime-report.pdf") }.getOrNull() }
-        }
-        file?.let { OvertimeReportPdf.share(context, it) }
+        val content = OvertimeReportContent.from(rows) ?: return@LaunchedEffect controller.shareFailed()
+        val name = "overtime-report-${System.currentTimeMillis()}.pdf"
+        val file = withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.write(context, content, name) }.getOrNull() }
+            ?: return@LaunchedEffect controller.shareFailed()
+        OvertimeReportPdf.share(context, file)
         controller.shared()
     }
     OvertimeWorkContent(ui, controller, onBack)
@@ -397,9 +399,9 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimeController) {
-    var start by remember(target) { mutableStateOf(target.start.start) }
-    var end by remember(target) { mutableStateOf(target.start.end) }
-    var multiplier by remember(target) { mutableStateOf(target.start.multiplier) }
+    var start by rememberSaveable(target.bookingId) { mutableStateOf(target.start.start) }
+    var end by rememberSaveable(target.bookingId) { mutableStateOf(target.start.end) }
+    var multiplier by rememberSaveable(target.bookingId) { mutableStateOf(target.start.multiplier) }
     var preview by remember(target) { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(target, start, end, multiplier) { preview = c.preview(target, start, end, multiplier) }
     val error = preview?.text("error")

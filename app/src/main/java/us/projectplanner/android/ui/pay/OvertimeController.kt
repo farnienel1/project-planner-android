@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.OvertimeActions
 import us.projectplanner.android.data.OvertimeChoiceStep
@@ -46,7 +48,7 @@ data class OvertimeCogTarget(
 )
 
 /** The ✕ that removes the whole booking, waiting for "Remove booking" (`OVERTIME_DELETE_WARNING`). */
-data class OvertimeConfirm(val warning: JsonObject, val choices: JsonObject)
+data class OvertimeConfirm(val warning: JsonObject, val bookingId: String, val choice: kotlinx.serialization.json.JsonElement?)
 
 /** A message under the buttons. The screen words the [Kind]s that iOS words in Swift (chrome, `strings_overtime.xml`). */
 sealed interface OvertimeMessage {
@@ -97,14 +99,18 @@ class OvertimeController(
     private val deciderChoices = MutableStateFlow(JsonObject(emptyMap()))
     private val retries = MutableStateFlow(0)
     private val local = MutableStateFlow(OvertimeUi())
+    /** One ✓ ✕ ⚙ step at a time: each reads the choices as the last step left them (quick taps never overwrite). */
+    private val marks = Mutex()
 
-    private val page: StateFlow<PayLoad<OvertimePage>> = pageFlow.stateIn(scope, SharingStarted.Eagerly, PayLoad.Loading)
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-    private val labels = retries.mapLatest { Asked(labels(), true) }.stateIn(scope, SharingStarted.Eagerly, Asked<OvertimeLabels>(null, false))
+    private val page: StateFlow<PayLoad<OvertimePage>> = pageFlow.stateIn(scope, sharing, PayLoad.Loading)
+
+    private val labels = retries.mapLatest { Asked(labels(), true) }.stateIn(scope, sharing, Asked<OvertimeLabels>(null, false))
 
     private val gates = combine(online, retries) { _, _ -> Unit }.mapLatest {
         OvertimeOfflineAction.ALL.associateWith { actions.gate(it) }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    }.stateIn(scope, sharing, emptyMap())
 
     private val view = combine(page, personChoices, deciderChoices, retries) { p, mine, theirs, _ -> Triple(p, mine, theirs) }
         .mapLatest { (p, mine, theirs) ->
@@ -112,7 +118,7 @@ class OvertimeController(
                 is PayLoad.Ready -> if (p.value.visible) Asked(choices.view(p.value, mine, theirs), true) else Asked(null, false)
                 else -> Asked(null, false)
             }
-        }.stateIn(scope, SharingStarted.Eagerly, Asked<OvertimeView>(null, false))
+        }.stateIn(scope, sharing, Asked<OvertimeView>(null, false))
 
     /** A rulebook answer, and whether it was asked yet (null after asking: no answer). */
     private data class Asked<T>(val value: T?, val asked: Boolean) {
@@ -127,7 +133,7 @@ class OvertimeController(
             rulesMissing = v.missing || (p is PayLoad.Ready && words.missing),
             gates = g,
         )
-    }.stateIn(scope, SharingStarted.Eagerly, OvertimeUi())
+    }.stateIn(scope, sharing, OvertimeUi())
 
     private suspend fun labels(): OvertimeLabels? = OvertimeLabels(
         send = engine.textConstant("OVERTIME_SEND_FOR_APPROVAL_LABEL") ?: return null,
@@ -162,28 +168,36 @@ class OvertimeController(
     // MARK: - The person's ✓ ✕ ⚙
 
     /** ✓ (iOS `onTick` → `choose(line, .tick)`). */
-    fun tick(item: OvertimeLineItem) = scope.launch { apply(choices.tick(item, personChoices.value)) }
+    fun tick(item: OvertimeLineItem) = scope.launch { marks.withLock { apply(choices.tick(item, personChoices.value)) } }
 
     /** ✕ (iOS `onCross`): a whole-booking delete asks first. */
     fun cross(item: OvertimeLineItem) = scope.launch {
         val p = ready() ?: return@launch
-        apply(choices.cross(p, item, personChoices.value))
+        marks.withLock { apply(choices.cross(p, item, personChoices.value), item.bookingId) }
     }
 
     /** "Remove booking" on the delete warning: the ✕ is kept (iOS `prompt.apply()`). */
     fun confirmDelete() {
         val confirm = local.value.confirm ?: return
-        personChoices.value = confirm.choices
         local.update { it.copy(confirm = null) }
+        scope.launch {
+            marks.withLock {
+                val choice = confirm.choice ?: return@withLock
+                personChoices.value = JsonObject(personChoices.value + (confirm.bookingId to choice))
+            }
+        }
     }
 
     /** "Go back" on the delete warning: nothing changes. */
     fun dismissConfirm() = local.update { it.copy(confirm = null) }
 
-    private fun apply(step: OvertimeChoiceStep) {
+    private fun apply(step: OvertimeChoiceStep, bookingId: String? = null) {
         when (step) {
             is OvertimeChoiceStep.Updated -> personChoices.value = step.choices
-            is OvertimeChoiceStep.Confirm -> local.update { it.copy(confirm = OvertimeConfirm(step.warning, step.choices)) }
+            is OvertimeChoiceStep.Confirm -> {
+                val id = bookingId ?: return
+                local.update { it.copy(confirm = OvertimeConfirm(step.warning, id, step.choices[id])) }
+            }
             is OvertimeChoiceStep.Message -> say(OvertimeMessage.Text(step.message))
             OvertimeChoiceStep.NothingOutside -> say(OvertimeMessage.Kind.NothingOutside)
             OvertimeChoiceStep.RulesUnavailable -> say(OvertimeMessage.Kind.RulesUnavailable)
@@ -216,11 +230,13 @@ class OvertimeController(
         val target = local.value.cog ?: return
         local.update { it.copy(cog = null) }
         scope.launch {
-            if (target.item != null) {
-                apply(choices.cog(target.item, personChoices.value, start, end, multiplier))
-            } else {
-                val next = choices.decideCog(deciderChoices.value, target.bookingId, start, end, multiplier)
-                if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+            marks.withLock {
+                if (target.item != null) {
+                    apply(choices.cog(target.item, personChoices.value, start, end, multiplier))
+                } else {
+                    val next = choices.decideCog(deciderChoices.value, target.bookingId, start, end, multiplier)
+                    if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+                }
             }
         }
     }
@@ -231,8 +247,10 @@ class OvertimeController(
 
     /** ✓ / ✕ on a request line (iOS `decide(line.bookingId, event:)`); [kind] is "tick" or "cross". */
     fun decide(bookingId: String, kind: String) = scope.launch {
-        val next = choices.decide(deciderChoices.value, bookingId, kind)
-        if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+        marks.withLock {
+            val next = choices.decide(deciderChoices.value, bookingId, kind)
+            if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+        }
     }
 
     // MARK: - Writes
@@ -242,7 +260,7 @@ class OvertimeController(
         val p = ready() ?: return@run
         val fallback = state.value.view?.submit?.message
         val result = actions.send(p, personChoices.value, fallback)
-        if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) personChoices.value = JsonObject(emptyMap())
+        if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) marks.withLock { personChoices.value = JsonObject(emptyMap()) }
         say(message(result, OvertimeMessage.Kind.Sent))
     }
 
@@ -259,7 +277,7 @@ class OvertimeController(
         val result = actions.returnRequest(p, requestId, card.decisions)
         if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) {
             val done = card.card.lines.map { it.bookingId }.toSet()
-            deciderChoices.value = JsonObject(deciderChoices.value.filterKeys { it !in done })
+            marks.withLock { deciderChoices.value = JsonObject(deciderChoices.value.filterKeys { it !in done }) }
         }
         say(message(result, null))
     }
@@ -275,8 +293,11 @@ class OvertimeController(
     /** A saved report's row: its PDF to the share sheet (iOS `share(report)`). */
     fun share(rows: JsonObject) = local.update { it.copy(share = rows) }
 
-    /** The screen has handed the PDF to the share sheet (or could not draw it). */
+    /** The screen has handed the PDF to the share sheet. */
     fun shared() = local.update { it.copy(share = null) }
+
+    /** The PDF could not be drawn from the rows (no rulebook answer) or written: "Couldn't load the rules — try again". */
+    fun shareFailed() = local.update { it.copy(share = null, message = OvertimeMessage.Kind.RulesUnavailable) }
 
     private fun message(result: OvertimeWriteResult, saved: OvertimeMessage.Kind?): OvertimeMessage? = when (result) {
         is OvertimeWriteResult.Saved -> result.message?.let(OvertimeMessage::Text) ?: saved

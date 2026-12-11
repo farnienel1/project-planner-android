@@ -36,7 +36,10 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.payeOvertimeLines
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.valueOrNull
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -49,7 +52,7 @@ import java.util.UUID
  * Overtime's writes (wave 5 slice 3, parity A68) against **web's real security rules** on the Firebase emulator (owner
  * answer Q7: web's `firestore.rules` read in place, never copied), `overtimeRequests` / `overtimeReviews` /
  * `deletedBookings` (`firestore.rules` ~1345–1490). The writes go through the app's own [OvertimeActions] and
- * [FirestoreWriter] with the real rulebook; only the server is the emulator. The starting documents (organisation,
+ * [FirestoreWriter] with the real rulebook (Send, Withdraw and Return through [OvertimeActions]); only the server is the emulator. The starting documents (organisation,
  * users, bookings, a pending request) are put in with the emulator's admin access (`Authorization: Bearer owner`),
  * which only the emulator accepts.
  *
@@ -243,6 +246,49 @@ class OvertimeRulesEmulatorTest {
         // The same request for himself is accepted (the rule refuses only the other person's id).
         val own = JsonObject(fields + ("userId" to JsonPrimitive(samUid)))
         assertEquals(WriteResult.Saved, writer(db).create("organizations/$ORG/overtimeRequests/${UUID.randomUUID()}", own, samUid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt")))
+    }
+
+    /**
+     * Send for approval through the app's own [OvertimeActions.send]: Sam's two lines (both ✓) go as a new request, and
+     * the pending one they supersede is withdrawn in the same batch. The lines are `payeOvertimeLines` of his bookings
+     * as the emulator returns them.
+     */
+    @Test fun thePersonSendsAndTheSupersededRequestIsWithdrawnInTheSameBatch() = runBlocking<Unit> {
+        val db = db(samDb)
+        val (old, b1, b2) = pending()
+        val engine = TestEngine.engine
+        val docs = listOf(b1, b2).map { id ->
+            StoredDocument(id, FirestoreJson.document(db.document("organizations/$ORG/bookings/$id").get().await().data))
+        }
+        val labour = engine.parseBookings(docs, ZONE)!!
+        val bookings = overtimeBookingInputs(engine, labour, emptyList(), emptyList(), ZONE)!!
+        val stored = page(db, old, mine = true)
+        val lines = engine.payeOvertimeLines(JsonObject(mapOf(
+            "personIds" to JsonArray(listOf(JsonPrimitive(samUid))),
+            "bookings" to JsonArray(bookings),
+            "organization" to JsonObject(emptyMap()),
+            "timeZone" to JsonPrimitive(ZONE),
+            "range" to JsonObject(mapOf("start" to JsonPrimitive("2026-11-26"), "end" to JsonPrimitive("2026-12-25"))),
+            "reviews" to JsonArray(emptyList()),
+            "requests" to JsonArray(stored.requests),
+            "names" to JsonObject(emptyMap()),
+            "jobs" to JsonArray(emptyList()),
+        )))!!
+        val byId = bookings.associateBy { it.text("id")?.lowercase() }
+        val page = stored.copy(
+            lines = lines.map { OvertimeLineItem(it, byId[it.text("bookingId")?.lowercase()], OvertimeWork.REQUEST) },
+            bookings = bookings,
+        )
+        val tick = JsonObject(mapOf("mark" to JsonPrimitive("tick"), "edit" to JsonNull))
+        val result = actions(db, samUid, "operative").send(page, JsonObject(mapOf(b1 to tick, b2 to tick)), null)
+        assertTrue("$result", result is OvertimeWriteResult.Saved)
+        val created = db.document("organizations/$ORG/overtimeRequests/${(result as OvertimeWriteResult.Saved).documentId}").get().await()
+        assertEquals("pending", created.getString("status"))
+        assertEquals(samUid, created.getString("userId"))
+        assertTrue(created.get("createdAt") is Timestamp)
+        val superseded = db.document("organizations/$ORG/overtimeRequests/$old").get().await()
+        assertEquals("withdrawn", superseded.getString("status"))
+        assertTrue(superseded.get("withdrawnAt") is Timestamp)
     }
 
     // MARK: - Withdraw

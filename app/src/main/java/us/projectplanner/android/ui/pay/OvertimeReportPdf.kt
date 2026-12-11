@@ -55,10 +55,12 @@ object OvertimeReportPdf {
     private val overtimePaint = paint(10.5f, true, NAVY)
     private val notePaint = paint(9.5f, true, DECLINED)
 
-    /** Writes `cache/overtime/{fileName}` (earlier reports there are removed) and returns the file. */
+    /**
+     * Writes `cache/overtime/{fileName}` and returns the file. Earlier files are left alone (a share sheet may still be
+     * reading one); [clean] removes them when the page next opens.
+     */
     fun write(context: Context, content: OvertimeReportContent, fileName: String): File {
         val dir = File(context.cacheDir, "overtime").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, fileName)
         val document = PdfDocument()
         try {
@@ -68,6 +70,11 @@ object OvertimeReportPdf {
             document.close()
         }
         return file
+    }
+
+    /** Removes the PDFs an earlier visit shared (called when the page opens). */
+    fun clean(context: Context) {
+        File(context.cacheDir, "overtime").listFiles()?.forEach { it.delete() }
     }
 
     /** The share sheet with a read-only copy of [file] (iOS `HSDocumentActivityView`). */

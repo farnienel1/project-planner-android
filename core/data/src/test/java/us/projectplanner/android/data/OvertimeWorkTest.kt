@@ -117,13 +117,13 @@ class OvertimeWorkTest {
 
     private class Writes(val sink: FakeSink, val actions: OvertimeActions)
 
-    private fun actions(w: World, online: Boolean = true): Writes {
+    private fun actions(w: World, online: Boolean = true, engine: RulebookEngine = w.engine): Writes {
         val sink = FakeSink()
-        val writer = FirestoreWriter(w.engine, sink, PendingWrites(), waitMillis = 1_000)
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         var id = 0
         var notice = 0
         val actions = OvertimeActions(
-            w.engine, w.session, writer, OfflineGate(w.engine), MutableStateFlow(online),
+            engine, w.session, writer, OfflineGate(engine), MutableStateFlow(online),
             nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" },
         )
         return Writes(sink, actions)
@@ -340,6 +340,18 @@ class OvertimeWorkTest {
         val decisions = JsonObject(mapOf("b1" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
         assertEquals(OvertimeWriteResult.RulesUnavailable, writes.actions.returnRequest(p, "r1", decisions))
         assertTrue(writes.sink.committed.all { it.isEmpty() })
+    }
+
+    /** A booking whose organisation day the rulebook did not answer (`organizationDayKeys`) is not "gone": the whole Return stops. */
+    @Test fun noDayAnswerForABookingReturnsNothing() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w, engine = OvertimeCanned.engine(silent = setOf("dayKeyInOrganizationZone")))
+        stored(writes)
+        val decisions = JsonObject(mapOf("b1" to JsonObject(mapOf("action" to JsonPrimitive("approve"))), "b2" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
+        assertEquals(OvertimeWriteResult.RulesUnavailable, writes.actions.returnRequest(p, "r1", decisions))
+        assertTrue(writes.sink.committed.all { it.isEmpty() })
+        assertTrue(writes.sink.committedUpdates.isEmpty())
     }
 
     @Test fun thePersonMayNotReturnTheirOwnRequest() = runTest {
