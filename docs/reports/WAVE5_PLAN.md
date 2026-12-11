@@ -352,6 +352,8 @@ The cloud session cannot start the emulator. One module per Gradle call:
 
 ## Questions for the owner
 
+**Answered 11 Dec: all as recommended** (see `docs/HANDOVER.md`).
+
 - **Q28 — server time for pay records.** Where the iPhone adds "the time the server saved it" (claims, reviews, reports, overtime requests, withdrawals and decisions), may Android do the same until web lists those fields in the rulebook (P90)? This is what you agreed for wave 4 (Q13). Recommended: yes.
 - **Q29 — go-ahead without web.** May I build slices 1 (Payrun snapshot), 2 (price work and expenses) and 3 (overtime, without the direct changes) now? Recommended: yes. The rulebook already has every rule they need.
 - **Q30 — the time on a signature and an export.** The iPhone and web stamp a signature and an export with the **phone's** clock, not the server's. A phone with a wrong clock signs at the wrong time. Should Android match them, or should web switch all apps to the server's time (P90)? Recommended: match them for now and ask web to decide in P90. The notice's id is built from the signature time, so it must be known before saving.
