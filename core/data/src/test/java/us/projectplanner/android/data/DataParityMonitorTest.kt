@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -40,7 +41,9 @@ import us.projectplanner.android.rulebook.StoredDocument
 class DataParityMonitorTest {
     private val org = "org-1"
 
-    private val checks = JsonArray(listOf("projects", "users", "operatives", "clients", "bookings").map { key ->
+    private val allKeys = listOf("projects", "users", "operatives", "clients", "bookings")
+
+    private fun checks(keys: List<String>) = JsonArray(keys.map { key ->
         JsonObject(mapOf(
             "key" to JsonPrimitive(key), "collection" to JsonPrimitive(key),
             "scope" to JsonPrimitive(if (key == "users") "users" else "organization"),
@@ -114,10 +117,13 @@ class DataParityMonitorTest {
         confirmed: JsonObject? = null,
         recheck: JsonObject? = null,
         due: Boolean = true,
+        keys: List<String> = allKeys,
+        holds: (DataParityLedger) -> List<Flow<*>> = { emptyList() },
+        listWaitMs: Long = 0,
     ): Setup {
         val compares = ArrayDeque(listOfNotNull(first, second, recheck))
         val engine = ScriptedEngine(mutableMapOf(
-            "DATA_PARITY_CHECKS" to { checks },
+            "DATA_PARITY_CHECKS" to { checks(keys) },
             "DATA_PARITY_MIN_INTERVAL_MS" to { JsonPrimitive(600_000) },
             "DATA_PARITY_CONFIRM_DELAY_MS" to { JsonPrimitive(5_000) },
             "dataParityCheckDue" to { JsonPrimitive(due) },
@@ -132,7 +138,10 @@ class DataParityMonitorTest {
         val server = FakeServer()
         val log = MemoryLog()
         val online = MutableStateFlow(true)
-        val monitor = DataParityMonitor(engine, ledger, server, log, online, org, backgroundScope, nowMs = { 1_000_000 })
+        val monitor = DataParityMonitor(
+            engine, ledger, server, log, online, org, backgroundScope, nowMs = { 1_000_000 },
+            holdLists = holds(ledger), listWaitMs = listWaitMs, io = StandardTestDispatcher(testScheduler),
+        )
         return Setup(engine, ledger, server, log, online, monitor)
     }
 
@@ -288,6 +297,8 @@ class DataParityMonitorTest {
         assertEquals(listOf("open"), triggers(s))
         s.monitor.foregroundChanged(true)
         runCurrent()
+        assertEquals(listOf("open"), triggers(s))
+        advanceTimeBy(20_001)
         assertEquals(listOf("open", "foreground"), triggers(s))
         advanceTimeBy(600_000)
         assertEquals(listOf("open", "foreground", "timer"), triggers(s))
@@ -307,6 +318,73 @@ class DataParityMonitorTest {
         assertEquals(1, s.engine.inputs("dataParityCheckDue").size)
         advanceTimeBy(10_000)
         assertFalse(s.monitor.isRunning.value)
+    }
+
+    @Test fun theForegroundCheckWaitsWhileTheListenersReattach() = runTest {
+        val s = setup()
+        s.monitor.start()
+        advanceTimeBy(20_001)
+        s.monitor.foregroundChanged(false)
+        s.monitor.foregroundChanged(true)
+        advanceTimeBy(19_000)
+        assertEquals(listOf("open"), triggers(s))
+        advanceTimeBy(1_001)
+        assertEquals(listOf("open", "foreground"), triggers(s))
+        // Gone again before the wait ended: no foreground check.
+        s.monitor.foregroundChanged(false)
+        s.monitor.foregroundChanged(true)
+        advanceTimeBy(5_000)
+        s.monitor.foregroundChanged(false)
+        advanceTimeBy(20_000)
+        assertEquals(listOf("open", "foreground"), triggers(s))
+    }
+
+    @Test fun checkNowWithNoLiveListHoldsTheListsAndComparesThem() = runTest {
+        val live = MutableStateFlow(rows("o1", answered = false))
+        var attached = 0
+        val s = setup(keys = listOf("operatives"), listWaitMs = 20_000, holds = { ledger ->
+            listOf(ledger.track("operatives", plan("operatives")) { attached++; live })
+        })
+        // No screen listens: a page is open and the tabs' lists have stopped.
+        assertNull(s.ledger.snapshot("operatives"))
+        s.monitor.checkNow()
+        runCurrent()
+        // The check holds the list itself and waits for its server answer before comparing.
+        assertEquals(1, attached)
+        assertTrue(s.engine.inputs("dataParityCheck").isEmpty())
+        advanceTimeBy(5_000)
+        assertTrue(s.engine.inputs("dataParityCheck").isEmpty())
+        live.value = rows("o1", "o2")
+        advanceTimeBy(1_000)
+        val lists = listsOf(s.engine.inputs("dataParityCheck").single())
+        assertNull(lists["operatives"]!!["skipped"])
+        assertEquals(JsonArray(listOf(JsonPrimitive("o1"), JsonPrimitive("o2"))), lists["operatives"]!!["localIds"])
+        assertEquals(listOf(plan("operatives")), s.server.counted)
+        // Afterwards the list is let go.
+        runCurrent()
+        assertFalse(s.monitor.isRunning.value)
+        assertNull(s.ledger.snapshot("operatives"))
+    }
+
+    @Test fun aHeldListWithNoServerAnswerInTimeIsComparedAsItIs() = runTest {
+        val s = setup(keys = listOf("operatives"), listWaitMs = 20_000, holds = { ledger ->
+            listOf(ledger.track("operatives", plan("operatives")) { FakeListener(rows("o1", answered = false)).open() })
+        })
+        s.monitor.checkNow()
+        advanceTimeBy(19_000)
+        assertTrue(s.engine.inputs("dataParityCheck").isEmpty())
+        advanceTimeBy(1_500)
+        assertEquals(JsonPrimitive("awaitingServerSnapshot"), listsOf(s.engine.inputs("dataParityCheck").single())["operatives"]!!["skipped"])
+    }
+
+    @Test fun theLogIsLoadedBeforeAnyCheckAndSavedAfterIt() = runTest {
+        val s = setup()
+        s.log.saved["org-1"] = listOf(JsonObject(mapOf("atMs" to JsonPrimitive(5))))
+        // "Check now" before the session started the monitor still reads the log first, so it never saves over it.
+        s.monitor.run("manual")
+        assertEquals(2, s.log.saved["org-1"]!!.size)
+        assertEquals(s.monitor.log.value, s.log.saved["org-1"])
+        assertEquals(5L, s.engine.inputs("dataParityCheckDue").single()[0].jsonObject["lastCheckedMs"]!!.jsonPrimitive.content.toLong())
     }
 
     private fun triggers(s: Setup) = s.engine.inputs("dataParityCheckDue").map { it[0].jsonObject["trigger"]!!.jsonPrimitive.content }

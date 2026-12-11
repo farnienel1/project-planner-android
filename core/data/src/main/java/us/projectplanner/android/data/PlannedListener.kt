@@ -93,84 +93,66 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
             return@callbackFlow
         }
 
-        val latest = arrayOfNulls<List<StoredDocument>>(sources.size)
-        val cached = BooleanArray(sources.size) { true }
-        val failed = BooleanArray(sources.size)
-        // For the data check: a source's last snapshot had this phone's unconfirmed writes; it has had a server answer.
-        val pending = BooleanArray(sources.size)
-        val server = BooleanArray(sources.size)
+        val state = PlannedSourceStates(sources.size)
         val registrations = arrayOfNulls<ListenerRegistration>(sources.size)
-        // Every callback, retry and the close run on this one background thread: the arrays have one owner, and turning a
+        // Every callback, retry and the close run on this one background thread: the state has one owner, and turning a
         // large collection into JSON never blocks the screen.
         val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "planned-listener").apply { isDaemon = true } }
         var closed = false
 
         fun emit() {
-            val seen = HashSet<String>()
-            val merged = ArrayList<StoredDocument>()
-            for (docs in latest) for (doc in docs.orEmpty()) if (seen.add(doc.id)) merged.add(doc)
-            val complete = latest.all { it != null } && cached.none { it }
-            val answered = latest.indices.all { latest[it] != null && (server[it] || failed[it]) }
-            trySend(PlannedRows(
-                merged,
-                fromCache = !complete,
-                failedSources = failed.count { it },
-                pendingWrites = pending.any { it },
-                serverAnswered = answered,
-            ))
+            trySend(state.rows())
         }
 
         fun attach(index: Int, query: Query, fallback: Query?, attempt: Int) {
             registrations[index]?.remove()
+            state.attached(index)
             registrations[index] = query.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
                     if (fallback != null && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
                         attach(index, fallback, null, attempt)
                         return@addSnapshotListener
                     }
-                    latest[index] = latest[index] ?: emptyList()
-                    cached[index] = true
-                    failed[index] = true
+                    state.failed(index)
                     emit()
                     worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                failed[index] = false
-                latest[index] = snapshot.documents.map { StoredDocument(it.id, FirestoreJson.document(it.data)) }
-                cached[index] = snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()
-                pending[index] = snapshot.metadata.hasPendingWrites()
-                server[index] = server[index] || !snapshot.metadata.isFromCache
+                state.snapshot(
+                    index,
+                    snapshot.documents.map { StoredDocument(it.id, FirestoreJson.document(it.data)) },
+                    fromCache = snapshot.metadata.isFromCache,
+                    pendingWrites = snapshot.metadata.hasPendingWrites(),
+                )
                 emit()
             }
         }
 
         fun attachDocument(index: Int, source: PlannedSource.Doc, attempt: Int) {
             registrations[index]?.remove()
+            state.attached(index)
             registrations[index] = source.ref.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
-                    latest[index] = latest[index] ?: emptyList()
                     if (source.retry) {
                         // The organisation document: offline or refused for now; keep what we had and try again.
-                        cached[index] = true
-                        failed[index] = true
+                        state.failed(index)
                         emit()
                         worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     } else {
                         // A job document: answered (refused or gone), simply not listed.
-                        latest[index] = emptyList()
-                        cached[index] = false
-                        server[index] = true
+                        state.refused(index)
                         emit()
                     }
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                failed[index] = false
-                latest[index] = if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList()
-                cached[index] = snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites()
-                pending[index] = snapshot.metadata.hasPendingWrites()
-                server[index] = server[index] || !snapshot.metadata.isFromCache
+                state.snapshot(
+                    index,
+                    if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList(),
+                    fromCache = snapshot.metadata.isFromCache,
+                    pendingWrites = snapshot.metadata.hasPendingWrites(),
+                )
                 emit()
             }
         }

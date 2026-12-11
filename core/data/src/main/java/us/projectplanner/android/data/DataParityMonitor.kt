@@ -1,12 +1,21 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -42,7 +51,10 @@ interface DataParityServer {
     suspend fun pendingWritesSettled(timeoutMs: Long): Boolean
 }
 
-/** This phone's data-check log for one organisation (never Firestore). iOS: `UserDefaults` `pp.dataParity.v1.{orgId}`. */
+/**
+ * This phone's data-check log for one organisation (never Firestore). iOS: `UserDefaults` `pp.dataParity.v1.{orgId}`.
+ * Called off the main thread (disk and JSON).
+ */
 interface DataParityLogStore {
     fun load(organizationId: String): List<JsonObject>
     fun save(organizationId: String, log: List<JsonObject>)
@@ -63,7 +75,13 @@ interface DataParityLogStore {
  * lists are compared again, and `dataParityLogEntry` records the result with `healed`. The log is kept on this phone only
  * (`dataParityLogAppend`). Nothing is written to Firestore.
  *
- * Runs on open (once the listeners have had [openDelayMs] to load), on return to the foreground, every
+ * While a check runs it subscribes to [holdLists] itself (every list the session listens to), so a list whose screen is
+ * closed is listening again, as iOS stores stay attached. It compares once each held list has had a server answer, or
+ * after [listWaitMs], and lets them go afterwards. A list re-attached within 30 minutes of its last listen resumes from
+ * Firestore's resume token, so holding it costs only the changes since (known issue #74).
+ *
+ * Runs on open (once the listeners have had [openDelayMs] to load), on return to the foreground (after the same wait,
+ * while the listeners re-attach), every
  * `DATA_PARITY_MIN_INTERVAL_MS` while the app is in the foreground, and on "Check now"; whether each runs is
  * `dataParityCheckDue` (never offline). When the rulebook has no answer, nothing is compared, reloaded or recorded.
  *
@@ -87,6 +105,12 @@ class DataParityMonitor(
     private val writesSettleMs: Long = 5_000,
     /** The shortest wait between two timer checks (iOS `max(60_000, interval)`). */
     private val minTimerMs: Long = 60_000,
+    /** The session's list flows; each check collects them while it runs. */
+    private val holdLists: List<Flow<*>> = emptyList(),
+    /** The longest a check waits for the held lists' server answers (the same wait as [openDelayMs] on iOS). */
+    private val listWaitMs: Long = 20_000,
+    /** Where the log is loaded and saved. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _log = MutableStateFlow<List<JsonObject>>(emptyList())
 
@@ -102,13 +126,18 @@ class DataParityMonitor(
     private var started = false
     @Volatile private var foreground = true
 
+    /** This phone's log, read once off the main thread; every check waits for it, so none saves over an unread log. */
+    private val loading: Deferred<Unit> = scope.async(io, start = CoroutineStart.LAZY) {
+        _log.value = logStore.load(organizationId)
+    }
+
     /** Loads this phone's log, then the "open" check and the timer. Once per session. */
     fun start() {
         synchronized(this) {
             if (started) return
             started = true
         }
-        _log.value = logStore.load(organizationId)
+        loading.start()
         scope.launch {
             delay(openDelayMs)
             run("open")
@@ -122,11 +151,18 @@ class DataParityMonitor(
         }
     }
 
-    /** The app came to the foreground ([inForeground] true) or left it. A return runs the "foreground" check. */
+    /**
+     * The app came to the foreground ([inForeground] true) or left it. A return runs the "foreground" check after
+     * [openDelayMs], as "open", so the listeners re-attaching on the return have answered first; not when the app left
+     * again meanwhile.
+     */
     fun foregroundChanged(inForeground: Boolean) {
         val returned = inForeground && !foreground
         foreground = inForeground
-        if (returned) scope.launch { run("foreground") }
+        if (returned) scope.launch {
+            delay(openDelayMs)
+            if (foreground) run("foreground")
+        }
     }
 
     /** "Check now" (`manual`). */
@@ -138,6 +174,7 @@ class DataParityMonitor(
     suspend fun run(trigger: String) {
         if (!oneAtATime.tryLock()) return
         try {
+            loading.await()
             val due = engine.dataParityCheckDue(trigger, lastCheckedMs(), nowMs(), online.value) ?: return
             if (!due) return
             _running.value = true
@@ -153,6 +190,28 @@ class DataParityMonitor(
 
     private suspend fun check(trigger: String) {
         val checks = engine.dataParityChecks()?.takeIf { it.isNotEmpty() } ?: return
+        coroutineScope {
+            val holding = holdLists.map { list -> launch { list.collect { } } }
+            try {
+                awaitServerAnswers(checks)
+                compareAndRecord(trigger, checks)
+            } finally {
+                holding.forEach { it.cancel() }
+            }
+        }
+    }
+
+    /**
+     * Until every list of [checks] is live with a server answer (or failed), at most [listWaitMs]. A list still waiting
+     * then is compared as it is: the rulebook skips it as `awaitingServerSnapshot` or `notListening`.
+     */
+    private suspend fun awaitServerAnswers(checks: List<DataParityCheckDefinition>) {
+        withTimeoutOrNull(listWaitMs) {
+            while (!checks.all { ledger.snapshot(it.collection)?.serverAnswered == true }) delay(LIST_POLL_MS)
+        }
+    }
+
+    private suspend fun compareAndRecord(trigger: String, checks: List<DataParityCheckDefinition>) {
         val byKey = checks.associateBy { it.key }
         val first = compare(checks.map { it.key }, byKey) ?: return
         // The two-look rule: act only on a list a second look still finds different (a save in flight or a snapshot on
@@ -172,7 +231,7 @@ class DataParityMonitor(
         val entry = engine.dataParityLogEntry(nowMs(), trigger, confirmed, recheck) ?: return
         val next = engine.dataParityLogAppend(_log.value, entry) ?: return
         _log.value = next
-        logStore.save(organizationId, next)
+        withContext(io) { logStore.save(organizationId, next) }
     }
 
     /** `dataParityCheck` of [keys]; null when the rulebook had no answer. */
@@ -194,5 +253,10 @@ class DataParityMonitor(
         val kept = held.readerKeptIds ?: return DataParityListInput(key, serverCount = serverCount, localIds = held.ids)
         val placeholders = engine.isLegacyPlaceholderDocumentIds(held.ids) ?: return null
         return DataParityListInput(key, serverCount = serverCount, localIds = kept, readerDroppedCount = placeholders.count { it })
+    }
+
+    private companion object {
+        /** How often a check looks whether the held lists have answered. */
+        const val LIST_POLL_MS = 250L
     }
 }

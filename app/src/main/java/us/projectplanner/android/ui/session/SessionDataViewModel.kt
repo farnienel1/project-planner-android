@@ -77,13 +77,16 @@ class SessionDataViewModel @Inject constructor(
 
     /**
      * The session's data check (RULEBOOK §27, parity A25) over [organization]'s listeners, made on first use. It runs in
-     * this view model's scope, so it ends with the session (a switch never reloads another company's listener).
+     * this view model's scope, so it ends with the session (a switch never reloads another company's listener). While a
+     * check runs it holds the organisation's lists ([OrganizationData.parityHolds]), so it compares even with a page open.
      */
     fun dataCheck(session: Session): DataParityMonitor {
         val key = "${session.uid}/${session.organizationId}"
         dataCheck?.takeIf { it.first == key }?.let { return it.second }
+        val org = organization(session)
         val monitor = DataParityMonitor(
-            engine, organization(session).parity, parityServer, parityLog, connectivity.isOnline, session.organizationId, viewModelScope,
+            engine, org.parity, parityServer, parityLog, connectivity.isOnline, session.organizationId, viewModelScope,
+            holdLists = org.parityHolds,
         )
         dataCheck = key to monitor
         return monitor

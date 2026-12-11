@@ -16,7 +16,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -66,6 +68,7 @@ class DataParityEmulatorTest {
         const val HOST = "10.0.2.2"
         const val PROJECT = "demo-pp-rules"
         const val APP = "dataParityRules"
+        const val LIST_WAIT_MS = 3_000L
 
         fun reachable(port: Int): Boolean = runCatching {
             Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
@@ -140,16 +143,32 @@ class DataParityEmulatorTest {
 
     private class Run(val ledger: DataParityLedger, val monitor: DataParityMonitor, val log: MemoryLog, val scope: CoroutineScope)
 
-    /** The clients listener through the ledger; [rows] may change what it holds (a planted gap). */
-    private suspend fun start(db: FirebaseFirestore, rows: (Flow<PlannedRows>) -> Flow<PlannedRows> = { it }): Run {
+    /**
+     * The clients listener through the ledger; [rows] may change what it holds (a planted gap). [screenListens] false:
+     * no screen collects it (a page is open), so only the check's own hold attaches it. The other lists of
+     * `DATA_PARITY_CHECKS` have no listener here: the check waits [LIST_WAIT_MS] for them, not the app's 20 s.
+     */
+    private suspend fun start(
+        db: FirebaseFirestore,
+        screenListens: Boolean = true,
+        rows: (Flow<PlannedRows>) -> Flow<PlannedRows> = { it },
+    ): Run {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val ledger = DataParityLedger()
         val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
         val listener = FirestorePlannedListener(db)
-        scope.launch { ledger.track("clients", ParityQuery.Plan(org, queries, null)) { rows(listener.listen(org, queries)) }.collect { } }
-        withTimeout(15_000) { while (ledger.snapshot("clients")?.serverAnswered != true) delay(100) }
+        // Shared as the app's lists are, so the screen and the check's hold run one listener.
+        val clients = ledger.track("clients", ParityQuery.Plan(org, queries, null)) { rows(listener.listen(org, queries)) }
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+        if (screenListens) {
+            scope.launch { clients.collect { } }
+            withTimeout(15_000) { while (ledger.snapshot("clients")?.serverAnswered != true) delay(100) }
+        }
         val log = MemoryLog()
-        val monitor = DataParityMonitor(engine, ledger, FirestoreDataParityServer(db), log, MutableStateFlow(true), org, scope)
+        val monitor = DataParityMonitor(
+            engine, ledger, FirestoreDataParityServer(db), log, MutableStateFlow(true), org, scope,
+            holdLists = listOf(clients), listWaitMs = LIST_WAIT_MS,
+        )
         return Run(ledger, monitor, log, scope)
     }
 
@@ -172,6 +191,48 @@ class DataParityEmulatorTest {
             assertEquals("ok", engine.dataParitySummary(entry, "Europe/London")!!.tone)
         } finally {
             run.scope.cancel()
+        }
+    }
+
+    @Test fun checkNowWithNoScreenListeningHoldsTheListAndComparesIt() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a", "b"))
+        val run = start(db, screenListens = false)
+        try {
+            assertEquals(null, run.ledger.snapshot("clients"))
+            run.monitor.run("manual")
+            val entry = run.log.rows.single()
+            // Compared, not "not listening": the check attached the list itself and waited for its server answer.
+            assertTrue(entry.keys("checked").contains("clients"))
+            assertTrue(entry["mismatches"]!!.jsonArray.isEmpty())
+            // And let it go afterwards (shared lists stop 5 s after their last collector).
+            withTimeout(15_000) { while (run.ledger.snapshot("clients") != null) delay(200) }
+        } finally {
+            run.scope.cancel()
+        }
+    }
+
+    @Test fun theListenerFlagsAServerAnswerAndThisPhonesUnconfirmedWrite() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val seen = mutableListOf<PlannedRows>()
+        try {
+            val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
+            scope.launch { FirestorePlannedListener(db).listen(org, queries).collect { synchronized(seen) { seen += it } } }
+            withTimeout(15_000) { while (synchronized(seen) { seen.none { it.serverAnswered } }) delay(100) }
+            // A write from this phone shows at once with pendingWrites, and the server answer is kept.
+            db.document("organizations/$org/clients/b").set(mapOf("name" to "Client b"))
+            withTimeout(15_000) { while (synchronized(seen) { seen.none { it.pendingWrites } }) delay(20) }
+            val pending = synchronized(seen) { seen.first { it.pendingWrites } }
+            assertTrue(pending.serverAnswered)
+            assertTrue(pending.documents.any { it.id == "b" })
+            // Once the server confirms it, the flag clears.
+            withTimeout(15_000) { while (synchronized(seen) { seen.last().pendingWrites }) delay(100) }
+        } finally {
+            scope.cancel()
         }
     }
 

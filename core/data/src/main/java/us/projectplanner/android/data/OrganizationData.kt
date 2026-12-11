@@ -346,4 +346,20 @@ class OrganizationData(
     }.distinctUntilChanged()
 
     val leave: Flow<Live?> = leavePlan.rows({ true }) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+
+    // MARK: Data check (RULEBOOK §27)
+
+    private val clientQueries = all("clients")
+
+    /**
+     * The lists of `DATA_PARITY_CHECKS` this session listens to, which [DataParityMonitor] collects while a check runs:
+     * with a page open the tabs are not composed and their lists have stopped, while iOS stores stay attached. Each is
+     * recorded in [parity] under its collection (projects and small works through [jobs]; clients and tasks open the
+     * same queries their screens run). Plumbing only: collecting them reads, never writes.
+     */
+    val parityHolds: List<Flow<*>> = listOf(
+        users, operatives, managers, bookings, managerBookings, jobs, leave,
+        parity.track("clients", ParityQuery.Plan(org, clientQueries, null)) { listener.listen(org, clientQueries) },
+        organizationTasks(engine, listener, session, parity),
+    )
 }
