@@ -14,6 +14,8 @@ import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
 
 /**
  * The words the page uses that the rulebook has no export for yet. They are iOS's own, from
@@ -28,9 +30,14 @@ data class DocumentWords(
     val documentGone: String,
     /** "Couldn't load the rules — try again". */
     val rulesUnavailable: String,
+    /** A JPEG, PNG or WebP whose location could not be removed: never uploaded (Android only, known issue #76). */
+    val locationNotRemoved: String,
 )
 
-/** One picked file, copied into the app's cache: [source] to upload, [name] as picked (stored and shown). */
+/**
+ * One picked file, copied into the app's cache: [source] to upload, [name] as picked (stored and shown). [name] is
+ * empty when the picker gave none: the rulebook's builder then names the entry itself (`subcontractorDocumentAddWriteFields`).
+ */
 data class PendingFile(val source: UploadSource, val name: String)
 
 /** Files picked for one [kind] ([label]: "Insurance" / "RAMS"), waiting for the optional expiry date (iOS `SubcontractorDocumentPendingUpload`). */
@@ -62,6 +69,11 @@ class SubcontractorDocumentsController(
     private val editor: SubcontractorDocumentEditor,
     private val scope: CoroutineScope,
     private val words: DocumentWords,
+    /**
+     * [us.projectplanner.android.ui.pay.claims.stripPhotoLocation] off the main thread in the app (as the claim form);
+     * a fake in tests. Given the copy and the type `uploadAllowed` read from its bytes.
+     */
+    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
     private val discard: (PendingFile) -> Unit = { it.source.file.delete() },
 ) {
     private val mutable = MutableStateFlow(DocumentsUiState())
@@ -99,17 +111,39 @@ class SubcontractorDocumentsController(
     fun pickStarted() = mutable.update { it.copy(message = null) }
 
     /**
-     * Files were picked and copied for [kind]: the upload sheet opens with [files]. [refusals] are the picked files that
-     * were refused or could not be read ("name: reason"), shown under the section as iOS shows a failed upload.
+     * Files were picked and copied for [kind]. Each one is checked (`uploadAllowed` on its bytes) and has its location
+     * removed before the upload sheet offers it, failing closed as the claim form does: a JPEG, PNG or WebP whose
+     * location could not be removed ([LocationStrip.Failed]) is deleted and never uploaded; a type that cannot be
+     * rewritten (HEIC, PDF: [LocationStrip.NotRewritable]) is kept as picked (known issue #71). A refused file, or one
+     * with no rulebook answer, is deleted too. [refusals] are files already refused before copying ("name: reason"); all
+     * of them are named under the section, as iOS shows a failed upload.
      */
-    fun picked(kind: String, label: String, files: List<PendingFile>, refusals: List<String> = emptyList()) {
+    suspend fun picked(kind: String, label: String, files: List<PendingFile>, refusals: List<String> = emptyList()) {
+        val kept = mutableListOf<PendingFile>()
+        val refused = refusals.toMutableList()
+        for (file in files) {
+            val reason = when (val check = editor.check(file.source)) {
+                is UploadCheckResult.Allowed -> if (stripLocation(file.source.file, check.contentType) == LocationStrip.Failed) words.locationNotRemoved else null
+                is UploadCheckResult.Refused -> check.message
+                UploadCheckResult.RulesUnavailable -> words.rulesUnavailable
+            }
+            if (reason == null) {
+                kept += file
+            } else {
+                discard(file)
+                refused += line(file.name, reason)
+            }
+        }
         mutable.update {
             it.copy(
-                pending = if (files.isEmpty()) null else PendingUpload(kind, label, files),
-                message = if (refusals.isEmpty()) null else words.notUploadedPrefix + refusals.joinToString(" · "),
+                pending = if (kept.isEmpty()) null else PendingUpload(kind, label, kept),
+                message = if (refused.isEmpty()) null else words.notUploadedPrefix + refused.joinToString(" · "),
             )
         }
     }
+
+    /** "name: reason", or the reason alone for a file the picker gave no name. */
+    fun line(name: String, reason: String): String = if (name.isBlank()) reason else "$name: $reason"
 
     /** Cancel on the upload sheet: nothing is uploaded and the copies are deleted. */
     fun cancelPending() {
@@ -134,7 +168,7 @@ class SubcontractorDocumentsController(
             try {
                 for (file in pending.files) {
                     val outcome = editor.upload(session, firm, pending.kind, file.source, file.name, expiresOn)
-                    wordsFor(outcome)?.let { failures += "${file.name}: $it" }
+                    wordsFor(outcome)?.let { failures += line(file.name, it) }
                 }
             } finally {
                 pending.files.forEach(discard)
@@ -181,7 +215,8 @@ class SubcontractorDocumentsController(
         val firm = firmId ?: return
         scope.launch {
             val message = when (val outcome = editor.remove(session, firm, kind, document)) {
-                is DocumentOutcome.SavedFileKept -> outcome.message
+                // No `FILE_KEPT_ON_REMOVE_COPY` answer: the rulebook's words are missing, never a blank line.
+                is DocumentOutcome.SavedFileKept -> outcome.message ?: words.rulesUnavailable
                 else -> wordsFor(outcome)
             }
             mutable.update { it.copy(message = message) }

@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.subcontractorDocumentRemoveWriteFields
 import us.projectplanner.android.rulebook.subcontractorDocumentStoragePath
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.textConstant
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The offline action id of a sub contractor's documents (upload, Edit expiry, Remove). The rulebook does not list it
@@ -134,6 +135,12 @@ class SubcontractorDocumentEditor(
     /** Whether the actions may be pressed now. */
     suspend fun gate(): ActionGate = gate.gate(SUBCONTRACTOR_DOCUMENTS_ACTION, online.value)
 
+    /**
+     * A picked and copied file: `uploadAllowed` for `subcontractor_document` on its bytes. [UploadCheckResult.Allowed]
+     * carries the type read from them, which decides whether its location can be removed (`LocationStrip`).
+     */
+    suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, source)
+
     /** Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on. */
     suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
         uploader.checkBeforeCopy(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, fileName, declaredType, sizeBytes)
@@ -147,14 +154,26 @@ class SubcontractorDocumentEditor(
         val org = session.organizationId
         val uid = session.uid
         val ms = nowMs()
-        val uploaded = uploader.upload(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, source) { extension ->
-            engine.subcontractorDocumentStoragePath(org, firmId, uid, ms, extension)?.value
+        // The path is recorded before its bytes are sent: an upload that finishes as Cancel lands can lose its
+        // success answer, yet the object is in Storage (as `PayeClaimEditor`). A cancelled upload deletes it again.
+        var started: String? = null
+        val uploaded = try {
+            uploader.upload(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, source, onStarting = { started = it }) { extension ->
+                engine.subcontractorDocumentStoragePath(org, firmId, uid, ms, extension)?.value
+            }
+        } catch (e: CancellationException) {
+            started?.let { path -> withContext(NonCancellable) { discard(session, path, ms) } }
+            throw e
         }
         val (path, type) = when (uploaded) {
             is UploadOutcome.Uploaded -> uploaded.path to uploaded.contentType
             is UploadOutcome.Refused -> return DocumentOutcome.Refused(uploaded.message)
             UploadOutcome.RulesUnavailable -> return DocumentOutcome.RulesUnavailable
-            is UploadOutcome.Failed -> return DocumentOutcome.Failed(uploaded.message)
+            is UploadOutcome.Failed -> {
+                // A failed put may still have landed (a lost answer): delete it when allowed, as a cancelled one.
+                started?.let { path -> withContext(NonCancellable) { discard(session, path, ms) } }
+                return DocumentOutcome.Failed(uploaded.message)
+            }
         }
         val size = source.file.length()
         return withContext(NonCancellable) {

@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.subcontractors
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +60,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -64,6 +70,7 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FirmDocuments
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.firmDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -77,6 +84,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -189,14 +197,19 @@ class SubcontractorsViewModel @Inject constructor(
             notSaved = context.getString(R.string.subdocs_not_saved),
             documentGone = context.getString(R.string.subdocs_document_gone),
             rulesUnavailable = context.getString(R.string.engine_failed),
+            locationNotRemoved = context.getString(R.string.subdocs_location_not_removed),
         ),
+        stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
     )
 
     fun open(session: Session, shared: SessionDataViewModel, firm: String? = null) {
         firmId.value = firm
         this.session = session
         engine = shared.engine
-        if (firm != null) docs.open(session, firm)
+        if (firm != null) {
+            docs.open(session, firm)
+            sweepPickFolder()
+        }
         if (data.value != null) return
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
     }
@@ -218,6 +231,43 @@ class SubcontractorsViewModel @Inject constructor(
 
     /** Where picked files are copied before upload (deleted once uploaded or dropped). */
     fun pickFolder(): File = File(context.cacheDir, "subcontractor-documents").apply { mkdirs() }
+
+    /**
+     * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and removes its
+     * location). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
+     * A file over the cap is refused before it is copied (the picker's size).
+     */
+    fun adoptPicked(kind: String, label: String, uris: List<Uri>) {
+        viewModelScope.launch {
+            val files = mutableListOf<PendingFile>()
+            val refusals = mutableListOf<String>()
+            for (uri in uris) {
+                val facts = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+                val name = facts?.name.orEmpty()
+                val refusal = facts?.size?.let { size -> docs.refusalBeforeCopy(name, facts?.type, size) }
+                if (refusal != null) {
+                    refusals += docs.line(name, refusal)
+                    continue
+                }
+                val copy = withContext(Dispatchers.IO) { copyPicked(context, uri, pickFolder(), name) }
+                files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
+            }
+            docs.picked(kind, label, files, refusals)
+        }
+    }
+
+    /** Deletes picked copies over a day old that a crash or a killed process left behind (not ones in use now). */
+    private fun sweepPickFolder() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - PICK_COPY_MAX_AGE_MS
+            pickFolder().listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        }
+    }
+
+    private companion object {
+        /** How long a leftover picked copy is kept (a housekeeping limit for the app's cache, not a rule). */
+        const val PICK_COPY_MAX_AGE_MS = 24L * 60 * 60 * 1000
+    }
 
     private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
         CatalogueState.Loading -> PageState.Loading
@@ -367,12 +417,23 @@ fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: Subcon
             onRetry = viewModel::retryDocuments,
         ),
     )
-    val expiryLabel = (documents as? FirmDocumentsState.Ready)?.documents?.expiryLabel
+    // The rulebook's expiry label, kept once known: the sheets stay open if the documents drop to "Couldn't load the
+    // rules" (or reload) while files are picked or an expiry is being edited.
+    val readyLabel = (documents as? FirmDocumentsState.Ready)?.documents?.expiryLabel
+    var lastLabel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(readyLabel) { if (readyLabel != null) lastLabel = readyLabel }
+    val label = readyLabel ?: lastLabel
     docState.pending?.let { pending ->
-        if (expiryLabel != null) UploadDocumentsDialog(pending, docState.uploading, expiryLabel, viewModel, onCancel = viewModel.docs::cancelPending, onUpload = viewModel.docs::upload)
+        if (label != null) {
+            UploadDocumentsDialog(pending, docState.uploading, label, viewModel, onCancel = viewModel.docs::cancelPending, onUpload = viewModel.docs::upload)
+        } else {
+            // Never had the label (no rulebook answer since the page opened): drop the picks and their copies.
+            LaunchedEffect(pending) { viewModel.docs.cancelPending() }
+        }
     }
     docState.editing?.let { edit ->
-        if (expiryLabel != null) EditExpiryDialog(edit, expiryLabel, viewModel, onCancel = viewModel.docs::cancelEdit, onSave = viewModel.docs::saveExpiry)
+        if (label != null) EditExpiryDialog(edit, label, viewModel, onCancel = viewModel.docs::cancelEdit, onSave = viewModel.docs::saveExpiry)
+        else LaunchedEffect(edit) { viewModel.docs.cancelEdit() }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }

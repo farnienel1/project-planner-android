@@ -47,26 +47,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FirmDocumentRow
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.theme.PPColor
 import java.io.File
 import java.time.Instant
@@ -195,10 +190,13 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
 
 // MARK: - Picking files
 
-/** What the picker says of a picked file: its display name, its size when known, and its type. */
-private class PickedFacts(val name: String, val size: Long?, val type: String?)
+/**
+ * What the picker says of a picked file: its display name ([name] empty when it gives none: the rulebook's builder then
+ * names the entry), its size when known, and its type.
+ */
+internal class PickedFacts(val name: String, val size: Long?, val type: String?)
 
-private fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
+internal fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
     val resolver = context.contentResolver
     var name: String? = null
     var size: Long? = null
@@ -208,22 +206,21 @@ private fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
             size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
         }
     }
-    PickedFacts(name?.takeIf(String::isNotBlank) ?: "file", size?.takeIf { it >= 0 }, resolver.getType(uri))
+    PickedFacts(name?.trim().orEmpty(), size?.takeIf { it >= 0 }, resolver.getType(uri))
 } catch (e: Exception) {
     null
 }
 
 /**
- * Copies a picked document into [folder]; a photo loses its location tags (`stripPhotoLocation`, as the claim evidence
- * does). A file that cannot be read gives a copy that is not there: the upload's `uploadAllowed` check then refuses it
- * with the rulebook's words.
+ * Copies a picked document into [folder] as it is: its location is removed afterwards, once the rulebook has read its
+ * type ([SubcontractorDocumentsController.picked], failing closed). A file that cannot be read gives a copy that is not
+ * there: `uploadAllowed` then refuses it with the rulebook's words.
  */
-private fun copyPicked(context: Context, uri: Uri, folder: File, facts: PickedFacts?): File {
-    val safe = (facts?.name ?: "file").replace('/', '-').replace('\\', '-').takeLast(60)
-    val file = File(folder, "subdoc-${UUID.randomUUID()}-$safe")
+internal fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File {
+    val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
+    val file = File(folder, if (safe.isEmpty()) "subdoc-${UUID.randomUUID()}" else "subdoc-${UUID.randomUUID()}-$safe")
     try {
         context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-        if (facts?.type?.startsWith("image/") == true) stripPhotoLocation(file)
     } catch (e: Exception) {
         file.delete()
     }
@@ -232,13 +229,11 @@ private fun copyPicked(context: Context, uri: Uri, folder: File, facts: PickedFa
 
 /**
  * The file picker for Upload (iOS `fileImporter`, several files at once). Photos and PDFs are offered; `uploadAllowed`
- * decides each one. A file over the cap is refused before it is copied (the picker's size); the rest are copied and
- * the upload sheet opens.
+ * decides each one. The copying runs in the view model's scope ([SubcontractorsViewModel.adoptPicked]), so it outlives
+ * the screen.
  */
 @Composable
 internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String, String) -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     // The kind and its label, kept while the picker is open (the activity may be recreated).
     var target by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -246,23 +241,7 @@ internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String
         target = null
         if (picked == null || uris.isEmpty()) return@rememberLauncherForActivityResult
         val (kind, label) = picked
-        scope.launch {
-            val files = mutableListOf<PendingFile>()
-            val refusals = mutableListOf<String>()
-            for (uri in uris) {
-                val facts = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
-                val name = facts?.name ?: "file"
-                val size = facts?.size
-                val refusal = if (size != null) viewModel.docs.refusalBeforeCopy(name, facts?.type, size) else null
-                if (refusal != null) {
-                    refusals += "$name: $refusal"
-                    continue
-                }
-                val copy = withContext(Dispatchers.IO) { copyPicked(context, uri, viewModel.pickFolder(), facts) }
-                files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
-            }
-            viewModel.docs.picked(kind, label, files, refusals)
-        }
+        viewModel.adoptPicked(kind, label, uris)
     }
     return { kind, label ->
         viewModel.docs.pickStarted()

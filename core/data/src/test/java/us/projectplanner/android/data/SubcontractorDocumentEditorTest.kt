@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -18,6 +22,8 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import java.io.File
@@ -35,7 +41,12 @@ class SubcontractorDocumentEditorTest {
     private class FakeStore : ObjectStore {
         val puts = mutableListOf<String>()
         val deletes = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** True: a put never finishes (until cancelled). */
+        var hang = false
+        override suspend fun put(path: String, file: File, contentType: String) {
+            puts += path
+            if (hang) awaitCancellation()
+        }
         override suspend fun delete(path: String) { deletes += path }
     }
 
@@ -63,7 +74,32 @@ class SubcontractorDocumentEditorTest {
     private var addOutcome = "added"
     private var expiryOutcome = "changed"
     private var deleteAllowed = true
+    /** False: the add builder has no answer (a rulebook failure inside the transaction). */
+    private var addAnswered = true
     private val builderInputs = mutableListOf<JsonObject>()
+    /** The stored firm each run of the add builder was given. */
+    private val storedInputs = mutableListOf<JsonObject>()
+
+    /**
+     * A sink whose next transaction meets contention, as Firestore's SDK does: the body runs once on the stored copy and
+     * its writes are thrown away, [between] changes the stored firm (another device), then the body runs again and commits.
+     */
+    private class ContentionSink(val inner: FakeSink, val between: () -> Unit) : WriteSink by inner {
+        var contended = false
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+            if (!contended) {
+                contended = true
+                body(object : TransactionScope {
+                    override fun read(path: String): JsonObject? = inner.docs[path]
+                    override fun set(path: String, fields: Map<String, Any?>) = Unit
+                    override fun update(path: String, fields: Map<String, Any?>) = Unit
+                    override fun delete(path: String) = Unit
+                })
+                between()
+            }
+            inner.runTransaction(body, onComplete)
+        }
+    }
 
     private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive(online) },
@@ -83,6 +119,7 @@ class SubcontractorDocumentEditorTest {
         },
         "subcontractorDocumentAddWriteFields" to { a ->
             builderInputs += a[1].jsonObject
+            storedInputs += a[0].jsonObject
             val linked = (a[0].jsonObject["linked"] as? JsonPrimitive)?.content == "true"
             val outcome = if (linked) "alreadyLinked" else addOutcome
             if (outcome == "added") obj("set" to obj("fieldPath" to "documents.insurance", "value" to listOf(obj("id" to "old"), a[1].jsonObject["entry"])), "outcome" to "added")
@@ -105,14 +142,15 @@ class SubcontractorDocumentEditorTest {
 
     private class Rig(val editor: SubcontractorDocumentEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
 
-    private fun rig(online: Boolean = true, firmExists: Boolean = true): Rig {
-        val engine = CannedEngine(answers())
+    private fun rig(online: Boolean = true, firmExists: Boolean = true, contention: ((FakeSink) -> Unit)? = null): Rig {
+        val engine = CannedEngine(if (addAnswered) answers() else answers() - "subcontractorDocumentAddWriteFields")
         val sink = FakeSink()
         if (firmExists) sink.docs[firm] = obj("name" to "Acme")
         val store = FakeStore()
         val reader = FakeReader(DocumentRead.Found(mapOf("name" to "Acme"), fromCache = false))
+        val writeSink: WriteSink = contention?.let { change -> ContentionSink(sink) { change(sink) } } ?: sink
         val editor = SubcontractorDocumentEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, writeSink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L },
         )
         return Rig(editor, sink, store, reader)
@@ -216,6 +254,39 @@ class SubcontractorDocumentEditorTest {
         unread.reader.answer = DocumentRead.Failed(IllegalStateException("offline"))
         unread.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null)
         assertTrue("a failed re-read keeps the file", unread.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun aTransactionRerunOnContentionAsksTheBuilderAgainWithTheNewStoredCopy() = runTest {
+        val r = rig(contention = { sink -> sink.docs[firm] = obj("name" to "Acme", "otherDevice" to "added a document") })
+        assertEquals(DocumentOutcome.Saved, r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null))
+        assertEquals("the builder ran once per attempt", 2, storedInputs.size)
+        assertEquals(null, storedInputs.first()["otherDevice"])
+        assertEquals("added a document", storedInputs.last().str("otherDevice"))
+        assertEquals("one write, from the second run", 1, r.sink.committedUpdates.size)
+        assertEquals(listOf(newFile), r.store.puts)
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun noRulebookAnswerInsideTheTransactionWritesNothingAndDeletesTheFile() = runTest {
+        addAnswered = false
+        val r = rig()
+        assertEquals(DocumentOutcome.RulesUnavailable, r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null))
+        assertTrue(r.sink.committedUpdates.isEmpty())
+        assertEquals(listOf(newFile), r.store.deletes)
+    }
+
+    @Test
+    fun aCancelledUploadDeletesThePathItStartedAndRethrows() = runTest {
+        val r = rig()
+        r.store.hang = true
+        val job = launch { r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null) }
+        while (r.store.puts.isEmpty()) yield()
+        job.cancelAndJoin()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf(newFile), r.store.deletes)
+        assertEquals(0, r.sink.transactionRuns)
     }
 
     @Test

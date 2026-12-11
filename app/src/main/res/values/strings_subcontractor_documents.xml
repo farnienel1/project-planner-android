@@ -23,4 +23,6 @@
     <string name="subdocs_not_uploaded_prefix">Not uploaded — </string>
     <string name="subdocs_not_saved">This document could not be saved. Try again.</string>
     <string name="subdocs_document_gone">This document was removed on another device.</string>
+    <!-- Android only (known issue #76, as #71 for claims): no rulebook words for a photo whose location could not be removed. -->
+    <string name="subdocs_location_not_removed">This photo\'s location could not be removed, so it was not uploaded. Try another photo.</string>
 </resources>
