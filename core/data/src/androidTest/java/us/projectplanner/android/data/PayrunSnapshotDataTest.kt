@@ -1,0 +1,183 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PayrunPeriod
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * The Payrun Snapshot (wave 5 slice 1, A36) from stored documents, through the readers and `payrunSnapshotRows`, as the
+ * app runs them (iOS `PayrunSnapshotView` → `Rulebook+PayrunSnapshot.swift`). Today is Tuesday 8 December 2026 in
+ * London; payment runs are Monday–Sunday paid Friday, the PAYE payday is the 25th. Ada is the admin, Mia a PAYE
+ * manager, Ollie a self-employed operative of Mia's who signed last week's sheet, Pat a PAYE operative with one price
+ * work item. Each expected cell is what canonical-business.js 1.122.2 answers in node for the same documents.
+ */
+@RunWith(AndroidJUnit4::class)
+class PayrunSnapshotDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+
+    private fun s(v: String) = JsonPrimitive(v)
+    /** A Firestore Timestamp as the listener gives it (`FirestoreJson.document`). */
+    private fun at(iso: String) = JsonObject(mapOf("seconds" to JsonPrimitive(Instant.parse(iso).epochSecond), "nanoseconds" to JsonPrimitive(0)))
+    private fun doc(id: String, vararg pairs: Pair<String, JsonElement>) = StoredDocument(id, JsonObject(pairs.toMap()))
+    private fun user(id: String, role: String, first: String, last: String, employment: String, manager: String? = null) = doc(
+        id, *listOfNotNull(
+            "organizationId" to s("orgA"), "email" to s("$id@example.test"), "role" to s(role), "firstName" to s(first), "surname" to s(last),
+            "passwordSet" to JsonPrimitive(true), "employmentType" to s(employment),
+            manager?.let { "assignedManagerUserIds" to JsonArray(listOf(s(it))) },
+        ).toTypedArray(),
+    )
+
+    private val stored: Map<String, List<StoredDocument>> = mapOf(
+        "organization" to listOf(doc(
+            "orgA", "name" to s("Acme Build"), "countryCode" to s("GB"), "currencyCode" to s("GBP"),
+            "invoicing" to JsonObject(mapOf(
+                "paymentRunMode" to s("recurring_timeframe"), "recurringRunStartDay" to s("monday"), "recurringRunEndDay" to s("sunday"),
+                "recurringPaymentDay" to s("friday"), "payePayday" to JsonPrimitive(25),
+            )),
+        )),
+        "users" to listOf(
+            user("ada", "admin", "Ada", "Admin", "paye"),
+            user("mia", "manager", "Mia", "Manager", "paye"),
+            user("ollie", "operative", "Ollie", "Op", "self_employed", manager = "mia"),
+            user("pat", "operative", "Pat", "Paye", "paye", manager = "mia"),
+        ),
+        "settings" to listOf(doc(
+            "timesheet_ollie_1795996800",
+            "userId" to s("ollie"), "weekStart" to at("2026-11-30T00:00:00Z"), "weekEnd" to at("2026-12-06T23:59:00Z"),
+            "weekStartKey" to s("2026-11-30"), "weekEndKey" to s("2026-12-06"),
+            "operativeSignedAt" to at("2026-12-07T09:00:00Z"), "operativeSignedByName" to s("Ollie Op"),
+            "expenseEntries" to JsonArray(listOf(JsonObject(mapOf("id" to s("e1"), "title" to s("Fuel"), "amount" to JsonPrimitive(20.0), "date" to at("2026-12-02T12:00:00Z"))))),
+        )),
+        "priceWorkItems" to listOf(doc("pw1", "userId" to s("pat"), "title" to s("Tiling"), "amount" to JsonPrimitive(120.0), "startDate" to at("2026-12-03T12:00:00Z"), "jobNumber" to s("J-1"))),
+    )
+
+    /** Runs a plan's queries over [stored], honouring `field in values` and document ids as Firestore would. */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val fromCache: Boolean = false) : PlannedListener {
+        val asked = mutableListOf<PlannedQuery>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            asked += queries
+            return flowOf(PlannedRows(queries.flatMap { q ->
+                val docs = stored[q.collection].orEmpty()
+                when (q) {
+                    is PlannedQuery.Where -> docs.filter { (it.data[q.field] as? JsonPrimitive)?.content in q.values }
+                    is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
+                    else -> docs
+                }
+            }.distinctBy { it.id }, fromCache, 0))
+        }
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
+        override fun listenDocument(path: String) =
+            flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
+    }
+
+    private suspend fun snapshot(uid: String, listener: Listener = Listener(stored), config: JsonObject? = null): PayrunSnapshotData {
+        val raw = stored.getValue("users").first { it.id == uid }.data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val pay = PayData(engine, org, listener, session, scope, nowMs = now, offlineWaitMs = 200)
+        // [config] null: no platform switch stored, so privatePay is off.
+        return PayrunSnapshotData(engine, pay, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), waitMs = 200)
+    }
+
+    private suspend fun ready(data: PayrunSnapshotData): PayrunSnapshotLoad.Ready {
+        val load = data.load.first { it !is PayrunSnapshotLoad.Loading }
+        assertTrue("got $load", load is PayrunSnapshotLoad.Ready)
+        return load as PayrunSnapshotLoad.Ready
+    }
+
+    private fun cells(row: PayrunSnapshotRow) = listOf(row.row.timesheet, row.row.overtime, row.row.expenses, row.row.priceWork)
+        .map { listOf(it.state, it.label, it.tone, it.link?.let { l -> "${l.scope}:${l.personId}" }) }
+
+    @Test fun theAdminSeesEveryoneForThePeriods() = runTest(timeout = 120.seconds) {
+        val data = snapshot("ada")
+        val loaded = ready(data)
+        val snapshot = loaded.snapshot
+        assertEquals(false, loaded.offline)
+        assertEquals("Payrun Snapshot", snapshot.texts.label)
+        assertEquals("PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", snapshot.periods.paye?.label)
+        assertEquals(PayrunPeriod("paymentRun", "2026-12-07", "2026-12-13", "Payment run: Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec"), snapshot.periods.paymentRun)
+        assertEquals("2026-12-08", snapshot.todayKey)
+        // Every input iOS passes is there; bookings changes wait for P84 (known issue #70).
+        for (key in listOf("roster", "organization", "timeZone", "sheets", "overtimeRequests", "overtimeReviews", "overtimeReports", "payeClaimReports", "priceWork", "expenses", "bookings", "operatives", "viewer", "timesheetSubjectIds")) {
+            assertTrue(key, snapshot.input.containsKey(key))
+        }
+        assertTrue(snapshot.input["viewer"] != JsonNull)
+
+        val lastWeek = data.builder.rows(snapshot.input, PayrunPeriod("custom", "2026-11-30", "2026-12-06", ""))!!
+        assertEquals(listOf("ada", "mia", "ollie", "pat"), lastWeek.map { it.row.personId })
+        val (ada, _, ollie, pat) = lastWeek
+        assertEquals(listOf("notApplicable", "PAYE", "blocked", null), cells(ada)[0])
+        // Ada's own cells open her own pages.
+        assertEquals(listOf("reportNo", "Report generated: No", "neutral", "mine:ada"), cells(ada)[1])
+        // Ollie signed, Mia has not: Submitted, and the cell opens the stored sheet.
+        assertEquals(listOf("submitted", "Submitted", "warn", "users:ollie"), cells(ollie)[0])
+        assertEquals("timesheet_ollie_1795996800", ollie.row.timesheet.link?.documentId)
+        assertEquals("timesheet_ollie_1795996800", ollie.timesheetDocumentId)
+        assertEquals(listOf("notApplicable", "Self Employed", "blocked", null), cells(ollie)[1])
+        assertEquals(listOf("itemsNoReport", "1 item, no report", "warn", "users:pat"), cells(pat)[3])
+
+        // This payment run: no sheet stored yet, so the cell opens the pay run's sheet by its id.
+        val thisWeek = data.builder.rows(snapshot.input, snapshot.periods.paymentRun!!)!!
+        val ollieNow = thisWeek.first { it.row.personId == "ollie" }
+        assertEquals(listOf("notStarted", "Not started", "neutral", "users:ollie"), cells(ollieNow)[0])
+        assertEquals("timesheet_ollie_1796601600", ollieNow.timesheetDocumentId)
+        assertEquals(listOf("noItems", "No items", "neutral", "users:pat"), cells(thisWeek.first { it.row.personId == "pat" })[3])
+    }
+
+    @Test fun theSheetsAreReadUnderEveryRosterId() = runTest(timeout = 120.seconds) {
+        val listener = Listener(stored)
+        ready(snapshot("ada", listener))
+        val sheets = listener.asked.filterIsInstance<PlannedQuery.Where>().filter { it.collection == "settings" }
+        assertEquals(listOf("ada", "mia", "ollie", "pat"), sheets.flatMap { it.values }.sorted())
+    }
+
+    @Test fun anOperativeIsTurnedAway() = runTest(timeout = 120.seconds) {
+        assertEquals(PayrunSnapshotLoad.Locked, snapshot("ollie").load.first { it !is PayrunSnapshotLoad.Loading })
+    }
+
+    /** iOS `UserStore.schedulePrivatePayOverlay`: with privatePay on, the employment type is the pay profile's. */
+    @Test fun withPrivatePayTheEmploymentTypeComesFromThePayProfile() = runTest(timeout = 120.seconds) {
+        val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+        val docs = stored + ("payProfiles" to listOf(doc("ollie", "userId" to s("ollie"), "employmentType" to s("paye"))))
+        val data = snapshot("ada", Listener(docs), privatePay)
+        val rows = data.builder.rows(ready(data).snapshot.input, PayrunPeriod("custom", "2026-11-30", "2026-12-06", ""))!!
+        val ollie = rows.first { it.row.personId == "ollie" }
+        assertEquals("paye", ollie.row.employment)
+        assertEquals(listOf("notApplicable", "PAYE", "blocked", null), cells(ollie)[0])
+    }
+
+    /** Profiles only the phone's cache can give are not to be had: the page says so, never "no profile". */
+    @Test fun payProfilesThatCannotBeReadBlockThePage() = runTest(timeout = 120.seconds) {
+        val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+        val load = snapshot("ada", Listener(stored, fromCache = true), privatePay).load.first { it !is PayrunSnapshotLoad.Loading }
+        assertEquals(PayrunSnapshotLoad.PayUnavailable(offline = true), load)
+    }
+}

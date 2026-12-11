@@ -85,4 +85,13 @@
     <string name="report_generate_later">Generating the Excel and PDF files comes in a later Android update.</string>
     <string name="report_ok">OK</string>
     <string name="report_cancel">Cancel</string>
+    <!-- Payrun Snapshot (A36). The page's words are the rulebook's (`PAYRUN_SNAPSHOT_*`); these are the screen's own, as iOS writes them in `PayrunSnapshotView` / `WeeklyReportView`. -->
+    <string name="payrun_card">PAYRUN</string>
+    <string name="payrun_subtitle">Where everyone\'s timesheet, overtime, expenses and price work stand</string>
+    <string name="payrun_title">Payrun Snapshot</string>
+    <string name="payrun_period">Period</string>
+    <string name="payrun_custom_detail">Choose a start and end date</string>
+    <string name="payrun_not_available">Not available</string>
+    <string name="payrun_not_active">not active</string>
+    <string name="payrun_pay_unavailable">Pay details could not be loaded, so the snapshot is not shown. Check your connection and try again.</string>
 </resources>

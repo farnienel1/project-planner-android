@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
 import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
+import us.projectplanner.android.ui.report.PayrunSnapshotScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
 import us.projectplanner.android.ui.schedule.JobSchedulingScreen
 import us.projectplanner.android.ui.schedule.MyScheduleScreen
@@ -203,7 +204,11 @@ fun PageRegistry(page: Page, session: Session) {
             JobSchedulingScreen(session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back)
         }
         Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
-        Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back, onPayrun = { nav.open(Routes.PAYRUN_SNAPSHOT) })
+        // A cell opens the existing read-only pay pages (Timesheet, Overtime lines, PAYE claims), as iOS `destination`.
+        Routes.PAYRUN_SNAPSHOT -> PayrunSnapshotScreen(session, shared, hiltViewModel(key = page.encode()), onClose = nav::back) { target ->
+            nav.open(target.route, *target.args.toTypedArray())
+        }
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.HOME_PROFILE -> MyProfileScreen(
             session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,

@@ -20,6 +20,7 @@ import us.projectplanner.android.data.WeeklyReportData
 import us.projectplanner.android.data.WeeklyReportState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.schedule.PageVisit
 import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -43,6 +44,8 @@ sealed interface WeeklyReportUi {
         /** The chosen range, its text from `weeklyReportDatesText`. */
         val selected: ReportRange,
         val offline: Boolean,
+        /** `PAYRUN_SNAPSHOT_LABEL` for the Payrun card's row; null until the rulebook answered (the screen's own words then, as iOS's fallback). */
+        val payrunLabel: String? = null,
     ) : WeeklyReportUi
 }
 
@@ -56,23 +59,24 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
     private val data = MutableStateFlow<WeeklyReportData?>(null)
     private val quick = MutableStateFlow(QuickRange.ThisWeek)
     private val custom = MutableStateFlow<ReportRange?>(null)
+    private val payrunLabel = MutableStateFlow<String?>(null)
     private val visits = PageVisit(viewModelScope)
 
     /** The visit shown; the screen shows Loading until its own visit has started. */
     val visit: StateFlow<String?> = visits.visit
 
-    val ui: StateFlow<WeeklyReportUi> = combine(gate, data, quick, custom) { g, d, q, c -> Pick(g, d, q, c) }
+    val ui: StateFlow<WeeklyReportUi> = combine(gate, data, quick, custom, payrunLabel) { g, d, q, c, l -> Pick(g, d, q, c, l) }
         .flatMapLatest { p ->
             when (p.gate) {
                 Gate.Asking -> flowOf(WeeklyReportUi.Loading)
                 Gate.Unanswered -> flowOf(WeeklyReportUi.RulesUnavailable)
                 Gate.Locked -> flowOf(WeeklyReportUi.Locked)
-                Gate.Open -> p.data?.ranges()?.map { present(it, p.quick, p.custom) } ?: flowOf(WeeklyReportUi.Loading)
+                Gate.Open -> p.data?.ranges()?.map { present(it, p.quick, p.custom, p.payrunLabel) } ?: flowOf(WeeklyReportUi.Loading)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WeeklyReportUi.Loading)
 
-    private data class Pick(val gate: Gate, val data: WeeklyReportData?, val quick: QuickRange, val custom: ReportRange?)
+    private data class Pick(val gate: Gate, val data: WeeklyReportData?, val quick: QuickRange, val custom: ReportRange?, val payrunLabel: String?)
 
     /** Opens the page for the visit [visit] (a token the page keeps with `rememberSaveable`); a new visit starts on this week. */
     fun open(session: Session, shared: SessionDataViewModel, visit: String) {
@@ -81,6 +85,7 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
             data.value = null
             quick.value = QuickRange.ThisWeek
             custom.value = null
+            payrunLabel.value = null
         }
         if (!started) return
         val scope = visits.scope
@@ -92,6 +97,7 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
             }
             data.value = WeeklyReportData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
             gate.value = Gate.Open
+            payrunLabel.value = engine.textConstant("PAYRUN_SNAPSHOT_LABEL")
         }
     }
 
@@ -123,7 +129,7 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
             startDayKey to (if (endDayKey < startDayKey) startDayKey else endDayKey)
     }
 
-    private fun present(state: WeeklyReportState, q: QuickRange, c: ReportRange?): WeeklyReportUi = when (state) {
+    private fun present(state: WeeklyReportState, q: QuickRange, c: ReportRange?, payrun: String?): WeeklyReportUi = when (state) {
         WeeklyReportState.Loading -> WeeklyReportUi.Loading
         WeeklyReportState.RulesUnavailable -> WeeklyReportUi.RulesUnavailable
         is WeeklyReportState.Ready -> WeeklyReportUi.Ready(
@@ -138,6 +144,7 @@ class WeeklyReportViewModel @Inject constructor(private val engine: RulebookEngi
                 QuickRange.Custom -> c ?: state.thisWeek
             },
             offline = state.offline,
+            payrunLabel = payrun,
         )
     }
 }

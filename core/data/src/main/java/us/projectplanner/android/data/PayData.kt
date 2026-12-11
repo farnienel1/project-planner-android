@@ -39,7 +39,6 @@ import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.isTimesheetOperativeSigned
 import us.projectplanner.android.rulebook.latestTimesheetVersions
 import us.projectplanner.android.rulebook.lineManagerLabels
-import us.projectplanner.android.rulebook.organizationDayKeys
 import us.projectplanner.android.rulebook.overtimeHubAccess
 import us.projectplanner.android.rulebook.overtimeLinesTotal
 import us.projectplanner.android.rulebook.overtimePersonIds
@@ -767,31 +766,8 @@ class PayData(
         val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
         val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
-        val all = labour.map { it to "bookings" } + site.map { it to "managerSiteBookings" }
-        val dayKeys = engine.organizationDayKeys(all.map { (row, _) -> DailyOverviewInput.iso(((row["dateMs"] as? JsonPrimitive)?.doubleOrNull ?: 0.0).toLong()) }, zone)
-            ?: return unavailable
-        val jobsById = jobs.associateBy { it.text("id")?.lowercase() }
+        val inputs = overtimeBookingInputs(engine, labour, site, jobs, zone) ?: return unavailable
         fun field(row: JsonObject, name: String): JsonElement = row[name] ?: JsonNull
-        val inputs = all.mapIndexed { i, (row, collection) ->
-            val labourRow = collection == "bookings"
-            val jobId = row.text(if (labourRow) "projectId" else "locationId")
-            val job = jobId?.lowercase()?.let(jobsById::get)
-            JsonObject(mapOf(
-                "id" to field(row, "id"),
-                "collection" to JsonPrimitive(collection),
-                "personId" to field(row, if (labourRow) "operativeId" else "userId"),
-                "dayKey" to JsonPrimitive(dayKeys[i]),
-                "timeSlot" to field(row, "timeSlot"),
-                "workStartTime" to field(row, "workStartTime"),
-                "workEndTime" to field(row, "workEndTime"),
-                "isBreakRemoved" to JsonPrimitive(row.flag("isBreakRemoved") == true),
-                "otMultiplierOverride" to field(row, "otMultiplierOverride"),
-                "status" to if (labourRow) field(row, "status") else JsonNull,
-                "jobId" to (jobId?.let(::JsonPrimitive) ?: JsonNull),
-                "jobNumber" to JsonPrimitive(job?.text("jobNumber").orEmpty()),
-                "jobName" to JsonPrimitive(job?.text("siteName").orEmpty()),
-            ))
-        }
         val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(name(u, it)) } }.toMap())
         val lines = engine.payeOvertimeLines(JsonObject(mapOf(
             "personIds" to JsonArray(ids.map(::JsonPrimitive)),
