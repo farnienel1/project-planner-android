@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +20,7 @@ import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.PayRange
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PayRun
+import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
@@ -26,6 +28,8 @@ import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.pay.claims.ClaimWords
+import us.projectplanner.android.ui.pay.claims.ClaimsUi
 
 @RunWith(AndroidJUnit4::class)
 class PayContentTest {
@@ -108,6 +112,27 @@ class PayContentTest {
         rule.onNodeWithText("Tiling").assertIsDisplayed()
         rule.onNodeWithTag("pay.claims.row.pw1.state").assertIsDisplayed()
         rule.onNodeWithText("Total £120.00").assertIsDisplayed()
+    }
+
+    @Test fun offlineClaimActionsAreGreyedOutWithTheRulebooksMessage() {
+        val claims = PayeClaims(
+            "Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review", editable = true)),
+            "£120.00", "26 Nov – 25 Dec", writable = true, reportReady = true, currency = "GBP",
+        )
+        val words = ClaimWords(
+            "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
+            "Saving changes sends it back to Needs review.", "They are not notified.", "Job number", "Evidence", "Photos and PDFs.",
+            "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted", "No evidence", "Up to 20.",
+            "Not drawn", "Unreadable", emptyMap(),
+        )
+        val offline = "Connect to the internet to change this"
+        val ui = ClaimsUi(blocked = listOf(PayeClaimActions.SAVE, PayeClaimActions.REVIEW, PayeClaimActions.REPORT).associateWith { offline })
+        rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}, words = PageState.Ready(words), ui = ui) }
+        rule.onNode(hasTestTag("pay.claims.page")).performScrollToNode(hasTestTag("payeClaims.list.generate"))
+        rule.onNodeWithTag("payeClaims.list.add").assertIsNotEnabled()
+        rule.onNodeWithTag("payeClaims.list.generate").assertIsNotEnabled()
+        rule.onNode(hasTestTag("pay.claims.page")).performScrollToNode(hasTestTag("pay.claims.offline"))
+        rule.onNodeWithText(offline).assertIsDisplayed()
     }
 
     @Test fun pastPayrunsShowTheRulebooksDays() {

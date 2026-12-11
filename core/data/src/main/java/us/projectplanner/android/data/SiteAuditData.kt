@@ -75,6 +75,8 @@ data class PersonalAuditView(
     val dayText: String,
     val authorName: String,
     val items: List<PersonalAuditItemView>,
+    /** The audit as `parsePersonalSiteAuditDocument` read it: a claim's frozen copy is made from it (parity A69). */
+    val audit: JsonObject = JsonObject(emptyMap()),
 )
 
 /** The person's own site audits, with the rulebook's section label and privacy note. */
@@ -204,6 +206,7 @@ class PersonalSiteAuditData(
                         takenAtMs = item.siteLong("takenAtMs"),
                     )
                 },
+                audit = audit,
             )
         }
         return SiteState.Ready(PersonalAuditsPage(label, note, views), offline = rows.failedSources > 0)

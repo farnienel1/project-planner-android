@@ -1,0 +1,755 @@
+package us.projectplanner.android.ui.pay
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.R
+import us.projectplanner.android.data.ClaimReportRow
+import us.projectplanner.android.data.ClaimRow
+import us.projectplanner.android.data.PayeClaimActions
+import us.projectplanner.android.data.PayeClaims
+import us.projectplanner.android.data.PendingClaimEvidence
+import us.projectplanner.android.data.PersonalAuditView
+import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.pay.claims.ClaimFormController
+import us.projectplanner.android.ui.pay.claims.ClaimFormUi
+import us.projectplanner.android.ui.pay.claims.ClaimNotice
+import us.projectplanner.android.ui.pay.claims.ClaimWords
+import us.projectplanner.android.ui.pay.claims.ClaimsController
+import us.projectplanner.android.ui.pay.claims.ClaimsUi
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.shareViewerFile
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+
+// A69 price work and expenses (iOS `PayeClaimsRangeView`, `PayeClaimDetailSheet`, `AddPayeClaimSheet`,
+// `ClaimEvidenceEditor`, `PersonalSiteAuditPickerSheet`, `PayeClaimsPastPayrunsView`'s saved reports). Every rule and
+// rule word is the rulebook's, through [ClaimsController] / [ClaimFormController]; these only draw them.
+
+/** What the claim list can do. All no-ops by default (read only). */
+data class ClaimActions(
+    val onOpen: (String) -> Unit = {},
+    val onDecide: (String, String) -> Unit = { _, _ -> },
+    val onApprove: () -> Unit = {},
+    val onAdd: () -> Unit = {},
+    val onGenerate: () -> Unit = {},
+    val onRetryWords: () -> Unit = {},
+)
+
+/** The rulebook's claim words for [kind], loaded once; [retry] asks again. */
+@Composable
+private fun rememberClaimWords(vm: PayViewModel, kind: String): Pair<PageState<ClaimWords>, () -> Unit> {
+    var attempt by remember { mutableIntStateOf(0) }
+    val words by produceState<PageState<ClaimWords>>(PageState.Loading, kind, attempt) {
+        value = vm.claimWords(kind)?.let { PageState.Ready(it) } ?: PageState.RulesUnavailable
+    }
+    return words to { attempt += 1 }
+}
+
+/** The Price work / Expenses page of one person and range, with its sheets. */
+@Composable
+internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBack: () -> Unit) {
+    val kind = page.arg("kind") ?: "priceWork"
+    val start = page.arg("start").orEmpty()
+    val end = page.arg("end").orEmpty()
+    val key = "claims|$person|$kind|$start|$end"
+    val state by vm.state(key) { it.claims(person, kind, start, end) }.collectAsStateWithLifecycle()
+    val controller = remember(key) { vm.claims(key) }
+    val ui by controller.ui.collectAsStateWithLifecycle()
+    val (words, retryWords) = rememberClaimWords(vm, kind)
+    val claims = (state as? PageState.Ready)?.value
+    val ready = (words as? PageState.Ready)?.value
+    var openId by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    // The form lives in the view model (by page), so it and a save in progress survive rotation and the camera.
+    val form = claims?.let { vm.claimForm(key, kind, it) }
+    val online by controller.online.collectAsStateWithLifecycle()
+    LaunchedEffect(online) {
+        controller.refreshGates()
+        form?.refreshGate()
+    }
+    // The review plan is made again whenever the claims change (iOS makes it on every draw).
+    LaunchedEffect(claims) { claims?.let(controller::claimsChanged) }
+
+    PayeClaimsContent(
+        state, kind, onBack, words, ui,
+        ClaimActions(
+            onOpen = { openId = it },
+            onDecide = { id, decision -> claims?.let { controller.decide(it, id, decision) } },
+            onApprove = { claims?.let(controller::approve) },
+            onAdd = { form?.open(null) },
+            onGenerate = { if (claims != null && ready != null) controller.generate(claims, kind, start, end, ready) },
+            onRetryWords = retryWords,
+        ),
+    )
+    ShareWhenReady(ui.share?.file, ui.share?.mimeType, controller::shared)
+    val item = claims?.items?.firstOrNull { it.text("id") == openId }
+    val row = claims?.rows?.firstOrNull { it.id == openId }
+    if (claims != null && item != null && row != null && ready != null) {
+        ClaimDetailDialog(
+            row, item, ready, ui,
+            onEdit = {
+                openId = null
+                form?.open(item)
+            },
+            onAskDelete = { controller.askDelete(row.id) },
+            onCancelDelete = controller::cancelDelete,
+            onDelete = { controller.delete(claims, kind) { openId = null } },
+            onClose = { openId = null },
+        )
+    }
+    if (form != null && ready != null) ClaimFormRoute(vm, form, kind, ready, onClose = form::close)
+}
+
+@Composable
+internal fun PayeClaimsContent(
+    state: PageState<PayeClaims>,
+    kind: String,
+    onBack: () -> Unit,
+    words: PageState<ClaimWords> = PageState.Loading,
+    ui: ClaimsUi = ClaimsUi(),
+    actions: ClaimActions = ClaimActions(),
+) {
+    val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
+    val ready = (words as? PageState.Ready)?.value
+    PPPage(
+        title = title,
+        tag = "pay.claims",
+        onBack = onBack,
+        subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
+    ) {
+        stateItems(state, "pay.claims") { claims ->
+            when {
+                !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
+                !claims.paye -> item { ClaimNote(stringResource(R.string.pay_self_employed_claims, claims.personName), "pay.claims.selfEmployed") }
+                else -> {
+                    if (!claims.writable) {
+                        item {
+                            ClaimNote(
+                                stringResource(if (claims.reviewer) R.string.pay_claims_adds_themselves_review else R.string.pay_claims_adds_themselves, claims.personName),
+                                "pay.claims.help", PPInk.Ink3,
+                            )
+                        }
+                    }
+                    if (claims.rows.isEmpty()) {
+                        item { EmptyCard(stringResource(if (kind == "expense") R.string.pay_claims_empty_expenses else R.string.pay_claims_empty_price_work), "pay.claims.empty") }
+                    } else {
+                        claims.rows.forEach { row ->
+                            item { ClaimRowCard(row, claims.reviewer && !ui.busy, ui.decisions[row.id], ui.outcomeLabels[row.id], actions) }
+                        }
+                    }
+                    claims.total?.takeIf { claims.rows.isNotEmpty() }?.let { item { ClaimNote(stringResource(R.string.pay_claims_total, it), "pay.claims.total", PPInk.Ink) } }
+                    if (words == PageState.RulesUnavailable && (claims.writable || claims.reviewer)) {
+                        item { RulesUnavailableRow("pay.claims.words", actions.onRetryWords) }
+                    }
+                    if (ready != null && claims.reviewer && claims.rows.isNotEmpty()) {
+                        item {
+                            Button(onClick = actions.onApprove, enabled = ui.canApprove, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.approve")) {
+                                Text(ready.approveLabel)
+                            }
+                        }
+                    }
+                    if (ready != null && claims.writable) {
+                        item {
+                            OutlinedButton(onClick = actions.onAdd, enabled = !ui.busy && PayeClaimActions.SAVE !in ui.blocked, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.add")) {
+                                Text(ready.addLabel)
+                            }
+                        }
+                        item {
+                            Button(onClick = actions.onGenerate, enabled = claims.reportReady && !ui.busy && PayeClaimActions.REPORT !in ui.blocked, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.generate")) {
+                                Text(if (ui.busy) stringResource(R.string.pay_claims_making_report) else ready.generateLabel)
+                            }
+                        }
+                    }
+                    ui.offlineMessage?.takeIf { claims.writable || claims.reviewer }?.let { item { ClaimNote(it, "pay.claims.offline", PPInk.Ink3) } }
+                    ui.notice?.let { notice -> item { NoticeRow(notice, "pay.claims.notice") } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outcome: String?, actions: ClaimActions) {
+    PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.claims.row.${row.id}", onClick = { actions.onOpen(row.id) }) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                Text(row.figure, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("pay.claims.row.${row.id}.figure"))
+            }
+            val subtitle = listOf(row.subtitle, row.evidenceText).filter(String::isNotBlank).joinToString(" · ")
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val (colour, tint) = when (row.reviewState) {
+                    "approved" -> PPInk.Green to PPInk.GreenTint
+                    "rejected" -> PPInk.Red to PPInk.RedTint
+                    else -> PPInk.Amber to PPInk.AmberTint
+                }
+                StatusPill(row.reviewLabel, colour, tint, Modifier.testTag("pay.claims.row.${row.id}.state"))
+                decision?.let {
+                    Text(
+                        stringResource(if (it == "approved") R.string.pay_claims_ticked else R.string.pay_claims_crossed),
+                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("pay.claims.row.${row.id}.decision"),
+                    )
+                }
+                outcome?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, fontWeight = FontWeight.SemiBold) }
+                if (review) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                        IconButton(onClick = { actions.onDecide(row.id, "rejected") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.reject")) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.pay_claims_reject_item), tint = PPInk.Red)
+                        }
+                        IconButton(onClick = { actions.onDecide(row.id, "approved") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.approve")) {
+                            Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.pay_claims_approve_item), tint = PPInk.Green)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimNote(text: String, tag: String, colour: androidx.compose.ui.graphics.Color = PPInk.Ink2) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = colour, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+}
+
+@Composable
+private fun RulesUnavailableRow(tag: String, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) }
+    }
+}
+
+@Composable
+private fun NoticeRow(notice: ClaimNotice, tag: String) {
+    when (notice) {
+        is ClaimNotice.Text -> ClaimNote(notice.message, tag, PPInk.Ink)
+        ClaimNotice.Failed -> ClaimNote(stringResource(R.string.pay_claims_failed), tag, PPInk.Red)
+        ClaimNotice.PdfFailed -> ClaimNote(stringResource(R.string.viewer_cannot_open), tag, PPInk.Red)
+        is ClaimNotice.RulesUnavailable -> RulesUnavailableRow(tag, notice.retry)
+    }
+}
+
+/** Opens the share sheet once for [file] (a report PDF in the viewer folder), then reports it handed over. */
+@Composable
+private fun ShareWhenReady(file: File?, mimeType: String?, onShared: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(file) {
+        if (file != null && mimeType != null) {
+            shareViewerFile(context, file, mimeType)
+            onShared()
+        }
+    }
+}
+
+// MARK: - Detail
+
+@Composable
+private fun ClaimDetailDialog(
+    row: ClaimRow,
+    item: JsonObject,
+    words: ClaimWords,
+    ui: ClaimsUi,
+    onEdit: () -> Unit,
+    onAskDelete: () -> Unit,
+    onCancelDelete: () -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit,
+) {
+    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PPPage(title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
+            item {
+                PPCard(modifier = Modifier.padding(16.dp), tag = "pay.claims.detail.card") {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (row.subtitle.isNotBlank()) Text(row.subtitle, color = PPInk.Ink2)
+                        item.text("details")?.takeIf(String::isNotBlank)?.let { Text(it, color = PPInk.Ink) }
+                        StatusPill(row.reviewLabel, PPInk.Ink2, PPInk.Page)
+                    }
+                }
+            }
+            item { Text(words.evidenceHeading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp)) }
+            val evidence = (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            if (evidence.isEmpty()) {
+                item { ClaimNote(item.text("receiptName")?.takeIf(String::isNotBlank)?.let { words.legacyReceiptNote } ?: words.noEvidence, "pay.claims.detail.noEvidence") }
+            }
+            evidence.forEachIndexed { i, entry ->
+                item {
+                    EvidenceLine(entry.text("name").orEmpty(), "pay.claims.detail.evidence.$i") {
+                        entry.text("path")?.let { viewing = FileViewerRequest(it, entry.text("name").orEmpty()) }
+                    }
+                }
+            }
+            if (row.editable) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val offline = PayeClaimActions.SAVE in ui.blocked
+                        OutlinedButton(onClick = onEdit, enabled = !ui.busy && !offline, modifier = Modifier.weight(1f).testTag("pay.claims.detail.edit")) { Text(words.editLabel) }
+                        OutlinedButton(onClick = onAskDelete, enabled = !ui.busy && !offline, modifier = Modifier.weight(1f).testTag("pay.claims.detail.delete")) {
+                            Text(if (ui.busy) stringResource(R.string.pay_claims_deleting) else words.deleteLabel, color = PPInk.Red)
+                        }
+                    }
+                }
+            }
+            if (row.editable) ui.blocked[PayeClaimActions.SAVE]?.let { item { ClaimNote(it, "pay.claims.detail.offline", PPInk.Ink3) } }
+            ui.notice?.let { notice -> item { NoticeRow(notice, "pay.claims.detail.notice") } }
+        }
+    }
+    if (ui.confirmDelete == row.id) {
+        AlertDialog(
+            onDismissRequest = onCancelDelete,
+            text = { Text(words.deleteConfirm) },
+            confirmButton = { TextButton(onClick = onDelete, modifier = Modifier.testTag("pay.claims.detail.deleteConfirm")) { Text(words.deleteLabel, color = PPInk.Red) } },
+            dismissButton = { TextButton(onClick = onCancelDelete) { Text(stringResource(R.string.pay_claims_keep_it)) } },
+        )
+    }
+    viewing?.let { FileViewerDialog(it) { viewing = null } }
+}
+
+@Composable
+private fun EvidenceLine(name: String, tag: String, trailing: String? = null, onRemove: (() -> Unit)? = null, onOpen: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().let { if (onOpen != null) it.clickable(onClick = onOpen) else it }.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Ink3)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(name, color = PPInk.Ink)
+            trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+        }
+        onRemove?.let {
+            TextButton(onClick = it, modifier = Modifier.testTag("$tag.remove")) { Text(stringResource(R.string.pay_claims_remove), color = PPInk.Red) }
+        }
+    }
+}
+
+// MARK: - Add / Edit
+
+@Composable
+private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: String, words: ClaimWords, onClose: () -> Unit) {
+    val ui by form.ui.collectAsStateWithLifecycle()
+    val current = ui ?: return
+    LaunchedEffect(current.done) { if (current.done) onClose() }
+    var pickingAudit by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    val scope = rememberCoroutineScope()
+    val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)
+    ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it })
+    if (pickingAudit) {
+        AuditPickerDialog(vm, words, onClose = { pickingAudit = false }) { audit ->
+            pickingAudit = false
+            // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file.
+            scope.launch {
+                val file = vm.auditCopy().make(audit.audit)
+                if (file == null) form.evidenceRefused(copyFailed)
+                else form.addEvidence(PendingClaimEvidence(UploadSource(file, file.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit))
+            }
+        }
+    }
+    viewing?.let { FileViewerDialog(it) { viewing = null } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClaimFormDialog(
+    ui: ClaimFormUi,
+    kind: String,
+    words: ClaimWords,
+    form: ClaimFormController,
+    claimFolder: () -> File,
+    onClose: () -> Unit,
+    onPickAudit: () -> Unit,
+    onOpen: (FileViewerRequest) -> Unit,
+) {
+    val priceWork = kind == "priceWork"
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val unreadable = stringResource(R.string.pay_claims_file_unreadable)
+    val noCamera = stringResource(R.string.pay_claims_no_camera)
+    // The camera's file is kept across the activity being recreated while the camera is open.
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val photoNumber = ui.evidenceCount + 1
+    val photoName = stringResource(R.string.pay_claims_photo_name, photoNumber)
+
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val shot = cameraPath?.let(::File)
+        cameraPath = null
+        if (shot == null) return@rememberLauncherForActivityResult
+        if (!taken) {
+            shot.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            // Out of the viewer's swept folder into the claim picks' own, with its location tags removed.
+            val file = withContext(Dispatchers.IO) {
+                if (shot.length() <= 0) null
+                else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+                    ?.also { stripPhotoLocation(it) }
+            }
+            // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
+            if (file == null) form.evidenceRefused(unreadable)
+            else form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
+        }
+    }
+    fun adopt(uri: Uri?, photo: Boolean) {
+        uri ?: return
+        scope.launch {
+            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+            if (picked == null) {
+                form.evidenceRefused(unreadable)
+                return@launch
+            }
+            // The picker's size first: a file over the cap is refused before it is copied.
+            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
+            val copied = withContext(Dispatchers.IO) {
+                copyPicked(context, uri, claimFolder(), picked.name)?.also { file ->
+                    if (photo || picked.type?.startsWith("image/") == true) stripPhotoLocation(file)
+                }
+            }
+            if (copied == null) form.evidenceRefused(unreadable)
+            else form.addEvidence(
+                PendingClaimEvidence(
+                    UploadSource(copied, picked.name, picked.type, photo),
+                    if (photo) photoName else picked.name,
+                    if (photo) "photo" else "file",
+                ),
+            )
+        }
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it, photo = true) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(it, photo = false) }
+
+    val title = when {
+        ui.editing != null -> stringResource(if (priceWork) R.string.pay_claims_edit_price_work else R.string.pay_claims_edit_expense)
+        else -> words.addLabel
+    }
+    // Back and Cancel always close the form; during a save that cancels the upload (the editor deletes what it uploaded).
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize()) {
+            PPPage(title = title, tag = "pay.claims.form", onBack = onClose) {
+                if (ui.approvers == null || ui.evidenceMax == null) {
+                    item { RulesUnavailableRow("pay.claims.form", onClose) }
+                    return@PPPage
+                }
+                item { FormCardTitle(stringResource(R.string.pay_claims_details)) }
+                item {
+                    FormField(stringResource(if (priceWork) R.string.pay_claims_price_work_name else R.string.pay_claims_expense_name), ui.fields.title, "pay.claims.form.title") { v -> form.edit { it.copy(title = v) } }
+                    FormField(stringResource(R.string.pay_claims_description), ui.fields.details, "pay.claims.form.details", singleLine = false) { v -> form.edit { it.copy(details = v) } }
+                    FormField(words.jobNumberLabel, ui.fields.jobNumber, "pay.claims.form.jobNumber") { v -> form.edit { it.copy(jobNumber = v) } }
+                }
+                item { FormCardTitle(stringResource(if (priceWork) R.string.pay_claims_dates else R.string.pay_claims_date)) }
+                item {
+                    DayField(if (priceWork) stringResource(R.string.pay_claims_from) else stringResource(R.string.pay_claims_date), ui.fields.from, ui.fromText, "pay.claims.form.from") { day ->
+                        form.edit { if (priceWork) it.copy(from = day, to = if (it.to < day) day else it.to) else it.copy(from = day, to = day) }
+                    }
+                    if (priceWork) DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to") { day -> form.edit { it.copy(to = day) } }
+                }
+                if (priceWork) {
+                    item { FormCardTitle(stringResource(R.string.pay_claims_approved_by)) }
+                    item { ClaimNote(words.approverNote, "pay.claims.form.approverNote", PPInk.Ink3) }
+                    if (ui.approvers.isEmpty()) item { ClaimNote(stringResource(R.string.pay_claims_choose_approver), "pay.claims.form.noApprovers", PPInk.Ink3) }
+                    ui.approvers.forEach { approver ->
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { form.edit { it.copy(approver = approver.id) } }.padding(horizontal = 12.dp).testTag("pay.claims.form.approver.${approver.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = ui.fields.approver == approver.id, onClick = { form.edit { it.copy(approver = approver.id) } })
+                                Text(stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level))
+                            }
+                        }
+                    }
+                }
+                item { FormCardTitle(words.amountLabel) }
+                item { FormField(words.amountLabel, ui.fields.amount, "pay.claims.form.amount", number = true) { v -> form.edit { it.copy(amount = v) } } }
+                // The heading is CLAIM_EVIDENCE_HEADING alone (P92 interim: no "(at least one)" / "(optional)").
+                item { FormCardTitle(words.evidenceHeading) }
+                item { ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink3) }
+                ui.kept.forEachIndexed { i, entry ->
+                    item {
+                        val audit = entry.text("kind") == "personalSiteAudit"
+                        EvidenceLine(
+                            entry.text("name").orEmpty(), "pay.claims.form.kept.$i",
+                            trailing = stringResource(if (audit) R.string.pay_claims_audit_copy_saved else R.string.pay_claims_saved_tap),
+                            onRemove = if (ui.saving == null) ({ form.removeKept(entry) }) else null,
+                            onOpen = { entry.text("path")?.let { onOpen(FileViewerRequest(it, entry.text("name").orEmpty())) } },
+                        )
+                    }
+                }
+                ui.pending.forEachIndexed { i, piece ->
+                    item {
+                        EvidenceLine(
+                            piece.label, "pay.claims.form.pending.$i",
+                            trailing = if (piece.kind == "personalSiteAudit") words.siteAuditNote else null,
+                            onRemove = if (ui.saving == null) ({ form.removePending(piece) }) else null,
+                        )
+                    }
+                }
+                if (ui.evidenceCount == 0) item { ClaimNote(words.noEvidence, "pay.claims.form.noEvidence", PPInk.Ink3) }
+                if (ui.evidenceMax != null && ui.evidenceCount >= ui.evidenceMax) item { ClaimNote(words.evidenceLimit, "pay.claims.form.limit", PPInk.Ink3) }
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
+                                val file = File(File(context.cacheDir, "viewer").apply { mkdirs() }, "claim-photo-${UUID.randomUUID()}.jpg")
+                                cameraPath = file.path
+                                try {
+                                    camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
+                                } catch (e: ActivityNotFoundException) {
+                                    cameraPath = null
+                                    form.evidenceRefused(noCamera)
+                                }
+                            }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.takePhoto")) { Text(words.takePhoto) }
+                            OutlinedButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.choosePhoto")) { Text(words.choosePhoto) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onPickAudit, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addSiteAudit")) { Text(words.addSiteAudit) }
+                            OutlinedButton(onClick = { files.launch(arrayOf("application/pdf", "image/*")) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addFile")) { Text(words.addFile) }
+                        }
+                    }
+                }
+                ui.evidenceError?.let { item { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) } }
+                if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink3) }
+                ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }
+                if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check") { form.edit { it } } }
+                ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink3) } }
+                ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
+                            Text(stringResource(R.string.pay_claims_cancel))
+                        }
+                        Button(onClick = form::save, enabled = ui.canSave, modifier = Modifier.weight(1f).testTag("pay.claims.form.save")) {
+                            val saving = ui.saving
+                            Text(
+                                when {
+                                    saving != null && saving.first < saving.second -> stringResource(R.string.pay_claims_uploading, saving.first + 1, saving.second)
+                                    saving != null -> stringResource(if (ui.editing != null) R.string.pay_claims_saving else R.string.pay_claims_adding)
+                                    ui.editing != null -> words.saveChangesLabel
+                                    else -> stringResource(R.string.pay_claims_add)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormCardTitle(text: String) {
+    Text(text, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = singleLine,
+        keyboardOptions = if (number) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal) else androidx.compose.foundation.text.KeyboardOptions.Default,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
+    )
+}
+
+/** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as `WeeklyReportScreen`). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayField(label: String, dayKey: String, shown: String, tag: String, onPicked: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 20.dp, vertical = 10.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+        Text(shown.ifBlank { dayKey }, color = PPInk.Ink, fontWeight = FontWeight.SemiBold)
+    }
+    if (open) {
+        val initial = runCatching { LocalDate.parse(dayKey).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+        val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    picker.selectedDateMillis?.let { ms -> onPicked(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                    open = false
+                }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.pay_claims_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.pay_claims_cancel)) } },
+        ) { DatePicker(picker) }
+    }
+}
+
+/** What the picker says of a picked file: its display name, its size when known, and its type. */
+private class PickedFacts(val name: String, val size: Long?, val type: String?)
+
+private fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
+    val resolver = context.contentResolver
+    var name: String? = null
+    var size: Long? = null
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
+            size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
+        }
+    }
+    PickedFacts(name?.takeIf(String::isNotBlank) ?: "file", size?.takeIf { it >= 0 }, resolver.getType(uri))
+} catch (e: Exception) {
+    null
+}
+
+/**
+ * Copies a picked document into the claim picks' folder. The cache file's name keeps at most the last 60 characters of
+ * the display name (with its extension); the name the person sees is unchanged. Null when it cannot be read.
+ */
+private fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File? = try {
+    val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
+    val file = File(folder, "claim-${UUID.randomUUID()}-$safe")
+    context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
+    file
+} catch (e: Exception) {
+    null
+}
+
+// MARK: - Personal site audit picker (only audits that already exist: owner Q36)
+
+@Composable
+private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -> Unit, onPick: (PersonalAuditView) -> Unit) {
+    val state by remember { vm.personalAudits() }.collectAsStateWithLifecycle(SiteState.Loading)
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PPPage(title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
+            item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink3) }
+            when (val s = state) {
+                SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink3) }
+                SiteState.RulesUnavailable -> item { ClaimNote(stringResource(R.string.engine_failed), "pay.claims.audits.rulesUnavailable", PPInk.Ink2) }
+                is SiteState.Ready -> {
+                    if (s.value.audits.isEmpty()) item { EmptyCard(stringResource(R.string.pay_claims_no_audits), "pay.claims.audits.empty") }
+                    s.value.audits.forEach { audit ->
+                        item {
+                            PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.claims.audits.${audit.id}", onClick = { onPick(audit) }) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Text(audit.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                                    Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Saved reports (with Past PAYE payruns)
+
+/** The saved reports of one kind under the person's payruns (iOS "SAVED REPORTS"); a tap draws the PDF and shares it. */
+@Composable
+internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: String): (LazyListScope.() -> Unit) {
+    val key = "claimReports|$person|$kind"
+    val state by vm.state(key) { it.claimReports(person, kind) }.collectAsStateWithLifecycle()
+    val controller = remember(key) { vm.claims(key) }
+    val ui by controller.ui.collectAsStateWithLifecycle()
+    val (words, retry) = rememberClaimWords(vm, kind)
+    ShareWhenReady(ui.share?.file, ui.share?.mimeType, controller::shared)
+    val rows = (state as? PageState.Ready)?.value.orEmpty()
+    val ready = (words as? PageState.Ready)?.value
+    val busy = ui.busy
+    val notice = ui.notice
+    return {
+        if (state == PageState.RulesUnavailable || (rows.isNotEmpty() && words == PageState.RulesUnavailable)) {
+            item { RulesUnavailableRow("pay.ranges.reports", retry) }
+        }
+        if (rows.isNotEmpty() && ready != null) {
+            item { Text(stringResource(R.string.pay_claims_saved_reports), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) }
+            item {
+                PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.ranges.reports") {
+                    rows.forEachIndexed { i, row: ClaimReportRow ->
+                        if (i > 0) RowDivider()
+                        Column(
+                            Modifier.fillMaxWidth().clickable(enabled = !busy) { controller.share(row, ready) }.padding(14.dp).testTag("pay.ranges.reports.${row.id}"),
+                        ) {
+                            Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            Text(if (busy) stringResource(R.string.pay_claims_making_pdf) else row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        }
+                    }
+                }
+            }
+        }
+        notice?.let { item { NoticeRow(it, "pay.ranges.reports.notice") } }
+    }
+}
