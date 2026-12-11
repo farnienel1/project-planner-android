@@ -27,6 +27,10 @@ APPROVED=(
   "android.permission.USE_BIOMETRIC"        # androidx.biometric: app lock (A6)
   "android.permission.USE_FINGERPRINT"      # androidx.biometric: app lock on older phones (A6)
   "${APP_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" # androidx.core: the app's own receivers, not other apps
+  # Firebase Auth's reCAPTCHA library (com.google.android.recaptcha, pulled in by firebase-auth): its sign-in bot
+  # check reads Google services settings. Kept rather than removed so sign-in behaves as Firebase ships it. Not a
+  # runtime prompt and no user data (known issue #80).
+  "com.google.android.providers.gsf.permission.READ_GSERVICES"
 )
 FORBIDDEN_AD_ID="com.google.android.gms.permission.AD_ID"
 
