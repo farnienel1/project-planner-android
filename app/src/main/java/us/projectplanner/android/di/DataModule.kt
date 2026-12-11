@@ -18,6 +18,7 @@ import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
+import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.HttpDownloader
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
@@ -259,6 +260,14 @@ object DataModule {
     @Provides @Singleton
     fun provideStoredFileFetcher(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks): StoredFileFetcher =
         StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, "viewer") })
+
+    /**
+     * "Report a problem with this file" (parity A24, iOS `FirebaseBackend.submitFileReport`): the rulebook's link, builder
+     * and collection; one create with the server's `createdAt` and no write metadata (web `firestore.rules` `fileReports`).
+     */
+    @Provides @Singleton
+    fun provideFileReporter(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): FileReporter =
+        FileReporter(engine, writer, gate, connectivity.isOnline)
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton

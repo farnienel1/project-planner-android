@@ -52,8 +52,12 @@ data class VariationMaterial(val name: String, val quantity: String)
  */
 data class VariationCost(val title: String, val detail: String, val subcontractor: Boolean, val total: String, val each: String)
 
-/** An evidence file. [url] is `safeExternalUrl`'s answer: null when the link may not be opened. */
-data class VariationFile(val id: String, val name: String, val pdf: Boolean, val url: String?)
+/**
+ * An evidence file. [url] is `safeExternalUrl`'s answer: null when the link may not be opened. [storagePath] is the
+ * stored `storagePath` as `parseVariationDocument` reads it, the reference "Report this file" sends (iOS
+ * `FileReportTarget(fileRef: item.storagePath)`).
+ */
+data class VariationFile(val id: String, val name: String, val pdf: Boolean, val url: String?, val storagePath: String = "")
 
 /** A removed evidence file (`parseVariationDocument(...).removedEvidence`); [removedBy] is the roster name or the stored id. */
 data class VariationRemovedFile(val name: String, val path: String, val removedBy: String, val removedAtMs: Long?)
@@ -262,7 +266,7 @@ class VariationsData(
                 )
             }
             val evidence = evidenceRows[index].map { file ->
-                VariationFile(file.text("id").orEmpty(), file.text("fileName").orEmpty(), file.text("contentType").orEmpty().contains("pdf"), urls[fileAt++])
+                VariationFile(file.text("id").orEmpty(), file.text("fileName").orEmpty(), file.text("contentType").orEmpty().contains("pdf"), urls[fileAt++], file.text("storagePath").orEmpty())
             }
             val removed = row.siteRows("removedEvidence").map { entry ->
                 val by = entry.text("removedBy").orEmpty()

@@ -146,7 +146,7 @@ class SiteDataTest {
         assertEquals(listOf(VariationLabour("Electrician", "2 × 4h = 8h")), v1.labour)
         assertEquals(listOf(VariationMaterial("Cable", "20")), v1.materials)
         assertEquals(listOf(VariationCost("Skip", "8 yard", false, "£300.00", "2 × £150.00")), v1.costLines)
-        assertEquals(listOf(VariationFile("e1", "photo.jpg", false, "https://files.test/photo.jpg")), v1.evidence)
+        assertEquals(listOf(VariationFile("e1", "photo.jpg", false, "https://files.test/photo.jpg", storagePath = "a/b")), v1.evidence)
         assertEquals(1, v1.evidenceCount)
         assertEquals(listOf("VO-003" to "VO-001"), v1.numberHistory)
     }
@@ -204,6 +204,7 @@ class SiteDataTest {
         assertEquals("2026-12-07", audit.dayKey)
         assertEquals("7 Dec 2026", audit.dayText)
         assertEquals(listOf("https://files.test/crack.jpg", null), audit.items.map { it.photoUrl })
+        assertEquals(listOf("https://files.test/crack.jpg", "http://elsewhere.test/x.jpg"), audit.items.map { it.photoRef })
     }
 
     @Test fun operativesAuditsWaitForTheRulebook() = runTest(timeout = 120.seconds) {
