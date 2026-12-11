@@ -123,7 +123,7 @@ class JobSiteAuditsViewModel @Inject constructor(
             engine = shared.engine,
             scope = viewModelScope,
             pictures = SiteAuditReportImages(shared.engine, fetcher),
-            writer = SiteAuditPdfFiles { File(context.cacheDir, "viewer") },
+            writer = SiteAuditPdfFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) },
             timeZone = session.timeZone,
             organizationName = session.organizationName,
             logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS) },

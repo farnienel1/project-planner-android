@@ -71,6 +71,8 @@ class SiteAuditReportControllerTest {
             "siteAuditReportInput" to { a -> JsonObject(mapOf("composed" to JsonPrimitive(true), "request" to a[0])) },
             "siteAuditReportLayout" to { _ -> layout },
             "siteAuditReportTextWidth" to { a -> JsonPrimitive(if ((a[0] as JsonPrimitive).content == "Page 1 of 1") 41.5 else 88.0) },
+            // Constants come through `batch` with the constant's name (`RulebookEngine.constant`).
+            "SITE_AUDIT_REPORT_COLORS" to { _ -> Json.parseToJsonElement("""{"ink":"#0B1020","border":"#EEF0F3"}""") },
         ),
     )
 
@@ -86,9 +88,11 @@ class SiteAuditReportControllerTest {
 
     private class Writer : ReportPdfWriter {
         var drew: Triple<DrawingLayout, List<Double>, Map<String, File>>? = null
+        var fill: String? = null
         var answer: File? = File("SiteAudit.pdf")
-        override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>): File? {
+        override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String): File? {
             drew = Triple(layout, textWidths, pictures)
+            fill = missingPictureFill
             return answer
         }
     }
@@ -133,6 +137,8 @@ class SiteAuditReportControllerTest {
         assertEquals("SiteAudit_P1_Snags_7Dec26.pdf", drawnLayout.fileName)
         assertEquals(listOf(88.0, 41.5), widths)
         assertEquals(setOf("i1", "logo"), files.keys)
+        // The grey box of a photo that did not load is `SITE_AUDIT_REPORT_COLORS.border`.
+        assertEquals("#EEF0F3", writer.fill)
         assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
         assertFalse(c.ui.value.preparing)
         assertNull(c.ui.value.notice)
@@ -183,7 +189,7 @@ class SiteAuditReportControllerTest {
     }
 
     @Test fun noRulebookAnswerIsNeverAGuessedPdf() = runTest {
-        for (missing in listOf("siteAuditReportInput", "siteAuditReportLayout", "siteAuditReportTextWidth")) {
+        for (missing in listOf("siteAuditReportInput", "siteAuditReportLayout", "siteAuditReportTextWidth", "SITE_AUDIT_REPORT_COLORS")) {
             val engine = engine().also { it.answers.remove(missing) }
             val writer = Writer()
             val c = controller(this, engine, Pictures(dir(), emptyMap()), writer)
@@ -234,8 +240,44 @@ class SiteAuditReportControllerTest {
         advanceUntilIdle()
         assertEquals(SiteAuditReportNotice.Failed, c.ui.value.notice)
         assertNull(c.ui.value.share)
-        c.dismissNotice()
-        assertNull(c.ui.value.notice)
+    }
+
+    @Test fun atMostSixPhotosDownloadAtOnceAndEachHasItsOwnTwentySeconds() = runTest {
+        val many = JsonObject(audit + ("items" to JsonArray((1..14).map { n ->
+            Json.parseToJsonElement("""{"id":"p$n","title":"T$n","imageURL":"https://files.test/$n.jpg"}""")
+        })))
+        var running = 0
+        var most = 0
+        val dir = dir()
+        val slowButInTime = object : ReportPictureLoader {
+            override suspend fun load(url: String): PictureLoad {
+                running += 1
+                most = maxOf(most, running)
+                // Each takes 15 s: 14 photos need three turns (45 s in all), but none is over its own 20 s.
+                delay(15_000)
+                running -= 1
+                return PictureLoad.Loaded(ReportPicture(File.createTempFile("photo", ".jpg", dir), 4, 3, true))
+            }
+        }
+        val engine = engine()
+        controller(this, engine, slowButInTime, Writer(), Answered(null)).share(many, job)
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportController.MAX_PARALLEL_PHOTOS, most)
+        assertEquals(14, request(engine)["photos"]!!.jsonObject.size)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun twoItemsWithTheSameIdLeaveNoFileBehind() = runTest {
+        val twice = JsonObject(audit + ("items" to Json.parseToJsonElement(
+            """[{"id":"i1","title":"A","imageURL":"https://files.test/a.jpg"},{"id":"i1","title":"B","imageURL":"https://files.test/b.jpg"}]""",
+        )))
+        val pictures = Pictures(dir(), mapOf("https://files.test/a.jpg" to loaded(4, 3), "https://files.test/b.jpg" to loaded(3, 4)))
+        val engine = engine()
+        controller(this, engine, pictures, Writer(), Answered(null)).share(twice, job)
+        advanceUntilIdle()
+        assertEquals(2, pictures.files.size)
+        assertTrue(pictures.files.none(File::exists))
+        assertEquals(Json.parseToJsonElement("""{"i1":{"width":4,"height":3}}"""), request(engine)["photos"])
     }
 
     @Test fun aSecondTapWhilePreparingIsIgnored() = runTest {

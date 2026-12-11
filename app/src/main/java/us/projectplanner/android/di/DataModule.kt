@@ -315,7 +315,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideStoredFileFetcher(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks): StoredFileFetcher =
-        StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, "viewer") })
+        StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
 
     /**
      * "Report a problem with this file" (parity A24, iOS `FirebaseBackend.submitFileReport`): the rulebook's link, builder
@@ -365,7 +365,7 @@ object DataModule {
     fun provideComplianceZipper(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks, gate: OfflineGate, connectivity: Connectivity): ComplianceZipper =
         ComplianceZipper(
             engine, links, HttpDownloader(), gate, connectivity.isOnline,
-            workFolder = { File(context.cacheDir, "compliance-zip") }, shareFolder = { File(context.cacheDir, "viewer") },
+            workFolder = { File(context.cacheDir, "compliance-zip") }, shareFolder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) },
         )
 
     /** A sub contractor's Insurance and RAMS documents (parity A46, wave 6 slice 4a; iOS `FirebaseBackend+SubcontractorDocuments.swift`): online only. */

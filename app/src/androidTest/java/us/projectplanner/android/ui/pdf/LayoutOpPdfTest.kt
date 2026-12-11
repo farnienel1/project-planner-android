@@ -16,9 +16,9 @@ import us.projectplanner.android.rulebook.LayoutPage
 import java.io.File
 
 /**
- * The layout-op PDF (parity A53, iOS `SiteAuditPDFBuilder.render`) writes a real PDF with Android's `PdfDocument`: one page
- * per layout page at the layout's size, every op drawn in order, a loaded picture drawn and a missing one as the grey box.
- * The shared fixture's layouts are checked against the rulebook in `SiteAuditReportRulesTest` (core:rulebook).
+ * The layout-op PDF (parity A53, iOS `SiteAuditPDFBuilder.render`) on a small hand-made layout: [LayoutOpPdf.write] reports
+ * all 8 ops drawn and both text lines in order, and the written file opens in `PdfRenderer` with 2 pages of 595 × 842.
+ * Every shared-fixture layout is drawn and checked in `SiteAuditReportFixturePdfTest`.
  */
 @RunWith(AndroidJUnit4::class)
 class LayoutOpPdfTest {
@@ -47,7 +47,7 @@ class LayoutOpPdfTest {
             "SiteAudit_P1_Snags_7Dec26.pdf", "SA-P1-1",
         )
         val out = File(cache, "layout-op-test.pdf")
-        val drawn = LayoutOpPdf(mapOf("i1" to picture)) { BitmapFactory.decodeFile(it.path) }.write(layout, listOf(88.0, 41.0), out)
+        val drawn = LayoutOpPdf(mapOf("i1" to picture), "#EEF0F3") { BitmapFactory.decodeFile(it.path) }.write(layout, listOf(88.0, 41.0), out)
         assertEquals(8, drawn.size)
         assertEquals(listOf("SITE AUDIT REPORT", "Page 2 of 2"), drawn.mapNotNull { it.text })
         ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->

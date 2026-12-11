@@ -98,6 +98,10 @@ class SiteAuditReportRulesTest {
         assertTrue(images.none { it.ref == "logo" })
     }
 
+    @Test fun theMissingPictureGreyIsTheReportsBorderColour() = runTest {
+        assertEquals("#EEF0F3", engine.siteAuditReportColors()!!["border"])
+    }
+
     @Test fun notALayoutIsNoLayout() = runTest {
         assertNull(parseDrawingLayout(engine.siteAuditReportLayoutJson(JsonObject(emptyMap()))))
     }

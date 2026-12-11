@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,10 +19,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DrawingLayout
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.siteAuditReportColors
 import us.projectplanner.android.rulebook.siteAuditReportInput
 import us.projectplanner.android.rulebook.siteAuditReportLayout
 import us.projectplanner.android.rulebook.siteAuditReportTextWidths
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.pdf.LayoutOpRenderer
 import java.io.File
 
 /** A picture loaded for the report: the file on the phone and its size as shown (EXIF turn applied). */
@@ -43,9 +47,12 @@ fun interface ReportPictureLoader {
     suspend fun load(url: String): PictureLoad
 }
 
-/** Writes the drawn PDF ([LayoutOpPdf] in the app). Null when it could not be written. */
+/**
+ * Writes the drawn PDF ([LayoutOpPdf] in the app). [missingPictureFill] is the `#RRGGBB` of the box of a picture that
+ * could not be drawn. Null when it could not be written.
+ */
 fun interface ReportPdfWriter {
-    suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>): File?
+    suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String): File?
 }
 
 /** What the report button shows. */
@@ -67,9 +74,14 @@ data class SiteAuditReportUi(
 
 /**
  * The site audit report PDF of a saved audit (parity A53), the twin of iOS `SiteAuditDetailView.buildPDFPreview` +
- * `SiteAuditPDFBuilder.makePDF`: the logo and every photo load at the same time (the logo at most 15 s, each photo
- * 20 s), then `siteAuditReportInput` → `siteAuditReportLayout` → the ops are drawn ([LayoutOpRenderer]) → share. Nothing
- * is stored.
+ * `SiteAuditPDFBuilder.makePDF`: the logo and the photos load at the same time, then `siteAuditReportInput` →
+ * `siteAuditReportLayout` → the ops are drawn ([LayoutOpRenderer]) → share. Nothing is stored.
+ *
+ * Time limits: at most [MAX_PARALLEL_PHOTOS] photos download at once (iOS starts them all); each photo's 20 s
+ * ([PHOTO_TIMEOUT_MS], iOS `loadStoredPhoto`) starts when its download starts, not while it waits its turn. The logo
+ * waits at most 15 s for the organisation document ([logoUrl]) and then at most 15 s for its download
+ * ([LOGO_TIMEOUT_MS], iOS `CompanyLogoLoader`), so up to 30 s in all. A picture past its limit is missing (the grey box,
+ * or the initials badge for the logo).
  *
  * [audit] is the audit as `parseSiteAuditDocument` read it; [job] the job as `siteAuditReportInput` reads it
  * (`clientName`, address lines). A photo that did not load is passed as nothing; the rulebook then gives it
@@ -108,8 +120,6 @@ class SiteAuditReportController(
     /** The share sheet has the file. */
     fun shared() = _ui.update { it.copy(share = null) }
 
-    fun dismissNotice() = _ui.update { it.copy(notice = null) }
-
     private sealed interface Built {
         data class Ready(val file: File) : Built
         data object RulesUnavailable : Built
@@ -118,25 +128,30 @@ class SiteAuditReportController(
 
     private suspend fun build(audit: JsonObject, job: JsonObject?): Built {
         val items = (audit["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-        val loaded: Map<String, PictureLoad>
+        // A list, not a map: two items with the same id both keep their load, so both files are removed below.
+        val loaded: List<Pair<String, PictureLoad>>
         val logo: PictureLoad
         coroutineScope {
             val logoLoad = async {
                 val url = logoUrl() ?: return@async PictureLoad.RulesUnavailable
                 url.value?.takeIf(String::isNotBlank)?.let { load(it, LOGO_TIMEOUT_MS) } ?: PictureLoad.Missing
             }
+            val turns = Semaphore(MAX_PARALLEL_PHOTOS)
             val photoLoads = items.mapNotNull { item ->
                 val id = item.text("id")?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
                 val url = item.text("imageURL")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                async { id to load(url, PHOTO_TIMEOUT_MS) }
+                // The 20 s starts once this photo's turn comes.
+                async { turns.withPermit { id to load(url, PHOTO_TIMEOUT_MS) } }
             }
-            loaded = photoLoads.awaitAll().toMap()
+            loaded = photoLoads.awaitAll()
             logo = logoLoad.await()
         }
-        val all = loaded.values + logo
+        val all = loaded.map { it.second } + logo
         try {
             if (all.any { it == PictureLoad.RulesUnavailable }) return Built.RulesUnavailable
-            val photos = loaded.mapNotNull { (id, load) -> (load as? PictureLoad.Loaded)?.picture?.let { id to it } }.toMap()
+            // The first loaded picture of an id is the one drawn (the layout draws one picture per ref).
+            val photos = LinkedHashMap<String, ReportPicture>()
+            loaded.forEach { (id, load) -> (load as? PictureLoad.Loaded)?.picture?.let { photos.putIfAbsent(id, it) } }
             // A logo the phone cannot decode (a PDF logo included) is no logo: the rulebook draws the initials badge (§29).
             val logoPicture = (logo as? PictureLoad.Loaded)?.picture?.takeIf { it.drawable }
             val request = JsonObject(
@@ -152,11 +167,14 @@ class SiteAuditReportController(
             val input = engine.siteAuditReportInput(request) ?: return Built.RulesUnavailable
             val layout = engine.siteAuditReportLayout(input) ?: return Built.RulesUnavailable
             val widths = engine.siteAuditReportTextWidths(layout) ?: return Built.RulesUnavailable
+            // `SITE_AUDIT_REPORT_COLORS.border` (#EEF0F3): the fill iOS and web give a picture that did not load.
+            val missingFill = engine.siteAuditReportColors()?.get("border")?.takeIf { LayoutOpRenderer.color(it) != null }
+                ?: return Built.RulesUnavailable
             val drawable = buildMap {
                 photos.forEach { (id, p) -> if (p.drawable) put(id, p.file) }
                 logoPicture?.let { put(LOGO_REF, it.file) }
             }
-            val file = writer.write(layout, widths, drawable) ?: return Built.Failed
+            val file = writer.write(layout, widths, drawable, missingFill) ?: return Built.Failed
             return Built.Ready(file)
         } finally {
             all.forEach { (it as? PictureLoad.Loaded)?.picture?.file?.delete() }
@@ -173,6 +191,9 @@ class SiteAuditReportController(
         /** iOS `CompanyLogoLoader` (15 s) and `SiteAuditPDFBuilder.loadStoredPhoto` (20 s). */
         const val LOGO_TIMEOUT_MS = 15_000L
         const val PHOTO_TIMEOUT_MS = 20_000L
+
+        /** How many photos download at once (Android's own choice; iOS starts every one together). */
+        const val MAX_PARALLEL_PHOTOS = 6
 
         /** The layout's image ref for the company logo (`siteAuditReportLayout`: `ref: "logo"`). */
         const val LOGO_REF = "logo"

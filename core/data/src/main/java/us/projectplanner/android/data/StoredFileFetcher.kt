@@ -206,6 +206,12 @@ class StoredFileFetcher(
     }
 
     companion object {
+        /**
+         * The viewers' temporary folder under the app's cache (`cache/viewer`): shared read-only through
+         * `ViewerFileProvider` (`res/xml/viewer_file_paths.xml`) and swept after an hour ([sweepStale]).
+         */
+        const val VIEWER_FOLDER = "viewer"
+
         const val LINK_TIMEOUT_MS = 15_000L
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
         private const val STALE_MS = 60 * 60 * 1000L

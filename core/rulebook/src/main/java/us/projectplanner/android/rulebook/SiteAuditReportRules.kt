@@ -45,6 +45,16 @@ suspend fun RulebookEngine.siteAuditReportTextWidths(layout: DrawingLayout): Lis
 }
 
 /**
+ * `SITE_AUDIT_REPORT_COLORS`: the report's colours by name (`ink`, `muted`, `border`, …), `#RRGGBB`. Android fills the
+ * box of a picture that did not load with `border` (#EEF0F3), the grey iOS `SiteAuditPDFBuilder.draw` and web
+ * `siteAuditReportPdf.ts` write themselves. Null when the engine had no answer. iOS: not read (the colour is in Swift).
+ */
+suspend fun RulebookEngine.siteAuditReportColors(): Map<String, String>? =
+    (constant("SITE_AUDIT_REPORT_COLORS").valueOrNull() as? JsonObject)?.mapValues { (_, v) ->
+        (v as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    }
+
+/**
  * `siteAuditReportTextLines(layout)`: each page's text, in drawing order (the shared fixture compares these). Null when
  * the engine had no answer. iOS: `CanonicalBusinessEngine.siteAuditReportTextLines`.
  */

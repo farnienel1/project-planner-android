@@ -21,8 +21,15 @@ import java.io.File
  * phone's sans-serif (bold for bold) from the rulebook's baseline and stretched or narrowed to the rulebook's own width of
  * that line (`siteAuditReportTextWidth`), so no line is wrapped again or runs past where the layout ends it. The letter
  * shapes differ from Helvetica (known issue #77).
+ *
+ * [missingPictureFill] (`#RRGGBB`) fills the box of a picture that could not be drawn, so the layout is unchanged: the
+ * site audit report passes `SITE_AUDIT_REPORT_COLORS.border` (#EEF0F3, the grey iOS and web use).
  */
-class LayoutOpPdf(private val pictures: Map<String, File>, private val decode: (File) -> Bitmap?) : LayoutCanvas {
+class LayoutOpPdf(
+    private val pictures: Map<String, File>,
+    private val missingPictureFill: String,
+    private val decode: (File) -> Bitmap?,
+) : LayoutCanvas {
     private val document = PdfDocument()
     private var page: PdfDocument.Page? = null
     private val canvas: Canvas? get() = page?.canvas
@@ -108,17 +115,11 @@ class LayoutOpPdf(private val pictures: Map<String, File>, private val decode: (
 
     override fun missingImage(op: LayoutOp.Image) {
         val c = canvas ?: return
-        c.drawRect(RectF(op.x.toFloat(), op.y.toFloat(), (op.x + op.w).toFloat(), (op.y + op.h).toFloat()), Paint().apply { color = MISSING_PICTURE })
+        c.drawRect(RectF(op.x.toFloat(), op.y.toFloat(), (op.x + op.w).toFloat(), (op.y + op.h).toFloat()), Paint().apply { color = LayoutOpRenderer.color(missingPictureFill) ?: Color.LTGRAY })
     }
 
     private companion object {
         val REGULAR: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val BOLD: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-
-        /**
-         * The grey box of a picture that could not be drawn: `#EEF0F3`, the colour iOS `SiteAuditPDFBuilder.draw` and web
-         * `siteAuditReportPdf.ts` both fill it with (the rulebook sizes the box; the fill is each renderer's own, P130 (f)).
-         */
-        val MISSING_PICTURE = Color.rgb(0xEE, 0xF0, 0xF3)
     }
 }
