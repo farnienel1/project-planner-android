@@ -1,0 +1,406 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.OfflineRefusalDecision
+import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.bookingTombstonePath
+import us.projectplanner.android.rulebook.notificationCreateFields
+import us.projectplanner.android.rulebook.notificationRelatedId
+import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
+import us.projectplanner.android.rulebook.overtimeDeciderIsLineManager
+import us.projectplanner.android.rulebook.overtimeNoticeType
+import us.projectplanner.android.rulebook.overtimeReportRows
+import us.projectplanner.android.rulebook.overtimeReportSnapshot
+import us.projectplanner.android.rulebook.overtimeRequestRecipients
+import us.projectplanner.android.rulebook.overtimeRequestSubmittedMessage
+import us.projectplanner.android.rulebook.overtimeRequestWithdrawWriteFields
+import us.projectplanner.android.rulebook.overtimeRequestWriteFields
+import us.projectplanner.android.rulebook.overtimeRequestsSuperseded
+import us.projectplanner.android.rulebook.overtimeReturnWrites
+import us.projectplanner.android.rulebook.overtimeReturnedMessage
+import us.projectplanner.android.rulebook.overtimeReturnedRecipients
+import us.projectplanner.android.rulebook.overtimeSubmitLines
+import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.parseSavedOvertimeReports
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+import java.util.UUID
+
+/** What one overtime write came to. The screen words each one; the words it shows are the rulebook's where it has them. */
+sealed interface OvertimeWriteResult {
+    /** Written. [message] is the rulebook's (the Return's "Returned 2 lines."), or null. */
+    data class Saved(val message: String? = null, val documentId: String? = null) : OvertimeWriteResult
+
+    /** Firestore holds it and sends it when it can. */
+    data object PendingSync : OvertimeWriteResult
+
+    /** Offline: the action is online only (`OFFLINE_ONLINE_ONLY_MESSAGE`). Nothing was written. */
+    data class OnlineOnly(val message: String) : OvertimeWriteResult
+
+    /** The rulebook said there is nothing to write, or refused it, with its [message]. Nothing was written. */
+    data class Refused(val message: String) : OvertimeWriteResult
+
+    /** Not this viewer's to write (the screen never offers it). Nothing was written. */
+    data object NotAllowed : OvertimeWriteResult
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
+    data object RulesUnavailable : OvertimeWriteResult
+
+    /** The server refused it or it could not be sent. */
+    data class Failed(val message: String, val code: String? = null) : OvertimeWriteResult
+}
+
+/**
+ * PAYE overtime writes (wave 5 slice 3, parity A68; RULEBOOK §4.5, §25, §13). The twin of iOS
+ * `OvertimeLinesView`'s actions (`Views/Overtime/OvertimeViews.swift`) with `FirebaseBackend+Overtime.swift` and
+ * the two notices of `NotificationService` (`notifyOvertimeRequestSubmitted`, `notifyOvertimeReturned`). Every decision, figure, word,
+ * recipient and document is the rulebook's; this class reads what it names, passes it in and writes what it answers:
+ *
+ * - **Send for approval** ([send], the person, online only `overtime.send`): `overtimeSubmitLines` → the request lines;
+ *   `overtimeRequestWriteFields` → the new `overtimeRequests/{id}` (+ server `createdAt`, Q28) and, in the SAME batch,
+ *   `overtimeRequestWithdrawWriteFields` (+ server `withdrawnAt`) for each pending request `overtimeRequestsSuperseded`
+ *   names. Then `overtime_request_submitted` to `overtimeRequestRecipients`, words `overtimeRequestSubmittedMessage`.
+ * - **Withdraw** ([withdraw], the person, `overtime.withdraw`): `overtimeRequestWithdrawWriteFields` + server `withdrawnAt`.
+ * - **Return overtime** ([returnRequest], the line manager or an admin, `overtime.decide`): each line's booking is
+ *   read first and one this viewer may not read is left out (`offlineDeleteRefusalDecision` of the read's error); then
+ *   ONE transaction re-reads the request and the bookings and writes everything `overtimeReturnWrites` answers:
+ *   booking updates, booking deletes each with its tombstone (`bookingTombstonePath`, server `deletedAt`, no metadata),
+ *   the reviews (server `reviewedAt`) and the request (server `decidedAt`). The rules read the request with
+ *   `getAfter`, so the request and the bookings must be one commit. Then `overtime_request_reviewed` to
+ *   `overtimeReturnedRecipients`, words `overtimeReturnedMessage` (`overtimeDeciderIsLineManager`).
+ * - **Generate overtime report** ([generateReport], the person, `overtime.report`): `overtimeReportSnapshot` + server
+ *   `generatedAt` as a new `overtimeReports/{id}`; the PDF is drawn from `overtimeReportRows`.
+ *
+ * Names (`requesterName`, `deciderName`, `userName`) are `rosterPersonName`, else the email (P79(a)).
+ *
+ * Not here: the PAYE admin's or manager's own direct ✓ ✕ ⚙ changes (`overtimeDirectWrites`, iOS `applyDirectOvertime`),
+ * whose notice iOS words in Swift ("Hours changed"): they wait for P87 (owner Q38). A `direct` line is read only.
+ */
+class OvertimeActions(
+    private val engine: RulebookEngine,
+    private val session: Session,
+    private val writer: FirestoreWriter,
+    private val gate: OfflineGate,
+    private val online: StateFlow<Boolean>,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Inbox row ids: iOS `AppNotification.id.uuidString` (upper case). */
+    private val newNoticeId: () -> String = { UUID.randomUUID().toString().uppercase() },
+) {
+    private val zone = session.timeZone
+    private val orgId = session.organizationId
+
+    // MARK: - Online only
+
+    /** `offlineAvailability(actionId)` with the connection now ([OvertimeOfflineAction]). */
+    suspend fun gate(actionId: String): ActionGate = gate.gate(actionId, online.value)
+
+    private suspend fun blocked(actionId: String): OvertimeWriteResult? = when (val g = gate(actionId)) {
+        ActionGate.Enabled -> null
+        is ActionGate.Disabled -> OvertimeWriteResult.OnlineOnly(g.message)
+        ActionGate.RulesUnavailable -> OvertimeWriteResult.RulesUnavailable
+    }
+
+    // MARK: - Send for approval
+
+    /**
+     * Send for approval with the person's [choices] (`{ bookingId: choice }`, iOS `choices`): the lines whose mode is
+     * `request` go to `overtimeSubmitLines`; nothing is written when it gives none ([OvertimeWriteResult.Refused] with
+     * [fallback], `overtimeSubmitReady`'s message). iOS: `OvertimeLinesView.sendForApproval` → `sendOvertimeRequest`.
+     */
+    suspend fun send(page: OvertimePage, choices: JsonObject, fallback: String?): OvertimeWriteResult {
+        if (!page.mine || !page.visible) return OvertimeWriteResult.NotAllowed
+        blocked(OvertimeOfflineAction.SEND)?.let { return it }
+        val noLines = engine.textConstant("OVERTIME_NO_LINES_MESSAGE") ?: return OvertimeWriteResult.RulesUnavailable
+        val requestLines = page.lines.filter { it.mode == OvertimeWork.REQUEST }.map { it.line }
+        val built = engine.overtimeSubmitLines(JsonObject(mapOf(
+            "lines" to JsonArray(requestLines),
+            "choices" to choices,
+            "bookings" to JsonArray(page.bookings),
+            "organization" to page.organization,
+            "timeZone" to JsonPrimitive(zone),
+            "personIds" to JsonArray(page.personIds.map(::JsonPrimitive)),
+        ))) ?: return OvertimeWriteResult.RulesUnavailable
+        val lines = (built["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: return OvertimeWriteResult.RulesUnavailable
+        if (lines.isEmpty()) return OvertimeWriteResult.Refused(fallback ?: noLines)
+        val fields = engine.overtimeRequestWriteFields(JsonObject(mapOf(
+            "userId" to JsonPrimitive(session.uid),
+            "rangeStart" to JsonPrimitive(page.rangeStart),
+            "rangeEnd" to JsonPrimitive(page.rangeEnd),
+            "lines" to JsonArray(lines),
+            "personIds" to JsonArray(page.personIds.map(::JsonPrimitive)),
+            "bookings" to JsonArray(page.bookings),
+        ))) ?: return OvertimeWriteResult.RulesUnavailable
+        val create = fields.value ?: return OvertimeWriteResult.Refused(noLines)
+        val sentIds = lines.mapNotNull { it.text("bookingId") }
+        val superseded = engine.overtimeRequestsSuperseded(page.requests, session.uid, sentIds) ?: return OvertimeWriteResult.RulesUnavailable
+        val ops = ArrayList<BatchWrite>()
+        for (id in superseded) {
+            val request = page.requests.firstOrNull { it.text("id").equals(id, ignoreCase = true) } ?: continue
+            val withdraw = engine.overtimeRequestWithdrawWriteFields(request) ?: return OvertimeWriteResult.RulesUnavailable
+            val set = withdraw.value ?: continue
+            ops += BatchWrite.UpdateDocument(path(REQUESTS, request.text("id") ?: id), RulebookWrite(set), withMetadata = true, serverTimeFields = listOf(WITHDRAWN_AT))
+        }
+        val requestId = newId()
+        ops += BatchWrite.SetDocument(path(REQUESTS, requestId), create, withMetadata = true, serverTimeFields = listOf(CREATED_AT))
+        val result = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION)
+        val outcome = outcome(result, requestId)
+        if (outcome is OvertimeWriteResult.Saved || outcome is OvertimeWriteResult.PendingSync) notifySubmitted(page, requestId)
+        return outcome
+    }
+
+    // MARK: - Withdraw
+
+    /** The person withdraws their pending [requestId] (iOS `withdrawOvertimeRequest`). */
+    suspend fun withdraw(page: OvertimePage, requestId: String): OvertimeWriteResult {
+        if (!page.mine) return OvertimeWriteResult.NotAllowed
+        blocked(OvertimeOfflineAction.WITHDRAW)?.let { return it }
+        val request = page.requests.firstOrNull { it.text("id").equals(requestId, ignoreCase = true) } ?: return OvertimeWriteResult.NotAllowed
+        val fields = engine.overtimeRequestWithdrawWriteFields(request) ?: return OvertimeWriteResult.RulesUnavailable
+        val set = fields.value ?: return OvertimeWriteResult.Saved()
+        return outcome(writer.update(
+            path(REQUESTS, request.text("id") ?: requestId), RulebookWrite(set), session.uid, SyncWriteTrigger.USER_ACTION,
+            withMetadata = true, serverTimeFields = listOf(WITHDRAWN_AT),
+        ), null)
+    }
+
+    // MARK: - Return overtime
+
+    /**
+     * Return overtime for the pending [requestId] with the decider's [decisions] (`{ bookingId: decision }` from
+     * `overtimeChoiceDecision`). iOS: `returnOvertimeRequest` → `runOvertimeReturn`, then `notifyOvertimeReturned`.
+     */
+    suspend fun returnRequest(page: OvertimePage, requestId: String, decisions: JsonObject): OvertimeWriteResult {
+        if (page.mine || !page.canDecide) return OvertimeWriteResult.NotAllowed
+        blocked(OvertimeOfflineAction.DECIDE)?.let { return it }
+        val notPending = engine.textConstant("OVERTIME_REQUEST_NOT_PENDING_MESSAGE") ?: return OvertimeWriteResult.RulesUnavailable
+        val before = page.requests.firstOrNull { it.text("id").equals(requestId, ignoreCase = true) } ?: return OvertimeWriteResult.Refused(notPending)
+        val id = before.text("id") ?: requestId
+        // Bookings this decider may not read are left out (iOS reads each first; never inside the transaction).
+        val unreadable = ArrayList<String>()
+        for (line in lines(before)) {
+            val bookingId = line.text("bookingId") ?: continue
+            val bookingPath = path(line.text("collection") ?: continue, bookingId)
+            when (val read = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { read(bookingPath); Unit }) {
+                is TransactionResult.Committed -> Unit
+                TransactionResult.RulesUnavailable -> return OvertimeWriteResult.RulesUnavailable
+                TransactionResult.NotAllowed -> return OvertimeWriteResult.NotAllowed
+                is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(read.code)) {
+                    null -> return OvertimeWriteResult.RulesUnavailable
+                    OfflineRefusalDecision.REFUSE_PERMISSION -> unreadable += bookingId
+                    else -> return OvertimeWriteResult.Failed(read.message, read.code)
+                }
+            }
+        }
+        val jobs = page.bookings.map { b ->
+            JsonObject(mapOf("id" to (b["jobId"] ?: JsonNull), "jobNumber" to (b["jobNumber"] ?: JsonNull), "siteName" to (b["jobName"] ?: JsonNull)))
+        }
+        val requestPath = path(REQUESTS, id)
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(requestPath) ?: return@transaction ReturnAnswer.Refused(notPending)
+            val request = engine.parseOvertimeRequests(listOf(StoredDocument(id, stored)))?.firstOrNull() ?: noAnswer()
+            val live = LinkedHashMap<String, JsonElement>()
+            for (line in lines(request)) {
+                val bookingId = line.text("bookingId") ?: continue
+                if (bookingId in unreadable) continue
+                val collection = line.text("collection") ?: continue
+                val data = read(path(collection, bookingId)) ?: continue
+                val docs = listOf(StoredDocument(bookingId, data))
+                val parsed = (if (collection == MANAGER_SITE_BOOKINGS) engine.parseManagerSiteBookings(docs, zone)?.let { emptyList<JsonObject>() to it }
+                    else engine.parseBookings(docs, zone)?.let { it to emptyList() }) ?: noAnswer()
+                // No rulebook answer ends the transaction (nothing written); only a booking the readers drop is left out.
+                val inputs = overtimeBookingInputs(engine, parsed.first, parsed.second, jobs, zone) ?: noAnswer()
+                val input = inputs.firstOrNull() ?: continue
+                live[bookingId] = input
+            }
+            val plan = engine.overtimeReturnWrites(JsonObject(mapOf(
+                "request" to request,
+                "decisions" to decisions,
+                "bookings" to JsonObject(live),
+                "organization" to page.organization,
+                "timeZone" to JsonPrimitive(zone),
+                "deciderId" to JsonPrimitive(session.uid),
+                "requesterIds" to JsonArray(page.personIds.map(::JsonPrimitive)),
+                "unreadableBookingIds" to JsonArray(unreadable.map(::JsonPrimitive)),
+            ))) ?: noAnswer()
+            if ((plan["ok"] as? JsonPrimitive)?.content != "true") return@transaction ReturnAnswer.Refused(plan.text("message") ?: notPending)
+            for (write in objects(plan["bookingWrites"])) {
+                val set = write["set"] as? JsonObject ?: JsonObject(emptyMap())
+                val target = path(write.text("collection") ?: noAnswer(), write.text("bookingId") ?: noAnswer())
+                update(target, RulebookWrite(set, texts(write["remove"])), withMetadata = true)
+            }
+            // The booking and its tombstone (naming the request) in the same transaction; the tombstone carries only its
+            // own fields and the server `deletedAt`.
+            for (gone in objects(plan["bookingDeletes"])) {
+                val bookingId = gone.text("bookingId") ?: noAnswer()
+                val tombstone = gone["tombstone"] as? JsonObject ?: noAnswer()
+                val tombstonePath = engine.bookingTombstonePath(orgId, bookingId)?.value ?: noAnswer()
+                delete(path(gone.text("collection") ?: noAnswer(), bookingId))
+                create(tombstonePath, tombstone, withMetadata = false, serverTimeFields = listOf(DELETED_AT))
+            }
+            for (review in objects(plan["reviewWrites"])) {
+                set(path(REVIEWS, review.text("docId") ?: noAnswer()), review["fields"] as? JsonObject ?: noAnswer(), withMetadata = true, serverTimeFields = listOf(REVIEWED_AT))
+            }
+            update(requestPath, RulebookWrite(plan["requestFields"] as? JsonObject ?: noAnswer()), withMetadata = true, serverTimeFields = listOf(DECIDED_AT))
+            ReturnAnswer.Returned(plan.text("message").orEmpty(), request.text("userId").orEmpty(), request.text("rangeStart").orEmpty())
+        }
+        return when (result) {
+            is TransactionResult.Committed -> when (val answer = result.value) {
+                is ReturnAnswer.Refused -> OvertimeWriteResult.Refused(answer.message)
+                is ReturnAnswer.Returned -> {
+                    notifyReturned(
+                        page,
+                        answer.requesterId.ifEmpty { before.text("userId").orEmpty() },
+                        id,
+                        answer.rangeStart.ifEmpty { before.text("rangeStart").orEmpty() },
+                    )
+                    OvertimeWriteResult.Saved(answer.message.ifEmpty { null })
+                }
+            }
+            TransactionResult.RulesUnavailable -> OvertimeWriteResult.RulesUnavailable
+            TransactionResult.NotAllowed -> OvertimeWriteResult.NotAllowed
+            is TransactionResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
+        }
+    }
+
+    private sealed interface ReturnAnswer {
+        data class Returned(val message: String, val requesterId: String, val rangeStart: String) : ReturnAnswer
+        data class Refused(val message: String) : ReturnAnswer
+    }
+
+    // MARK: - Generate overtime report
+
+    /** What Generate saved: the write's outcome and, when saved, the rows of the new report's PDF. */
+    data class GeneratedReport(val result: OvertimeWriteResult, val rows: JsonObject?)
+
+    /**
+     * Generate overtime report: the saved copy (`overtimeReportSnapshot` + server `generatedAt`), and its
+     * `overtimeReportRows` for the PDF (generated "now" until the server time is read back). iOS: `generateReport` →
+     * `saveOvertimeReport`, then `OvertimeReportPDF.makeFile`.
+     */
+    suspend fun generateReport(page: OvertimePage): GeneratedReport {
+        if (!page.mine || !page.visible) return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
+        blocked(OvertimeOfflineAction.REPORT)?.let { return GeneratedReport(it, null) }
+        val userName = overtimePersonName(engine, page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+        val snapshot = engine.overtimeReportSnapshot(JsonObject(mapOf(
+            "userId" to JsonPrimitive(session.uid),
+            "userName" to JsonPrimitive(userName),
+            "companyName" to JsonPrimitive(page.organization.text("name") ?: session.organizationName),
+            "rangeStart" to JsonPrimitive(page.rangeStart),
+            "rangeEnd" to JsonPrimitive(page.rangeEnd),
+            "lines" to JsonArray(page.lines.map { it.line }),
+            "generatedBy" to JsonPrimitive(session.uid),
+        ))) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+        val id = newId()
+        val result = outcome(
+            writer.create(path(REPORTS, id), snapshot, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf(GENERATED_AT)),
+            id,
+        )
+        if (result !is OvertimeWriteResult.Saved && result !is OvertimeWriteResult.PendingSync) return GeneratedReport(result, null)
+        val readBack = engine.parseSavedOvertimeReports(listOf(StoredDocument(id, snapshot)))?.firstOrNull()
+        val rows = readBack?.let { engine.overtimeReportRows(it, zone, null, nowMs()) }
+        return GeneratedReport(result, rows)
+    }
+
+    // MARK: - Notices (§13)
+
+    /** `overtime_request_submitted` to `overtimeRequestRecipients` (iOS `notifyOvertimeRequestSubmitted`). Best effort. */
+    private suspend fun notifySubmitted(page: OvertimePage, requestId: String) {
+        val recipients = engine.overtimeRequestRecipients(page.person, page.roster) ?: return
+        val notice = engine.overtimeRequestSubmittedMessage(overtimePersonName(engine, page.person), page.rangeStart, page.rangeEnd) ?: return
+        val type = engine.overtimeNoticeType("OVERTIME_REQUEST_SUBMITTED_TYPE") ?: return
+        for (userId in recipients) {
+            saveNotice(type, notice, userId, requestId, deepLinkUserId = page.personId, dayKey = page.rangeStart)
+        }
+    }
+
+    /** `overtime_request_reviewed` to `overtimeReturnedRecipients` (iOS `notifyOvertimeReturned`). Best effort. */
+    private suspend fun notifyReturned(page: OvertimePage, requesterId: String, requestId: String, rangeStart: String) {
+        val recipients = engine.overtimeReturnedRecipients(requesterId, session.user, page.roster) ?: return
+        val requester = page.roster.firstOrNull { it.text("id").equals(requesterId, ignoreCase = true) }
+        val isLineManager = requester?.let { engine.overtimeDeciderIsLineManager(session.user, it, page.roster) ?: return } ?: false
+        val notice = engine.overtimeReturnedMessage(overtimePersonName(engine, session.user), isLineManager) ?: return
+        val type = engine.overtimeNoticeType("OVERTIME_REQUEST_REVIEWED_TYPE") ?: return
+        for (userId in recipients) {
+            saveNotice(type, notice, userId, requestId, deepLinkUserId = null, dayKey = rangeStart.ifEmpty { null })
+        }
+    }
+
+    /**
+     * One inbox row (`notificationCreateFields`, a new random id as iOS): the server time where the rulebook puts it
+     * (`serverTimestamp` given as a token and written as Firestore's server time), no write metadata (the rules allow
+     * none). A failure is not the action's: the write stands, as iOS's `try?`.
+     */
+    private suspend fun saveNotice(type: String, notice: JsonObject, userId: String, requestId: String, deepLinkUserId: String?, dayKey: String?) {
+        val related = engine.notificationRelatedId(type, JsonObject(mapOf("overtimeRequestId" to JsonPrimitive(requestId)))) ?: return
+        val input = LinkedHashMap<String, JsonElement>()
+        input["organizationId"] = JsonPrimitive(orgId)
+        input["type"] = JsonPrimitive(type)
+        input["title"] = notice["title"] ?: return
+        input["message"] = notice["message"] ?: return
+        input["userId"] = JsonPrimitive(userId)
+        input["actorUserId"] = JsonPrimitive(session.uid)
+        input["relatedId"] = related.value?.let(::JsonPrimitive) ?: JsonNull
+        deepLinkUserId?.let { input["deepLinkUserId"] = JsonPrimitive(it) }
+        dayKey?.let { input["dayKey"] = JsonPrimitive(it) }
+        input["createdAt"] = JsonPrimitive(DailyOverviewInput.iso(nowMs()))
+        input["serverTimestamp"] = JsonPrimitive(SERVER_TIME_TOKEN)
+        val fields = engine.notificationCreateFields(JsonObject(input), null)?.value ?: return
+        val serverTime = fields.filterValues { (it as? JsonPrimitive)?.content == SERVER_TIME_TOKEN }.keys.toList()
+        val set = JsonObject(fields.filterKeys { it !in serverTime })
+        writer.create(path(NOTIFICATIONS, newNoticeId()), set, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = serverTime)
+    }
+
+    // MARK: - Helpers
+
+    private fun outcome(result: WriteResult, documentId: String?): OvertimeWriteResult = when (result) {
+        WriteResult.Saved, WriteResult.NothingToWrite -> OvertimeWriteResult.Saved(documentId = documentId)
+        WriteResult.PendingSync -> OvertimeWriteResult.PendingSync
+        WriteResult.RulesUnavailable -> OvertimeWriteResult.RulesUnavailable
+        WriteResult.NotAllowed -> OvertimeWriteResult.NotAllowed
+        is WriteResult.Refused -> OvertimeWriteResult.Failed(result.message)
+        is WriteResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
+    }
+
+    private fun path(collection: String, id: String) = "organizations/$orgId/$collection/$id"
+
+    private fun lines(request: JsonObject): List<JsonObject> = objects(request["lines"])
+
+    private fun objects(value: JsonElement?): List<JsonObject> = (value as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+
+    private fun texts(value: JsonElement?): List<String> =
+        (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
+    companion object {
+        private const val REQUESTS = "overtimeRequests"
+        private const val REVIEWS = "overtimeReviews"
+        private const val REPORTS = "overtimeReports"
+        private const val NOTIFICATIONS = "notifications"
+        private const val MANAGER_SITE_BOOKINGS = "managerSiteBookings"
+        private const val CREATED_AT = "createdAt"
+        private const val WITHDRAWN_AT = "withdrawnAt"
+        private const val DECIDED_AT = "decidedAt"
+        private const val REVIEWED_AT = "reviewedAt"
+        private const val DELETED_AT = "deletedAt"
+        private const val GENERATED_AT = "generatedAt"
+        /** Stands for the server time in `notificationCreateFields`' answer (its `serverTimestamp` input). */
+        private const val SERVER_TIME_TOKEN = "__overtimeNoticeServerTime__"
+    }
+}
