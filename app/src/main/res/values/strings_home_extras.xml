@@ -17,4 +17,6 @@
     <!-- Data health (iOS DataHealthView / DataParityPanel) -->
     <string name="data_health_title">Data health</string>
     <string name="data_health_check">Data check</string>
+    <string name="data_health_check_now">Check now</string>
+    <string name="data_health_checking">Checking…</string>
 </resources>

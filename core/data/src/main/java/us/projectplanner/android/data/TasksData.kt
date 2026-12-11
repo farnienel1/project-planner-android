@@ -49,14 +49,17 @@ import us.projectplanner.android.rulebook.visibleTasksForViewer
  * it; there is no task query plan), each document through `parseTaskDocument`. Any other answer from the register is
  * a shape this app doesn't know: read nothing, "Couldn't load the rules".
  */
-fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<Live> = flow {
+fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session: Session, parity: DataParityLedger? = null): Flow<Live> = flow {
     val register = engine.liveCollection("tasks")
     if (register?.text("path") != "organizations/{orgId}/tasks") {
         emit(Live.RulesUnavailable)
         return@flow
     }
+    val queries = listOf<PlannedQuery>(PlannedQuery.All("tasks"))
+    val source = listener.listen(session.organizationId, queries)
     emitAll(
-        listener.listen(session.organizationId, listOf(PlannedQuery.All("tasks")))
+        // Recorded for the data check (RULEBOOK §27) when the session's ledger is given.
+        (parity?.track("tasks", ParityQuery.Plan(session.organizationId, queries, null)) { source } ?: source)
             .distinctUntilChanged()
             .map { rows ->
                 engine.parseTasks(rows.documents, session.timeZone)?.let { Live.Rows(it, rows.fromCache, rows.failedSources) }
@@ -213,7 +216,7 @@ class TasksData(
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-    val tasks: Flow<Live> = organizationTasks(engine, listener, session).shareIn(scope, sharing, 1)
+    val tasks: Flow<Live> = organizationTasks(engine, listener, session, org.parity).shareIn(scope, sharing, 1)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
 
