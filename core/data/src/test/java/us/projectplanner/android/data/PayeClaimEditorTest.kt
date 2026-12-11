@@ -45,8 +45,14 @@ class PayeClaimEditorTest {
         var hold: CompletableDeferred<Unit>? = null
         /** Completed when a put is waiting on [hold]. */
         val holding = CompletableDeferred<Unit>()
+        /** The 1-based put that lands in Storage but whose success answer is lost to a Cancel at the same moment. */
+        var landsAsCancelled: Int? = null
         override suspend fun put(path: String, file: File, contentType: String) {
             if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
+            if (landsAsCancelled == puts.size + 1) {
+                puts += path
+                throw kotlinx.coroutines.CancellationException("Cancel landed as the upload finished")
+            }
             hold?.takeIf { puts.isNotEmpty() }?.let {
                 holding.complete(Unit)
                 it.await()
@@ -245,6 +251,20 @@ class PayeClaimEditorTest {
         val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo(), photo()), obj(), emptyList(), "GBP")
         assertEquals(ClaimOutcome.Failed("Storage refused"), outcome)
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
+        // The failed upload's path was recorded before it started, so it is tried too (that delete is harmless).
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg", "organizations/org1/payeClaims/u1/u1_2.jpg"), r.store.deletes)
+        assertTrue(r.sink.written.isEmpty())
+    }
+
+    @Test
+    fun anUploadThatLandsAsCancelArrivesIsStillDeleted() = runTest {
+        val r = rig()
+        r.store.landsAsCancelled = 2
+        val save = async { r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo(), photo()), obj(), emptyList(), "GBP") }
+        save.join()
+        assertTrue(save.isCancelled)
+        // Both objects are in Storage although only the first upload answered: both are deleted, nothing is written.
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg", "organizations/org1/payeClaims/u1/u1_2.jpg"), r.store.puts)
         assertEquals(r.store.puts, r.store.deletes)
         assertTrue(r.sink.written.isEmpty())
     }
@@ -260,7 +280,8 @@ class PayeClaimEditorTest {
         assertEquals(1, r.store.puts.size)
         save.cancel()
         save.join()
-        assertEquals(r.store.puts, r.store.deletes)
+        // The first upload and the cancelled second one (its path was recorded before it started) are both deleted.
+        assertEquals(r.store.puts + "organizations/org1/payeClaims/u1/u1_2.jpg", r.store.deletes)
         assertTrue(r.sink.written.isEmpty())
     }
 

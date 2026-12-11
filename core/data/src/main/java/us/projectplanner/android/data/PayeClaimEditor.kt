@@ -158,7 +158,8 @@ class PayeClaimEditor(
         val org = session.organizationId
         val uid = session.uid
         val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
-        // Every object this save put in Storage, recorded as soon as Storage has it.
+        // Every object this save may have put in Storage, recorded before its upload starts (an upload that finishes
+        // as Cancel lands can lose its success answer, so recording on success could leave a file behind).
         val stored = mutableListOf<String>()
         // Once the document write is sent it may land even if this coroutine is cancelled: then the files are kept.
         var sent = false
@@ -295,17 +296,17 @@ class PayeClaimEditor(
         data class Stop(val outcome: ClaimOutcome) : Step
     }
 
-    /** Uploads one piece; its path is added to [stored] as soon as Storage has it (for the clean-up of a failed save). */
+    /**
+     * Uploads one piece; its path is added to [stored] just before the upload starts (for the clean-up of a failed or
+     * cancelled save, which then also tries a path whose upload never landed: that delete fails and is ignored).
+     */
     private suspend fun upload(org: String, uid: String, piece: PendingClaimEvidence, stored: MutableList<String>): Step {
         val unavailable = Step.Stop(ClaimOutcome.RulesUnavailable)
-        val outcome = uploader.upload(PAYE_CLAIM_EVIDENCE_KIND, piece.source) { extension ->
+        val outcome = uploader.upload(PAYE_CLAIM_EVIDENCE_KIND, piece.source, onStarting = { stored += it }) { extension ->
             engine.payeClaimEvidencePath(org, uid, nowMs(), extension)?.value
         }
         val (path, type) = when (outcome) {
-            is UploadOutcome.Uploaded -> {
-                stored += outcome.path
-                outcome.path to outcome.contentType
-            }
+            is UploadOutcome.Uploaded -> outcome.path to outcome.contentType
             is UploadOutcome.Refused -> return Step.Stop(ClaimOutcome.Refused(outcome.message))
             UploadOutcome.RulesUnavailable -> return unavailable
             is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(outcome.message))
