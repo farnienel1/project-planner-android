@@ -1,0 +1,374 @@
+package us.projectplanner.android.ui.orgsettings
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.CompanyChoices
+import us.projectplanner.android.data.CompanyDraft
+import us.projectplanner.android.data.CurrencyChoice
+import us.projectplanner.android.data.CutOffDraft
+import us.projectplanner.android.data.HoursPreview
+import us.projectplanner.android.data.OrgSettingsEditBase
+import us.projectplanner.android.data.OrgSettingsSave
+import us.projectplanner.android.data.OrgSettingsSaves
+import us.projectplanner.android.data.PayRunChoices
+import us.projectplanner.android.data.PayRunsDraft
+import us.projectplanner.android.data.ScheduleOptionsDraft
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.offline.ActionGate
+
+/** The line under a page's editor after a save. */
+sealed interface OrgNote {
+    data object Saved : OrgNote
+    data object NotAllowed : OrgNote
+    data object RulesUnavailable : OrgNote
+    /** The server has no `invoicing` map: the page stays read only (P111 (d)). */
+    data object ReadOnly : OrgNote
+    /** The rulebook's sentence, the offline message, or the server's refusal. */
+    data class Failed(val message: String) : OrgNote
+}
+
+/**
+ * The editing state of the Organisation settings pages (wave 6 slice 1). A draft is null while the page follows the
+ * server; the first change copies the server's value into it, and a save that went through clears it again. Every
+ * choice list, preview and check is a rulebook answer through [OrgSettingsSaves].
+ */
+data class OrgEditState(
+    /** `permissionLevelOf(...) == "admin"`; null until the rulebook answers (the pages stay read only). */
+    val mayEdit: Boolean? = null,
+    val gates: Map<OrgSettingsSave, ActionGate> = emptyMap(),
+    val company: CompanyDraft? = null,
+    val companyChoices: CompanyChoices? = null,
+    val currency: String? = null,
+    val currencies: List<CurrencyChoice>? = null,
+    val hours: JsonObject? = null,
+    /** The scheduled date as typed (`YYYY-MM-DD`), checked by `payrollTimePolicyScheduleDateError`. */
+    val hoursFrom: String = "",
+    val hoursPreview: HoursPreview? = null,
+    val schedule: ScheduleOptionsDraft? = null,
+    val newItem: String = "",
+    val cutOff: CutOffDraft? = null,
+    val payRuns: PayRunsDraft? = null,
+    val payChoices: PayRunChoices? = null,
+    val reminderSummary: String? = null,
+    val saving: OrgSettingsSave? = null,
+    val notes: Map<OrgSettingsSave, OrgNote> = emptyMap(),
+) {
+    /** Whether [page]'s draft differs from the server's value in [base]. */
+    fun dirty(page: OrgSettingsSave, base: OrgSettingsEditBase?): Boolean {
+        base ?: return false
+        return when (page) {
+            OrgSettingsSave.Company -> company != null && company != base.company
+            OrgSettingsSave.Currency -> currency != null && currency != base.currencyCode
+            OrgSettingsSave.Hours -> hours != null && hours != base.policy
+            OrgSettingsSave.Schedule -> schedule != null && schedule != base.scheduleOptions
+            OrgSettingsSave.CutOff -> cutOff != null && cutOff != base.cutOff
+            OrgSettingsSave.PayRuns -> payRuns != null && base.payRuns != null && payRuns != base.payRuns
+        }
+    }
+}
+
+/**
+ * Drives the Organisation settings pages' editors over [OrgSettingsSaves] (screen state only: who may save, the
+ * offline gate, every value written and every refusal are the rulebook's). Lives in the page's view model; plain
+ * Kotlin so the JVM tests drive it with a fake.
+ */
+class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val scope: CoroutineScope) {
+    private val mutable = MutableStateFlow(OrgEditState())
+    val state: StateFlow<OrgEditState> = mutable.asStateFlow()
+
+    private var session: Session? = null
+    private var base: OrgSettingsEditBase? = null
+
+    /**
+     * The working-hours conflict base and the policy the page showed, kept from the moment the draft was started (iOS
+     * keeps `baselineDraft` and the organisation's revision while the draft is changed; the base follows the server
+     * only while the draft is clean).
+     */
+    private var hoursBase: Pair<JsonObject, JsonObject>? = null
+
+    /** Bumped by [discard]: a save that ends after it brings back no draft and no note. */
+    private var discards = 0
+    private var gateJob: Job? = null
+
+    fun open(session: Session) {
+        if (this.session != null) return
+        this.session = session
+        scope.launch {
+            val may = saves.mayEdit(session)
+            val currencies = saves.currencyChoices()
+            val payChoices = saves.payRunChoices()
+            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices) }
+        }
+        gateJob = scope.launch {
+            saves.online.collect { online ->
+                val gates = OrgSettingsSave.entries.associateWith { saves.saveGate(it, online) }
+                mutable.update { it.copy(gates = gates) }
+            }
+        }
+    }
+
+    /** The server's values changed ([OrganisationSettings.edit]). Clean pages follow them. */
+    fun baseChanged(edit: OrgSettingsEditBase?) {
+        if (edit == base) return
+        base = edit
+        refreshCompanyChoices()
+        refreshHoursPreview()
+        refreshReminder()
+    }
+
+    /** iOS "Unsaved changes" → Continue: every draft and note is thrown away. */
+    fun discard() {
+        discards++
+        hoursBase = null
+        mutable.update {
+            OrgEditState(mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices)
+        }
+        refreshCompanyChoices()
+        refreshHoursPreview()
+        refreshReminder()
+    }
+
+    private fun clearNote(page: OrgSettingsSave) = mutable.update { it.copy(notes = it.notes - page) }
+
+    // MARK: Company details
+
+    fun company(draft: CompanyDraft) {
+        mutable.update { it.copy(company = draft, notes = it.notes - OrgSettingsSave.Company) }
+        refreshCompanyChoices()
+    }
+
+    /** A new country picks its first region (`defaultBankHolidayRegionForCountry`), as iOS `onChange(of: countryCode)`. */
+    fun companyCountry(code: String) {
+        val start = currentCompany() ?: return
+        if (start.countryCode == code) return
+        company(start.copy(countryCode = code, regionId = ""))
+        scope.launch {
+            val region = saves.defaultRegion(code) ?: return@launch
+            val now = mutable.value.company
+            if (now?.countryCode == code && now.regionId.isEmpty()) company(now.copy(regionId = region))
+        }
+    }
+
+    fun currentCompany(): CompanyDraft? = mutable.value.company ?: base?.company
+
+    private fun refreshCompanyChoices() {
+        val b = base ?: return
+        val draft = currentCompany() ?: return
+        scope.launch {
+            val choices = saves.companyChoices(b.companyDetails, draft)
+            if (currentCompany() == draft) mutable.update { it.copy(companyChoices = choices) }
+        }
+    }
+
+    // MARK: Currency
+
+    fun currency(code: String) = mutable.update { it.copy(currency = code, notes = it.notes - OrgSettingsSave.Currency) }
+
+    fun currentCurrency(): String? = mutable.value.currency ?: base?.currencyCode
+
+    // MARK: Working hours
+
+    fun currentHours(): JsonObject? = mutable.value.hours ?: base?.policy
+
+    /** One field of the policy changed ([path] inside it, e.g. `saturday`, `definedWindowStart`). */
+    fun hoursField(path: List<String>, value: JsonElement) {
+        val b = base ?: return
+        val now = currentHours() ?: return
+        if (mutable.value.hours == null) hoursBase = b.organization to b.policy
+        mutable.update { it.copy(hours = now.with(path, value), notes = it.notes - OrgSettingsSave.Hours) }
+        refreshHoursPreview()
+    }
+
+    fun hoursFrom(text: String) = mutable.update { it.copy(hoursFrom = text, notes = it.notes - OrgSettingsSave.Hours) }
+
+    private fun refreshHoursPreview() {
+        val s = session ?: return
+        val policy = currentHours() ?: return
+        val loaded = hoursBase?.second ?: base?.policy ?: return
+        scope.launch {
+            val preview = saves.hoursPreview(policy, loaded, s.timeZone)
+            if (currentHours() == policy) mutable.update { it.copy(hoursPreview = preview) }
+        }
+    }
+
+    // MARK: Schedule options
+
+    fun currentSchedule(): ScheduleOptionsDraft? = mutable.value.schedule ?: base?.scheduleOptions
+
+    fun schedule(draft: ScheduleOptionsDraft) = mutable.update { it.copy(schedule = draft, notes = it.notes - OrgSettingsSave.Schedule) }
+
+    fun newItem(text: String) = mutable.update { it.copy(newItem = text) }
+
+    /** Add: the typed item, switched on, then the list as `scheduleOptionsWriteFields` will write it (trimmed, de-duplicated). */
+    fun addItem() {
+        val now = currentSchedule() ?: return
+        val text = mutable.value.newItem
+        if (text.isBlank()) return
+        val added = now.copy(customItems = now.customItems + text, customItemEnabled = now.customItemEnabled + (text to true))
+        scope.launch {
+            val cleaned = saves.cleanedScheduleOptions(added) ?: return@launch
+            mutable.update { it.copy(schedule = cleaned, newItem = "", notes = it.notes - OrgSettingsSave.Schedule) }
+        }
+    }
+
+    fun removeItem(item: String) {
+        val now = currentSchedule() ?: return
+        schedule(now.copy(customItems = now.customItems - item, customItemEnabled = now.customItemEnabled - item))
+    }
+
+    // MARK: Cut-off
+
+    fun currentCutOff(): CutOffDraft? = mutable.value.cutOff ?: base?.cutOff
+
+    fun cutOff(draft: CutOffDraft) = mutable.update { it.copy(cutOff = draft, notes = it.notes - OrgSettingsSave.CutOff) }
+
+    // MARK: Payment runs
+
+    fun currentPayRuns(): PayRunsDraft? = mutable.value.payRuns ?: base?.payRuns
+
+    /**
+     * The payment runs draft changed. The run mode and pay-date mode stay as stored: iOS pairs them and rebuilds the
+     * ranges and timesheet rows in Swift on a mode change, which has no rulebook export yet (P116, known issue #73).
+     */
+    fun payRuns(draft: PayRunsDraft) {
+        val stored = base?.payRuns ?: return
+        val kept = draft.copy(runMode = stored.runMode, payDateMode = stored.payDateMode)
+        mutable.update { it.copy(payRuns = kept, notes = it.notes - OrgSettingsSave.PayRuns) }
+        refreshReminder()
+    }
+
+    fun paymentDate(index: Int, text: String) {
+        val now = currentPayRuns() ?: return
+        val typed = now.copy(paymentDates = now.paymentDates.toMutableList().also { while (it.size <= index) it += ""; it[index] = text })
+        payRuns(typed)
+        scope.launch {
+            val moved = saves.withPaymentDate(now, index, text)
+            if (mutable.value.payRuns == typed) payRuns(moved)
+        }
+    }
+
+    fun recurringPayDay(weekday: String) {
+        val now = currentPayRuns() ?: return
+        val typed = now.copy(recurringPayDay = weekday)
+        payRuns(typed)
+        scope.launch {
+            val moved = saves.withRecurringPayDay(now, weekday)
+            if (mutable.value.payRuns == typed) payRuns(moved)
+        }
+    }
+
+    private fun refreshReminder() {
+        val days = currentPayRuns()?.reminderDays ?: return
+        scope.launch {
+            val line = saves.reminderSummary(days)
+            if (currentPayRuns()?.reminderDays == days) mutable.update { it.copy(reminderSummary = line) }
+        }
+    }
+
+    // MARK: Saving
+
+    /** Save on [page] (for Working hours: apply from today). */
+    fun save(page: OrgSettingsSave) {
+        val s = session ?: return
+        val b = base ?: return
+        val st = mutable.value
+        if (st.saving != null || !st.dirty(page, b)) return
+        when (page) {
+            OrgSettingsSave.Company -> launchSave(page) { saves.saveCompany(s, b.companyDetails, st.company!!) }
+            OrgSettingsSave.Currency -> launchSave(page) { saves.saveCurrency(s, st.currency!!) }
+            OrgSettingsSave.Hours -> {
+                val (org, loaded) = hoursBase ?: (b.organization to b.policy)
+                launchSave(page) { saves.applyHoursNow(s, org, loaded, st.hours!!) }
+            }
+            OrgSettingsSave.Schedule -> launchSave(page) { saves.saveScheduleOptions(s, st.schedule!!) }
+            OrgSettingsSave.CutOff -> launchSave(page) { saves.saveCutOff(s, b.cutOffClock, st.cutOff!!) }
+            OrgSettingsSave.PayRuns -> {
+                val stored = b.payRuns!!
+                val draft = st.payRuns!!
+                launchSave(page) {
+                    saves.savePayRuns(s, draft, reminderChanged = draft.reminderDays != stored.reminderDays, payeChanged = draft.payePayday != stored.payePayday)
+                }
+            }
+        }
+    }
+
+    /** Schedule for a later date: the draft from [OrgEditState.hoursFrom]. A clean draft schedules today's hours as they are. */
+    fun scheduleHours() {
+        val s = session ?: return
+        val b = base ?: return
+        val st = mutable.value
+        if (st.saving != null) return
+        val (org, loaded) = hoursBase ?: (b.organization to b.policy)
+        val policy = st.hours ?: b.policy
+        launchSave(OrgSettingsSave.Hours) { saves.scheduleHours(s, org, loaded, policy, st.hoursFrom.trim()) }
+    }
+
+    fun cancelScheduledHours() {
+        val s = session ?: return
+        val b = base ?: return
+        if (mutable.value.saving != null) return
+        val org = hoursBase?.first ?: b.organization
+        launchSave(OrgSettingsSave.Hours, keepDraft = true) { saves.cancelScheduledHours(s, org) }
+    }
+
+    private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, save: suspend () -> SettingsSave) {
+        val generation = discards
+        mutable.update { it.copy(saving = page, notes = it.notes - page) }
+        scope.launch {
+            var result: SettingsSave = SettingsSave.RulesUnavailable
+            try {
+                result = save()
+            } finally {
+                val r = result
+                mutable.update { now ->
+                    if (generation != discards) return@update now.copy(saving = null)
+                    val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
+                    var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
+                    if (kept && !keepDraft) next = next.cleared(page)
+                    next
+                }
+                if (generation == discards && (result == SettingsSave.Saved || result == SettingsSave.NothingToSave) && !keepDraft) {
+                    if (page == OrgSettingsSave.Hours) hoursBase = null
+                    refreshCompanyChoices()
+                    refreshHoursPreview()
+                    refreshReminder()
+                }
+            }
+        }
+    }
+
+    private fun OrgEditState.cleared(page: OrgSettingsSave): OrgEditState = when (page) {
+        OrgSettingsSave.Company -> copy(company = null)
+        OrgSettingsSave.Currency -> copy(currency = null)
+        OrgSettingsSave.Hours -> copy(hours = null, hoursFrom = "")
+        OrgSettingsSave.Schedule -> copy(schedule = null, newItem = "")
+        OrgSettingsSave.CutOff -> copy(cutOff = null)
+        OrgSettingsSave.PayRuns -> copy(payRuns = null)
+    }
+
+    private fun note(result: SettingsSave): OrgNote = when (result) {
+        SettingsSave.Saved, SettingsSave.NothingToSave -> OrgNote.Saved
+        SettingsSave.NotAllowed -> OrgNote.NotAllowed
+        SettingsSave.RulesUnavailable -> OrgNote.RulesUnavailable
+        SettingsSave.ReadOnly -> OrgNote.ReadOnly
+        is SettingsSave.Offline -> OrgNote.Failed(result.message)
+        is SettingsSave.Invalid -> OrgNote.Failed(result.message)
+        is SettingsSave.Failed -> OrgNote.Failed(result.message)
+    }
+}
+
+/** [this] with the value at [path] replaced (a nested map is copied, never merged with another). */
+internal fun JsonObject.with(path: List<String>, value: JsonElement): JsonObject {
+    val key = path.first()
+    if (path.size == 1) return JsonObject(this + (key to value))
+    val inner = this[key] as? JsonObject ?: JsonObject(emptyMap())
+    return JsonObject(this + (key to inner.with(path.drop(1), value)))
+}
