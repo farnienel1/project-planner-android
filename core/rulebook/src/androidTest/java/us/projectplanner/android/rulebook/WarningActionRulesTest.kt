@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,22 +17,24 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class WarningActionRulesTest {
     private val engine get() = TestEngine.engine
+    /** The answer, failing the test when there is none (JUnit's assertNotNull returns nothing). */
+    private fun <T> answered(value: T?): T = value ?: throw AssertionError("no answer")
     private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { (k, v) -> k to JsonPrimitive(v) })
 
     @Test fun anOperativePairIsApprovedUnderItsPairKey() = runTest {
-        val writes = assertNotNull(engine.clashApprovalWrites("B2", "b1", null, "u1"))
+        val writes = answered(engine.clashApprovalWrites("B2", "b1", null, "u1"))
         assertEquals(DocumentWrite("b1|B2", obj("bookingAId" to "B2", "bookingBId" to "b1", "acceptedByUserId" to "u1")), writes.acceptedClash)
         assertEquals(DocumentWrite("b1|B2", obj("resolutionKey" to "b1|B2", "status" to "approved", "resolvedByUserId" to "u1")), writes.resolution)
     }
 
     @Test fun aManagerClashIsApprovedUnderItsOwnKey() = runTest {
-        val writes = assertNotNull(engine.clashApprovalWrites("m1", "o2", "mgr-clash-u9-2026-12-14-0", "u1"))
+        val writes = answered(engine.clashApprovalWrites("m1", "o2", "mgr-clash-u9-2026-12-14-0", "u1"))
         assertEquals("m1|o2", writes.acceptedClash?.documentId)
         assertEquals("mgr-clash-u9-2026-12-14-0", writes.resolution?.documentId)
     }
 
     @Test fun theSameBookingTwiceHasNoAcceptedPair() = runTest {
-        val writes = assertNotNull(engine.clashApprovalWrites("b1", "b1", null, "u1"))
+        val writes = answered(engine.clashApprovalWrites("b1", "b1", null, "u1"))
         assertNull(writes.acceptedClash)
         assertEquals("b1|b1", writes.resolution?.documentId)
     }
@@ -43,7 +44,7 @@ class WarningActionRulesTest {
             DocumentWrite("b1|b2", obj("resolutionKey" to "b1|b2", "status" to "dismissed", "resolvedByUserId" to "u1")),
             engine.warningResolutionWriteFields("b1|b2", "dismissed", "u1")?.value,
         )
-        val refused = assertNotNull(engine.warningResolutionWriteFields("b1|b2", "nope", "u1"))
+        val refused = answered(engine.warningResolutionWriteFields("b1|b2", "nope", "u1"))
         assertNull(refused.value)
     }
 
@@ -53,13 +54,13 @@ class WarningActionRulesTest {
     }
 
     @Test fun unapproveFindsEveryStoredDocumentOfThePair() = runTest {
-        val docs = assertNotNull(engine.clashDocumentsToRemove(
+        val docs = answered(engine.clashDocumentsToRemove(
             "b1", "B2", null,
             acceptedClashes = listOf(obj("id" to "B2|B1", "bookingAId" to "B2", "bookingBId" to "B1"), obj("id" to "x|y", "bookingAId" to "x", "bookingBId" to "y")),
             resolutions = listOf(obj("id" to "B2|b1", "resolutionKey" to "B2|b1"), obj("id" to "zz", "resolutionKey" to "q")),
         ))
         assertEquals(ClashDocuments(listOf("b1|B2", "B2|B1"), listOf("b1|B2", "B2|b1")), docs)
-        val manager = assertNotNull(engine.clashDocumentsToRemove(
+        val manager = answered(engine.clashDocumentsToRemove(
             "m1", "o2", "mgr-clash-u9-2026-12-14-0",
             acceptedClashes = emptyList(),
             resolutions = listOf(obj("id" to "MGR-CLASH-u9-2026-12-14-0", "resolutionKey" to "MGR-CLASH-u9-2026-12-14-0")),
@@ -72,11 +73,11 @@ class WarningActionRulesTest {
             "resolutionKey" to JsonPrimitive("b1|b2"), "status" to JsonPrimitive("Approved"), "resolvedByUserId" to JsonPrimitive("u1"),
             "resolvedAt" to JsonObject(mapOf("seconds" to JsonPrimitive(1765000000), "nanoseconds" to JsonPrimitive(0))),
         ))
-        val row = assertNotNull(engine.parseWarningResolutionDocument("b1|b2", data, "Europe/London")?.value)
+        val row = answered(engine.parseWarningResolutionDocument("b1|b2", data, "Europe/London")?.value)
         assertEquals(JsonPrimitive("b1|b2"), row["resolutionKey"])
         assertEquals(JsonPrimitive("approved"), row["status"])
         assertEquals(JsonPrimitive(1765000000000), row["resolvedAtMs"])
-        assertNull(assertNotNull(engine.parseWarningResolutionDocument("", JsonObject(emptyMap()), "Europe/London")).value)
+        assertNull(answered(engine.parseWarningResolutionDocument("", JsonObject(emptyMap()), "Europe/London")).value)
     }
 
     @Test fun theSortIsNewestOnlyWhenSaidExactly() = runTest {
@@ -93,12 +94,12 @@ class WarningActionRulesTest {
             "qualifications" to JsonArray(listOf(obj("id" to "cscs", "name" to "CSCS"), obj("id" to "ipaf", "name" to "IPAF"))),
             "qualificationExpiryDates" to JsonObject(mapOf("cscs" to JsonPrimitive(1796428800000), "ipaf" to JsonPrimitive(1797724800000))),
         ))
-        val expiries = assertNotNull(engine.assignedQualificationExpiries(op))
+        val expiries = answered(engine.assignedQualificationExpiries(op))
         assertEquals(listOf(
             obj("qualificationId" to "cscs", "name" to "CSCS", "expiryIso" to "2026-12-05T00:00:00.000Z"),
             obj("qualificationId" to "ipaf", "name" to "IPAF", "expiryIso" to "2026-12-20T00:00:00.000Z"),
         ), expiries)
-        val rows = assertNotNull(engine.qualificationExpiryRows(JsonObject(mapOf(
+        val rows = answered(engine.qualificationExpiryRows(JsonObject(mapOf(
             "referenceIso" to JsonPrimitive("2026-12-08T10:00:00.000Z"),
             "timeZone" to JsonPrimitive("Europe/London"),
             "operatives" to JsonArray(listOf(JsonObject(mapOf(
@@ -109,7 +110,7 @@ class WarningActionRulesTest {
         ))))
         assertEquals(listOf("qual-op1-cscs", "qual-op1-ipaf"), rows.map { (it["id"] as JsonPrimitive).content })
         assertEquals(JsonPrimitive("qual|op1|cscs|2026-12-05"), rows[0]["dismissKey"])
-        val kept = assertNotNull(engine.withoutDismissedQualificationRows(rows, listOf("qual|op1|cscs|2026-12-05")))
+        val kept = answered(engine.withoutDismissedQualificationRows(rows, listOf("qual|op1|cscs|2026-12-05")))
         assertEquals(listOf("qual-op1-ipaf"), kept.map { (it["id"] as JsonPrimitive).content })
     }
 }
