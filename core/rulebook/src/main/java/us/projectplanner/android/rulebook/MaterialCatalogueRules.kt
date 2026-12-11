@@ -126,3 +126,53 @@ suspend fun RulebookEngine.parseMaterialCatalogueCsv(text: String): MaterialCata
     } ?: return null
     return MaterialCatalogueCsvParse(rows, errors, duplicates)
 }
+
+// MARK: - Saving an upload (§1 "Partial writes only": "the material catalogue with `materialCatalogueWrites`")
+
+/**
+ * One item `materialCatalogueWrites` writes: the document [id] (the stored id when the row names a stored item), whether
+ * it is a new document ([create]: [set] written whole) or a partial update of a stored one ([set] and [remove], the
+ * `{ set, remove }` of `materialCatalogueItemWriteFields`). An unchanged item is never listed.
+ */
+data class MaterialCatalogueWriteRow(val id: String, val create: Boolean, val set: JsonObject, val remove: List<String>)
+
+/** `materialCatalogueWrites`'s answer: the items to write ([write]) and the stored ids to delete ([remove]). */
+data class MaterialCatalogueWritePlan(val write: List<MaterialCatalogueWriteRow>, val remove: List<String>)
+
+/**
+ * `materialCatalogueWrites({ stored, next, loaded })`: saving the catalogue as a list (the CSV upload), never delete-all
+ * and rewrite. [stored] is every stored item as `(document id, its data as rulebook JSON)`; [next] the catalogue after
+ * the upload, each a `MaterialCatalogueItemInput` (`id`, `name`, … `createdByUserId`, `createdByName`). Items are
+ * matched by `normalizeDocumentId`; only changed items are written; a stored item missing from [next] is deleted only
+ * when [loaded] (the stored list came from a full read) and [next] is not empty. Null without an answer.
+ *
+ * iOS: `CanonicalBusinessEngine.materialCatalogueWrites(stored:next:loaded:)` (`Rulebook+OperationsDocuments.swift`, in
+ * `FirebaseBackend.writeMaterialCatalogue`). Web: `materialCatalogStore.replaceAllItems`.
+ */
+suspend fun RulebookEngine.materialCatalogueWrites(
+    stored: List<Pair<String, JsonObject>>,
+    next: List<JsonObject>,
+    loaded: Boolean,
+): MaterialCatalogueWritePlan? {
+    val input = JsonObject(
+        mapOf(
+            "stored" to JsonArray(stored.map { (id, data) -> JsonObject(mapOf("id" to JsonPrimitive(id), "data" to data)) }),
+            "next" to JsonArray(next),
+            "loaded" to JsonPrimitive(loaded),
+        ),
+    )
+    val answer = call("materialCatalogueWrites", args(input)).valueOrNull() as? JsonObject ?: return null
+    val write = (answer["write"] as? JsonArray)?.map { entry ->
+        val row = entry as? JsonObject ?: return null
+        val id = row["id"].asText() ?: return null
+        val create = (row["create"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull() ?: return null
+        val set = row["set"] as? JsonObject ?: return null
+        val remove = when (val r = row["remove"]) {
+            null, JsonNull -> emptyList()
+            else -> r.asTexts() ?: return null
+        }
+        MaterialCatalogueWriteRow(id, create, set, remove)
+    } ?: return null
+    val remove = answer["remove"].asTexts() ?: return null
+    return MaterialCatalogueWritePlan(write, remove)
+}

@@ -115,4 +115,48 @@ class MaterialCatalogueRulesTest {
         val formula = engine.materialCatalogueCsvExport(listOf(obj("""{"id":"f1","name":"=1+1","category":"Other","orderUnit":"Each"}""")))!!
         assertTrue(formula.contains(",'=1+1,"))
     }
+
+    // MARK: - Saving an upload (`materialCatalogueWrites`; iOS `CanonicalBusinessEngine.materialCatalogueWrites`)
+
+    private val storedItems = listOf(
+        "A1" to obj("""{"name":"Cable","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Electrical"}"""),
+        "old" to obj("""{"name":"Old item","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Other"}"""),
+    )
+    private val nextItems = listOf(
+        obj(
+            """{"id":"a1","name":"Cable","category":"Electrical","brand":"","productCode":"","orderUnit":"Drum","contentAmount":50,
+               "contentMeasure":"m","size":"","createdByUserId":"u1","createdByName":"Admin"}""",
+        ),
+        obj(
+            """{"id":"n1","name":"Tape","category":"Electrical","brand":"","productCode":"","orderUnit":"Each","contentAmount":null,
+               "contentMeasure":null,"size":"","createdByUserId":"u1","createdByName":"Admin"}""",
+        ),
+    )
+
+    @Test fun anUploadWritesOnlyWhatChangedAndDeletesWhatIsMissing() = runTest {
+        val plan = engine.materialCatalogueWrites(storedItems, nextItems, loaded = true)!!
+        assertEquals(
+            listOf(
+                // `a1` names the stored `A1` (`normalizeDocumentId`): an update of the quantity only, written together.
+                MaterialCatalogueWriteRow(
+                    "A1", create = false,
+                    set = obj("""{"orderUnit":"Drum","contentAmount":50,"contentMeasure":"m","defaultUnit":"Drum","length":"50","sizeOrLength":"50","lengthUnit":"M"}"""),
+                    remove = emptyList(),
+                ),
+                MaterialCatalogueWriteRow(
+                    "n1", create = true,
+                    set = obj("""{"id":"n1","name":"Tape","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Electrical","createdByUserId":"u1","createdByName":"Admin"}"""),
+                    remove = emptyList(),
+                ),
+            ),
+            plan.write,
+        )
+        assertEquals(listOf("old"), plan.remove)
+    }
+
+    @Test fun nothingIsDeletedWithoutAFullLoadOrIntoAnEmptyCatalogue() = runTest {
+        assertEquals(emptyList<String>(), engine.materialCatalogueWrites(storedItems, nextItems, loaded = false)!!.remove)
+        val empty = engine.materialCatalogueWrites(storedItems, emptyList(), loaded = true)!!
+        assertEquals(MaterialCatalogueWritePlan(emptyList(), emptyList()), empty)
+    }
 }

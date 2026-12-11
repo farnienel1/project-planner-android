@@ -24,6 +24,7 @@ import us.projectplanner.android.data.CatalogueItem
 import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.JobMaterialHistoryData
@@ -425,27 +426,45 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
     }
 }
 
-/** The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): download and the upload preview. Writes nothing. */
+/**
+ * The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): download, and saving an upload (Update or Replace)
+ * through the app's [CatalogueUploadRunner], admins only and online only ([manage]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class CatalogueCsvViewModel @Inject constructor(
     private val csv: MaterialCatalogueCsv,
+    private val editing: MaterialCatalogueEditor,
+    runner: CatalogueUploadRunner,
     @ApplicationContext app: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<MaterialCatalogueData?>(null)
+    private val session = MutableStateFlow<Session?>(null)
+    private val retries = MutableStateFlow(0)
 
-    /** The catalogue as read now (`parseMaterialCatalogueDocument` rows); null while loading or without rules. */
+    /** The catalogue as read now (`parseMaterialCatalogueDocument` rows); null while loading or without rules. For the download only. */
     val catalogue: StateFlow<List<JsonObject>?> = data
         .flatMapLatest { d -> d?.state("") ?: flowOf(ReadState.Loading) }
         .map { state -> (state as? ReadState.Ready)?.value?.items?.map { it.row } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Whether Upload and Replace may be used now (`canManageMaterialCatalogue`, online only), as the catalogue's buttons. */
+    val manage: StateFlow<CatalogueManage> = session
+        .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
+
     /** The page's state, once it is open. */
-    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app)) { catalogue.value }
+    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, { session.value }) { catalogue.value }
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        this.session.value = session
+    }
+
+    /** Try again on the upload buttons' "Couldn't load the rules — try again". */
+    fun retryManage() {
+        retries.value += 1
     }
 }
 

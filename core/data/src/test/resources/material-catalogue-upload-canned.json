@@ -1,0 +1,673 @@
+{
+ "rulebook": "1.122.2",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, its exact arguments and the rulebook answer (constants have no arguments).",
+ "refs": {
+  "text": "Catalogue ID,Name,Category,Order unit,Contents amount,Contents measure\na1,Cable,Electrical,Drum,50,m\nkeep,Glue,Other,Each,,\n,Tape,Electrical,Each,,\n,Tape,Electrical,Each,,\nzz9,Screws,,Box,100,pcs\n",
+  "storedDocs": [
+   [
+    "A1",
+    {
+     "id": "A1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Each",
+     "defaultUnit": "Number",
+     "category": "Electrical",
+     "createdAt": {
+      "seconds": 1700000000,
+      "nanoseconds": 0
+     },
+     "createdByUserId": "x",
+     "createdByName": "X"
+    }
+   ],
+   [
+    "keep",
+    {
+     "id": "keep",
+     "name": "Glue",
+     "brand": "",
+     "orderUnit": "Each",
+     "defaultUnit": "Number",
+     "category": "Other",
+     "createdAt": {
+      "seconds": 1700000000,
+      "nanoseconds": 0
+     },
+     "createdByUserId": "x",
+     "createdByName": "X"
+    }
+   ],
+   [
+    "old",
+    {
+     "id": "old",
+     "name": "Old item",
+     "brand": "",
+     "orderUnit": "Each",
+     "defaultUnit": "Number",
+     "category": "Other"
+    }
+   ]
+  ],
+  "plan": {
+   "write": [
+    {
+     "id": "A1",
+     "create": false,
+     "set": {
+      "orderUnit": "Drum",
+      "contentAmount": 50,
+      "contentMeasure": "m",
+      "defaultUnit": "Drum",
+      "length": "50",
+      "sizeOrLength": "50",
+      "lengthUnit": "M"
+     },
+     "remove": []
+    },
+    {
+     "id": "n1",
+     "create": true,
+     "set": {
+      "id": "n1",
+      "name": "Tape",
+      "brand": "",
+      "orderUnit": "Each",
+      "defaultUnit": "Number",
+      "category": "Electrical",
+      "createdByUserId": "u1",
+      "createdByName": "Admin"
+     },
+     "remove": []
+    },
+    {
+     "id": "n2",
+     "create": true,
+     "set": {
+      "id": "n2",
+      "name": "Screws",
+      "brand": "",
+      "orderUnit": "Box",
+      "contentAmount": 100,
+      "contentMeasure": "pcs",
+      "defaultUnit": "Box",
+      "category": "Other",
+      "createdByUserId": "u1",
+      "createdByName": "Admin"
+     },
+     "remove": []
+    }
+   ],
+   "remove": [
+    "old"
+   ]
+  }
+ },
+ "calls": [
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     }
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": true,
+    "isManager": false,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "canManageMaterialCatalogue",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": true,
+     "isManager": false,
+     "isOperativeMode": false
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "permissions": {
+      "managerAccess": true
+     },
+     "permissionLevel": "manager"
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": true,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "canManageMaterialCatalogue",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": false,
+     "isManager": true,
+     "isOperativeMode": false
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "catalogue.save"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION",
+   "args": [],
+   "answer": "you no longer have permission"
+  },
+  {
+   "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+   "args": [],
+   "answer": "This was deleted on another device."
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "rosterPersonName",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     }
+    }
+   ],
+   "answer": ""
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "editOfMissingDocumentIsRefused",
+   "args": [
+    {
+     "isCreate": false,
+     "exists": null,
+     "code": "permission-denied"
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "editOfMissingDocumentIsRefused",
+   "args": [
+    {
+     "isCreate": false,
+     "exists": null,
+     "code": "not-found"
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "editOfMissingDocumentIsRefused",
+   "args": [
+    {
+     "isCreate": true,
+     "exists": null,
+     "code": "permission-denied"
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "MATERIAL_CATALOGUE_CSV_MAX_BYTES",
+   "args": [],
+   "answer": 2097152
+  },
+  {
+   "function": "materialCatalogueCsvFileError",
+   "args": [
+    {
+     "fileName": "catalogue.csv",
+     "byteLength": 196
+    }
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialCatalogueCsvTextError",
+   "args": [
+    "Catalogue ID,Name,Category,Order unit,Contents amount,Contents measure\na1,Cable,Electrical,Drum,50,m\nkeep,Glue,Other,Each,,\n,Tape,Electrical,Each,,\n,Tape,Electrical,Each,,\nzz9,Screws,,Box,100,pcs\n"
+   ],
+   "answer": null
+  },
+  {
+   "function": "parseMaterialCatalogueCsv",
+   "args": [
+    "Catalogue ID,Name,Category,Order unit,Contents amount,Contents measure\na1,Cable,Electrical,Drum,50,m\nkeep,Glue,Other,Each,,\n,Tape,Electrical,Each,,\n,Tape,Electrical,Each,,\nzz9,Screws,,Box,100,pcs\n"
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "a1",
+      "name": "Cable",
+      "category": "Electrical",
+      "brand": "",
+      "productCode": "",
+      "orderUnit": "Drum",
+      "contentAmount": 50,
+      "contentMeasure": "m",
+      "size": "",
+      "rowNumber": 2
+     },
+     {
+      "id": "keep",
+      "name": "Glue",
+      "category": "Other",
+      "brand": "",
+      "productCode": "",
+      "orderUnit": "Each",
+      "contentAmount": null,
+      "contentMeasure": null,
+      "size": "",
+      "rowNumber": 3
+     },
+     {
+      "id": "",
+      "name": "Tape",
+      "category": "Electrical",
+      "brand": "",
+      "productCode": "",
+      "orderUnit": "Each",
+      "contentAmount": null,
+      "contentMeasure": null,
+      "size": "",
+      "rowNumber": 4
+     },
+     {
+      "id": "zz9",
+      "name": "Screws",
+      "category": "Other",
+      "brand": "",
+      "productCode": "",
+      "orderUnit": "Box",
+      "contentAmount": 100,
+      "contentMeasure": "pcs",
+      "size": "",
+      "rowNumber": 6
+     }
+    ],
+    "errors": [],
+    "duplicateRows": [
+     5
+    ]
+   }
+  },
+  {
+   "function": "normalizeDocumentId",
+   "args": [
+    "A1"
+   ],
+   "answer": "a1"
+  },
+  {
+   "function": "normalizeDocumentId",
+   "args": [
+    "keep"
+   ],
+   "answer": "keep"
+  },
+  {
+   "function": "normalizeDocumentId",
+   "args": [
+    "old"
+   ],
+   "answer": "old"
+  },
+  {
+   "function": "normalizeDocumentId",
+   "args": [
+    "a1"
+   ],
+   "answer": "a1"
+  },
+  {
+   "function": "normalizeDocumentId",
+   "args": [
+    "keep"
+   ],
+   "answer": "keep"
+  },
+  {
+   "function": "normalizeDocumentId",
+   "args": [
+    "zz9"
+   ],
+   "answer": "zz9"
+  },
+  {
+   "function": "materialCatalogueWrites",
+   "args": [
+    {
+     "stored": [
+      {
+       "id": "A1",
+       "data": {
+        "id": "A1",
+        "name": "Cable",
+        "brand": "",
+        "orderUnit": "Each",
+        "defaultUnit": "Number",
+        "category": "Electrical",
+        "createdAt": {
+         "seconds": 1700000000,
+         "nanoseconds": 0
+        },
+        "createdByUserId": "x",
+        "createdByName": "X"
+       }
+      },
+      {
+       "id": "keep",
+       "data": {
+        "id": "keep",
+        "name": "Glue",
+        "brand": "",
+        "orderUnit": "Each",
+        "defaultUnit": "Number",
+        "category": "Other",
+        "createdAt": {
+         "seconds": 1700000000,
+         "nanoseconds": 0
+        },
+        "createdByUserId": "x",
+        "createdByName": "X"
+       }
+      },
+      {
+       "id": "old",
+       "data": {
+        "id": "old",
+        "name": "Old item",
+        "brand": "",
+        "orderUnit": "Each",
+        "defaultUnit": "Number",
+        "category": "Other"
+       }
+      }
+     ],
+     "next": [
+      {
+       "id": "A1",
+       "name": "Cable",
+       "category": "Electrical",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Drum",
+       "contentAmount": 50,
+       "contentMeasure": "m",
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      {
+       "id": "keep",
+       "name": "Glue",
+       "category": "Other",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      {
+       "id": "n1",
+       "name": "Tape",
+       "category": "Electrical",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      {
+       "id": "n2",
+       "name": "Screws",
+       "category": "Other",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Box",
+       "contentAmount": 100,
+       "contentMeasure": "pcs",
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      }
+     ],
+     "loaded": true
+    }
+   ],
+   "answer": {
+    "write": [
+     {
+      "id": "A1",
+      "create": false,
+      "set": {
+       "orderUnit": "Drum",
+       "contentAmount": 50,
+       "contentMeasure": "m",
+       "defaultUnit": "Drum",
+       "length": "50",
+       "sizeOrLength": "50",
+       "lengthUnit": "M"
+      },
+      "remove": []
+     },
+     {
+      "id": "n1",
+      "create": true,
+      "set": {
+       "id": "n1",
+       "name": "Tape",
+       "brand": "",
+       "orderUnit": "Each",
+       "defaultUnit": "Number",
+       "category": "Electrical",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      "remove": []
+     },
+     {
+      "id": "n2",
+      "create": true,
+      "set": {
+       "id": "n2",
+       "name": "Screws",
+       "brand": "",
+       "orderUnit": "Box",
+       "contentAmount": 100,
+       "contentMeasure": "pcs",
+       "defaultUnit": "Box",
+       "category": "Other",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      "remove": []
+     }
+    ],
+    "remove": [
+     "old"
+    ]
+   }
+  },
+  {
+   "function": "materialCatalogueWrites",
+   "args": [
+    {
+     "stored": [],
+     "next": [
+      {
+       "id": "n1",
+       "name": "Cable",
+       "category": "Electrical",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Drum",
+       "contentAmount": 50,
+       "contentMeasure": "m",
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      {
+       "id": "n2",
+       "name": "Glue",
+       "category": "Other",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      {
+       "id": "n3",
+       "name": "Tape",
+       "category": "Electrical",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      {
+       "id": "n4",
+       "name": "Screws",
+       "category": "Other",
+       "brand": "",
+       "productCode": "",
+       "orderUnit": "Box",
+       "contentAmount": 100,
+       "contentMeasure": "pcs",
+       "size": "",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      }
+     ],
+     "loaded": true
+    }
+   ],
+   "answer": {
+    "write": [
+     {
+      "id": "n1",
+      "create": true,
+      "set": {
+       "id": "n1",
+       "name": "Cable",
+       "brand": "",
+       "orderUnit": "Drum",
+       "contentAmount": 50,
+       "contentMeasure": "m",
+       "defaultUnit": "Drum",
+       "length": "50",
+       "sizeOrLength": "50",
+       "lengthUnit": "M",
+       "category": "Electrical",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      "remove": []
+     },
+     {
+      "id": "n2",
+      "create": true,
+      "set": {
+       "id": "n2",
+       "name": "Glue",
+       "brand": "",
+       "orderUnit": "Each",
+       "defaultUnit": "Number",
+       "category": "Other",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      "remove": []
+     },
+     {
+      "id": "n3",
+      "create": true,
+      "set": {
+       "id": "n3",
+       "name": "Tape",
+       "brand": "",
+       "orderUnit": "Each",
+       "defaultUnit": "Number",
+       "category": "Electrical",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      "remove": []
+     },
+     {
+      "id": "n4",
+      "create": true,
+      "set": {
+       "id": "n4",
+       "name": "Screws",
+       "brand": "",
+       "orderUnit": "Box",
+       "contentAmount": 100,
+       "contentMeasure": "pcs",
+       "defaultUnit": "Box",
+       "category": "Other",
+       "createdByUserId": "u1",
+       "createdByName": "Admin"
+      },
+      "remove": []
+     }
+    ],
+    "remove": []
+   }
+  }
+ ]
+}

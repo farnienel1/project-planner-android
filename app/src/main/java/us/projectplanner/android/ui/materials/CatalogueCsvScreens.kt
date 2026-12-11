@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -21,7 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.UploadFile
@@ -29,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,11 +55,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.CatalogueUploadCounts
+import us.projectplanner.android.data.CatalogueUploadOutcome
+import us.projectplanner.android.data.CatalogueUploadPhase
+import us.projectplanner.android.data.CatalogueUploadProgress
+import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -131,9 +144,10 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val c = viewModel.controller
     val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
     val alert by c.alert.collectAsState()
-    val preview by c.preview.collectAsState()
     val busy by c.busy.collectAsState()
+    val run by c.upload.collectAsState()
     val context = LocalContext.current
     // Each finished download is shared by the screen showing now; the view model keeps no screen.
     LaunchedEffect(c) { c.share.collect { openShareSheet(context, it) } }
@@ -143,39 +157,67 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     CatalogueCsvContent(
         catalogueReady = catalogue != null,
         busy = busy,
-        preview = preview,
+        manage = manage,
+        // The app's one upload, shown only on its own organisation's page.
+        upload = run?.takeIf { it.organizationId == session.organizationId },
         alert = alert,
         onBack = onBack,
         onDownload = c::askDownload,
         onConfirmDownload = c::download,
-        onUpload = { picker.launch(CSV_TYPES) },
-        onClosePreview = c::closePreview,
+        onUpload = {
+            c.chooseUpdate()
+            picker.launch(CSV_TYPES)
+        },
+        onReplace = c::askReplace,
+        onConfirmReplace = {
+            c.confirmReplace()
+            picker.launch(CSV_TYPES)
+        },
+        onImportOtherRows = c::importOtherRows,
+        onCancelRowErrors = c::cancelRowErrors,
+        onCloseResult = c::closeResult,
+        onRetryUpload = c::retryUpload,
+        onRetryManage = viewModel::retryManage,
         onDismissAlert = c::dismissAlert,
         onRetry = c::retryAlert,
     )
 }
 
 /**
- * iOS `MaterialCatalogueBulkImportView` without its third step: the info banner, Step 1 (Download Material Catalogue,
- * Download blank template, each after the CSV warning) and Step 2 (pick a CSV: read and checked by the rulebook, then
- * shown). "Replace entire catalogue" and saving an upload are not offered until the batch writer is in (wave 4 slice 2;
- * known issue #68). Nothing on this page writes.
+ * iOS `MaterialCatalogueBulkImportView`: the info banner, Step 1 (Download Material Catalogue, Download blank template,
+ * each after the CSV warning), Step 2 (upload the updated catalogue) and Step 3 (Replace entire catalogue, asked first),
+ * then the row errors alert, the progress overlay and the result. Steps 2 and 3 are for people
+ * `canManageMaterialCatalogue` allows, online only ([manage]). While an upload runs every button and Back wait (iOS
+ * `isBusy`, Close disabled); the run itself is the app's, so it is not lost if the page goes anyway.
  */
 @Composable
 internal fun CatalogueCsvContent(
     catalogueReady: Boolean,
     busy: Boolean,
-    preview: CsvPreview?,
+    manage: CatalogueManage,
+    upload: CatalogueUploadRunner.Run?,
     alert: CsvAlert?,
     onBack: () -> Unit,
     onDownload: (CsvDownload) -> Unit,
     onConfirmDownload: (CsvDownload) -> Unit,
     onUpload: () -> Unit,
-    onClosePreview: () -> Unit,
+    onReplace: () -> Unit,
+    onConfirmReplace: () -> Unit,
+    onImportOtherRows: () -> Unit,
+    onCancelRowErrors: () -> Unit,
+    onCloseResult: () -> Unit,
+    onRetryUpload: () -> Unit,
+    onRetryManage: () -> Unit,
     onDismissAlert: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    PPPage(title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = onBack, inlineTitle = true) {
+    val running = upload is CatalogueUploadRunner.Run.Running
+    // iOS `.interactiveDismissDisabled(isBusy)` and a disabled Close while the upload runs.
+    BackHandler(enabled = running) {}
+    val idle = !busy && !running
+    val allowed = manage as? CatalogueManage.Allowed
+    val uploadEnabled = idle && allowed != null && allowed.blocked == null
+    PPPage(title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = { if (!running) onBack() }, inlineTitle = true) {
         item { InfoBanner() }
         item { Step(stringResource(R.string.catalogue_csv_step_download)) }
         item {
@@ -183,7 +225,7 @@ internal fun CatalogueCsvContent(
                 title = stringResource(R.string.catalogue_csv_download),
                 detail = stringResource(R.string.catalogue_csv_download_detail),
                 primary = true,
-                enabled = !busy && catalogueReady,
+                enabled = idle && catalogueReady,
                 tag = "catalogueCsv.download",
             ) { onDownload(CsvDownload.Catalogue) }
         }
@@ -192,13 +234,41 @@ internal fun CatalogueCsvContent(
                 title = stringResource(R.string.catalogue_csv_template),
                 detail = stringResource(R.string.catalogue_csv_template_detail),
                 primary = false,
-                enabled = !busy,
+                enabled = idle,
                 tag = "catalogueCsv.template",
             ) { onDownload(CsvDownload.Template) }
         }
-        item { Step(stringResource(R.string.catalogue_csv_step_upload)) }
-        item { UploadZone(enabled = !busy, onUpload) }
-        preview?.let { p -> item { PreviewCard(p, onClosePreview) } }
+        when (manage) {
+            CatalogueManage.ReadOnly -> Unit
+            CatalogueManage.RulesUnavailable -> item { RulesRetry("catalogueCsv.manage", onRetryManage) }
+            CatalogueManage.Loading, is CatalogueManage.Allowed -> {
+                item { Step(stringResource(R.string.catalogue_csv_step_upload)) }
+                item {
+                    UploadZone(
+                        title = stringResource(R.string.catalogue_csv_upload_title),
+                        detail = stringResource(R.string.catalogue_csv_upload_detail),
+                        icon = Icons.Rounded.UploadFile,
+                        accent = MaterialsTheme.Primary,
+                        enabled = uploadEnabled,
+                        tag = "catalogueCsv.upload",
+                        onClick = onUpload,
+                    )
+                }
+                item { Step(stringResource(R.string.catalogue_csv_step_replace)) }
+                item {
+                    UploadZone(
+                        title = stringResource(R.string.catalogue_csv_replace_title),
+                        detail = stringResource(R.string.catalogue_csv_replace_detail),
+                        icon = Icons.Rounded.Autorenew,
+                        accent = PPInk.Amber,
+                        enabled = uploadEnabled,
+                        tag = "catalogueCsv.replace",
+                        onClick = onReplace,
+                    )
+                }
+                allowed?.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "catalogueCsv.offline") } } }
+            }
+        }
         item {
             Text(
                 stringResource(R.string.catalogue_csv_footer), fontSize = 11.sp, color = PPInk.Ink3,
@@ -206,7 +276,15 @@ internal fun CatalogueCsvContent(
             )
         }
     }
-    alert?.let { CsvAlertDialog(it, onConfirmDownload, onDismissAlert, onRetry) }
+    when (upload) {
+        is CatalogueUploadRunner.Run.Running -> ProgressOverlay(upload.progress)
+        is CatalogueUploadRunner.Run.Finished -> UploadResult(upload.outcome, onClose = onCloseResult, onRetry = onRetryUpload, onDone = {
+            onCloseResult()
+            // iOS "Done" closes the page (`dismiss()`).
+            onBack()
+        })
+        null -> alert?.let { CsvAlertDialog(it, onConfirmDownload, onConfirmReplace, onImportOtherRows, onCancelRowErrors, onDismissAlert, onRetry) }
+    }
 }
 
 @Composable
@@ -255,49 +333,120 @@ private fun DownloadCard(title: String, detail: String, primary: Boolean, enable
     }
 }
 
+/** iOS `csvDropZone`: an icon, the title, "Drop CSV or tap to browse" in the accent colour, the detail. */
 @Composable
-private fun UploadZone(enabled: Boolean, onClick: () -> Unit) {
+private fun UploadZone(
+    title: String,
+    detail: String,
+    icon: ImageVector,
+    accent: Color,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
-            .border(1.8.dp, MaterialsTheme.Primary.copy(alpha = 0.45f), shape)
+            .border(1.8.dp, accent.copy(alpha = 0.5f), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 22.dp).testTag("catalogueCsv.upload"),
+            .padding(horizontal = 16.dp, vertical = 22.dp).testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(26.dp))
-        Text(stringResource(R.string.catalogue_csv_upload_title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.catalogue_csv_browse), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary)
-        Text(stringResource(R.string.catalogue_csv_upload_detail), fontSize = 11.sp, color = PPInk.Ink3, textAlign = TextAlign.Center)
+        Icon(icon, contentDescription = null, tint = if (enabled) accent else PPInk.Ink3, modifier = Modifier.size(26.dp))
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.catalogue_csv_browse), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (enabled) accent else PPInk.Ink3)
+        Text(detail, fontSize = 11.sp, color = PPInk.Ink3, textAlign = TextAlign.Center)
     }
 }
 
-/** What the picked file holds, from the rulebook's parse; nothing is saved. */
+/** iOS `importProgressOverlay`: the phase, the bar, "N of M" and the percentage, "Keep this screen open…". Not dismissable. */
 @Composable
-private fun PreviewCard(preview: CsvPreview, onDone: () -> Unit) {
-    PPCard(tag = "catalogueCsv.preview") {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (preview.fileName.isNotEmpty()) {
-                Text(preview.fileName, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("catalogueCsv.preview.file"))
+private fun ProgressOverlay(progress: CatalogueUploadProgress) {
+    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        Column(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).padding(20.dp).testTag("catalogueCsv.progress"),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val phase = when (progress.phase) {
+                CatalogueUploadPhase.Preparing -> R.string.catalogue_csv_phase_preparing
+                CatalogueUploadPhase.Saving -> R.string.catalogue_csv_phase_saving
+                CatalogueUploadPhase.Uploading -> R.string.catalogue_csv_phase_uploading
             }
-            Count(stringResource(R.string.catalogue_csv_rows_ready), preview.rows, MaterialsTheme.Success, "catalogueCsv.preview.rows")
-            Count(stringResource(R.string.catalogue_csv_rows_refused), preview.errors.size, PPInk.Red, "catalogueCsv.preview.refused")
-            Count(stringResource(R.string.catalogue_csv_duplicates), preview.duplicates, PPInk.Amber, "catalogueCsv.preview.duplicates")
-            if (preview.errors.isNotEmpty()) {
-                Text(stringResource(R.string.catalogue_csv_row_errors), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 4.dp))
-                // iOS shows the first 8 refused rows, then "…and N more".
-                val shown = preview.errors.take(CatalogueCsvController.ERRORS_SHOWN).joinToString("\n")
-                val more = preview.errors.size - CatalogueCsvController.ERRORS_SHOWN
-                Text(shown, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("catalogueCsv.preview.errors"))
-                if (more > 0) Text(stringResource(R.string.catalogue_csv_more_errors, more), fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("catalogueCsv.preview.more"))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Inventory2, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(phase), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("catalogueCsv.progress.phase"))
             }
-            Text(stringResource(R.string.catalogue_csv_not_saved), fontSize = 12.sp, color = PPInk.Ink3, modifier = Modifier.testTag("catalogueCsv.preview.notSaved"))
+            val fraction = if (progress.total > 0) (progress.completed.toFloat() / progress.total).coerceIn(0f, 1f) else 0f
+            LinearProgressIndicator(progress = { fraction }, color = MaterialsTheme.Primary, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    stringResource(R.string.catalogue_csv_progress_count, progress.completed, progress.total), fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.weight(1f).testTag("catalogueCsv.progress.count"),
+                )
+                Text(
+                    stringResource(R.string.catalogue_csv_progress_percent, Math.round(fraction * 100)), fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.testTag("catalogueCsv.progress.percent"),
+                )
+            }
+            Text(stringResource(R.string.catalogue_csv_keep_open), fontSize = 11.sp, color = PPInk.Ink3)
+        }
+    }
+}
+
+/** What a finished upload came to: iOS's summary overlay, or "Import error" with the reason. */
+@Composable
+private fun UploadResult(outcome: CatalogueUploadOutcome, onClose: () -> Unit, onRetry: () -> Unit, onDone: () -> Unit) {
+    when (outcome) {
+        is CatalogueUploadOutcome.Done -> Summary(outcome.counts, onDone)
+        is CatalogueUploadOutcome.Stopped -> ImportError(
+            listOf(
+                outcome.message ?: stringResource(R.string.engine_failed),
+                stringResource(R.string.catalogue_csv_stopped_detail, outcome.written, outcome.total, outcome.total - outcome.written),
+            ).joinToString("\n\n"),
+            onClose,
+        )
+        is CatalogueUploadOutcome.ServerReadFailed ->
+            ImportError(outcome.message + "\n\n" + stringResource(R.string.catalogue_csv_server_read_detail), onClose)
+        is CatalogueUploadOutcome.OnlineOnly -> ImportError(outcome.message, onClose)
+        is CatalogueUploadOutcome.NotAllowed -> ImportError(outcome.message, onClose)
+        CatalogueUploadOutcome.RulesUnavailable -> AlertDialog(
+            onDismissRequest = onClose,
+            text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("catalogueCsv.rulesUnavailable")) },
+            confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("catalogueCsv.retry")) { Text(stringResource(R.string.try_again)) } },
+            dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.catalogue_cancel)) } },
+        )
+    }
+}
+
+/** iOS `importSummaryOverlay`: "Catalogue updated" (or "No changes needed"), the four counts, Done. */
+@Composable
+private fun Summary(counts: CatalogueUploadCounts, onDone: () -> Unit) {
+    Dialog(onDismissRequest = onDone) {
+        Column(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).padding(20.dp).testTag("catalogueCsv.summary"),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialsTheme.Success, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(if (counts.touched == 0) R.string.catalogue_csv_no_changes else R.string.catalogue_csv_updated),
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("catalogueCsv.summary.title"),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Count(stringResource(R.string.catalogue_csv_added), counts.added, MaterialsTheme.Success, "catalogueCsv.summary.added")
+                Count(stringResource(R.string.catalogue_csv_updated_count), counts.updated, MaterialsTheme.Primary, "catalogueCsv.summary.updated")
+                Count(stringResource(R.string.catalogue_csv_removed), counts.removed, PPInk.Red, "catalogueCsv.summary.removed")
+                Count(stringResource(R.string.catalogue_csv_duplicates), counts.duplicatesSkipped, PPInk.Amber, "catalogueCsv.summary.duplicates")
+            }
             Button(
                 onClick = onDone,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialsTheme.Primary),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("catalogueCsv.preview.done"),
+                modifier = Modifier.fillMaxWidth().testTag("catalogueCsv.summary.done"),
             ) { Text(stringResource(R.string.catalogue_csv_done), fontWeight = FontWeight.SemiBold) }
         }
     }
@@ -315,8 +464,54 @@ private fun Count(label: String, value: Int, tint: Color, tag: String) {
 }
 
 @Composable
-private fun CsvAlertDialog(alert: CsvAlert, onConfirmDownload: (CsvDownload) -> Unit, onDismiss: () -> Unit, onRetry: () -> Unit) {
+private fun CsvAlertDialog(
+    alert: CsvAlert,
+    onConfirmDownload: (CsvDownload) -> Unit,
+    onConfirmReplace: () -> Unit,
+    onImportOtherRows: () -> Unit,
+    onCancelRowErrors: () -> Unit,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+) {
     when (alert) {
+        // iOS `MaterialCatalogueReplaceConfirm`: Continue (green) then the file picker; Cancel (red).
+        CsvAlert.ReplaceConfirm -> AlertDialog(
+            onDismissRequest = onDismiss,
+            icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.Amber) },
+            title = { Text(stringResource(R.string.catalogue_csv_replace_confirm_title)) },
+            text = { Text(stringResource(R.string.catalogue_csv_replace_confirm), modifier = Modifier.testTag("catalogueCsv.replaceConfirm")) },
+            confirmButton = {
+                TextButton(onClick = onConfirmReplace, modifier = Modifier.testTag("catalogueCsv.replaceConfirm.continue")) {
+                    Text(stringResource(R.string.catalogue_csv_continue), color = MaterialsTheme.Success, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("catalogueCsv.replaceConfirm.cancel")) {
+                    Text(stringResource(R.string.catalogue_cancel), color = PPInk.Red, fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
+        // iOS "Some rows cannot be imported": the first 8 sentences, then "…and N more".
+        is CsvAlert.RowErrors -> AlertDialog(
+            onDismissRequest = onCancelRowErrors,
+            title = { Text(stringResource(R.string.catalogue_csv_row_errors)) },
+            text = {
+                val more = alert.errors.size - CatalogueCsvController.ERRORS_SHOWN
+                val shown = alert.errors.take(CatalogueCsvController.ERRORS_SHOWN).joinToString("\n") +
+                    if (more > 0) "\n" + stringResource(R.string.catalogue_csv_more_errors, more) else ""
+                Text(shown, modifier = Modifier.testTag("catalogueCsv.rowErrors"))
+            },
+            confirmButton = {
+                if (alert.importable > 0) {
+                    TextButton(onClick = onImportOtherRows, modifier = Modifier.testTag("catalogueCsv.rowErrors.import")) {
+                        Text(stringResource(R.string.catalogue_csv_import_other_rows))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelRowErrors, modifier = Modifier.testTag("catalogueCsv.rowErrors.cancel")) { Text(stringResource(R.string.catalogue_cancel)) }
+            },
+        )
         is CsvAlert.DownloadWarning -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.catalogue_csv_warning_title)) },

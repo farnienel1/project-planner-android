@@ -37,7 +37,10 @@ import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.data.CatalogueUploadRunner
+import us.projectplanner.android.data.FirestoreCatalogueReads
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
@@ -197,9 +200,24 @@ object DataModule {
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
 
-    /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
+    /** The catalogue CSV download and the picked file's checks (parity A50), read on the phone only. */
     @Provides @Singleton
     fun provideMaterialCatalogueCsv(engine: RulebookEngine): MaterialCatalogueCsv = MaterialCatalogueCsv(engine)
+
+    /**
+     * Saving a catalogue CSV, Update or "Replace entire catalogue" (parity A50): admins only, online only, the whole
+     * catalogue read from the server first, then `materialCatalogueWrites` in batches. One run at a time for the whole
+     * app, on the app's scope, so turning the phone or leaving the page never stops it half way.
+     */
+    @Provides @Singleton
+    fun provideCatalogueUploadRunner(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        editor: MaterialCatalogueEditor,
+    ): CatalogueUploadRunner = CatalogueUploadRunner(
+        MaterialCatalogueUpload(engine, writer, editor, FirestoreCatalogueReads(Firebase.firestore)),
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /**
      * Warnings' Approve for weekly report, Un-approve and the dismissal after a clash row's delete (wave 4 slice 2,

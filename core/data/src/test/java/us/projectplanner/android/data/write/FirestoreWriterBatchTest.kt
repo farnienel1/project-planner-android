@@ -184,6 +184,24 @@ class FirestoreWriterBatchTest {
         assertEquals(2, commits)
     }
 
+    @Test fun progressIsHeardAfterEachChunkThatWentAndNotForARefusedOne() = runTest {
+        val sink = FakeSink()
+        val heard = mutableListOf<Int>()
+        writer(sink).batchInChunks(sets(1_201), "u1", SyncWriteTrigger.USER_ACTION) { heard += it }
+        assertEquals(listOf(500, 1_000, 1_201), heard)
+
+        var commits = 0
+        val failing = object : WriteSink by FakeSink() {
+            override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) {
+                commits++
+                onComplete(if (commits == 2) Refusal("permission-denied") else null)
+            }
+        }
+        val stopped = mutableListOf<Int>()
+        FirestoreWriter(engine, failing, pending, waitMillis = 1_000).batchInChunks(sets(1_201), "u1", SyncWriteTrigger.USER_ACTION) { stopped += it }
+        assertEquals(listOf(500), stopped)
+    }
+
     @Test fun aChunkHeldAsPendingSyncCountsAsWrittenAndTheRunGoesOn() = runTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val result = writer(sink).batchInChunks(sets(600), "u1", SyncWriteTrigger.USER_ACTION)

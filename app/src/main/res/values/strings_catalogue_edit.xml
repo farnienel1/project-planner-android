@@ -50,8 +50,27 @@
     <string name="catalogue_csv_more_errors">…and %1$d more</string>
     <string name="catalogue_csv_duplicates">Duplicates skipped</string>
     <string name="catalogue_csv_done">Done</string>
-    <!-- Android only (no iOS twin): the upload preview, until saving an upload is built (known issue #66). -->
-    <string name="catalogue_csv_rows_ready">Rows to import</string>
-    <string name="catalogue_csv_rows_refused">Rows that cannot be imported</string>
-    <string name="catalogue_csv_not_saved">Nothing has been saved. Saving an upload is not on Android yet: upload this file from the iPhone or the web app.</string>
+    <!-- iOS MaterialCatalogueBulkImportView step 3, MaterialCatalogueReplaceConfirm, the row errors alert, the progress
+         and result overlays, word for word. -->
+    <string name="catalogue_csv_step_replace">Step 3 · Replace entire catalogue</string>
+    <string name="catalogue_csv_replace_title">Use this to upload a brand new catalogue</string>
+    <string name="catalogue_csv_replace_detail">Erases every current catalogue item, then imports this file as new materials.</string>
+    <string name="catalogue_csv_replace_confirm_title">Replace entire catalogue?</string>
+    <string name="catalogue_csv_replace_confirm">Are you sure you want to upload a new catalogue? If you do this, then all current catalogue items will be erased. Please download your current template and save this before using this option.</string>
+    <string name="catalogue_csv_continue">Continue</string>
+    <string name="catalogue_csv_import_other_rows">Import the other rows</string>
+    <string name="catalogue_csv_phase_preparing">Preparing catalogue…</string>
+    <string name="catalogue_csv_phase_saving">Saving materials…</string>
+    <string name="catalogue_csv_phase_uploading">Uploading materials…</string>
+    <string name="catalogue_csv_progress_count">%1$d of %2$d</string>
+    <string name="catalogue_csv_progress_percent">%1$d%%</string>
+    <string name="catalogue_csv_keep_open">Keep this screen open until the upload finishes.</string>
+    <string name="catalogue_csv_updated">Catalogue updated</string>
+    <string name="catalogue_csv_no_changes">No changes needed</string>
+    <string name="catalogue_csv_added">Added</string>
+    <string name="catalogue_csv_updated_count">Updated</string>
+    <string name="catalogue_csv_removed">Removed</string>
+    <!-- Android only (no iOS twin; known issue #69): iOS shows only the error's own words in "Import error". -->
+    <string name="catalogue_csv_stopped_detail">%1$d of %2$d changes were saved. The other %3$d were not saved. Upload the same file again to finish: changes already saved are not made again.</string>
+    <string name="catalogue_csv_server_read_detail">Nothing was saved: the whole catalogue could not be read from the server.</string>
 </resources>
