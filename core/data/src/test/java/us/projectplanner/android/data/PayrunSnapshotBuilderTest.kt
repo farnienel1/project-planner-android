@@ -131,6 +131,8 @@ private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         snapshotRows(period["start"]!!.jsonPrimitive.content, period["end"]!!.jsonPrimitive.content)
     },
     "timesheetDocumentId" to { a -> s("timesheet_${a[0].jsonPrimitive.content}_1796601600") },
+    // A stand-in: the creator only. The real rule (flag in the home organisation too) runs in PayrunSnapshotDataTest.
+    "isOrganizationSuperAdmin" to { a -> JsonPrimitive(a[0].jsonObject["id"] == a[1].jsonObject["creatorUserId"]) },
 )
 
 class PayrunSnapshotBuilderTest {
@@ -156,7 +158,7 @@ class PayrunSnapshotBuilderTest {
     @Test fun everyInputIosPassesGoesInAndNoBookingsChangeUntilP84() = runTest {
         val engine = Canned(rules)
         val builder = PayrunSnapshotBuilder(engine, zone)
-        val people = builder.people(listOf(ollie, pat, ada), null)!!
+        val people = builder.people(listOf(ollie, pat, ada), null, "orgA", "ada")!!
         val organization = obj("invoicing" to obj("paymentRunMode" to s("recurring_timeframe")))
         val input = builder.input(organization, people, people[2], listOf("ollie", "pat"), stored, labour, site, jobs, operatives, "orgA")!!
         assertEquals(
@@ -192,10 +194,14 @@ class PayrunSnapshotBuilderTest {
         // The day key came from the organisation's zone, never the phone's.
         assertTrue(engine.calls.filter { it.first == "dayKeyInOrganizationZone" }.all { it.second[1] == s(zone) })
         assertFalse("period" in input)
+        // Each roster row carries the open organisation's `isOrganizationSuperAdmin` answer (iOS `RulebookPeople.person`).
+        assertEquals(listOf(false, false, true), people.map { it["organizationSuperAdmin"]!!.jsonPrimitive.content.toBoolean() })
+        val asked = engine.calls.filter { it.first == "isOrganizationSuperAdmin" }.map { it.second[1].jsonObject }
+        assertTrue(asked.all { it == obj("id" to s("orgA"), "creatorUserId" to s("ada")) })
     }
 
     @Test fun theRosterCarriesEmploymentAsIosPassesIt() = runTest {
-        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie, pat), null)!!
+        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie, pat), null, "orgA", "ada")!!
         // `privatePay` off: the users rows as read, with `sameEmailUserIds` and the effective date as ISO-8601 UTC.
         assertEquals(strs(), people[0]["sameEmailUserIds"])
         assertEquals(s("self_employed"), people[0]["employmentType"])
@@ -208,7 +214,7 @@ class PayrunSnapshotBuilderTest {
 
     @Test fun whilePrivatePayIsOnAPayProfileUnderAFormerIdIsLaidOver() = runTest {
         val engine = Canned(rules)
-        val people = PayrunSnapshotBuilder(engine, zone).people(listOf(ollie, pat), mapOf("inv-ollie" to ollieProfile))!!
+        val people = PayrunSnapshotBuilder(engine, zone).people(listOf(ollie, pat), mapOf("inv-ollie" to ollieProfile), "orgA", "ada")!!
         assertEquals(s("paye"), people[0]["employmentType"])
         assertEquals(s("self_employed"), people[0]["employmentTypeTransitionFrom"])
         assertEquals(s("2026-12-01T00:00:00Z"), people[0]["employmentTypeEffectiveAt"])
@@ -271,11 +277,12 @@ class PayrunSnapshotBuilderTest {
 
     @Test fun withoutARulebookAnswerThereIsNoSnapshot() = runTest {
         val period = PayrunPeriod("paye", "2026-11-26", "2026-12-25", "PAYE payrun")
-        assertNull(PayrunSnapshotBuilder(Canned(rules - "rosterPeople"), zone).people(listOf(ollie), null))
-        assertNull(PayrunSnapshotBuilder(Canned(rules - "overlayPayProfile"), zone).people(listOf(ollie), mapOf("ollie" to ollieProfile)))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "rosterPeople"), zone).people(listOf(ollie), null, "orgA", "ada"))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "isOrganizationSuperAdmin"), zone).people(listOf(ollie), null, "orgA", "ada"))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "overlayPayProfile"), zone).people(listOf(ollie), mapOf("ollie" to ollieProfile), "orgA", "ada"))
         assertNull(PayrunSnapshotBuilder(Canned(rules - "payrunSnapshotRows"), zone).rows(obj(), period))
         assertNull(PayrunSnapshotBuilder(Canned(rules - "timesheetDocumentId"), zone).rows(obj(), period))
-        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie), null)!!
+        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie), null, "orgA", "ada")!!
         for (missing in listOf("parseOvertimeReportDocument", "parsePayeClaimReportDocument", "parsePayrunSnapshotSheet", "dayKeyInOrganizationZone")) {
             assertNull(missing, PayrunSnapshotBuilder(Canned(rules - missing), zone).input(obj(), people, null, emptyList(), stored, labour, site, jobs, operatives, "orgA"))
         }
@@ -283,7 +290,7 @@ class PayrunSnapshotBuilderTest {
 
     @Test fun noViewerGivesNoLinksAsNull() = runTest {
         val builder = PayrunSnapshotBuilder(Canned(rules), zone)
-        val people = builder.people(listOf(ollie), null)!!
+        val people = builder.people(listOf(ollie), null, "orgA", "ada")!!
         val input = builder.input(obj(), people, null, emptyList(), stored, emptyList(), emptyList(), emptyList(), emptyList(), "orgA")!!
         assertEquals(JsonNull, input["viewer"])
         assertEquals(JsonArray(emptyList()), input["bookings"])

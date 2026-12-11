@@ -133,9 +133,14 @@ class PayrunSnapshotData(
         if (profiles is Profiles.Loading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
         if (profiles is Profiles.Unavailable) return PayrunSnapshotLoad.PayUnavailable(profiles.offline || b.offline || offline)
         val (labour, site, jobs) = lists.map { it as Live.Rows }
-        val people = builder.people(b.users, (profiles as? Profiles.Read)?.bySubject) ?: return PayrunSnapshotLoad.RulesUnavailable
-        // The signed-in person as a roster row (iOS `userStore.displayUser`); a viewer not on the roster gets no links.
+        val bySubject = (profiles as? Profiles.Read)?.bySubject
+        val creator = b.organization.text("creatorUserId")
+        val people = builder.people(b.users, bySubject, orgId, creator) ?: return PayrunSnapshotLoad.RulesUnavailable
+        // The signed-in person as a roster row (iOS `userStore.displayUser`): their roster row, else their own users
+        // document read the same way (a viewer the roster does not list yet still gets their links).
         val viewer = people.firstOrNull { it.text("id") == session.uid }
+            ?: builder.people(listOf(session.user), bySubject, orgId, creator)?.singleOrNull()
+            ?: return PayrunSnapshotLoad.RulesUnavailable
         val stored = PayrunSnapshotBuilder.Stored(
             sheets = rows[0].documents,
             overtimeRequests = rows[1].documents,
@@ -147,8 +152,11 @@ class PayrunSnapshotData(
         )
         val input = builder.input(organization, people, viewer, subjects, stored, labour.items, site.items, jobs.items, b.operatives, orgId)
             ?: return PayrunSnapshotLoad.RulesUnavailable
-        val stale = labour.failedSources > 0 || site.failedSources > 0 || jobs.failedSources > 0
-        return PayrunSnapshotLoad.Ready(PayrunSnapshot(texts, periods, b.today, input), offline = b.offline || offline || stale)
+        // "Last updated" whenever any read is not the server's answer yet: a failed source, or a snapshot served from
+        // the phone's cache (the sheets, the six collections, bookings or jobs), as the other pages' `fromCache`.
+        val lists3 = listOf(labour, site, jobs)
+        val cached = rows.any { it.fromCache || it.failedSources > 0 } || lists3.any { it.fromCache || it.failedSources > 0 }
+        return PayrunSnapshotLoad.Ready(PayrunSnapshot(texts, periods, b.today, input), offline = b.offline || offline || cached)
     }
 
     /**
@@ -191,8 +199,11 @@ class PayrunSnapshotData(
     private data object Unknown
 
     private suspend fun readProfiles(b: PayData.Base): Flow<Profiles> {
-        val people = builder.people(b.users, null) ?: return flowOf(Profiles.RulesUnavailable)
-        val viewer = people.firstOrNull { it.text("id") == session.uid } ?: session.user
+        val creator = b.organization.text("creatorUserId")
+        val people = builder.people(b.users, null, orgId, creator) ?: return flowOf(Profiles.RulesUnavailable)
+        val viewer = people.firstOrNull { it.text("id") == session.uid }
+            ?: builder.people(listOf(session.user), null, orgId, creator)?.singleOrNull()
+            ?: return flowOf(Profiles.RulesUnavailable)
         val plan = engine.payProfileReadPlan(viewer, people, people) ?: return flowOf(Profiles.RulesUnavailable)
         val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return flowOf(Profiles.RulesUnavailable)
         val rows: Flow<PlannedRows> = when (plan.text("kind")) {

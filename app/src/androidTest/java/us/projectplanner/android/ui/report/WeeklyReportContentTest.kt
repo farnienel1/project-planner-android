@@ -51,6 +51,22 @@ class WeeklyReportContentTest {
         rule.onNodeWithTag("report.generateLater").assertIsDisplayed()
     }
 
+    /** iOS `payrunSnapshotButton`: the PAYRUN card's row carries the rulebook's label and opens the Snapshot. */
+    @Test fun thePayrunRowOpensTheSnapshot() {
+        var opened = 0
+        rule.setContent {
+            WeeklyReportContent(
+                WeeklyReportUi.Ready(thisWeek, lastWeek, invoicing, QuickRange.ThisWeek, thisWeek, false, payrunLabel = "Payrun Snapshot"),
+                onClose = {}, onPick = {}, onCustom = { _, _ -> }, onPayrun = { opened++ },
+            )
+        }
+        rule.onNodeWithTag("report.page").performScrollToNode(hasTestTag("report.payrunSnapshot"))
+        rule.onNodeWithText("Payrun Snapshot").assertIsDisplayed()
+        rule.onNodeWithText("Where everyone's timesheet, overtime, expenses and price work stand").assertIsDisplayed()
+        rule.onNodeWithTag("report.payrunSnapshot").performClick()
+        assertEquals(1, opened)
+    }
+
     @Test fun noRulesSaysSo() {
         rule.setContent { WeeklyReportContent(WeeklyReportUi.RulesUnavailable, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
         rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed()

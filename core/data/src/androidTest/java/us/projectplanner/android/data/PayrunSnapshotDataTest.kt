@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -74,7 +76,12 @@ class PayrunSnapshotDataTest {
     )
 
     /** Runs a plan's queries over [stored], honouring `field in values` and document ids as Firestore would. */
-    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val fromCache: Boolean = false) : PlannedListener {
+    private class Listener(
+        private val stored: Map<String, List<StoredDocument>>,
+        private val fromCache: Boolean = false,
+        /** Collections whose snapshot is the phone's cache even when the rest is the server's. */
+        private val cached: Set<String> = emptySet(),
+    ) : PlannedListener {
         val asked = mutableListOf<PlannedQuery>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             asked += queries
@@ -85,7 +92,7 @@ class PayrunSnapshotDataTest {
                     is PlannedQuery.Documents -> docs.filter { it.id in q.ids }
                     else -> docs
                 }
-            }.distinctBy { it.id }, fromCache, 0))
+            }.distinctBy { it.id }, fromCache || queries.any { it.collection in cached }, 0))
         }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
@@ -93,8 +100,12 @@ class PayrunSnapshotDataTest {
             flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
     }
 
-    private suspend fun snapshot(uid: String, listener: Listener = Listener(stored), config: JsonObject? = null): PayrunSnapshotData {
-        val raw = stored.getValue("users").first { it.id == uid }.data
+    private suspend fun snapshot(
+        uid: String,
+        listener: Listener = Listener(stored),
+        config: JsonObject? = null,
+        raw: JsonObject = stored.getValue("users").first { it.id == uid }.data,
+    ): PayrunSnapshotData {
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
@@ -180,4 +191,78 @@ class PayrunSnapshotDataTest {
         val load = snapshot("ada", Listener(stored, fromCache = true), privatePay).load.first { it !is PayrunSnapshotLoad.Loading }
         assertEquals(PayrunSnapshotLoad.PayUnavailable(offline = true), load)
     }
+
+    /**
+     * iOS `RulebookPeople.person` adds `isOrganizationSuperAdmin`: the organisation's creator is its Super Admin
+     * without the stored flag, and another company's flagged Super Admin visiting is an Admin here.
+     */
+    @Test fun theCreatorIsTheSuperAdminAndAVisitingSuperAdminIsNot() = runTest(timeout = 120.seconds) {
+        val organization = stored.getValue("organization").single()
+        val docs = stored + mapOf(
+            "organization" to listOf(StoredDocument(organization.id, JsonObject(organization.data + ("creatorUserId" to s("cy"))))),
+            "users" to stored.getValue("users") + listOf(
+                user("cy", "admin", "Cy", "Creator", "paye"),
+                doc("vi", "organizationId" to s("orgB"), "email" to s("vi@example.test"), "role" to s("admin"), "firstName" to s("Vi"), "surname" to s("Visitor"),
+                    "passwordSet" to JsonPrimitive(true), "employmentType" to s("paye"), "isSuperAdmin" to JsonPrimitive(true)),
+            ),
+        )
+        val data = snapshot("ada", Listener(docs))
+        val rows = data.builder.rows(ready(data).snapshot.input, lastWeek)!!
+        assertEquals("Admin (Super Admin)", rows.first { it.row.personId == "cy" }.row.levelLabel)
+        assertEquals("Admin", rows.first { it.row.personId == "vi" }.row.levelLabel)
+        assertEquals("Admin", rows.first { it.row.personId == "ada" }.row.levelLabel)
+    }
+
+    /**
+     * A saved overtime report reads out of date against a stored booking (iOS passes the bookings); with none it
+     * stands. Pip is a PAYE operative with no line manager, so their overtime cell is their report's.
+     */
+    @Test fun aBookingAfterTheReportMakesItOutOfDate() = runTest(timeout = 120.seconds) {
+        val report = doc(
+            "report-pip", "userId" to s("pip"), "kind" to s("overtime"), "rangeStart" to s("2026-11-30"), "rangeEnd" to s("2026-12-06"),
+            "lines" to JsonArray(emptyList()), "totals" to JsonObject(mapOf("overtimeHours" to JsonPrimitive(0), "clockHours" to JsonPrimitive(0), "lineCount" to JsonPrimitive(0))),
+            "generatedBy" to s("pip"), "generatedAt" to at("2026-12-07T09:00:00Z"),
+        )
+        val booking = doc(
+            "b-pip", "operativeId" to s("pip"), "projectId" to s("job-1"), "date" to at("2026-12-02T09:00:00Z"), "status" to s("Confirmed"),
+            "timeSlot" to s("CUSTOM HOURS"), "workStartTime" to s("06:00"), "workEndTime" to s("20:00"),
+        )
+        val job = doc("job-1", "jobNumber" to s("C1"), "siteName" to s("One"))
+        suspend fun overtime(withBooking: Boolean): List<Any?> {
+            val docs = stored + mapOf(
+                "users" to stored.getValue("users") + user("pip", "operative", "Pip", "Solo", "paye"),
+                "overtimeReports" to listOf(report),
+                "bookings" to if (withBooking) listOf(booking) else emptyList(),
+                "projects" to listOf(job),
+            )
+            val data = snapshot("ada", Listener(docs))
+            return cells(data.builder.rows(ready(data).snapshot.input, lastWeek)!!.first { it.row.personId == "pip" })[1]
+        }
+        assertEquals(listOf("reportYes", "Report generated: Yes", "good", "users:pip"), overtime(withBooking = false))
+        assertEquals(listOf("reportOutOfDate", "Report generated: No (out of date)", "warn", "users:pip"), overtime(withBooking = true))
+    }
+
+    /** Any read served from the phone's cache shows "Last updated", bookings included, as the other pages' `fromCache`. */
+    @Test fun aCachedReadShowsLastUpdated() = runTest(timeout = 120.seconds) {
+        assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("bookings")))).offline)
+        assertEquals(true, ready(snapshot("ada", Listener(stored, cached = setOf("overtimeRequests")))).offline)
+        assertEquals(true, ready(snapshot("ada", Listener(stored, fromCache = true))).offline)
+    }
+
+    /** Offline with a collection never cached: the page waits for the server, then shows what it has, marked offline. */
+    @Test fun aCacheOnlyEmptyReadWaitsThenShowsOffline() = runTest(timeout = 120.seconds) {
+        val docs = stored - "priceWorkItems"
+        val loads = snapshot("ada", Listener(docs, cached = setOf("priceWorkItems"))).load.take(2).toList()
+        assertEquals(PayrunSnapshotLoad.Loading, loads[0])
+        assertEquals(true, (loads[1] as PayrunSnapshotLoad.Ready).offline)
+    }
+
+    /** iOS passes `displayUser`: a signed-in admin the roster does not list is the viewer from their own document. */
+    @Test fun aViewerOffTheRosterIsTheirOwnDocument() = runTest(timeout = 120.seconds) {
+        val raw = user("zed", "admin", "Zed", "New", "paye").data
+        val input = ready(snapshot("zed", raw = raw)).snapshot.input
+        assertEquals("zed", (input["viewer"] as JsonObject).text("id"))
+    }
+
+    private val lastWeek = PayrunPeriod("custom", "2026-11-30", "2026-12-06", "")
 }

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.PayrunPeriod
 import us.projectplanner.android.rulebook.PayrunPeriods
@@ -12,6 +13,7 @@ import us.projectplanner.android.rulebook.PayrunRow
 import us.projectplanner.android.rulebook.PayrunSnapshotTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
@@ -24,6 +26,7 @@ import us.projectplanner.android.rulebook.payrunSnapshotRows
 import us.projectplanner.android.rulebook.rosterPeopleRows
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDocumentId
+import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
 
 /**
  * Everything the Payrun Snapshot reads, loaded (iOS `PayrunSnapshotInputs` plus the stores it reads in `recompute`).
@@ -72,14 +75,36 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
      * `payEditorRecord`) is laid over first (`overlayPayProfile`), and read back through `parseUserDocument`, so a stored
      * date reads as the rulebook reads it. Null when the engine had no answer.
      *
+     * Each row also carries `organizationSuperAdmin` (`isOrganizationSuperAdmin` for the open organisation, as iOS
+     * `RulebookPeople.person` adds it): the organisation's creator is its Super Admin without the stored flag, and
+     * another company's Super Admin is not.
+     *
      * @param profiles `parsePayProfileDocument` answers by `subjectId`; null while `privatePay` is off.
+     * @param organizationId the open organisation; [creatorUserId] its stored `creatorUserId`.
      */
-    suspend fun people(users: List<JsonObject>, profiles: Map<String, JsonObject>?): List<JsonObject>? {
+    suspend fun people(
+        users: List<JsonObject>,
+        profiles: Map<String, JsonObject>?,
+        organizationId: String,
+        creatorUserId: String?,
+    ): List<JsonObject>? {
         val folded = engine.rosterPeopleRows(users) ?: return null
         val sameEmail = folded.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         val employment = users.map { user -> employmentOf(user, profiles) ?: return null }
+        val superAdmin = users.map { user ->
+            engine.isOrganizationSuperAdmin(
+                viewerId = user.text("id").orEmpty(),
+                viewerIsSuperAdmin = (user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
+                viewerOrganizationId = user.text("organizationId"),
+                organizationId = organizationId,
+                creatorUserId = creatorUserId,
+            ) ?: return null
+        }
         return users.mapIndexed { i, user ->
-            JsonObject(user + employment[i] + ("sameEmailUserIds" to (sameEmail[user.text("id")] ?: JsonArray(emptyList()))))
+            withOrganizationSuperAdmin(
+                JsonObject(user + employment[i] + ("sameEmailUserIds" to (sameEmail[user.text("id")] ?: JsonArray(emptyList())))),
+                superAdmin[i],
+            )
         }
     }
 
