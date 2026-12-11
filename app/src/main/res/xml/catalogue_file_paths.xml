@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The material catalogue's downloaded CSV (cache/catalogue), shared read-only through FileProvider (parity A50). -->
+<paths>
+    <cache-path name="catalogue" path="catalogue/" />
+</paths>

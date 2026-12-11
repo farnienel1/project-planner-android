@@ -1,0 +1,226 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * The catalogue editor's writes (parity A50) against canned rulebook answers. `material-catalogue-canned.json` was
+ * produced by running the packed `canonical-business.js` 1.122.2 with node: each entry of `calls` is a function, the
+ * exact arguments Android must pass and the rulebook's answer (constants have no arguments). The fake engine answers
+ * only a call whose arguments match exactly, so these tests also prove the input Android builds is the one iOS passes
+ * (`materialCatalogueItemFields`, `materialCatalogueItemWriteFields`, `materialContentError`). Nothing here decides who
+ * may edit or what is stored: the tests check the editor writes what the answers say, where they say, and nothing when
+ * they refuse. The real engine is tested on the emulator (`MaterialCatalogueRulesTest`), the real Firestore rules by
+ * `MaterialCatalogueEmulatorTest`.
+ */
+class MaterialCatalogueEditorTest {
+    private val canned: JsonObject =
+        Json.parseToJsonElement(javaClass.getResource("/material-catalogue-canned.json")!!.readText()).jsonObject
+    private val stored: JsonObject = canned["refs"]!!.jsonObject["stored"]!!.jsonObject
+
+    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String> = emptySet()) : RulebookEngine {
+        val asked = mutableListOf<String>()
+        val missed = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            asked += function
+            if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
+            if (hit == null) {
+                missed += "$function $args"
+                return RuleAnswer.NoAnswer("not canned: $function $args")
+            }
+            return RuleAnswer.Value(hit["answer"]!!)
+        }
+    }
+
+    private class FakeReader(var answer: DocumentRead) : DocumentReader {
+        val asked = mutableListOf<String>()
+        override suspend fun serverThenCache(path: String): DocumentRead { asked += path; return answer }
+        override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
+    }
+
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+
+    private val adminDocument = Json.parseToJsonElement("""{"permissions":{"adminAccess":true}}""").jsonObject
+    private val managerDocument =
+        Json.parseToJsonElement("""{"permissions":{"managerAccess":true},"permissionLevel":"manager"}""").jsonObject
+
+    private fun session(userDocument: JsonObject = adminDocument) = Session(
+        uid = "u1",
+        email = null,
+        organizationId = "org1",
+        organizationName = "Test organisation",
+        timeZone = "Europe/London",
+        permissionLevel = "admin",
+        user = JsonObject(emptyMap()),
+        userDocument = userDocument,
+    )
+
+    private val cable = CatalogueItemInput(name = " Cable ", orderUnit = "Drum", contentAmount = "50", contentMeasure = "m")
+    private val path = "organizations/org1/materialCatalogue/id1"
+
+    private fun plain(value: JsonElement): Any? = when (value) {
+        JsonNull -> null
+        is JsonPrimitive -> if (value.isString) value.content else value.booleanOrNull ?: value.longOrNull ?: value.content.toDouble()
+        is JsonObject -> value.mapValues { plain(it.value) }
+        is JsonArray -> value.map { plain(it) }
+    }
+
+    private fun editor(
+        engine: Canned,
+        sink: FakeSink = FakeSink(),
+        reader: FakeReader = FakeReader(DocumentRead.Found(plain(stored) as Map<String, Any?>, fromCache = false)),
+        online: Boolean = true,
+    ) = MaterialCatalogueEditor(
+        engine,
+        FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        reader,
+        MutableStateFlow(online),
+        newId = { "id1" },
+    )
+
+    @Test fun aNewItemIsTheRulebooksFieldsWithTheWriteMetadata() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).create(session(), cable)
+        assertEquals(engine.missed.toString(), CatalogueSave.Saved, result)
+        val (writtenPath, fields, merge) = sink.sets.single()
+        assertEquals(path, writtenPath)
+        assertFalse("a new item is written whole", merge)
+        // Exactly the rulebook's `set` (nulls already dropped), plus the metadata and the server times.
+        val expected = plain(stored) as Map<String, Any?> + mapOf(
+            "updatedBy" to "u1",
+            "updatedFrom" to "android",
+            "updatedAt" to "SERVER_TIME",
+            "createdAt" to "SERVER_TIME",
+        )
+        assertEquals(expected, fields)
+        assertEquals("Cable", fields["name"])
+        assertEquals("Admin", fields["createdByName"])
+    }
+
+    @Test fun whatIsInOneTheRulebookRefusesIsNotSaved() = runTest {
+        val sink = FakeSink()
+        val result = editor(engine(), sink).create(session(), cable.copy(contentAmount = "12,5"))
+        assertEquals(CatalogueSave.Invalid("Enter what is in one as a number above 0, or leave it blank."), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aManagerMayNotChangeTheCatalogue() = runTest {
+        val sink = FakeSink()
+        val reader = FakeReader(DocumentRead.Missing)
+        val e = editor(engine(), sink, reader)
+        assertEquals(false, e.mayManage(session(managerDocument)))
+        assertEquals(CatalogueSave.NotAllowed, e.create(session(managerDocument), cable))
+        assertEquals(CatalogueSave.NotAllowed, e.update(session(managerDocument), "id1", cable, cable))
+        assertEquals(CatalogueSave.NotAllowed, e.delete(session(managerDocument), "id1"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committed.isEmpty())
+        assertTrue(reader.asked.isEmpty())
+    }
+
+    @Test fun offlineNothingIsWrittenAndTheRulebookSaysWhy() = runTest {
+        val sink = FakeSink()
+        val e = editor(engine(), sink, online = false)
+        val expected = CatalogueSave.OnlineOnly("Connect to the internet to change this")
+        assertEquals(expected, e.blocked())
+        assertEquals(expected, e.create(session(), cable))
+        assertEquals(expected, e.delete(session(), "id1"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committed.isEmpty())
+        assertNull(editor(engine(), online = true).blocked())
+    }
+
+    @Test fun anEditWritesOnlyWhatChanged() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val reader = FakeReader(DocumentRead.Found(plain(stored) as Map<String, Any?>, fromCache = false))
+        val result = editor(engine, sink, reader).update(session(), "id1", cable.copy(name = "Cable 2.5mm"), opened = cable)
+        assertEquals(engine.missed.toString(), CatalogueSave.Saved, result)
+        assertEquals(listOf(path), reader.asked)
+        val (writtenPath, fields) = sink.written.single()
+        assertEquals(path, writtenPath)
+        assertTrue("a partial update, never a set", sink.sets.isEmpty())
+        assertEquals(
+            mapOf("name" to "Cable 2.5mm", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"),
+            fields,
+        )
+        // The unit and what is in one did not change, so they are not checked again (iOS `attemptSave`).
+        assertFalse("materialContentError" in engine.asked)
+    }
+
+    @Test fun anUnchangedEditWritesNothing() = runTest {
+        val sink = FakeSink()
+        assertEquals(CatalogueSave.NothingToSave, editor(engine(), sink).update(session(), "id1", cable, opened = cable))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditOfAnItemDeletedElsewhereIsRefused() = runTest {
+        val sink = FakeSink()
+        val result = editor(engine(), sink, FakeReader(DocumentRead.Missing)).update(session(), "id1", cable.copy(name = "X"), cable)
+        assertEquals(CatalogueSave.Failed("This was deleted on another device."), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditIsNeverBuiltOnThePhonesCopy() = runTest {
+        val sink = FakeSink()
+        val cached = FakeReader(DocumentRead.Found(plain(stored) as Map<String, Any?>, fromCache = true))
+        val result = editor(engine(), sink, cached).update(session(), "id1", cable.copy(name = "X"), cable)
+        assertEquals(CatalogueSave.Failed("Please try again."), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun removeDeletesTheOneDocument() = runTest {
+        val sink = FakeSink()
+        sink.docs[path] = stored
+        assertEquals(CatalogueSave.Saved, editor(engine(), sink).delete(session(), "id1"))
+        assertEquals(listOf(listOf(path to null)), sink.committed)
+        assertFalse(path in sink.docs)
+    }
+
+    @Test fun withoutTheRulesNothingIsWritten() = runTest {
+        for (silent in listOf("taskViewerRole", "canManageMaterialCatalogue", "offlineAvailability", "materialCatalogueItemFields", "materialCatalogueItemWriteFields")) {
+            val sink = FakeSink()
+            val e = editor(engine(setOf(silent)), sink)
+            assertEquals(silent, CatalogueSave.RulesUnavailable, e.create(session(), cable))
+            assertTrue(silent, sink.written.isEmpty())
+        }
+        val sink = FakeSink()
+        assertEquals(CatalogueSave.RulesUnavailable, editor(engine(setOf("taskViewerRole")), sink).delete(session(), "id1"))
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    @Test fun theCreatorIsTheNameThenTheEmailThenAdmin() {
+        val named = session().copy(user = JsonObject(mapOf("displayName" to JsonPrimitive(" Site Lead "))))
+        assertEquals("Site Lead", MaterialCatalogueEditor.creatorName(named))
+        assertEquals("Admin", MaterialCatalogueEditor.creatorName(session()))
+    }
+}

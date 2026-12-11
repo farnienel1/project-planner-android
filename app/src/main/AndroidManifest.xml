@@ -42,6 +42,13 @@
             android:authorities="${applicationId}.viewerfiles"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- Parity A50: the material catalogue's CSV download goes to the share sheet as a read-only copy of
+             cache/catalogue (paths in res/xml/catalogue_file_paths.xml, passed by CatalogueFileProvider itself). -->
+        <provider
+            android:name=".ui.materials.CatalogueFileProvider"
+            android:authorities="${applicationId}.cataloguefiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

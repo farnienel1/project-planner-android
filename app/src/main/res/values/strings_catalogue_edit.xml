@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material catalogue editor (parity A50): iOS MaterialCatalogueRootView, MaterialCatalogueEditorSheet,
+         MaterialCatalogueDetailView, word for word. -->
+    <string name="catalogue_upload_download">Upload / Download</string>
+    <string name="catalogue_add_item">Add item</string>
+    <string name="catalogue_could_not_save">Could not save material</string>
+    <string name="catalogue_could_not_delete">Could not delete material</string>
+    <string name="catalogue_ok">OK</string>
+    <string name="catalogue_new_material">New material</string>
+    <string name="catalogue_edit_material">Edit material</string>
+    <string name="catalogue_cancel">Cancel</string>
+    <string name="catalogue_save">Save</string>
+    <string name="catalogue_section_item_details">Item details</string>
+    <string name="catalogue_field_name">Name</string>
+    <string name="catalogue_field_category">Category</string>
+    <string name="catalogue_field_category_placeholder">e.g. Electrical</string>
+    <string name="catalogue_field_brand">Manufacturer / Brand</string>
+    <string name="catalogue_field_code">Product code</string>
+    <string name="catalogue_whats_in_one">What\'s in one</string>
+    <string name="catalogue_whats_in_one_placeholder">Optional, e.g. 50</string>
+    <string name="catalogue_measure">Measure</string>
+    <string name="catalogue_optional">Optional</string>
+    <string name="catalogue_edit">Edit</string>
+    <string name="catalogue_remove_from">Remove from catalogue</string>
+    <string name="catalogue_remove_confirm">Remove from catalogue?</string>
+    <string name="catalogue_remove">Remove</string>
+
+    <!-- Catalogue CSV (iOS MaterialCatalogueBulkImportView), word for word. -->
+    <string name="catalogue_csv_title">Catalogue CSV</string>
+    <string name="catalogue_csv_info">Download the full catalogue, edit it, then upload that same file. Catalogue ID keeps each row linked so jobs stay attached. Rows you delete from the sheet are removed from the app. New rows can leave Catalogue ID blank.</string>
+    <string name="catalogue_csv_info_matching">Matching uses Catalogue ID first, then name + product code. Duplicate rows in the file are skipped automatically.</string>
+    <string name="catalogue_csv_step_download">Step 1 · Download</string>
+    <string name="catalogue_csv_download">Download Material Catalogue</string>
+    <string name="catalogue_csv_download_detail">(download your current material catalogue to update, remove and add new materials)</string>
+    <string name="catalogue_csv_template">Download blank template</string>
+    <string name="catalogue_csv_template_detail">Headers only — use this to start a brand new list</string>
+    <string name="catalogue_csv_step_upload">Step 2 · Upload updated catalogue</string>
+    <string name="catalogue_csv_upload_title">Use this to upload your updated catalogue</string>
+    <string name="catalogue_csv_browse">Drop CSV or tap to browse</string>
+    <string name="catalogue_csv_upload_detail">Upload your full edited catalogue. New rows are added, matching rows are updated, and rows missing from the sheet are removed.</string>
+    <string name="catalogue_csv_footer">Edit on a laptop if you can, then save as .csv and upload here. Leave Catalogue ID blank for brand new rows.</string>
+    <string name="catalogue_csv_warning_title">⚠️ CSV Warning</string>
+    <string name="catalogue_csv_warning">When re-importing the file for a batch upload, make sure you save the file as csv and not .xls (excel) or .numbers (for mac). The batch upload function can only read .csv files. The template you download will be .csv by default.</string>
+    <string name="catalogue_csv_download_button">Download CSV</string>
+    <string name="catalogue_csv_import_error">Import error</string>
+    <string name="catalogue_csv_cannot_access">Could not access the selected file.</string>
+    <string name="catalogue_csv_no_rows">No material rows found in the CSV.</string>
+    <string name="catalogue_csv_row_errors">Some rows cannot be imported</string>
+    <string name="catalogue_csv_more_errors">…and %1$d more</string>
+    <string name="catalogue_csv_duplicates">Duplicates skipped</string>
+    <string name="catalogue_csv_done">Done</string>
+    <!-- Android only (no iOS twin): the upload preview, until saving an upload is built (known issue #66). -->
+    <string name="catalogue_csv_rows_ready">Rows to import</string>
+    <string name="catalogue_csv_rows_refused">Rows that cannot be imported</string>
+    <string name="catalogue_csv_not_saved">Nothing has been saved. Saving an upload is not on Android yet: upload this file from the iPhone or the web app.</string>
+</resources>

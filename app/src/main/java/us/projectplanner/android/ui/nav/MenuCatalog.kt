@@ -120,6 +120,8 @@ object Routes {
     const val JOB_MATERIAL_SEND_LIST = "jobMaterialSendList"
     /** One material catalogue item: arg `id` (catalogue document id). */
     const val MATERIAL_CATALOGUE_ITEM = "materialCatalogueItem"
+    /** The catalogue's "Upload / Download" page (iOS `MaterialCatalogueBulkImportView`, A50): download and upload preview. */
+    const val MATERIAL_CATALOGUE_CSV = "materialCatalogueCsv"
     /** One wholesaler: arg `id` (wholesalers document id). */
     const val WHOLESALER = "wholesaler"
     /** Settings pages (iOS `SettingsView` rows). */
