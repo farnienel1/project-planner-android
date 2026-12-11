@@ -53,9 +53,13 @@ class AuditCopyPdf(
                         bitmap.recycle()
                     }
                 }
-                val dir = folder().apply { mkdirs() }
-                val file = File(dir, "site-audit-${audit.text("id").orEmpty().ifEmpty { "copy" }}.pdf")
-                pdf.write(file)
+                val file = auditCopyFile(folder(), audit.text("id"))
+                try {
+                    pdf.write(file)
+                } catch (e: Exception) {
+                    file.delete()
+                    throw e
+                }
                 file
             }
         } catch (e: CancellationException) {
@@ -69,4 +73,14 @@ class AuditCopyPdf(
 
     private fun lines(row: JsonObject): List<String> =
         (row["lines"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) }.orEmpty()
+}
+
+/**
+ * A new, unique file in [dir] for one audit copy (`site-audit-{id}-{random}.pdf`). Each pick gets its own file, so the
+ * same audit picked twice, or in two open forms, never shares one: removing one piece deletes only its own copy.
+ */
+internal fun auditCopyFile(dir: File, auditId: String?): File {
+    dir.mkdirs()
+    val id = auditId.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "copy" }
+    return File.createTempFile("site-audit-$id-", ".pdf", dir)
 }

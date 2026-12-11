@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.payeClaimEditDraft
 import us.projectplanner.android.rulebook.payeClaimEvidenceMax
 import us.projectplanner.android.rulebook.priceWorkApproverCandidates
 import us.projectplanner.android.rulebook.text
+import java.io.File
 
 /** One approver the form offers (`priceWorkApproverCandidates`): id, name and level (`admin` / `manager`). */
 data class Approver(val id: String, val name: String, val level: String)
@@ -77,6 +78,10 @@ data class ClaimFormUi(
  * Add Price Work / Add Expense and Edit (iOS `AddPayeClaimSheet`, `ClaimEvidenceEditor`). It keeps what is typed and
  * picked; the approver list, the checks, the stored fields and the evidence checks are the rulebook's, asked through
  * [PayeClaimEditor]. Nothing is uploaded until Add / Save.
+ *
+ * Every picked file (not a site audit copy, which Android draws itself) has its location removed by [stripLocation]
+ * once the rulebook has read its type; a JPEG, PNG or WebP whose location could not be removed is refused with
+ * [locationRefused] and never uploaded (HEIC is left as it is: known issue #71).
  */
 class ClaimFormController(
     private val engine: RulebookEngine,
@@ -85,6 +90,10 @@ class ClaimFormController(
     private val scope: CoroutineScope,
     private val kind: String,
     claims: PayeClaims,
+    /** [stripPhotoLocation] off the main thread in the app; a fake in tests. Given the file and its detected type. */
+    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
+    /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
+    private val locationRefused: String,
 ) {
     /**
      * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
@@ -167,11 +176,22 @@ class ClaimFormController(
         recheck()
     }
 
-    /** Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo) and keeps it. */
+    /**
+     * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), removes its
+     * location and keeps it. A file whose location could not be removed is deleted and refused with [locationRefused].
+     */
     fun addEvidence(piece: PendingClaimEvidence) {
         scope.launch {
             when (val checked = editor.checkEvidence(piece.source)) {
-                is UploadCheckResult.Allowed -> _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
+                is UploadCheckResult.Allowed -> {
+                    val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
+                    if (strip == LocationStrip.Failed) {
+                        deletePicks(listOf(piece))
+                        _ui.update { it?.copy(evidenceError = locationRefused) }
+                    } else {
+                        _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
+                    }
+                }
                 is UploadCheckResult.Refused -> {
                     deletePicks(listOf(piece))
                     _ui.update { it?.copy(evidenceError = checked.message) }
