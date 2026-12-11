@@ -1,0 +1,306 @@
+package us.projectplanner.android.ui.compliance
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.ComplianceDocumentType
+import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceEntryView
+import us.projectplanner.android.data.ComplianceSectionView
+import us.projectplanner.android.data.ComplianceZipper
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.DownloadAnswer
+import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The Insurance & accreditations page's controller (parity A47) against hand-canned rulebook answers: the form opens
+ * as iOS (first type and its label, the stored values), a type change renames an untouched name, the rulebook's form
+ * check and "Choose a file." come before any upload, a refused pick shows `uploadAllowed`'s words, a save closes the
+ * form, Remove waits for its confirm, offline greys every change with the rulebook's words, and the zip takes the ticked
+ * documents in page order. The real answers: `OrgComplianceWriteRulesTest` (emulator).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ComplianceControllerTest {
+    private class Engine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+    }
+
+    /** Commits every transaction against [docs] (enough for the controller; the writer has its own tests). */
+    private class Sink : WriteSink {
+        val docs = mutableMapOf<String, JsonObject>()
+        var transactions = 0
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+            transactions++
+            try {
+                body(object : TransactionScope {
+                    override fun read(path: String): JsonObject? = docs[path]
+                    override fun set(path: String, fields: Map<String, Any?>) = Unit
+                    override fun update(path: String, fields: Map<String, Any?>) = Unit
+                    override fun setMerge(path: String, fields: Map<String, Any?>) = Unit
+                    override fun delete(path: String) = Unit
+                })
+                onComplete(null)
+            } catch (e: Exception) {
+                onComplete(e)
+            }
+        }
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private class Store : ObjectStore {
+        val puts = mutableListOf<String>()
+        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        override suspend fun delete(path: String) = Unit
+    }
+
+    private fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to json(v) })
+    private fun json(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map(::json))
+        else -> error("bad $v")
+    }
+
+    private var validation: String? = null
+    private val zipped = mutableListOf<String>()
+
+    private fun answers(availability: String): Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "offlineAvailability" to { _ -> JsonPrimitive(availability) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+        "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
+        "orgComplianceTodayKey" to { _ -> JsonPrimitive("2026-12-11") },
+        "orgComplianceDocumentPath" to { _ -> JsonPrimitive("organizations/org1/orgCompliance/documents") },
+        "orgComplianceDetailsError" to { _ -> validation?.let(::JsonPrimitive) ?: JsonNull },
+        "orgComplianceDocTypeLabel" to { a -> a[1] },
+        "subcontractorDocumentExpiryDateText" to { a -> JsonPrimitive("day ${a[0].jsonPrimitive.content}") },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "uploadAllowed" to { a ->
+            if (a[0].jsonObject["fileName"]!!.jsonPrimitive.content.endsWith(".exe")) obj("allowed" to false, "reason" to "type_not_allowed", "message" to "Use a photo or a PDF.")
+            else obj("allowed" to true, "contentType" to "application/pdf")
+        },
+        "uploadFileExtension" to { _ -> JsonPrimitive("pdf") },
+        "orgComplianceStoragePath" to { _ -> JsonPrimitive("organizations/org1/compliance/u1_1.pdf") },
+        "orgComplianceFileName" to { a -> a[0] },
+        "orgComplianceAddWriteFields" to { a ->
+            obj("set" to obj("section" to a[1].jsonObject["section"], "value" to listOf(a[1].jsonObject["file"])), "outcome" to "added", "error" to null)
+        },
+        "orgComplianceUpdateWriteFields" to { _ -> obj("set" to null, "outcome" to "unchanged", "error" to null) },
+        "orgComplianceRemoveWriteFields" to { _ -> obj("set" to null, "removedPath" to null) },
+        "orgComplianceMergePayload" to { a -> obj("documents" to obj(a[0].jsonObject["section"]!!.jsonPrimitive.content to a[0].jsonObject["value"])) },
+        "orgCompliancePathLinked" to { _ -> JsonPrimitive(true) },
+        "orgComplianceZipFileName" to { _ -> JsonPrimitive("Insurance-and-accreditations-2026-12-11.zip") },
+        "ORG_COMPLIANCE_ZIP_MAX_DOCUMENTS" to { _ -> JsonPrimitive(50) },
+        "ORG_COMPLIANCE_ZIP_MAX_BYTES" to { _ -> JsonPrimitive(1_000_000) },
+        "ORG_COMPLIANCE_ZIP_TOO_LARGE_MESSAGE" to { _ -> JsonPrimitive("Too large.") },
+        "orgComplianceZipEntryNames" to { a -> JsonArray((a[0] as JsonArray).map { it.jsonObject["fileName"]!! }) },
+        "safeExternalUrl" to { a -> a[0] },
+    )
+
+    private val session = Session("u1", "admin@example.test", "org1", "Acme", "Europe/London", "admin", obj("id" to "u1"), obj())
+    private val tmp: File = kotlin.io.path.createTempDirectory("compliance-ctl").toFile().apply { deleteOnExit() }
+
+    private val insurance = ComplianceSectionView(
+        "insurance", "PI & PL insurance", "help", "empty", "empty body", emptyList(),
+        issuerLabel = "Insurer", referenceLabel = "Policy number", coverLabel = "Limit of indemnity",
+        documentTypes = listOf(ComplianceDocumentType("public_liability", "Public liability"), ComplianceDocumentType("employers_liability", "Employer’s liability")),
+    )
+    private val pl = ComplianceEntryView(
+        "e1", "insurance", "PL 2026", "Aviva", "P-1", "£10,000,000", "Valid to 31 Mar 2027", "green", true,
+        "organizations/org1/compliance/u1_9.pdf", docType = "public_liability", expiresOn = "2027-03-31", coverAmount = "10000000", fileName = "PL.pdf",
+    )
+
+    private class Rig(val controller: ComplianceController, val sink: Sink, val store: Store)
+
+    private fun TestScope.rig(online: Boolean = true): Rig {
+        val engine = Engine(answers("onlineOnly"))
+        val sink = Sink()
+        val store = Store()
+        val gate = OfflineGate(engine)
+        val onlineFlow = MutableStateFlow(online)
+        val reader = object : DocumentReader {
+            override suspend fun serverThenCache(path: String) = DocumentRead.Missing
+            override suspend fun serverOnly(path: String) = DocumentRead.Missing
+        }
+        val editor = ComplianceEditor(engine, FirestoreWriter(engine, sink, PendingWrites()), reader, StorageUploader(engine, store, StandardTestDispatcher(testScheduler)), gate, onlineFlow)
+        val counter = AtomicInteger()
+        val zipper = ComplianceZipper(
+            engine, { path -> "https://files.test/$path" },
+            { url, into -> zipped += url; into.writeText("x${counter.incrementAndGet()}"); DownloadAnswer(200, null) },
+            gate, onlineFlow, { File(tmp, "work") }, { File(tmp, "share") }, io = StandardTestDispatcher(testScheduler),
+        )
+        return Rig(ComplianceController(engine, editor, zipper, session, this, io = StandardTestDispatcher(testScheduler)), sink, store)
+    }
+
+    private fun pick(name: String = "PL.pdf"): PickedComplianceFile {
+        val file = File(tmp, "pick-${System.nanoTime()}-$name").apply { writeText("%PDF") }
+        return PickedComplianceFile(UploadSource(file, name, "application/pdf", photo = false), name)
+    }
+
+    @Test
+    fun addOpensWithTheSectionsFirstTypeAndATypeChangeRenamesAnUntouchedName() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        advanceUntilIdle()
+        val form = r.controller.ui.value.form!!
+        assertEquals("public_liability", form.docType)
+        assertEquals("Public liability", form.title)
+        assertFalse(form.hasExpiry)
+        assertEquals("day 2026-12-11", form.expiryText)
+        r.controller.edit { it.copy(docType = "employers_liability") }
+        assertEquals("Employer’s liability", r.controller.ui.value.form!!.title)
+        r.controller.edit { it.copy(title = "Mine", titleTouched = true) }
+        r.controller.edit { it.copy(docType = "public_liability") }
+        assertEquals("Mine", r.controller.ui.value.form!!.title)
+    }
+
+    @Test
+    fun editOpensWithTheStoredValues() = runTest {
+        val r = rig()
+        r.controller.openEdit(insurance, pl, "2026-12-11")
+        advanceUntilIdle()
+        val form = r.controller.ui.value.form!!
+        assertEquals("PL 2026", form.title)
+        assertEquals("10000000", form.cover)
+        assertTrue(form.hasExpiry)
+        assertEquals("2027-03-31", form.expiresOn)
+        assertEquals("2027-03-31", form.details().expiresOn)
+        assertFalse(form.mode.needsFile)
+    }
+
+    @Test
+    fun theRulebooksFormCheckThenChooseAFileComeBeforeAnyUpload() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        validation = "Enter a name."
+        r.controller.save()
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.Words("Enter a name."), r.controller.ui.value.form!!.problem)
+        validation = null
+        r.controller.save()
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.ChooseFile, r.controller.ui.value.form!!.problem)
+        assertTrue(r.store.puts.isEmpty())
+        assertEquals(0, r.sink.transactions)
+    }
+
+    @Test
+    fun aRefusedPickShowsTheRulebooksWordsAndIsDeleted() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        val bad = pick("virus.exe")
+        r.controller.pick(bad)
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.Words("Use a photo or a PDF."), r.controller.ui.value.form!!.problem)
+        assertNull(r.controller.ui.value.form!!.file)
+        assertFalse(bad.source.file.exists())
+    }
+
+    @Test
+    fun aSavedUploadClosesTheFormAndDeletesThePick() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        val file = pick()
+        r.controller.pick(file)
+        advanceUntilIdle()
+        r.controller.save()
+        advanceUntilIdle()
+        assertNull(r.controller.ui.value.form)
+        assertEquals(listOf("organizations/org1/compliance/u1_1.pdf"), r.store.puts)
+        assertEquals(1, r.sink.transactions)
+        assertFalse(file.source.file.exists())
+    }
+
+    @Test
+    fun offlineGreysEveryChangeWithTheRulebooksWords() = runTest {
+        val r = rig(online = false)
+        r.controller.refreshGate()
+        advanceUntilIdle()
+        val ui = r.controller.ui.value
+        assertEquals("Connect to the internet to change this", ui.saveOffline)
+        assertEquals("Connect to the internet to change this", ui.zipOffline)
+        assertFalse(ui.mayChange)
+        assertFalse(ui.mayZip)
+    }
+
+    @Test
+    fun removeWaitsForItsConfirm() = runTest {
+        val r = rig()
+        r.controller.askRemove(pl)
+        assertEquals(pl, r.controller.ui.value.removing)
+        r.controller.cancelRemove()
+        advanceUntilIdle()
+        assertEquals(0, r.sink.transactions)
+        r.controller.askRemove(pl)
+        r.controller.confirmRemove()
+        advanceUntilIdle()
+        assertNull(r.controller.ui.value.removing)
+        assertNull(r.controller.ui.value.problem)
+        assertEquals(1, r.sink.transactions)
+    }
+
+    @Test
+    fun theZipTakesTheTickedDocumentsInPageOrder() = runTest {
+        val r = rig()
+        val other = pl.copy(id = "e2", path = "organizations/org1/compliance/u1_8.pdf", fileName = "EL.pdf")
+        val page = us.projectplanner.android.data.CompliancePage(
+            "t", "s", "h", true, "no", "View", us.projectplanner.android.data.ComplianceCounts(2, 0, 0, 0), "", listOf(insurance.copy(entries = listOf(pl, other))),
+            todayKey = "2026-12-11",
+        )
+        r.controller.toggle(other)
+        r.controller.toggle(pl)
+        assertEquals(listOf(pl, other), r.controller.chosen(page))
+        r.controller.downloadZip(page)
+        advanceUntilIdle()
+        val ui = r.controller.ui.value
+        assertFalse(ui.zipping)
+        assertEquals("Insurance-and-accreditations-2026-12-11.zip", ui.zip!!.name)
+        assertEquals(listOf("https://files.test/${pl.path}", "https://files.test/${other.path}"), zipped)
+        r.controller.zipShared()
+        assertNull(r.controller.ui.value.zip)
+    }
+}

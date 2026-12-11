@@ -1,6 +1,7 @@
 package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -116,6 +117,40 @@ class FirestoreWriterCreateTest {
             update("a/1", RulebookWrite(JsonObject(emptyMap())), withMetadata = false, serverTimeFields = listOf("seenAt"))
         }
         assertEquals(mapOf("seenAt" to "SERVER_TIME"), sink.committedUpdates.single().second)
+    }
+
+    @Test fun aTransactionMergeSetWritesNestedMapsWithMetadataAndKeepsOtherFields() = runTest {
+        val sink = FakeSink()
+        sink.docs["a/1"] = JsonObject(mapOf("documents" to JsonObject(mapOf("trade" to JsonPrimitive("kept"))), "other" to JsonPrimitive("kept")))
+        val payload = JsonObject(mapOf("documents" to JsonObject(mapOf("insurance" to JsonArray(listOf(JsonPrimitive("e1")))))))
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) { setMerge("a/1", payload, withMetadata = true) }
+        assertEquals(TransactionResult.Committed(Unit), result)
+        val (path, written) = sink.committedMerges.single()
+        assertEquals("a/1", path)
+        assertEquals(mapOf("insurance" to listOf("e1")), written["documents"])
+        assertEquals("SERVER_TIME", written["updatedAt"])
+        assertEquals("android", written["updatedFrom"])
+        assertEquals("u1", written["updatedBy"])
+        // A merge: the other section and the other field stay.
+        val stored = sink.docs.getValue("a/1")
+        assertEquals(JsonPrimitive("kept"), stored["other"])
+        assertEquals(JsonPrimitive("kept"), (stored["documents"] as JsonObject)["trade"])
+    }
+
+    @Test fun aTransactionMergeSetCreatesAMissingDocument() = runTest {
+        val sink = FakeSink()
+        writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) { setMerge("a/new", fields, withMetadata = false) }
+        assertEquals(mapOf("status" to "Pending"), sink.committedMerges.single().second)
+        assertTrue("a/new" in sink.docs)
+    }
+
+    @Test fun aDottedKeyInAMergeSetEndsTheTransactionWithNothingWritten() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) {
+            setMerge("a/1", JsonObject(mapOf("documents.insurance" to JsonPrimitive("x"))), withMetadata = true)
+        }
+        assertEquals(TransactionResult.NotAllowed, result)
+        assertTrue(sink.committedMerges.isEmpty())
     }
 
     @Test fun anUpdateOfAMissingDocumentRefusesTheWholeTransaction() = runTest {

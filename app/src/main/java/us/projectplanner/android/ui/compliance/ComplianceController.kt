@@ -1,0 +1,352 @@
+package us.projectplanner.android.ui.compliance
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.ComplianceActions
+import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceEntryView
+import us.projectplanner.android.data.ComplianceOutcome
+import us.projectplanner.android.data.CompliancePage
+import us.projectplanner.android.data.ComplianceSectionView
+import us.projectplanner.android.data.ComplianceZipItem
+import us.projectplanner.android.data.ComplianceZipOutcome
+import us.projectplanner.android.data.ComplianceZipper
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.OrgComplianceDetails
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
+import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
+import java.io.File
+
+/** What the form is doing (iOS `OrgComplianceFormMode`). */
+sealed interface ComplianceFormMode {
+    val section: ComplianceSectionView
+
+    data class Add(override val section: ComplianceSectionView) : ComplianceFormMode
+    data class Edit(override val section: ComplianceSectionView, val entry: ComplianceEntryView) : ComplianceFormMode
+    data class Replace(override val section: ComplianceSectionView, val entry: ComplianceEntryView) : ComplianceFormMode
+
+    /** Add and Replace take a file; Edit details does not. */
+    val needsFile: Boolean get() = this !is Edit
+}
+
+/** A file picked for the form: the copy on disk and the name the picker gave. */
+data class PickedComplianceFile(val source: UploadSource, val name: String)
+
+/** A problem the form or the page shows. The screen words each one. */
+sealed interface ComplianceProblem {
+    /** The rulebook's own words (a form check, a file refusal, a full section, "removed on another device", offline). */
+    data class Words(val text: String) : ComplianceProblem
+
+    /** "Couldn't load the rules — try again". */
+    data object RulesUnavailable : ComplianceProblem
+
+    /** Add or Replace without a file: iOS "Choose a file.". */
+    data object ChooseFile : ComplianceProblem
+
+    /** The server refused or the save failed: the platform's [message], else iOS "This document could not be saved. Try again.". */
+    data class SaveFailed(val message: String?) : ComplianceProblem
+
+    /** More ticked than the zip takes: iOS / web "Choose up to N documents.". */
+    data class ZipTooMany(val max: Int) : ComplianceProblem
+
+    /** iOS / web "{title} could not be downloaded.". */
+    data class ZipNotDownloaded(val title: String) : ComplianceProblem
+
+    /** Web "{title} could not be opened." (the link was not one `safeExternalUrl` accepts). */
+    data class ZipCannotOpen(val title: String) : ComplianceProblem
+}
+
+/** The form's fields as typed (iOS `OrgComplianceDocumentForm`'s state). [expiresOn] is a `YYYY-MM-DD` day. */
+data class ComplianceForm(
+    val mode: ComplianceFormMode,
+    val docType: String,
+    /** The label shown for [docType]: the section's, else `orgComplianceDocTypeLabel` for a stored type it does not list. */
+    val docTypeLabel: String,
+    val title: String,
+    /** Typed by the person: changing the type no longer changes the name (as iOS). */
+    val titleTouched: Boolean,
+    val issuer: String,
+    val reference: String,
+    val cover: String,
+    val hasExpiry: Boolean,
+    val expiresOn: String,
+    /** `subcontractorDocumentExpiryDateText(expiresOn)` ("31 Mar 2027"); "" until the rulebook answered. */
+    val expiryText: String = "",
+    val file: PickedComplianceFile? = null,
+    val problem: ComplianceProblem? = null,
+    val saving: Boolean = false,
+) {
+    fun details(): OrgComplianceDetails = OrgComplianceDetails(docType, title, issuer, reference, cover, expiresOn.takeIf { hasExpiry })
+}
+
+/** The page's own state beside the rulebook's [CompliancePage]. */
+data class ComplianceUi(
+    val form: ComplianceForm? = null,
+    /** The document whose Remove is waiting for its confirm. */
+    val removing: ComplianceEntryView? = null,
+    /** Ticked documents (`section:id`). */
+    val selected: Set<String> = emptySet(),
+    val zipping: Boolean = false,
+    /** The page's last problem (a remove or the zip), under the stats as iOS shows its message. */
+    val problem: ComplianceProblem? = null,
+    /** A zip ready for the share sheet, handed over once. */
+    val zip: File? = null,
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("compliance.save")` greys the changes; null when allowed. */
+    val saveOffline: String? = null,
+    /** The same for Download zip (`compliance.zip`). */
+    val zipOffline: String? = null,
+    /** The offline table had no answer: every change is greyed with "Couldn't load the rules — try again". */
+    val gateUnavailable: Boolean = false,
+) {
+    val mayChange: Boolean get() = saveOffline == null && !gateUnavailable
+    val mayZip: Boolean get() = zipOffline == null && !gateUnavailable && !zipping
+}
+
+/**
+ * Upload, Edit details, Replace file, Remove and Download zip on Insurance & accreditations (parity A47; iOS
+ * `InsuranceAccreditationsView` and its `OrgComplianceDocumentForm`). It keeps what is typed, picked and ticked; every
+ * check and write is the rulebook's, through [ComplianceEditor] and [ComplianceZipper]. Nothing is uploaded until Save.
+ * Share links are not here (web P110, owner Q41).
+ */
+class ComplianceController(
+    private val engine: RulebookEngine,
+    private val editor: ComplianceEditor,
+    private val zipper: ComplianceZipper,
+    private val session: Session,
+    private val scope: CoroutineScope,
+    private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val _ui = MutableStateFlow(ComplianceUi())
+    val ui: StateFlow<ComplianceUi> = _ui.asStateFlow()
+    private var saving: Job? = null
+
+    /** Asks the offline table again (at start and whenever the connection changes). */
+    fun refreshGate() {
+        scope.launch {
+            val save = editor.gate(ComplianceActions.SAVE)
+            val zip = zipper.gate()
+            _ui.update {
+                it.copy(
+                    saveOffline = (save as? ActionGate.Disabled)?.message,
+                    zipOffline = (zip as? ActionGate.Disabled)?.message,
+                    gateUnavailable = save == ActionGate.RulesUnavailable || zip == ActionGate.RulesUnavailable,
+                )
+            }
+        }
+    }
+
+    // MARK: - Form
+
+    /** Upload: the section's first type and its label as the name, no expiry (iOS). [today] is the page's day. */
+    fun openAdd(section: ComplianceSectionView, today: String) {
+        val first = section.documentTypes.firstOrNull()
+        open(
+            ComplianceForm(
+                ComplianceFormMode.Add(section), first?.key.orEmpty(), first?.label.orEmpty(), first?.label.orEmpty(), titleTouched = false,
+                issuer = "", reference = "", cover = "", hasExpiry = false, expiresOn = today,
+            ),
+        )
+    }
+
+    fun openEdit(section: ComplianceSectionView, entry: ComplianceEntryView, today: String) = open(stored(ComplianceFormMode.Edit(section, entry), entry, today))
+
+    fun openReplace(section: ComplianceSectionView, entry: ComplianceEntryView, today: String) = open(stored(ComplianceFormMode.Replace(section, entry), entry, today))
+
+    private fun stored(mode: ComplianceFormMode, entry: ComplianceEntryView, today: String) = ComplianceForm(
+        mode, entry.docType, mode.section.documentTypes.firstOrNull { it.key == entry.docType }?.label ?: entry.docType,
+        entry.title, titleTouched = true, issuer = entry.issuer, reference = entry.reference, cover = entry.coverAmount,
+        hasExpiry = entry.expiresOn != null, expiresOn = entry.expiresOn ?: today,
+    )
+
+    private fun open(form: ComplianceForm) {
+        closeForm()
+        _ui.update { it.copy(form = form, problem = null) }
+        refreshGate()
+        expiryText(form.expiresOn)
+        // A stored type the section does not list is shown as the rulebook labels it.
+        if (form.mode.section.documentTypes.none { it.key == form.docType } && form.docType.isNotEmpty()) {
+            scope.launch {
+                val label = engine.orgComplianceDocTypeLabel(form.mode.section.key, form.docType) ?: return@launch
+                _ui.update { ui -> ui.copy(form = ui.form?.takeIf { it.docType == form.docType }?.copy(docTypeLabel = label) ?: ui.form) }
+            }
+        }
+    }
+
+    private fun expiryText(day: String) {
+        scope.launch {
+            val text = engine.orgComplianceExpiryDayText(day) ?: ""
+            _ui.update { ui -> ui.copy(form = ui.form?.takeIf { it.expiresOn == day }?.copy(expiryText = text) ?: ui.form) }
+        }
+    }
+
+    /** Edits a field; changing the type changes an untouched name to the type's label (iOS `onChange(of: docType)`). */
+    fun edit(change: (ComplianceForm) -> ComplianceForm) {
+        val before = _ui.value.form ?: return
+        if (before.saving) return
+        var after = change(before)
+        if (after.docType != before.docType) {
+            val type = after.mode.section.documentTypes.firstOrNull { it.key == after.docType }
+            after = after.copy(docTypeLabel = type?.label ?: after.docType, title = if (!after.titleTouched && type != null) type.label else after.title)
+        }
+        _ui.update { it.copy(form = after.copy(problem = null)) }
+        if (after.expiresOn != before.expiresOn) expiryText(after.expiresOn)
+    }
+
+    /**
+     * Before copying a picked file whose size the picker gave: false (with the rulebook's refusal shown) when
+     * `uploadAllowed` already refuses it, e.g. over 10 MB.
+     */
+    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+        when (val checked = editor.checkFileBeforeCopy(fileName, declaredType, sizeBytes)) {
+            null, is UploadCheckResult.Allowed -> true
+            is UploadCheckResult.Refused -> { setFormProblem(ComplianceProblem.Words(checked.message)); false }
+            UploadCheckResult.RulesUnavailable -> { setFormProblem(ComplianceProblem.RulesUnavailable); false }
+        }
+
+    /** Checks the picked copy (`uploadAllowed` for `org_compliance_document`) and keeps it, replacing an earlier pick. */
+    fun pick(file: PickedComplianceFile) {
+        scope.launch {
+            when (val checked = editor.checkFile(file.source)) {
+                is UploadCheckResult.Allowed -> {
+                    val earlier = _ui.value.form?.file
+                    if (_ui.value.form == null) {
+                        delete(file)
+                        return@launch
+                    }
+                    _ui.update { it.copy(form = it.form?.copy(file = file, problem = null)) }
+                    earlier?.takeIf { it != file }?.let(::delete)
+                }
+                is UploadCheckResult.Refused -> {
+                    delete(file)
+                    setFormProblem(ComplianceProblem.Words(checked.message))
+                }
+                UploadCheckResult.RulesUnavailable -> {
+                    delete(file)
+                    setFormProblem(ComplianceProblem.RulesUnavailable)
+                }
+            }
+        }
+    }
+
+    /** A pick that could not be read (the picker's file is gone): shown as the rulebook words an empty file. */
+    fun pickFailed(problem: ComplianceProblem) = setFormProblem(problem)
+
+    /** Save: the rulebook's form check, then the file, then the editor's write (iOS `OrgComplianceDocumentForm.submit`). */
+    fun save() {
+        val form = _ui.value.form ?: return
+        if (form.saving) return
+        _ui.update { it.copy(form = form.copy(saving = true, problem = null)) }
+        saving = scope.launch {
+            val problem = run(form)
+            if (problem == null) form.file?.let(::delete)
+            _ui.update { ui ->
+                val current = ui.form ?: return@update ui
+                if (problem == null) ui.copy(form = null) else ui.copy(form = current.copy(saving = false, problem = problem))
+            }
+        }
+    }
+
+    private suspend fun run(form: ComplianceForm): ComplianceProblem? {
+        val section = form.mode.section.key
+        val details = form.details()
+        val today = editor.todayKey(session) ?: return ComplianceProblem.RulesUnavailable
+        val check = editor.detailsError(section, details, today) ?: return ComplianceProblem.RulesUnavailable
+        check.value?.let { return ComplianceProblem.Words(it) }
+        val file = form.file
+        if (form.mode.needsFile && file == null) return ComplianceProblem.ChooseFile
+        val outcome = when (val mode = form.mode) {
+            is ComplianceFormMode.Add -> editor.add(session, section, details, file!!.source)
+            is ComplianceFormMode.Replace -> editor.replace(session, section, mode.entry.id, details, file!!.source)
+            is ComplianceFormMode.Edit -> editor.update(session, section, mode.entry.id, details)
+        }
+        return problemOf(outcome)
+    }
+
+    /** Cancel or Back: a save still uploading is cancelled (the editor deletes what it uploaded); the pick is deleted. */
+    fun closeForm() {
+        saving?.cancel()
+        saving = null
+        _ui.value.form?.file?.let(::delete)
+        _ui.update { it.copy(form = null) }
+    }
+
+    private fun setFormProblem(problem: ComplianceProblem) = _ui.update { it.copy(form = it.form?.copy(problem = problem)) }
+
+    private fun delete(file: PickedComplianceFile) {
+        scope.launch(io) { file.source.file.delete() }
+    }
+
+    // MARK: - Remove
+
+    fun askRemove(entry: ComplianceEntryView) = _ui.update { it.copy(removing = entry, problem = null) }
+
+    fun cancelRemove() = _ui.update { it.copy(removing = null) }
+
+    /** The confirm's Remove (iOS `confirmationDialog`): the editor's transaction, then the file. */
+    fun confirmRemove() {
+        val entry = _ui.value.removing ?: return
+        _ui.update { it.copy(removing = null) }
+        scope.launch {
+            val problem = problemOf(editor.remove(session, entry.section, entry.id))
+            _ui.update { it.copy(problem = problem, selected = if (problem == null) it.selected - key(entry) else it.selected) }
+        }
+    }
+
+    // MARK: - Ticks and the zip
+
+    fun key(entry: ComplianceEntryView): String = "${entry.section}:${entry.id}"
+
+    fun toggle(entry: ComplianceEntryView) = _ui.update {
+        val k = key(entry)
+        it.copy(selected = if (k in it.selected) it.selected - k else it.selected + k)
+    }
+
+    /** The ticked documents that still exist, in page order (iOS `selectedDocuments`). */
+    fun chosen(page: CompliancePage): List<ComplianceEntryView> =
+        page.sections.flatMap { section -> section.entries.filter { key(it) in _ui.value.selected } }
+
+    /** Download zip: the ticked documents through [ComplianceZipper]; a ready zip goes to the share sheet once. */
+    fun downloadZip(page: CompliancePage) {
+        val chosen = chosen(page)
+        if (chosen.isEmpty() || _ui.value.zipping) return
+        _ui.update { it.copy(zipping = true, problem = null) }
+        scope.launch {
+            val outcome = zipper.zip(chosen.map { ComplianceZipItem(it.path, it.fileName, it.title) }, page.todayKey)
+            _ui.update {
+                when (outcome) {
+                    is ComplianceZipOutcome.Ready -> it.copy(zipping = false, zip = outcome.file)
+                    is ComplianceZipOutcome.Offline -> it.copy(zipping = false, problem = ComplianceProblem.Words(outcome.message))
+                    ComplianceZipOutcome.RulesUnavailable -> it.copy(zipping = false, problem = ComplianceProblem.RulesUnavailable)
+                    is ComplianceZipOutcome.TooMany -> it.copy(zipping = false, problem = ComplianceProblem.ZipTooMany(outcome.max))
+                    is ComplianceZipOutcome.TooLarge -> it.copy(zipping = false, problem = ComplianceProblem.Words(outcome.message))
+                    is ComplianceZipOutcome.NotDownloaded -> it.copy(zipping = false, problem = ComplianceProblem.ZipNotDownloaded(outcome.title))
+                    is ComplianceZipOutcome.CannotOpen -> it.copy(zipping = false, problem = ComplianceProblem.ZipCannotOpen(outcome.title))
+                    is ComplianceZipOutcome.Failed -> it.copy(zipping = false, problem = ComplianceProblem.SaveFailed(outcome.message))
+                }
+            }
+        }
+    }
+
+    /** The zip was handed to the share sheet. */
+    fun zipShared() = _ui.update { it.copy(zip = null) }
+
+    fun dismissProblem() = _ui.update { it.copy(problem = null) }
+
+    private fun problemOf(outcome: ComplianceOutcome): ComplianceProblem? = when (outcome) {
+        ComplianceOutcome.Saved -> null
+        is ComplianceOutcome.Offline -> ComplianceProblem.Words(outcome.message)
+        ComplianceOutcome.RulesUnavailable -> ComplianceProblem.RulesUnavailable
+        is ComplianceOutcome.Refused -> ComplianceProblem.Words(outcome.message)
+        is ComplianceOutcome.Failed -> ComplianceProblem.SaveFailed(outcome.message)
+    }
+}

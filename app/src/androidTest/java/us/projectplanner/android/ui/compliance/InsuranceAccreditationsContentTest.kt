@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.compliance
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ComplianceCounts
+import us.projectplanner.android.data.ComplianceDocumentType
 import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
@@ -61,8 +65,78 @@ class InsuranceAccreditationsContentTest {
     @Test fun viewAsksForTheDocument() {
         val viewed = mutableListOf<String>()
         rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = { viewed += it.id }) }
+        rule.onNodeWithTag("orgCompliance.menu.insurance.pl").performClick()
         rule.onNodeWithTag("orgCompliance.view.insurance.pl").performClick()
         assertEquals(listOf("pl"), viewed)
+    }
+
+    @Test fun uploadEditReplaceAndRemoveAskTheController() {
+        val asked = mutableListOf<String>()
+        val actions = ComplianceActionsUi(
+            onUpload = { asked += "upload:${it.key}" },
+            onEdit = { _, e -> asked += "edit:${e.id}" },
+            onReplace = { _, e -> asked += "replace:${e.id}" },
+            onRemove = { asked += "remove:${it.id}" },
+        )
+        rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, actions = actions) }
+        rule.onNodeWithTag("orgCompliance.upload.insurance").performClick()
+        for (step in listOf("edit", "replace", "remove")) {
+            rule.onNodeWithTag("orgCompliance.menu.insurance.pl").performClick()
+            rule.onNodeWithTag("orgCompliance.$step.insurance.pl").performClick()
+        }
+        assertEquals(listOf("upload:insurance", "edit:pl", "replace:pl", "remove:pl"), asked)
+    }
+
+    @Test fun ticksCountAndDownloadZip() {
+        var zipped = 0
+        val ticked = mutableStateListOf<String>()
+        val actions = ComplianceActionsUi(
+            onToggle = { if (!ticked.remove(it.id)) ticked += it.id },
+            isTicked = { it.id in ticked },
+            chosenCount = { ticked.size },
+            onZip = { zipped += 1 },
+        )
+        rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, actions = actions) }
+        rule.onNodeWithText("Tick documents to download them as a zip.").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.zip").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.tick.insurance.pl").performClick()
+        rule.onNodeWithTag("orgCompliance.zip").assertIsEnabled().performClick()
+        assertEquals(1, zipped)
+    }
+
+    @Test fun offlineGreysTheChanges() {
+        val offline = ComplianceUi(saveOffline = "You're offline. Connect to save this.", zipOffline = "You're offline.")
+        rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, ui = offline) }
+        rule.onNodeWithTag("orgCompliance.offline").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.upload.insurance").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.menu.insurance.pl").performClick()
+        rule.onNodeWithTag("orgCompliance.edit.insurance.pl").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.view.insurance.pl").assertIsEnabled()
+    }
+
+    @Test fun theFormShowsTheSectionFieldsAndItsProblem() {
+        val section = ComplianceSectionView(
+            "insurance", "PI & PL insurance", "", "", "", emptyList(),
+            issuerLabel = "Insurer", referenceLabel = "Policy number", coverLabel = "Cover amount",
+            documentTypes = listOf(ComplianceDocumentType("public_liability", "Public liability")),
+        )
+        val form = ComplianceForm(
+            mode = ComplianceFormMode.Add(section), docType = "public_liability", docTypeLabel = "Public liability",
+            title = "Public liability", titleTouched = false, issuer = "", reference = "", cover = "", hasExpiry = false, expiresOn = "",
+            problem = ComplianceProblem.ChooseFile,
+        )
+        var saved = 0
+        rule.setContent {
+            ComplianceFormDialog(form, labels = mapOf("save" to "Save", "cancel" to "Cancel", "docType" to "Type"), saveOffline = null,
+                onEdit = {}, onChooseFile = {}, onSave = { saved += 1 }, onClose = {})
+        }
+        rule.onNodeWithText("Add to PI & PL insurance").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.form.chooseFile").assertIsDisplayed()
+        rule.onNodeWithText("Choose a file.").assertIsDisplayed()
+        rule.onNodeWithText("Insurer (optional)").assertExists()
+        rule.onNodeWithText("Cover amount (optional)").assertExists()
+        rule.onNodeWithTag("orgCompliance.form.save").performClick()
+        assertEquals(1, saved)
     }
 
     @Test fun aFileThatCannotBeOpenedSaysSo() {
