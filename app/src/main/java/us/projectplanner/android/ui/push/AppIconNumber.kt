@@ -32,20 +32,26 @@ class AndroidPostedNotifications(private val context: Context) : PostedNotificat
  *   answer as the Home bell; iOS `NotificationService.setUnreadCount(from:)`). It is held only while that session's
  *   inbox is followed: it goes when the session ends (a switch of organisation, a gate, sign-out, or the screen going
  *   away), as iOS `resetInbox()` sets `unreadCount = 0` when a switch starts. Sessions are told apart by [sessionKey]
- *   (account and organisation), so a late answer for another company is never kept;
+ *   (account and organisation, so both a change of account and a change of company are a new session), and each start
+ *   gets its own token: a late answer, or a late end, from an earlier start (another company, or the same session
+ *   before the Activity was recreated by a rotation, dark mode or font change) never touches the current one;
  * - `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` (iOS `clearAppIconBadgeIfNeeded`): false today. If it ever says true,
  *   a notification posted while the app is open carries no number (iOS sets the badge to 0 while active). Notifications
  *   already posted are left alone: iOS only zeroes its badge and never removes "Not synced" or any other notification.
  *
  * With no answer for either, a notification is posted without a number (never a guessed one). Every notification the
  * app posts itself uses [withAppIconNumber]: today "Not synced"; wave 4 slice 10's local reminders when they land.
- * Called from the main thread and from sync passes, so its fields are volatile.
+ * Every caller of [sessionStarted], [sessionEnded], [unreadChanged], [clearsOnForegroundRead], [foregroundChanged] and
+ * [signedOut] is on the main thread; [numberForPost] is also read from sync passes, so the fields are volatile.
  */
 class AppIconNumber(private val posted: PostedNotifications) {
-    /** The session whose count is held ([sessionKey]); null while no session's inbox is followed. */
-    @Volatile private var session: String? = null
+    /** The start whose count is held; null while no session's inbox is followed. */
+    @Volatile private var current: Start? = null
 
-    /** `unreadNotificationBadgeCount` for [session]; null until it answers (iOS `hasLoadedNotificationsThisSession`). */
+    /** Counts starts, so two starts of the same [sessionKey] are told apart. Main thread only. */
+    private var starts = 0L
+
+    /** `unreadNotificationBadgeCount` for [current]; null until it answers (iOS `hasLoadedNotificationsThisSession`). */
     @Volatile private var unread: Int? = null
 
     /** `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND`; null until read, or when the rulebook gave no answer. */
@@ -55,27 +61,30 @@ class AppIconNumber(private val posted: PostedNotifications) {
 
     /**
      * A session's inbox is followed from now (sign-in, a switch of organisation, the signed-in screen coming back). Any
-     * previous count is dropped until this session's inbox answers.
+     * previous count is dropped until this session's inbox answers. Returns this start's token, for [unreadChanged] and
+     * [sessionEnded].
      */
-    fun sessionStarted(key: String) {
-        session = key
+    fun sessionStarted(key: String): Start {
+        val start = Start(key, ++starts)
+        current = start
         unread = null
+        return start
     }
 
     /**
      * [key]'s inbox is no longer followed (iOS `resetInbox()`): its count goes, so a notification posted during a switch,
-     * behind a gate or with the screen gone has no number rather than the previous company's. Ignored if another session
-     * has already started.
+     * behind a gate or with the screen gone has no number rather than the previous company's. Ignored if another start
+     * (even of the same session, after the Activity was recreated) has already happened.
      */
-    fun sessionEnded(key: String) {
-        if (session != key) return
-        session = null
+    fun sessionEnded(start: Start) {
+        if (current != start) return
+        current = null
         unread = null
     }
 
-    /** The rulebook's count for [key]'s session. Ignored when that session is not the open one. */
-    fun unreadChanged(key: String, count: Int?) {
-        if (key != session) return
+    /** The rulebook's count for [start]. Ignored unless [start] is the current start. */
+    fun unreadChanged(start: Start, count: Int?) {
+        if (current != start) return
         unread = count
     }
 
@@ -94,7 +103,7 @@ class AppIconNumber(private val posted: PostedNotifications) {
      * out): nobody's count belongs on the icon any more, so the app's posted notifications go too.
      */
     fun signedOut() {
-        session = null
+        current = null
         unread = null
         posted.cancelAll()
     }
@@ -106,6 +115,9 @@ class AppIconNumber(private val posted: PostedNotifications) {
         // A count of 0 would show no number on any launcher; it is left unset.
         return unread?.takeIf { it > 0 }
     }
+
+    /** One start of following a session's inbox: its [key] and a number no other start has. */
+    data class Start(val key: String, val number: Long)
 
     companion object {
         /** One session: the account and the organisation it is open in (a switch is a new session). */

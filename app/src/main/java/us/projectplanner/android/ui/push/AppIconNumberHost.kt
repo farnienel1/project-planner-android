@@ -38,14 +38,15 @@ internal fun AppIconNumberHost(session: Session, viewModel: AppIconNumberViewMod
     val shared: SessionDataViewModel = hiltViewModel()
     val number = viewModel.number
     LaunchedEffect(session) {
-        val key = AppIconNumber.sessionKey(session.uid, session.organizationId)
-        number.sessionStarted(key)
+        // Main thread (the composition's dispatcher), as every [AppIconNumber] caller.
+        val start = number.sessionStarted(AppIconNumber.sessionKey(session.uid, session.organizationId))
         try {
             number.clearsOnForegroundRead(shared.engine.notificationIconBadgeClearsOnForeground())
-            viewModel.unread(session, shared).collect { number.unreadChanged(key, it) }
+            viewModel.unread(session, shared).collect { number.unreadChanged(start, it) }
         } finally {
-            // The host left the screen (switch, gate, sign-out, Activity gone): this session's count goes with it.
-            number.sessionEnded(key)
+            // The host left the screen (switch, gate, sign-out, Activity gone): this start's count goes with it. A
+            // recreated Activity has already started again with a new token, which this late end leaves alone.
+            number.sessionEnded(start)
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle

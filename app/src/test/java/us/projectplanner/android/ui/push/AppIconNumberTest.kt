@@ -15,10 +15,11 @@ class AppIconNumberTest {
     private val a = AppIconNumber.sessionKey("u1", "orgA")
     private val b = AppIconNumber.sessionKey("u1", "orgB")
 
-    private fun signedIn(key: String = a, count: Int? = 3, clears: Boolean? = false) {
-        number.sessionStarted(key)
+    private fun signedIn(key: String = a, count: Int? = 3, clears: Boolean? = false): AppIconNumber.Start {
+        val start = number.sessionStarted(key)
         number.clearsOnForegroundRead(clears)
-        number.unreadChanged(key, count)
+        number.unreadChanged(start, count)
+        return start
     }
 
     @Test fun aPostedNotificationCarriesTheRulebookCount() {
@@ -52,53 +53,67 @@ class AppIconNumberTest {
     }
 
     @Test fun aNewSessionDropsThePreviousCount() {
-        signedIn(key = AppIconNumber.sessionKey("u1", "orgA"), count = 5)
-        number.sessionStarted(AppIconNumber.sessionKey("u2", "orgA"))
+        val first = signedIn(key = AppIconNumber.sessionKey("u1", "orgA"), count = 5)
+        val second = number.sessionStarted(AppIconNumber.sessionKey("u2", "orgA"))
         assertNull(number.numberForPost())
         // A late answer for the previous session is ignored.
-        number.unreadChanged(AppIconNumber.sessionKey("u1", "orgA"), 7)
+        number.unreadChanged(first, 7)
         assertNull(number.numberForPost())
-        number.unreadChanged(AppIconNumber.sessionKey("u2", "orgA"), 2)
+        number.unreadChanged(second, 2)
         assertEquals(2, number.numberForPost())
     }
 
     @Test fun theCountGoesWhenTheSessionEnds() {
         // A switch starts, or a gate shows, or the screen goes: nothing is posted with company A's count meanwhile.
-        signedIn(key = a, count = 5)
-        number.sessionEnded(a)
+        val start = signedIn(key = a, count = 5)
+        number.sessionEnded(start)
         assertNull(number.numberForPost())
         // A late answer for A after it ended is ignored.
-        number.unreadChanged(a, 6)
+        number.unreadChanged(start, 6)
         assertNull(number.numberForPost())
         assertEquals(0, cleared)
     }
 
     @Test fun anOldSessionEndingLeavesTheNewOne() {
-        signedIn(key = a, count = 5)
-        number.sessionStarted(b)
-        number.unreadChanged(b, 2)
+        val first = signedIn(key = a, count = 5)
+        val second = number.sessionStarted(b)
+        number.unreadChanged(second, 2)
         // A's host is disposed after B's started: B's count stays.
-        number.sessionEnded(a)
+        number.sessionEnded(first)
         assertEquals(2, number.numberForPost())
     }
 
     @Test fun theSameAccountInAnotherCompanyIsAnotherSession() {
-        signedIn(key = a, count = 5)
-        number.sessionStarted(b)
+        val first = signedIn(key = a, count = 5)
+        val second = number.sessionStarted(b)
         // A late answer for the same person in company A is not company B's count.
-        number.unreadChanged(a, 9)
+        number.unreadChanged(first, 9)
         assertNull(number.numberForPost())
-        number.unreadChanged(b, 1)
+        number.unreadChanged(second, 1)
         assertEquals(1, number.numberForPost())
     }
 
+    @Test fun aRecreatedActivityKeepsTheNumberWhenTheOldStartEndsLate() {
+        // Rotation, dark mode or a font change: the host starts again with the same session before the old one's
+        // `finally` has run.
+        val first = number.sessionStarted(a)
+        number.clearsOnForegroundRead(false)
+        val second = number.sessionStarted(a)
+        number.sessionEnded(first)
+        number.unreadChanged(second, 3)
+        assertEquals(3, number.numberForPost())
+        // A late answer from the first start is ignored too.
+        number.unreadChanged(first, 8)
+        assertEquals(3, number.numberForPost())
+    }
+
     @Test fun signOutClearsThePostedNotificationsAndTheCount() {
-        signedIn(count = 4)
+        val start = signedIn(count = 4)
         number.signedOut()
         assertEquals(1, cleared)
         assertNull(number.numberForPost())
         // A late answer after sign-out is ignored.
-        number.unreadChanged(a, 4)
+        number.unreadChanged(start, 4)
         assertNull(number.numberForPost())
     }
 
