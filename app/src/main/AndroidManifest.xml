@@ -49,6 +49,13 @@
             android:authorities="${applicationId}.cataloguefiles"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- Parity A68: the overtime report PDF goes to the share sheet as a read-only copy of cache/overtime
+             (paths in res/xml/overtime_file_paths.xml, passed by OvertimeReportFileProvider itself). -->
+        <provider
+            android:name=".ui.pay.OvertimeReportFileProvider"
+            android:authorities="${applicationId}.overtimefiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>
