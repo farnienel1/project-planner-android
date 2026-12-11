@@ -147,7 +147,8 @@ fun PageHost(
         } else {
             BackHandler { navigator.back() }
             val pageKey = key(stack.size, top)
-            CompositionLocalProvider(LocalDraftSlot provides DraftSlot(navigator.drafts, pageKey)) {
+            val slot = remember(navigator, pageKey) { DraftSlot(navigator.drafts, pageKey) }
+            CompositionLocalProvider(LocalDraftSlot provides slot) {
                 holder.SaveableStateProvider(pageKey) { page(top) }
             }
         }
