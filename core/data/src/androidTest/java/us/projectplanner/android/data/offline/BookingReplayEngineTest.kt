@@ -18,6 +18,7 @@ import us.projectplanner.android.data.FirestoreJson
 import us.projectplanner.android.data.TestEngine
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
@@ -268,6 +269,8 @@ private class MemorySink : WriteSink {
     }
 
     override fun errorCode(error: Throwable): String? = (error as? Refused)?.code
+
+    override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
 
     class Refused(val code: String) : Exception(code)
 

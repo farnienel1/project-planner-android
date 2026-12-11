@@ -20,6 +20,7 @@ import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.approvedWarningKeys
 import us.projectplanner.android.rulebook.bookingHoursLabel
 import us.projectplanner.android.rulebook.bookingJobId
@@ -51,8 +52,14 @@ sealed interface DecisionsState {
     /**
      * `{ resolvedKeys, approvedKeys, acceptedClashes }`: `resolvedWarningKeys` and `approvedWarningKeys` over
      * `warningResolutionRecords`, and the accepted pairs as stored (`isClashAccepted` reads them whole).
+     * [resolutionDocuments] are the `warningResolutions` documents as stored, for an un-approve
+     * (`clashDocumentsToRemove` over `parseWarningResolutionDocument`, iOS `storedResolutionRows`).
      */
-    data class Ready(val decisions: JsonObject) : DecisionsState
+    data class Ready(val decisions: JsonObject, val resolutionDocuments: List<StoredDocument> = emptyList()) : DecisionsState {
+        /** The `acceptedBookingClashes` rows `{ id, bookingAId, bookingBId, … }` as stored. */
+        val acceptedClashes: List<JsonObject>
+            get() = (decisions["acceptedClashes"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+    }
 }
 
 /** One booking priced for a row: `payrollHoursResult` and what the screens show from it. */
@@ -116,12 +123,23 @@ class ScheduleSources(
         // `acceptedBookingClashes/{clashPairKey}` with `bookingAId` / `bookingBId`: the rulebook's `isClashAccepted`
         // reads the row whole (its id, or its two ids), so the stored fields go in as they are, with the document id.
         val acceptedRows = accepted.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        DecisionsState.Ready(JsonObject(mapOf(
-            "resolvedKeys" to JsonArray(resolved.map(::JsonPrimitive)),
-            "approvedKeys" to JsonArray(approved.map(::JsonPrimitive)),
-            "acceptedClashes" to JsonArray(acceptedRows),
-        )))
+        DecisionsState.Ready(
+            JsonObject(mapOf(
+                "resolvedKeys" to JsonArray(resolved.map(::JsonPrimitive)),
+                "approvedKeys" to JsonArray(approved.map(::JsonPrimitive)),
+                "acceptedClashes" to JsonArray(acceptedRows),
+            )),
+            resolutions.documents,
+        )
     }.onStart { emit(DecisionsState.NotLoaded) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    /**
+     * The `dismissedWarnings` documents, live (RULEBOOK §5: their ids are the qualification dismissals'
+     * `qualificationDismissKey`s). iOS `loadDismissedQualificationKeys` + `startDismissedWarningsListener`. Started only
+     * while a screen collects it (Warnings).
+     */
+    val dismissedWarnings: Flow<PlannedRows> =
+        listener.listen(session.organizationId, listOf(PlannedQuery.All("dismissedWarnings"))).shareIn(scope, sharing, 1)
 
     /**
      * The working hours in effect on each day (`dailyOverviewSettings(...).payrollPolicy`) and the organisation's

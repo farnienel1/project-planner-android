@@ -227,7 +227,7 @@ class CatalogueEditorControllerTest {
         assertEquals("pcs", input.contentMeasure)
         assertEquals("100", input.contentAmount)
         // Unit and what is in one unchanged, so `materialContentError` is not asked (MaterialCatalogueEditor) and nothing new is meant.
-        assertEquals(opened.quantity, input.quantity)
+        assertEquals(Triple(opened.orderUnit, opened.contentAmount, opened.contentMeasure), Triple(input.orderUnit, input.contentAmount, input.contentMeasure))
     }
 
     @Test fun aRefusedPermissionSaysSoInTheRulebooksWords() = runTest {
