@@ -2,6 +2,9 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -170,11 +173,27 @@ class FileReporterTest {
         assertEquals(FileReportOutcome.NotSent("permission-denied"), s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  "))
     }
 
-    @Test fun noServerAnswerInTimeIsPendingSync() = runTest {
+    @Test fun itWaitsForTheServerSoALateRefusalIsNotSent() = runTest {
+        // The writer's own wait is short here; the report ignores it and waits for the server, as iOS's setData.
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
-        assertEquals(FileReportOutcome.PendingSync, s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  "))
+        val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(sending.isCompleted)
         assertEquals(1, s.sink.sets.size)
+        s.sink.finish!!(Refusal("permission-denied"))
+        assertEquals(FileReportOutcome.NotSent("permission-denied"), sending.await())
+    }
+
+    @Test fun aLateSaveIsSent() = runTest {
+        val s = setup(waitMillis = 50)
+        s.sink.answerAtOnce = null
+        val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
+        advanceTimeBy(60_000)
+        runCurrent()
+        s.sink.finish!!(null)
+        assertEquals(FileReportOutcome.Sent, sending.await())
     }
 
     @Test fun noRulebookAnswerWritesNothing() = runTest {

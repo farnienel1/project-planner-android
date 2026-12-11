@@ -303,8 +303,9 @@ internal fun SiteAuditDetailContent(
             }
             item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
             itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
-                // iOS `photoReportTarget(url)`: surface "site_audit", the audit's id, the photo's stored link.
-                val report = item.photoUrl?.let { FileReportTarget(SITE_AUDIT_SURFACE, shown.id, it) }
+                // iOS `photoReportTarget(url)`: surface "site_audit", the audit's id, the photo's stored `imageURL` as written
+                // (SiteAuditView.swift passes the raw link; `fileReportStoragePath` decides whether it names a Storage file).
+                val report = item.photoUrl?.let { FileReportTarget(SITE_AUDIT_SURFACE, shown.id, item.photoRef.ifEmpty { it }) }
                 AuditItemCard(index + 1, item, onOpenPhoto, report, onReportFile)
             }
         }

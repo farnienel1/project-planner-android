@@ -5,8 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +17,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
@@ -157,13 +160,21 @@ class FileReportRulesEmulatorTest {
         assertEquals("permission-denied", (result as WriteResult.Failed).code)
     }
 
-    /** Why `createdAt` is the server's time: the rules require `createdAt == request.time`. */
+    /**
+     * Why `createdAt` is the server's time: the rules require `createdAt == request.time`, so the phone's own clock, sent
+     * as a real Firestore timestamp, is refused. Written straight to Firestore (the app's writer sends only server time).
+     */
     @Test fun thePhonesTimeForCreatedAtIsRefused() = runBlocking<Unit> {
         val db = firestore()
-        val fields = JsonObject(builderFields() + ("createdAt" to JsonPrimitive(System.currentTimeMillis())))
-        val writer = FirestoreWriter(TestEngine.engine, FirestoreWriteSink(db), PendingWrites())
-        val result = writer.create("organizations/$ORG/fileReports/${UUID.randomUUID()}", fields, uid, SyncWriteTrigger.USER_ACTION, withMetadata = false)
-        assertEquals("permission-denied", (result as WriteResult.Failed).code)
+        val fields: Map<String, Any?> = builderFields().mapValues { (_, value) -> (value as JsonPrimitive).contentOrNull } +
+            ("createdAt" to Timestamp.now())
+        val refusal = try {
+            db.document("organizations/$ORG/fileReports/${UUID.randomUUID()}").set(fields).await()
+            null
+        } catch (e: FirebaseFirestoreException) {
+            e.code
+        }
+        assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, refusal)
     }
 
     private suspend fun builderFields(): JsonObject {

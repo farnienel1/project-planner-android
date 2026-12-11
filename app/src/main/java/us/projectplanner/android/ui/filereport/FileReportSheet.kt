@@ -42,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -74,6 +74,7 @@ import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
+import java.util.UUID
 
 /** The app-wide [FileReporter] (DataModule), for the report link and sheet on any screen. */
 @EntryPoint
@@ -167,14 +168,24 @@ fun rememberFileReportTarget(): MutableState<FileReportTarget?> =
 /**
  * iOS `FileReportSheet` for [target], over the whole screen (iOS presents it as a large sheet). Sends as [session]'s
  * person in [session]'s organisation; closes on Cancel, on Back (not while sending) and 1.5 s after a sent report.
+ * The controller is kept in a [FileReportViewModel], one per opening (an id saved with the screen), so a rotation keeps
+ * the report on its way, its "Sending…" and its sent message, and never sends it twice.
  */
 @Composable
 fun FileReportDialog(target: FileReportTarget, session: Session, reports: FileReports, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val controller = remember(target, session.organizationId, session.uid) {
-        FileReportController(target, session.organizationId, session.uid, reports, scope, onClose)
+    val opening = rememberSaveable(target) { UUID.randomUUID().toString() }
+    val holder = viewModel(key = "fileReport:$opening") {
+        FileReportViewModel(target, session.organizationId, session.uid, reports)
     }
-    LaunchedEffect(controller) { controller.load() }
+    FileReportDialog(holder.controller, onClose)
+}
+
+/** The sheet for one [controller] (tests drive this with their own). */
+@Composable
+fun FileReportDialog(controller: FileReportController, onClose: () -> Unit) {
+    LaunchedEffect(controller) { controller.start() }
+    val closed by controller.closed.collectAsStateWithLifecycle()
+    LaunchedEffect(closed) { if (closed) onClose() }
     val phase by controller.phase.collectAsStateWithLifecycle()
     val sending = (phase as? FileReportPhase.Form)?.sending == true
     Dialog(

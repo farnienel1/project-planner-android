@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.filereport
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,8 +49,12 @@ sealed interface FileReportPhase {
 /**
  * One report sheet's state, the twin of iOS `FileReportSheet`'s `@State` and `send()`. Every word and limit comes from
  * the rulebook through [reports] ([us.projectplanner.android.data.FileReporter]); this class keeps the choice, guards a
- * second press while one is sending (iOS greys Send report out), and closes the sheet [closeDelayMillis] after a sent
- * report (iOS `Task.sleep(for: .seconds(1.5))` then `dismiss()`).
+ * second press while one is sending (iOS greys Send report out), and says [closed] [closeDelayMillis] after a sent
+ * report (iOS `Task.sleep(for: .seconds(1.5))` then `dismiss()`); the sheet closes on it.
+ *
+ * It lives in a [FileReportViewModel] with that view model's scope, so a rotation while "Sending…" or while the sent
+ * message shows keeps this same controller: the write already on its way is not sent twice and the sheet comes back
+ * in the same state.
  */
 class FileReportController(
     val target: FileReportTarget,
@@ -56,11 +62,15 @@ class FileReportController(
     private val uid: String,
     private val reports: FileReports,
     private val scope: CoroutineScope,
-    private val onClose: () -> Unit,
     private val closeDelayMillis: Long = CLOSE_DELAY_MILLIS,
 ) {
     private val _phase = MutableStateFlow<FileReportPhase>(FileReportPhase.Loading)
     val phase: StateFlow<FileReportPhase> = _phase.asStateFlow()
+
+    private val _closed = MutableStateFlow(false)
+
+    /** True once the sent message has shown for [closeDelayMillis]: the sheet closes. */
+    val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     // The choice outlives a reload (Try again after "Couldn't load the rules").
     private var reason: String? = null
@@ -71,6 +81,15 @@ class FileReportController(
 
     /** True while a report is on its way: Cancel and Back do nothing (iOS `interactiveDismissDisabled(isSending)`). */
     val sending: Boolean get() = (_phase.value as? FileReportPhase.Form)?.sending == true
+
+    private var started = false
+
+    /** The sheet opened or came back after a rotation: [load] the first time only, so the state on screen is kept. */
+    fun start() {
+        if (started) return
+        started = true
+        load()
+    }
 
     /** Asks the rulebook for the sheet's words and starts following the connection. Try again calls it too. */
     fun load() {
@@ -134,7 +153,7 @@ class FileReportController(
                     val pending = if (outcome == FileReportOutcome.PendingSync) phase.form.pendingLabel else null
                     _phase.value = FileReportPhase.Sent(phase.form.sentCopy, pending)
                     delay(closeDelayMillis)
-                    onClose()
+                    _closed.value = true
                 }
                 is FileReportOutcome.Offline -> _phase.update { current ->
                     (current as? FileReportPhase.Form)?.copy(sending = false, offlineMessage = outcome.message) ?: current
@@ -155,4 +174,12 @@ class FileReportController(
         /** iOS `FileReportSheet.send`: the sheet closes 1.5 s after the sent message shows (a Swift screen timing). */
         const val CLOSE_DELAY_MILLIS = 1_500L
     }
+}
+
+/**
+ * Keeps one open report sheet's [controller] across a rotation (the sheet's own composition is rebuilt; this is not).
+ * One per opening of the sheet: [FileReportDialog] keys it by an id saved for that opening.
+ */
+class FileReportViewModel(target: FileReportTarget, organizationId: String, uid: String, reports: FileReports) : ViewModel() {
+    val controller = FileReportController(target, organizationId, uid, reports, viewModelScope)
 }

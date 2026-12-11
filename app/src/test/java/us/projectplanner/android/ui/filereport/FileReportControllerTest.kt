@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.filereport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -65,7 +66,23 @@ class FileReportControllerTest {
     private class Closer { var closed = 0 }
 
     private fun TestScope.controller(reports: FakeReports, closer: Closer = Closer()) =
-        FileReportController(target, "org1", "u1", reports, backgroundScope, onClose = { closer.closed++ })
+        FileReportController(target, "org1", "u1", reports, backgroundScope).also { c ->
+            backgroundScope.launch { c.closed.collect { if (it) closer.closed++ } }
+        }
+
+    @Test fun startAgainAfterARotationKeepsWhatIsOnScreen() = runTest {
+        val reports = FakeReports(form)
+        val c = controller(reports)
+        c.start()
+        runCurrent()
+        c.choose("other")
+        c.editDetails("Blurry")
+        c.start()
+        runCurrent()
+        assertEquals("other", c.form().reason)
+        assertEquals("Blurry", c.form().details)
+        assertTrue(c.form().gateKnown)
+    }
 
     private fun FileReportController.form() = phase.value as FileReportPhase.Form
 

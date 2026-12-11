@@ -5,7 +5,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -21,7 +24,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,11 +44,16 @@ import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.SiteAuditItemView
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.VariationFile
+import us.projectplanner.android.data.VariationView
+import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.site.HealthSafetyContent
 import us.projectplanner.android.ui.site.SiteAuditDetailContent
+import us.projectplanner.android.ui.site.VariationDetailContent
 import us.projectplanner.android.ui.tasks.TaskCardUi
 import us.projectplanner.android.ui.tasks.TaskDetailContent
 import us.projectplanner.android.ui.tasks.TaskDetailUi
@@ -72,7 +83,12 @@ class FileReportContentTest {
         pendingLabel = "Pending sync",
     )
 
-    private class FakeReports(private val label: String?, private val form: FileReportForm?) : FileReports {
+    private class FakeReports(
+        private val label: String?,
+        private val form: FileReportForm?,
+        /** When given, each send waits for it (the server has not answered yet). */
+        private val hold: CompletableDeferred<Unit>? = null,
+    ) : FileReports {
         override val online = MutableStateFlow(true)
         val sent = mutableListOf<String>()
         override suspend fun linkLabel(target: FileReportTarget): String? = label
@@ -81,6 +97,7 @@ class FileReportContentTest {
             if (online) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome {
             sent += "${target.surface}|${target.parentId}|$reason|$details"
+            hold?.await()
             return FileReportOutcome.Sent
         }
     }
@@ -152,9 +169,11 @@ class FileReportContentTest {
         val target = FileReportTarget("task_attachment", "t-late", "https://files.test/spec.pdf", "spec.pdf")
         rule.setContent {
             val scope = rememberCoroutineScope()
-            val controller = remember { FileReportController(target, "org1", "u1", reports, scope, onClose = { closed++ }) }
-            LaunchedEffect(Unit) { controller.load() }
+            val controller = remember { FileReportController(target, "org1", "u1", reports, scope) }
+            LaunchedEffect(Unit) { controller.start() }
             val phase by controller.phase.collectAsState()
+            val done by controller.closed.collectAsState()
+            LaunchedEffect(done) { if (done) closed++ }
             FileReportContent(phase, FileReportActions(onSend = controller::send, onChoose = controller::choose, onDetails = controller::editDetails))
         }
         rule.onNodeWithTag("fileReport.reason.wrong_file").performClick()
@@ -170,6 +189,36 @@ class FileReportContentTest {
         rule.mainClock.advanceTimeBy(FileReportController.CLOSE_DELAY_MILLIS + 100)
         rule.waitUntil(3_000) { closed == 1 }
         rule.mainClock.autoAdvance = true
+    }
+
+    @Test fun aRotationWhileSendingKeepsTheReportAndSendsItOnce() {
+        val hold = CompletableDeferred<Unit>()
+        val reports = FakeReports(label, form, hold)
+        var closed = 0
+        val target = FileReportTarget("task_attachment", "t-late", "https://files.test/spec.pdf", "spec.pdf")
+        val session = Session("u1", null, "org1", "Test Org", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val restore = StateRestorationTester(rule)
+        restore.setContent {
+            // As a screen does: the sheet is open until it closes itself (kept across the rebuild like `reporting`).
+            var open by rememberSaveable { mutableStateOf(true) }
+            if (open) FileReportDialog(target, session, reports, onClose = { closed++; open = false })
+        }
+        rule.onNodeWithTag("fileReport.reason.wrong_file").performClick()
+        rule.onNodeWithTag("fileReport.send").performClick()
+        rule.onNodeWithText("Sending…").assertIsDisplayed()
+        // The screen is rebuilt as on a rotation: the same report is still on its way, nothing is sent again.
+        restore.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Sending…").assertIsDisplayed()
+        rule.onNodeWithTag("fileReport.send").performClick()
+        assertEquals(1, reports.sent.size)
+        hold.complete(Unit)
+        rule.onNodeWithTag("fileReport.sentCopy").assertIsDisplayed()
+        restore.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("fileReport.sentCopy").assertIsDisplayed()
+        rule.waitUntil(5_000) { closed == 1 }
+        rule.onNodeWithTag("fileReport").assertDoesNotExist()
+        assertEquals(1, closed)
+        assertEquals(1, reports.sent.size)
     }
 
     // MARK: where the link shows
@@ -248,7 +297,7 @@ class FileReportContentTest {
         val audit = SiteAuditView(
             id = "a1", type = "Snags", customTitle = "", jobNumber = "P1", jobName = "High Street", authorName = "Bo Boss",
             dayKey = "2026-12-07", dayText = "7 Dec 2026", createdAtMs = 1796634000000,
-            items = listOf(SiteAuditItemView("i1", "Crack", "Hall", "", "Fill it", "https://files.test/crack.jpg")),
+            items = listOf(SiteAuditItemView("i1", "Crack", "Hall", "", "Fill it", "https://files.test/crack.jpg", photoRef = "gs://bucket/organizations/org1/siteAudits/crack.jpg")),
         )
         rule.setContent {
             CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {
@@ -258,6 +307,35 @@ class FileReportContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performTouchInput { longClick() }
         rule.onNodeWithTag("siteAuditDetail.item.i1.report").performClick()
-        assertEquals(listOf(FileReportTarget("site_audit", "a1", "https://files.test/crack.jpg", "")), reported)
+        // The stored reference as written (iOS passes the raw imageURL), not the safe link the photo opens.
+        assertEquals(listOf(FileReportTarget("site_audit", "a1", "gs://bucket/organizations/org1/siteAudits/crack.jpg", "")), reported)
+    }
+
+    @Test fun aLongPressOnVariationEvidenceOffersTheReport() {
+        val reported = mutableListOf<FileReportTarget>()
+        val opened = mutableListOf<String>()
+        val variation = VariationView(
+            id = "v1", voNumber = "VO-001", fromTracker = false, status = "open", heading = "Extra socket", description = "",
+            previousNumbers = emptyList(), hours = 0.0, materialsCount = 0, evidenceCount = 1, cost = "£0.00",
+            raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
+            labour = emptyList(), materials = emptyList(), costLines = emptyList(),
+            evidence = listOf(VariationFile("e1", "photo.jpg", false, "https://files.test/photo.jpg", storagePath = "organizations/org1/variations/v1/photo.jpg")),
+            removedHeading = null, removed = emptyList(), statusHistory = emptyList(), numberHistory = emptyList(),
+        )
+        val page = VariationsPage(
+            job = SiteJob("p1", "projects", "P1", "High Street"), allowed = true, trackerEnabled = true,
+            variations = listOf(variation), openCount = 1, hours = 0.0, cost = "£0.00",
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {
+                VariationDetailContent(PageState.Ready(page), "v1", "Europe/London", onBack = {}, onOpenFile = { opened += it.id }, onReportFile = { reported += it })
+            }
+        }
+        rule.onNodeWithTag("variation.page").performScrollToNode(hasTestTag("variation.evidence.e1"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("variation.evidence.e1", useUnmergedTree = true).performTouchInput { longClick() }
+        rule.onNodeWithTag("variation.evidence.e1.report").performClick()
+        assertEquals(listOf(FileReportTarget("variation_evidence", "v1", "organizations/org1/variations/v1/photo.jpg", "photo.jpg")), reported)
+        assertTrue(opened.isEmpty())
     }
 }

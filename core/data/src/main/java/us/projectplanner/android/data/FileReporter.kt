@@ -35,7 +35,7 @@ sealed interface FileReportOutcome {
     /** The server confirmed the report. */
     data object Sent : FileReportOutcome
 
-    /** The server did not confirm within the writer's wait; Firestore holds the report and sends it ("Pending sync"). */
+    /** The writer said Firestore holds the report ("Pending sync"). Not given today: [FileReporter.send] waits for the server. */
     data object PendingSync : FileReportOutcome
 
     /** No connection and the rulebook says this is online only; [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing written. */
@@ -80,7 +80,7 @@ interface FileReports {
 /**
  * "Report a problem with this file" (parity A24 / D1 "File report sheet"), the twin of iOS
  * `FirebaseBackend.submitFileReport` (Core/FirebaseBackend+FileReports.swift). Every answer is the rulebook's
- * (RULEBOOK §24, web `lib/canonical/fileReports.ts`): whether a file may be reported ([linkLabel]: `FILE_REPORT_LINK_LABEL`,
+ * (web `lib/canonical/fileReports.ts`): whether a file may be reported ([linkLabel]: `FILE_REPORT_LINK_LABEL`,
  * `isFileReportSurface`, `fileReportStoragePath`), the document (`fileReportWriteFields`) and where it goes
  * (`fileReportCollectionPath`). This class only routes the answer to [FirestoreWriter].
  *
@@ -169,6 +169,9 @@ class FileReporter(
             trigger = SyncWriteTrigger.USER_ACTION,
             withMetadata = false,
             serverTimeFields = listOf(CREATED_AT),
+            // Wait for the server, as iOS awaits `setData`: a refusal after any bounded wait would otherwise show as sent.
+            // Send is online only, so the wait is normally short; while it lasts the sheet shows "Sending…" (as iOS).
+            wait = null,
         )
         return when (result) {
             WriteResult.Saved -> FileReportOutcome.Sent

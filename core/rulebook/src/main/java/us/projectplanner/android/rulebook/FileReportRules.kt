@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-// RULEBOOK §24 "Report a problem with this file" (web `lib/canonical/fileReports.ts`): the link's words, the reasons and
+// "Report a problem with this file", web `lib/canonical/fileReports.ts`: the link's words, the reasons and
 // their copy, the details limit, the sent message, the surfaces and the report document. "Report this file" (parity A24,
 // iOS `FileReportSheet`) asks these; Kotlin keeps no list, limit or sentence of its own.
 
