@@ -348,6 +348,17 @@ class OrganizationData(
 
     val leave: Flow<Live?> = leavePlan.rows({ true }) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
 
+    // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
+
+    /**
+     * The organisation's tasks (`organizationTasks`: the rulebook's `liveCollection("tasks")` register, each document
+     * through `parseTaskDocument`), one listener for the session: Home's active count, the Projects and Small works
+     * lists, the Tasks hub, a job's Tasks page, a task's page and the data check all share it (known issue #18). Each
+     * screen still asks the rulebook for its own view of them. It ends with this [OrganizationData], so a sign-out or a
+     * company switch never keeps another company's tasks.
+     */
+    val tasks: Flow<Live> = organizationTasks(engine, listener, session, parity).shareIn(scope, sharing, 1)
+
     // MARK: Data check (RULEBOOK §27)
 
     private val clientQueries = all("clients")
@@ -355,12 +366,12 @@ class OrganizationData(
     /**
      * The lists of `DATA_PARITY_CHECKS` this session listens to, which [DataParityMonitor] collects while a check runs:
      * with a page open the tabs are not composed and their lists have stopped, while iOS stores stay attached. Each is
-     * recorded in [parity] under its collection (projects and small works through [jobs]; clients and tasks open the
-     * same queries their screens run). Plumbing only: collecting them reads, never writes.
+     * recorded in [parity] under its collection (projects and small works through [jobs]; clients opens the same query
+     * its screen runs; tasks is the session's shared [tasks]). Plumbing only: collecting them reads, never writes.
      */
     val parityHolds: List<Flow<*>> = listOf(
         users, operatives, managers, bookings, managerBookings, jobs, leave,
         parity.track("clients", ParityQuery.Plan(org, clientQueries, null)) { listener.listen(org, clientQueries) },
-        organizationTasks(engine, listener, session, parity),
+        tasks,
     )
 }
