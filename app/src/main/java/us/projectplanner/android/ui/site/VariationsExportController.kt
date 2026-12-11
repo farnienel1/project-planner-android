@@ -1,10 +1,13 @@
 package us.projectplanner.android.ui.site
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.Answered
@@ -14,6 +17,7 @@ import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationExportFileName
 import us.projectplanner.android.rulebook.variationExportRows
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What loading the company logo gave. */
 sealed interface WorkbookLogoLoad {
@@ -94,6 +98,8 @@ class VariationsExportController(
     /** `companyLogoURL` as `parseCompanyDetails` reads it; null for no answer, `.value` null for none. */
     private val logoUrl: suspend () -> Answered<String>?,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Where the workbook's text is built: off the main thread ([Dispatchers.Default]); the test scheduler in tests. */
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val _ui = MutableStateFlow(VariationsExportUi())
     val ui: StateFlow<VariationsExportUi> = _ui
@@ -102,13 +108,26 @@ class VariationsExportController(
         if (_ui.value.preparing) return
         _ui.update { it.copy(preparing = true, share = null, notice = null) }
         scope.launch {
-            val outcome = build(request)
-            _ui.update {
-                when (outcome) {
-                    is Built.Ready -> it.copy(preparing = false, share = outcome.file)
-                    Built.RulesUnavailable -> it.copy(preparing = false, notice = VariationsExportNotice.RulesUnavailable { export(request) })
-                    Built.Failed -> it.copy(preparing = false, notice = VariationsExportNotice.Failed)
+            try {
+                val outcome = try {
+                    build(request)
+                } catch (e: CancellationException) {
+                    // A cancel (this scope's or a stray one) is never "Failed"; the finally below frees the button.
+                    throw e
+                } catch (e: Exception) {
+                    // Anything unexpected (a bad cell, a write that throws) ends in the Failed line.
+                    Built.Failed
                 }
+                _ui.update {
+                    when (outcome) {
+                        is Built.Ready -> it.copy(preparing = false, share = outcome.file)
+                        Built.RulesUnavailable -> it.copy(preparing = false, notice = VariationsExportNotice.RulesUnavailable { export(request) })
+                        Built.Failed -> it.copy(preparing = false, notice = VariationsExportNotice.Failed)
+                    }
+                }
+            } finally {
+                // However the coroutine ends, the button never stays on "Preparing".
+                _ui.update { if (it.preparing) it.copy(preparing = false) else it }
             }
         }
     }
@@ -134,7 +153,7 @@ class VariationsExportController(
         }
         val header = VariationWorkbookHeader(request.companyName, request.jobLine, day, request.generatedBy)
         val entries = try {
-            VariationWorkbook.entries(rows, header, words, symbol, logo)
+            withContext(workDispatcher) { VariationWorkbook.entries(rows, header, words, symbol, logo) }
         } catch (e: OutOfMemoryError) {
             return Built.Failed
         }
