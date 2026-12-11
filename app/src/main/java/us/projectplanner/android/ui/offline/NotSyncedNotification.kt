@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import us.projectplanner.android.MainActivity
 import us.projectplanner.android.R
 import us.projectplanner.android.data.offline.SyncResultNotifier
+import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.ui.push.PushChannel
+import us.projectplanner.android.ui.push.withAppIconNumber
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,9 +53,13 @@ class NotSyncedOpener @Inject constructor() {
 /**
  * The one local notification after a sync pass that recorded refused changes (iOS `OfflineSyncResultNotification`
  * through `UNUserNotificationCenter`). Title and body are the rulebook's (`offlineSyncResultNotificationText`). A tap
- * opens "Not synced". Returns false when notifications are off or posting failed: the banner shows instead.
+ * opens "Not synced". Returns false when notifications are off or posting failed: the banner shows instead. It carries
+ * the app-icon number (`unreadNotificationBadgeCount`, [AppIconNumber]; none without an answer).
  */
-class AndroidSyncResultNotifier(private val context: Context) : SyncResultNotifier {
+class AndroidSyncResultNotifier(
+    private val context: Context,
+    private val iconNumber: AppIconNumber,
+) : SyncResultNotifier {
     // The permission is checked just above `notify`; lint can't see the SDK guard on the check.
     @SuppressLint("MissingPermission")
     override fun notify(title: String, body: String): Boolean {
@@ -77,6 +83,7 @@ class AndroidSyncResultNotifier(private val context: Context) : SyncResultNotifi
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(tap)
                 .setAutoCancel(true)
+                .withAppIconNumber(iconNumber)
                 .build()
             manager.notify(NOTIFICATION_ID, notification)
             true
