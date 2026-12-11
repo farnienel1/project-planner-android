@@ -19,8 +19,8 @@ The full plan is `docs/ANDROID_ARCHITECTURE.md` §12. This file says what exists
 | Sign-in form messages (iOS `AuthFormValidation`) | `AuthFormValidationTest` (JVM) | Mac / Linux | `build-and-test` |
 | An exported constant is read, never called | `JsCallsTest` | Mac / Linux | `build-and-test` |
 | App code never reads the phone's time zone | `scripts/check-no-device-zone.sh` | Mac / Linux | `build-and-test` |
-| Firestore writes only in `core/data/.../write/`: a file that uses the Firestore SDK and writes (write-only types, batch or transaction, set / update / delete / add on a reference) fails unless it is on the script's allowlist; `--self-test` proves each kind is caught and `File.delete()`, `store.set(…)` aren't (iOS nearest twin: `RulebookBypassGuardTests`) | `scripts/check-write-path.sh` | Mac / Linux | `build-and-test` |
-| The legal pack asset is web main's `customerLegalPack.ts` and `processors.ts`, rebuilt with the sync script's transform (`scripts/legal-pack-transform.mjs`); only the stamped commit is ignored | `scripts/check-legal-pack-matches-web.mjs` | Node + network | `legal-pack-intact` |
+| Firestore writes only in `core/data/.../write/`: in every shipped source set, the common write shapes (write-only types, batch or transaction, set / update / delete / add on a reference, also through `let` / `apply` / `with`) fail unless the file is on the script's allowlist; `--self-test` proves each shape is caught and `File.delete()`, `store.set(…)` aren't. Not every shape is seen (gaps in the script's header) (iOS nearest twin: `RulebookBypassGuardTests`) | `scripts/check-write-path.sh` | Mac / Linux | `build-and-test` |
+| The legal pack asset is web main's `customerLegalPack.ts` and `processors.ts`, rebuilt with the sync script's transform (`scripts/legal-pack-transform.mjs`); only the stamped commit is ignored | `scripts/check-legal-pack-matches-web.mjs` | Node + network | `legal-pack-intact` (main, daily, by hand, PRs that touch the pack or its scripts) |
 | PR body has the 4-factor table and the other sections | `scripts/check-pr-body.test.mjs` | Node | `pr-body` |
 
 ## How to run

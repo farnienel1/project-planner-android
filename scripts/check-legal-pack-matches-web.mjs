@@ -69,7 +69,14 @@ if (typeof have.source !== 'string' || !have.source.startsWith(SOURCE_PREFIX)) {
   process.exit(1)
 }
 
-const web = await webFiles()
+let web
+try {
+  web = await webFiles()
+} catch (error) {
+  // Not a drift: web couldn't be read. Say so in one line instead of a stack trace.
+  console.error(`Couldn't read web's legal pack (${String(error.message).split('\n')[0]}). Network or access problem, not a terms change: rerun the job.`)
+  process.exit(1)
+}
 // Built with the asset's own stamped commit, so the stamp is the only thing ignored.
 const { pack: want, json: wantText } = buildLegalPack({
   packSource: web.packSource,
