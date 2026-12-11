@@ -1,0 +1,105 @@
+package us.projectplanner.android.ui.report
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.PayrunSnapshot
+import us.projectplanner.android.data.PayrunSnapshotBuilder
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.PayrunLink
+import us.projectplanner.android.rulebook.PayrunPeriod
+import us.projectplanner.android.rulebook.PayrunPeriods
+import us.projectplanner.android.rulebook.PayrunSnapshotTexts
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.Routes
+
+/*
+ * The Payrun Snapshot page's choices (wave 5 slice 1, A36), as iOS `PayrunSnapshotView` makes them. Every period, label
+ * and row is the rulebook's; these tests check only which one the page shows and where a cell opens. The texts and
+ * periods are what canonical-business.js 1.122.2 answers (checked with node); the real engine runs on the emulator
+ * (core/rulebook PayrunSnapshotRulesTest).
+ */
+
+/** Answers by function name; a name it does not know gets no answer. */
+private class Canned(val answers: Map<String, JsonElement>) : RulebookEngine {
+    override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+    override suspend fun start() = Unit
+    override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = one(function)
+    override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { one(it.function) }
+    private fun one(function: String): RuleAnswer = answers[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned")
+}
+
+private val texts = PayrunSnapshotTexts(
+    label = "Payrun Snapshot",
+    columns = listOf("Name", "User level", "Employment type", "Timesheet", "Overtime", "Expenses", "Price work"),
+    periodLabels = mapOf("paye" to "Current PAYE period", "paymentRun" to "Current payment run period", "custom" to "Custom range"),
+    employmentNote = "Employment type is taken on the last day of the period.",
+    customInvalidMessage = "Choose a start and end date.",
+    emptyMessage = "Nobody to show for this period.",
+)
+private val paye = PayrunPeriod("paye", "2026-11-26", "2026-12-25", "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec")
+private val run = PayrunPeriod("paymentRun", "2026-12-07", "2026-12-13", "Payment run: Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec")
+private const val PAYE_MESSAGE = "Ask an admin to set the PAYE payday"
+private const val RUN_MESSAGE = "Payment runs are not set up yet. Set them in Settings → Payment runs and timesheets."
+
+private fun snapshot(periods: PayrunPeriods) = PayrunSnapshot(texts, periods, "2026-12-08", JsonObject(emptyMap()))
+
+class PayrunSnapshotPresentTest {
+    @Test fun thePayePeriodComesFirstThenThePaymentRunThenCustom() {
+        assertEquals("paye", PayrunSnapshotPresent.defaultKind(PayrunPeriods(paye, null, run, null)))
+        assertEquals("paymentRun", PayrunSnapshotPresent.defaultKind(PayrunPeriods(null, PAYE_MESSAGE, run, null)))
+        assertEquals("custom", PayrunSnapshotPresent.defaultKind(PayrunPeriods(null, PAYE_MESSAGE, null, RUN_MESSAGE)))
+    }
+
+    @Test fun theCustomRangeStartsAsThePayePayrunElseToday() {
+        assertEquals("2026-11-26" to "2026-12-25", PayrunSnapshotPresent.defaultCustom(PayrunPeriods(paye, null, run, null), "2026-12-08"))
+        assertEquals("2026-12-08" to "2026-12-08", PayrunSnapshotPresent.defaultCustom(PayrunPeriods(null, PAYE_MESSAGE, run, null), "2026-12-08"))
+    }
+
+    @Test fun aPeriodThatIsNotSetSaysWhyAndShowsNoRows() = runTest {
+        val engine = Canned(emptyMap())
+        val ui = PayrunSnapshotPresent.present(engine, PayrunSnapshotBuilder(engine, "Europe/London"), snapshot(PayrunPeriods(null, PAYE_MESSAGE, null, RUN_MESSAGE)), "paye", null)!!
+        assertEquals(PAYE_MESSAGE, ui.note)
+        assertFalse(ui.hasPeriod)
+        assertTrue(ui.rows.isEmpty())
+        // An unavailable period says why and cannot be chosen; Custom always can, with the screen's own words.
+        assertEquals(listOf(PAYE_MESSAGE, RUN_MESSAGE, null), ui.options.map { it.detail })
+        assertEquals(listOf(false, false, true), ui.options.map { it.enabled })
+        assertEquals(listOf("Current PAYE period", "Current payment run period", "Custom range"), ui.options.map { it.title })
+    }
+
+    @Test fun aCustomRangeTheRulebookRefusesShowsItsMessage() = runTest {
+        val engine = Canned(mapOf("payrunSnapshotCustomPeriod" to JsonNull))
+        val ui = PayrunSnapshotPresent.present(engine, PayrunSnapshotBuilder(engine, "Europe/London"), snapshot(PayrunPeriods(null, PAYE_MESSAGE, null, RUN_MESSAGE)), null, "bad" to "2026-12-10")!!
+        assertEquals("custom", ui.kind)
+        assertEquals(texts.customInvalidMessage, ui.note)
+        assertFalse(ui.hasPeriod)
+    }
+
+    @Test fun noAnswerFromTheRulebookIsNoPage() = runTest {
+        val engine = Canned(emptyMap())
+        assertNull(PayrunSnapshotPresent.present(engine, PayrunSnapshotBuilder(engine, "Europe/London"), snapshot(PayrunPeriods(null, PAYE_MESSAGE, null, RUN_MESSAGE)), "custom", null))
+    }
+
+    @Test fun aCellOpensTheExistingReadOnlyPayPage() {
+        fun link(kind: String, doc: String? = null) = PayrunLink(kind, "users", "ollie", "2026-12-07", "2026-12-13", doc)
+        val range = listOf("person" to "ollie", "start" to "2026-12-07", "end" to "2026-12-13")
+        assertEquals(PayrunTarget(Routes.TIMESHEET, listOf("doc" to "timesheet_ollie_1796601600") + range), PayrunSnapshotPresent.target(link("timesheet"), "timesheet_ollie_1796601600"))
+        assertEquals(PayrunTarget(Routes.OVERTIME_LINES, range), PayrunSnapshotPresent.target(link("overtime"), null))
+        assertEquals(PayrunTarget(Routes.PAYE_CLAIMS, range + ("kind" to "expense")), PayrunSnapshotPresent.target(link("expenses"), null))
+        assertEquals(PayrunTarget(Routes.PAYE_CLAIMS, range + ("kind" to "priceWork")), PayrunSnapshotPresent.target(link("priceWork"), null))
+        assertNull(PayrunSnapshotPresent.target(null, null))
+        assertNull(PayrunSnapshotPresent.target(link("timesheet"), null))
+    }
+}

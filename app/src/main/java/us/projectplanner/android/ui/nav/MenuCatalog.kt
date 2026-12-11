@@ -57,6 +57,8 @@ object Routes {
     const val TASKS = "tasks"
     const val DEADLINES = "deadlines"
     const val WEEKLY_REPORT = "weeklyReport"
+    /** Weekly report → Payrun Snapshot (A36, read only). */
+    const val PAYRUN_SNAPSHOT = "payrunSnapshot"
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
