@@ -412,6 +412,8 @@ The cloud session cannot start the emulator. One module per Gradle call:
 
 ## Questions for the owner
 
+**Owner answers (11 Dec): Q13–Q20 all as recommended** (Q13 yes, Q14 wait, Q15 match the iPhone, Q16 yes, Q17 accept the delay, Q18 yes, Q19 yes, Q20 yes). Q16's test wholesaler name is still to come.
+
 - **Q13 — go-ahead without web.** May I build slices 1, 2 and the catalogue half of 3 now? Where web's rules demand "the time the server saved it" (`fileReports`, `warningResolutions`, adjustments), Android writes the server's time as wave 3 does for tombstones and billing details, until P62 lists those fields in the rulebook. The catalogue's duplicate warning is left out until P68. Recommended: yes.
 - **Q14 — notices.** Should every action that tells someone (leave decisions, tasks, materials, dismissals, deadlines) wait for its words from web (P63), rather than ship without a notice? Recommended: wait. Otherwise a person whose leave is approved on Android is never told.
 - **Q15 — removing a booking from a clash card.** On the iPhone this also marks the warning "dismissed" for good. Should Android do the same (matching the iPhone) or only remove the booking? Recommended: match the iPhone now and ask web to decide in P64 (d).
@@ -422,4 +424,4 @@ The cloud session cannot start the emulator. One module per Gradle call:
 - **Q20 — deadlines read only until P67.** Recommended: yes. A merge written in Kotlin would break hard rule 3, and a wrong one deletes a job's programme for everyone.
 - **Q10 (from wave 3) is still open:** the test job and operatives are also needed for slices 2, 4, 5 and 6.
 
-⏳ Waiting on Q13–Q20 (and Q10) · Next: slice 1 (viewers, Report this file, batch writer) once Q13 is yes · Your move: answer Q13–Q20, and paste `docs/reports/WEB_PROMPT_P62_P71.md` after the three earlier prompts (Q19).
+⏳ Q13–Q20 answered 11 Dec (Q10 and Q16's wholesaler name still open) · Next: slice 1 Report this file, slice 2, the catalogue half of slice 3 · Your move: paste `docs/reports/WEB_PROMPT_P62_P71.md` after the three earlier prompts (Q19).
