@@ -447,6 +447,8 @@ The cloud session cannot start the emulator. One module per Gradle call:
 
 ## Questions for the owner
 
+**Answered 11 Dec: all as recommended** (see `docs/HANDOVER.md`).
+
 - **Q40 — go-ahead without web.** May I build these now?
   - Slice 1: settings saves, except Warnings (read only until P26 item 38), leave defaults (P111) and the cut-off time (P23). Company details does not move the map centre.
   - Slice 2: the data check.
