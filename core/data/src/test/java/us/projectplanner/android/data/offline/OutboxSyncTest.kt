@@ -10,6 +10,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 
 class OutboxSyncTest {
     @Test fun aPassRunsOnlyWhenOnlineSignedInAndTheRulesAreRunning() = runTest(UnconfinedTestDispatcher()) {
@@ -69,5 +70,40 @@ class OutboxSyncTest {
         uid.value = null
         testScheduler.runCurrent()
         assertEquals(0, store.entries.value.size)
+    }
+
+    /** iOS `willEnterForegroundNotification` → `refreshConnectionAndSync`: a return to the app sends what is waiting. */
+    @Test fun comingBackToTheAppStartsAPass() = runTest(UnconfinedTestDispatcher()) {
+        val engine = CannedEngine(cannedOfflineRules)
+        val sink = FakeSink()
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(
+            store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+        )
+        val online = MutableStateFlow(true)
+        val sync = OutboxSync(online, MutableStateFlow("u1"), MutableStateFlow(true), store.changes, replayer)
+        sync.start(backgroundScope)
+        // A change that failed once (the server didn't answer) waits in the queue with nothing new to trigger a pass.
+        sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+        store.enqueue(partialEntry(id = "a", path = "users/a"))
+        testScheduler.runCurrent()
+        assertEquals(1, sink.written.size)
+        assertEquals(1, store.entries.value.size)
+
+        sink.answerAtOnce = Result.success(Unit)
+        sync.appForegrounded()
+        testScheduler.runCurrent()
+        assertEquals(2, sink.written.size)
+        assertEquals(0, store.entries.value.size)
+
+        // Offline, a return sends nothing; the connection coming back does.
+        online.value = false
+        store.enqueue(partialEntry(id = "b", path = "users/b"))
+        sync.appForegrounded()
+        testScheduler.runCurrent()
+        assertEquals(2, sink.written.size)
+        online.value = true
+        testScheduler.runCurrent()
+        assertEquals(3, sink.written.size)
     }
 }

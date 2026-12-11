@@ -109,7 +109,7 @@ class MyScheduleData(
     /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
     fun week(dayKey: String): Flow<MyScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
-            org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
+            org.viewer, sources.organizationDocument, org.users, org.operatives, org.scheduleBookings, org.scheduleManagerBookings,
             org.leave, org.jobs, org.managers, sources.decisions, sources.midnight,
         )
         return combine(inputs) { it.toList() }

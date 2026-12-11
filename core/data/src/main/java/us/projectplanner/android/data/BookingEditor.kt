@@ -469,21 +469,8 @@ class BookingEditor(
         return rows.firstOrNull()?.let { Read.Row(it) } ?: Read.Rejected
     }
 
-    /**
-     * The `{ collection, projectId? , userId?, locationType?, locationId? }` input `canWriteBooking` reads, from the
-     * read booking, with an edit's changed fields over it ([overlay]; a null there means the field is removed). Which of
-     * them names a job is the rulebook's (`bookingJobId`).
-     */
-    private fun permissionRef(collection: String, row: JsonObject, overlay: JsonObject? = null): JsonObject {
-        val keys = if (collection == BookingCollection.MANAGER_SCHEDULE) listOf("userId", "locationType", "locationId") else listOf("projectId")
-        val out = LinkedHashMap<String, JsonElement>()
-        out["collection"] = JsonPrimitive(collection)
-        for (key in keys) {
-            val value = overlay?.get(key) ?: row[key]
-            if (value != null && value !is JsonNull) out[key] = value
-        }
-        return JsonObject(out)
-    }
+    private fun permissionRef(collection: String, row: JsonObject, overlay: JsonObject? = null): JsonObject =
+        bookingPermissionRef(collection, row, overlay)
 
     /** The day of a read booking (`dateMs`) in the organisation zone. */
     private suspend fun dayKey(row: JsonObject, zone: String): String? {
@@ -537,4 +524,21 @@ class BookingEditor(
         /** Kotlin-side text (proposal P38): a change this class could not queue. */
         private const val NOT_QUEUED = "This change couldn't be saved on this phone."
     }
+}
+
+/**
+ * The `{ collection, projectId? , userId?, locationType?, locationId? }` input `canWriteBooking` / `canDeleteBooking`
+ * read, from a booking as its document reader gives it, with an edit's changed fields over it ([overlay]; a null there
+ * means the field is removed). Which of them names a job is the rulebook's (`bookingJobId`). Also the offline delete
+ * replay's input ([us.projectplanner.android.data.offline.BookingReplay]).
+ */
+internal fun bookingPermissionRef(collection: String, row: JsonObject, overlay: JsonObject? = null): JsonObject {
+    val keys = if (collection == BookingCollection.MANAGER_SCHEDULE) listOf("userId", "locationType", "locationId") else listOf("projectId")
+    val out = LinkedHashMap<String, JsonElement>()
+    out["collection"] = JsonPrimitive(collection)
+    for (key in keys) {
+        val value = overlay?.get(key) ?: row[key]
+        if (value != null && value !is JsonNull) out[key] = value
+    }
+    return JsonObject(out)
 }

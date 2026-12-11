@@ -116,7 +116,7 @@ class DailyOverviewData(
     fun day(dayKey: String): Flow<DailyOverviewState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.subcontractors, org.jobs,
-            org.bookings, org.managerBookings, org.subcontractorBookings, org.leave, midnight, holidays, org.managers,
+            org.scheduleBookings, org.scheduleManagerBookings, org.subcontractorBookings, org.leave, midnight, holidays, org.managers,
         )
         // The day's calendar year (only the day shown is asked about); a malformed key is the rules' to refuse below.
         dayKey.take(4).toIntOrNull()?.let { year -> holidayYears.update { it + year } }
