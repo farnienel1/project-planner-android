@@ -8,8 +8,8 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.FirestoreJson
 
 /**
- * [WriteSink] on Firestore: a partial `update` of one document, a `set` (merged or whole) where the rules ask, or one
- * transaction (a booking delete with its tombstone, a Replace).
+ * [WriteSink] on Firestore: a partial `update` of one document, a `set` (merged or whole) where the rules ask, one
+ * transaction (a booking delete with its tombstone, a Replace), or one write batch (all or nothing).
  */
 class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
     override val serverTimestamp: Any get() = FieldValue.serverTimestamp()
@@ -43,6 +43,19 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
             })
             Unit
         }.addOnCompleteListener { done -> onComplete(done.exception) }
+    }
+
+    override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) {
+        val batch = db.batch()
+        for (op in ops) {
+            val ref = db.document(op.path)
+            when (op) {
+                is SinkOp.SetDoc -> if (op.merge) batch.set(ref, op.fields, SetOptions.merge()) else batch.set(ref, op.fields)
+                is SinkOp.UpdateDoc -> batch.update(ref, op.fields)
+                is SinkOp.DeleteDoc -> batch.delete(ref)
+            }
+        }
+        batch.commit().addOnCompleteListener { done -> onComplete(done.exception) }
     }
 
     /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */

@@ -44,8 +44,64 @@ interface WriteSink {
      */
     fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit)
 
+    /**
+     * Starts one Firestore write batch of [ops] (all or nothing: Firestore `WriteBatch`) and calls [onComplete] once
+     * when the server confirms (null) or refuses (the error), as [update] does. Like a single write, a batch is never
+     * cancelled: Firestore keeps it and sends it when it can.
+     */
+    fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit)
+
     /** The Firestore error code as text (`not-found`, `permission-denied`, …), or null when [error] has none. */
     fun errorCode(error: Throwable): String?
+}
+
+/** One operation of a [WriteSink.commitBatch], its fields already in Firestore form ([FirestoreWriter.batch] builds them). */
+sealed interface SinkOp {
+    val path: String
+
+    /** A `set`: merged into the stored fields when [merge], otherwise the whole document. */
+    data class SetDoc(override val path: String, val fields: Map<String, Any?>, val merge: Boolean) : SinkOp
+
+    /** A partial `update` (dotted keys are field paths). */
+    data class UpdateDoc(override val path: String, val fields: Map<String, Any?>) : SinkOp
+
+    data class DeleteDoc(override val path: String) : SinkOp
+}
+
+/**
+ * One write of a [FirestoreWriter.batch], as a rulebook builder gave it. The same three forms as the single writes:
+ * [SetDocument] ([FirestoreWriter.create] / [FirestoreWriter.setDocument] / [FirestoreWriter.setMerge]), [UpdateDocument]
+ * ([FirestoreWriter.update]) and [DeleteDocument].
+ */
+sealed interface BatchWrite {
+    val path: String
+
+    /**
+     * A `set` of [fields] (the builder's document fields; never a dotted key): the whole document, or merged into the
+     * stored one when [merge]. With [withMetadata], `writeMetadataFields(uid, 'android')` and the server `updatedAt` are
+     * added; [serverTimeFields] are written as the server time; [tokens] as in [FirestoreWriter.update]. Passes the
+     * writer's [CreateGuard] (a set can create the document).
+     */
+    data class SetDocument(
+        override val path: String,
+        val fields: JsonObject,
+        val withMetadata: Boolean,
+        val merge: Boolean = false,
+        val serverTimeFields: List<String> = emptyList(),
+        val tokens: Map<String, Any?> = emptyMap(),
+    ) : BatchWrite
+
+    /** A partial `update` of an existing document with [write] ([FirestoreWriter.update]'s rules). An empty one is left out. */
+    data class UpdateDocument(
+        override val path: String,
+        val write: RulebookWrite,
+        val withMetadata: Boolean,
+        val serverTimeFields: List<String> = emptyList(),
+        val tokens: Map<String, Any?> = emptyMap(),
+    ) : BatchWrite
+
+    /** Deletes the document (a missing one is not an error: Firestore allows it). */
+    data class DeleteDocument(override val path: String) : BatchWrite
 }
 
 /** The reads and writes of one transaction ([WriteSink.runTransaction]). */
@@ -111,7 +167,9 @@ sealed interface WriteResult {
  *   document id … never a merge onto an existing document"), and [transaction] runs reads, a rulebook decision and
  *   the writes it allows as one (a booking delete with its tombstone, a Replace: RULEBOOK §2 "Offline delete",
  *   "Offline Replace"). Both pass [createGuard] first: until web P51, no new booking or leave document is written
- *   ([CreateGuard.UntilP51], known issue #49).
+ *   ([CreateGuard.UntilP51], known issue #49);
+ * - [batch] writes several documents all or nothing (sets, updates and deletes), with the same wait, Pending sync and
+ *   refusal reading as a single write (wave 4: clash approvals, un-approve, dismissals, the catalogue).
  */
 class FirestoreWriter(
     private val engine: RulebookEngine,
@@ -151,7 +209,7 @@ class FirestoreWriter(
         val fields = LinkedHashMap(FirestoreValues.updateMap(write, sink.deleteField, tokens))
         serverTimeFields.forEach { fields[it] = sink.serverTimestamp }
         if (withMetadata && !addMetadata(fields, uid)) return WriteResult.RulesUnavailable
-        return send(path = path, isCreate = false, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+        return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
             sink.update(path, fields, done)
         }
     }
@@ -289,6 +347,80 @@ class FirestoreWriter(
         return TransactionResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", sink.errorCode(error))
     }
 
+    /**
+     * Writes [ops] as ONE Firestore batch: every set, update and delete is applied together or none is (iOS
+     * `Firestore.batch()` … `commit`, web `writeBatch`). For several documents a rulebook answer gives together: a
+     * clash approval (`clashApprovalWrites`: `acceptedBookingClashes` and `warningResolutions`), an un-approve
+     * (`clashDocumentsToRemove`: several deletes), a dismissal of a clash cluster, the catalogue's spreadsheet writes.
+     *
+     * The same discipline as the single writes: only a trigger the rulebook allows (`syncWriteAllowed`); each set and
+     * update as its single form builds it ([BatchWrite]); the write metadata asked once (`writeMetadataFields(uid,
+     * 'android')`) for the operations that carry it; a set passes the [CreateGuard] and never carries a dotted key. An
+     * empty update is left out; with nothing left, [WriteResult.NothingToWrite]. More than [MAX_BATCH_OPERATIONS]
+     * operations (Firestore's own limit) is a caller's mistake: [WriteResult.NotAllowed], nothing written (the caller
+     * splits them, as the rulebook's batched answers do).
+     *
+     * It waits for the server as [update] does: when [wait] runs out, every document of the batch shows Pending sync
+     * ([PendingWrites]) until Firestore sends it, and [onSettledAfterTimeout] hears the late outcome. A refusal is read by
+     * the rulebook (`editOfMissingDocumentIsRefused`): a batch with an update reads "deleted on another device" as
+     * [update] does; a batch of sets and deletes only is read as a create.
+     */
+    suspend fun batch(
+        ops: List<BatchWrite>,
+        uid: String,
+        trigger: String,
+        wait: Long? = waitMillis,
+        onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+    ): WriteResult {
+        if (ops.size > MAX_BATCH_OPERATIONS) return WriteResult.NotAllowed
+        for (op in ops) {
+            if (op !is BatchWrite.SetDocument) continue
+            if (!createGuard.allows(op.path)) return WriteResult.NotAllowed
+            // RULEBOOK §1: a dotted key is only used with a partial update, never with a set. A programming mistake.
+            if ((op.fields.keys + op.serverTimeFields).any { '.' in it }) return WriteResult.NotAllowed
+        }
+        val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
+        if (!allowed) return WriteResult.NotAllowed
+        val kept = ops.filter { op ->
+            when (op) {
+                is BatchWrite.SetDocument -> op.fields.isNotEmpty() || op.serverTimeFields.isNotEmpty()
+                is BatchWrite.UpdateDocument -> !op.write.isEmpty
+                is BatchWrite.DeleteDocument -> true
+            }
+        }
+        if (kept.isEmpty()) return WriteResult.NothingToWrite
+
+        val needsMetadata = kept.any { (it as? BatchWrite.SetDocument)?.withMetadata == true || (it as? BatchWrite.UpdateDocument)?.withMetadata == true }
+        val metadata = if (needsMetadata) engine.writeMetadataFields(uid) ?: return WriteResult.RulesUnavailable else null
+        fun stamp(out: MutableMap<String, Any?>, withMetadata: Boolean) {
+            if (!withMetadata || metadata == null) return
+            metadata.forEach { (k, v) -> out[k] = FirestoreValues.convert(v) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        val sinkOps = kept.map { op ->
+            when (op) {
+                is BatchWrite.SetDocument -> {
+                    val out = LinkedHashMap<String, Any?>()
+                    op.fields.forEach { (key, value) -> out[key] = FirestoreValues.convert(value, op.tokens) }
+                    op.serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+                    stamp(out, op.withMetadata)
+                    SinkOp.SetDoc(op.path, out, op.merge)
+                }
+                is BatchWrite.UpdateDocument -> {
+                    val out = LinkedHashMap(FirestoreValues.updateMap(op.write, sink.deleteField, op.tokens))
+                    op.serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+                    stamp(out, op.withMetadata)
+                    SinkOp.UpdateDoc(op.path, out)
+                }
+                is BatchWrite.DeleteDocument -> SinkOp.DeleteDoc(op.path)
+            }
+        }
+        val isCreate = kept.none { it is BatchWrite.UpdateDocument }
+        return send(paths = sinkOps.map { it.path }.distinct(), isCreate = isCreate, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+            sink.commitBatch(sinkOps, done)
+        }
+    }
+
     private suspend fun writeSet(
         path: String,
         fields: JsonObject,
@@ -315,7 +447,7 @@ class FirestoreWriter(
         serverTimeFields.forEach { out[it] = sink.serverTimestamp }
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
-        return send(path = path, isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+        return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
             sink.set(path, out, merge, done)
         }
     }
@@ -330,7 +462,7 @@ class FirestoreWriter(
 
     /** Hands the write to the sink through [start], then waits as [update] describes. */
     private suspend fun send(
-        path: String,
+        paths: List<String>,
         isCreate: Boolean,
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
@@ -343,11 +475,11 @@ class FirestoreWriter(
             if (wait == null) Settled(done.await()) else withTimeoutOrNull(wait) { Settled(done.await()) }
         } catch (e: CancellationException) {
             // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync.
-            if (!done.isCompleted) hold(path, done, onSettledAfterTimeout)
+            if (!done.isCompleted) hold(paths, done, onSettledAfterTimeout)
             throw e
         }
         if (settled == null) {
-            hold(path, done, onSettledAfterTimeout)
+            hold(paths, done, onSettledAfterTimeout)
             return WriteResult.PendingSync
         }
         val error = settled.error ?: return WriteResult.Saved
@@ -355,15 +487,15 @@ class FirestoreWriter(
     }
 
     /**
-     * Firestore holds the write. Mark it now, so the row shows Pending sync at once; when it finishes, whatever its
-     * outcome, the caller hears it and the mark is cleared.
+     * Firestore holds the write (every document of a batch). Mark them now, so their rows show Pending sync at once;
+     * when it finishes, whatever its outcome, the caller hears it and the marks are cleared.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun hold(path: String, done: CompletableDeferred<Throwable?>, onSettled: ((Throwable?) -> Unit)?) {
-        pending.mark(path)
+    private fun hold(paths: List<String>, done: CompletableDeferred<Throwable?>, onSettled: ((Throwable?) -> Unit)?) {
+        paths.forEach(pending::mark)
         done.invokeOnCompletion {
             onSettled?.invoke(done.getCompleted())
-            pending.settle(path)
+            paths.forEach(pending::settle)
         }
     }
 
@@ -390,6 +522,9 @@ class FirestoreWriter(
     companion object {
         /** iOS `FirestoreWriteAck.defaultTimeoutSeconds` (15 s). A Swift constant, not a rulebook one (proposal P37). */
         const val DEFAULT_WAIT_MILLIS = 15_000L
+
+        /** Firestore's limit on the writes of one batch (`WriteBatch`: 500). Not a business rule. */
+        const val MAX_BATCH_OPERATIONS = 500
     }
 }
 

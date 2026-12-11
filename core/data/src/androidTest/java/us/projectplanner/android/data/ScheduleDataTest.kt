@@ -17,6 +17,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
@@ -154,7 +155,7 @@ class ScheduleDataTest {
     @Test fun twoJobsOnOneDayAreAClash() = runTest(timeout = 120.seconds) {
         val state = WarningsData(engine, sources("ada")).clashes("oldest").first { it !is WarningsState.Loading }
         assertTrue("got $state", state is WarningsState.Ready)
-        val card = (state as WarningsState.Ready).active.single()
+        val card = (state as WarningsState.Ready).active.single() as ClashCard
         assertEquals("2026-12-08", card.dayKey)
         assertEquals("Ollie Op", card.personName)
         assertEquals(setOf("b1", "b2"), card.bookings.map { it.id }.toSet())
@@ -162,7 +163,7 @@ class ScheduleDataTest {
     }
 
     @Test fun anApprovedClashMovesToApproved() = runTest(timeout = 120.seconds) {
-        val first = (WarningsData(engine, sources("ada")).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready).active.single()
+        val first = (WarningsData(engine, sources("ada")).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready).active.single() as ClashCard
         // The pair's stored key is the rulebook's (`clashResolutionKey`), as the approve button writes it on iOS.
         val pairKey = ((engine.call("clashResolutionKey", JsonArray(listOf(JsonObject(mapOf(
             "bookingAId" to JsonPrimitive("b1"), "bookingBId" to JsonPrimitive("b2"),
@@ -171,6 +172,44 @@ class ScheduleDataTest {
         val state = WarningsData(engine, sources("ada", docs)).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready
         assertTrue("got $state", state.active.isEmpty())
         assertEquals(listOf(first.key), state.approved.map { it.key })
+    }
+
+    /**
+     * Wave 4 slice 2: an operative's qualification rows come from the rulebook (`assignedQualificationExpiries`,
+     * `qualificationExpiryRows`), sorted with the clash; an expired one dismissed in `dismissedWarnings` is gone
+     * (`withoutDismissedQualificationRows`), and one resolved in `warningResolutions` is gone (`isWarningActive`).
+     */
+    @Test fun qualificationRowsAreListedFromTheRulebook() = runTest(timeout = 120.seconds) {
+        val sam = doc("op1", "firstName" to "Sam", "lastName" to "Hill",
+            "qualifications" to listOf(mapOf("id" to "cscs", "name" to "CSCS"), mapOf("id" to "ipaf", "name" to "IPAF")),
+            "qualificationExpiryDates" to mapOf("cscs" to day("2026-12-05"), "ipaf" to day("2026-12-20")))
+        val docs = stored + ("operatives" to listOf(sam))
+        fun notices(state: WarningsState) = (state as WarningsState.Ready).active.filterIsInstance<NoticeRow>()
+        val all = WarningsData(engine, sources("ada", docs)).clashes("oldest").first { it !is WarningsState.Loading }
+        assertTrue("got $all", all is WarningsState.Ready)
+        assertEquals(listOf(
+            NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago"),
+            NoticeRow("qual-op1-ipaf", NoticeRow.QUALIFICATION, "2026-12-20", "Qualification expiry", "Sam Hill's IPAF expires in 12 days"),
+        ), notices(all))
+        // Oldest first: the expired row, then the clash on the 8th, then the expiry on the 20th.
+        assertEquals(listOf("qual-op1-cscs", "b1|b2", "qual-op1-ipaf"), (all as WarningsState.Ready).active.map { it.key })
+
+        val dismissed = docs + ("dismissedWarnings" to listOf(doc("qual|op1|cscs|2026-12-05", "operativeId" to "op1")))
+        val afterDismiss = WarningsData(engine, sources("ada", dismissed)).clashes("oldest").first { it !is WarningsState.Loading }
+        assertEquals(listOf("qual-op1-ipaf"), notices(afterDismiss).map { it.key })
+
+        val resolved = docs + ("warningResolutions" to listOf(doc("qual-op1-ipaf", "resolutionKey" to "qual-op1-ipaf", "status" to "dismissed")))
+        val afterResolve = WarningsData(engine, sources("ada", resolved)).clashes("oldest").first { it !is WarningsState.Loading }
+        assertEquals(listOf("qual-op1-cscs"), notices(afterResolve).map { it.key })
+    }
+
+    /** The operative clash card carries its pairs with the rulebook's keys (`clashResolutionKey`), for Approve. */
+    @Test fun aClashCardCarriesItsPairs() = runTest(timeout = 120.seconds) {
+        val card = (WarningsData(engine, sources("ada")).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready).active.single() as ClashCard
+        assertEquals(1, card.pairs.size)
+        assertEquals(setOf("b1", "b2"), setOf(card.pairs.single().bookingAId, card.pairs.single().bookingBId))
+        assertEquals(null, card.ownKey)
+        assertTrue(card.bookings.all { it.stored != null && it.collection == BookingCollection.LABOUR })
     }
 
     @Test fun theReportRangesAreTheOrganisationsWeeks() = runTest(timeout = 120.seconds) {
