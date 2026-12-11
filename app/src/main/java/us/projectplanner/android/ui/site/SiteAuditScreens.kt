@@ -87,6 +87,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
 import javax.inject.Inject
@@ -131,19 +132,36 @@ class JobSiteAuditsViewModel @Inject constructor(
     }
 }
 
-/** The person's own site audits, live ([PersonalSiteAuditData]). One per page. */
+/**
+ * The person's own site audits, live ([PersonalSiteAuditData]), and Share PDF of the one open
+ * ([PersonalAuditShareController], the frozen copy `AuditCopyPdf` draws into the viewer folder). One per page.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class PersonalSiteAuditsViewModel @Inject constructor() : ViewModel() {
+class PersonalSiteAuditsViewModel @Inject constructor(
+    private val fetcher: StoredFileFetcher,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<PersonalSiteAuditData?>(null)
+    private val _share = MutableStateFlow<PersonalAuditShareController?>(null)
 
     val state: StateFlow<SiteState<PersonalAuditsPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
+    /** Share PDF's controller, once [open] has run. */
+    val share: StateFlow<PersonalAuditShareController?> = _share
+
+    /** Share PDF's state ([PersonalAuditShareController.ui]). */
+    val shareUi: StateFlow<PersonalAuditShareUi> = _share
+        .flatMapLatest { it?.ui ?: flowOf(PersonalAuditShareUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PersonalAuditShareUi())
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
+        val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+        _share.value = PersonalAuditShareController(viewModelScope, copies::makeChecked)
     }
 }
 
@@ -429,17 +447,30 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
 // MARK: - Personal site audits (iOS PersonalSiteAuditViews, read only)
 
 @Composable
-fun PersonalSiteAuditsScreen(viewModel: PersonalSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun PersonalSiteAuditsScreen(
+    viewModel: PersonalSiteAuditsViewModel,
+    session: Session,
+    shared: SessionDataViewModel,
+    onBack: () -> Unit,
+    onCreate: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    PersonalSiteAuditsContent(state.asPage(), onBack, onOpen)
+    PersonalSiteAuditsContent(state.asPage(), onBack, onOpen, onCreate)
 }
 
 @Composable
-internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit) {
+internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onCreate: (() -> Unit)? = null) {
     val page = (state as? PageState.Ready)?.value
     PPPage(title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
         stateItems(state, "personalAudits") { ready ->
+            // iOS `PersonalSiteAuditsView`: "Create Personal Site Audit" (`PERSONAL_SITE_AUDIT_CREATE_LABEL`) above the list.
+            if (onCreate != null && ready.createLabel.isNotBlank()) item {
+                Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("personalAudits.create")) {
+                    Text(ready.createLabel)
+                }
+            }
             if (ready.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_personal_empty), "personalAudits.empty") }
             else item {
                 PPCard {
@@ -457,11 +488,33 @@ internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onB
 fun PersonalSiteAuditScreen(viewModel: PersonalSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, auditId: String, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    PersonalSiteAuditContent(state.asPage(), auditId, session.timeZone, onBack)
+    val controller by viewModel.share.collectAsStateWithLifecycle()
+    val share by viewModel.shareUi.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    PersonalSiteAuditContent(
+        state.asPage(), auditId, onBack,
+        share = share,
+        onShare = { controller?.share(it) },
+        onRetryShare = { controller?.retry() },
+    )
+    // iOS `HSDocumentActivityView(activityItems: [url])`: the drawn PDF, once.
+    LaunchedEffect(share.share) {
+        share.share?.let { file ->
+            shareViewerFile(context, file, "application/pdf")
+            controller?.shared()
+        }
+    }
 }
 
 @Composable
-internal fun PersonalSiteAuditContent(state: PageState<PersonalAuditsPage>, auditId: String, timeZone: String, onBack: () -> Unit) {
+internal fun PersonalSiteAuditContent(
+    state: PageState<PersonalAuditsPage>,
+    auditId: String,
+    onBack: () -> Unit,
+    share: PersonalAuditShareUi = PersonalAuditShareUi(),
+    onShare: (JsonObject) -> Unit = {},
+    onRetryShare: () -> Unit = {},
+) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
         stateItems(state, "personalAudit") { page ->
@@ -470,6 +523,8 @@ internal fun PersonalSiteAuditContent(state: PageState<PersonalAuditsPage>, audi
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "personalAudit.notFound") }
                 return@stateItems
             }
+            // iOS `PersonalSiteAuditDetailView`: "Share PDF" ("Making PDF…" while it is drawn) above the items.
+            item { SharePersonalPdfRow(share, onShare = { onShare(shown.audit) }, onRetry = onRetryShare) }
             item { SectionTitle(stringResource(R.string.site_audit_summary)) }
             item {
                 PPCard(tag = "personalAudit.summary") {
@@ -483,12 +538,37 @@ internal fun PersonalSiteAuditContent(state: PageState<PersonalAuditsPage>, audi
                 PPCard(tag = "personalAudit.item.${item.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${index + 1}. ${item.title.ifEmpty { stringResource(R.string.site_audit_untitled) }}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        if (item.takenAtMs != null) Text(stringResource(R.string.site_audit_photo_taken, SiteText.moment(item.takenAtMs, timeZone)), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        if (item.takenText.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("personalAudit.item.${item.id}.taken"))
                         if (item.location.isNotEmpty()) Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
                         if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharePersonalPdfRow(share: PersonalAuditShareUi, onShare: () -> Unit, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Button(onClick = onShare, enabled = !share.busy, modifier = Modifier.fillMaxWidth().testTag("personalAudit.share")) {
+            Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (share.busy) R.string.personal_audit_making_pdf else R.string.personal_audit_share_pdf))
+        }
+        if (share.rulesUnavailable) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("personalAudit.share.rulesUnavailable"))
+                TextButton(onClick = onRetry, modifier = Modifier.testTag("personalAudit.share.retry")) { Text(stringResource(R.string.try_again)) }
+            }
+        }
+        if (share.failed) {
+            Text(
+                stringResource(R.string.personal_audit_pdf_failed),
+                color = PPInk.Red,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 6.dp).testTag("personalAudit.share.failed"),
+            )
         }
     }
 }

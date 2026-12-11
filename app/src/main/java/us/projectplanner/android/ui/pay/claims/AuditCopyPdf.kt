@@ -27,8 +27,19 @@ class AuditCopyPdf(
     private val timeZone: String,
     private val folder: () -> File,
 ) {
-    suspend fun make(audit: JsonObject): File? {
-        val rows = engine.personalSiteAuditPdfRows(audit, timeZone) ?: return null
+    suspend fun make(audit: JsonObject): File? = (makeChecked(audit) as? AuditCopyMade.Made)?.file
+
+    /**
+     * [make], telling "the rulebook had no answer" ([AuditCopyMade.RulesUnavailable]) from "it could not be drawn"
+     * ([AuditCopyMade.Failed]): the personal audit page's Share PDF (wave 7 slice 1) shows "Couldn't load the rules —
+     * try again" for the first.
+     */
+    suspend fun makeChecked(audit: JsonObject): AuditCopyMade {
+        val rows = engine.personalSiteAuditPdfRows(audit, timeZone) ?: return AuditCopyMade.RulesUnavailable
+        return draw(audit, rows)?.let(AuditCopyMade::Made) ?: AuditCopyMade.Failed
+    }
+
+    private suspend fun draw(audit: JsonObject, rows: JsonObject): File? {
         val items = (rows["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val photos = items.map { item ->
             item.text("imagePath")?.takeIf(String::isNotBlank)?.let { path ->
@@ -73,6 +84,17 @@ class AuditCopyPdf(
 
     private fun lines(row: JsonObject): List<String> =
         (row["lines"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) }.orEmpty()
+}
+
+/** What [AuditCopyPdf.makeChecked] came to. */
+sealed interface AuditCopyMade {
+    data class Made(val file: File) : AuditCopyMade
+
+    /** `personalSiteAuditPdfRows` had no answer. */
+    data object RulesUnavailable : AuditCopyMade
+
+    /** The PDF could not be drawn or written. */
+    data object Failed : AuditCopyMade
 }
 
 /**

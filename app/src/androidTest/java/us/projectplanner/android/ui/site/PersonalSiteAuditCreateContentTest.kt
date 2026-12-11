@@ -1,0 +1,141 @@
+package us.projectplanner.android.ui.site
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.PersonalAuditDraft
+import us.projectplanner.android.data.PersonalAuditPhoto
+import us.projectplanner.android.data.PersonalAuditProgress
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import java.io.File
+
+/**
+ * Create Personal Site Audit (iOS `PersonalSiteAuditCreateView`) with the controller's state canned: every word on it is
+ * the rulebook's (title, note, field labels, counters, the day) or Android's own for the buttons (P130 (e)).
+ */
+@RunWith(AndroidJUnit4::class)
+class PersonalSiteAuditCreateContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val words = PersonalAuditWords(
+        title = "Create Personal Site Audit",
+        note = "Only you can see your personal site audits.",
+        labels = mapOf(
+            "jobNumber" to "Job number", "jobName" to "Job name", "customTitle" to "Title",
+            "title" to "Photo title", "location" to "Location", "comments" to "Comments",
+        ),
+    )
+    private val photo = PersonalAuditPhoto("ph1", UploadSource(File("/nonexistent/ph1.jpg"), "ph1.jpg", "image/jpeg", photo = true), title = "Door", takenAtMs = 1796000000000)
+    private val ready = PersonalAuditFormUi(
+        words = words,
+        draft = PersonalAuditDraft(jobName = "Shop", date = "2026-12-11", authorName = "Bo", photos = listOf(photo)),
+        dateText = "11 Dec 2026",
+        counters = mapOf(
+            PersonalAuditFormUi.counterKey("jobName") to SiteAuditFieldCounter("4 / 200", over = false, blocksSave = false),
+            PersonalAuditFormUi.counterKey("title", "ph1") to SiteAuditFieldCounter("4 / 120", over = false, blocksSave = false),
+        ),
+        taken = mapOf("ph1" to "11 Dec 2026"),
+    )
+
+    private fun show(ui: PersonalAuditFormUi?, onSave: () -> Unit = {}, onTake: () -> Unit = {}, onChoose: () -> Unit = {}, onClose: () -> Unit = {}, onEdit: ((PersonalAuditDraft) -> PersonalAuditDraft) -> Unit = {}, onRemove: (String) -> Unit = {}) {
+        rule.setContent {
+            PersonalSiteAuditCreateContent(
+                ui, onClose = onClose, onEdit = onEdit, onEditPhoto = { _, _ -> }, onRemovePhoto = onRemove,
+                onTakePhoto = onTake, onChoosePhoto = onChoose, onSave = onSave,
+            )
+        }
+    }
+
+    /** [PPPage] is a lazy list ("personalAuditCreate.page"): bring a row into it before looking for it. */
+    private fun scrollTo(tag: String) {
+        rule.onNodeWithTag("personalAuditCreate.page").performScrollToNode(hasTestTag(tag))
+    }
+
+    @Test fun theRulebooksWordsAndTheDay() {
+        show(ready)
+        rule.onNodeWithText("Create Personal Site Audit").assertIsDisplayed()
+        rule.onNodeWithTag("personalAuditCreate.note").assertIsDisplayed()
+        rule.onNodeWithText("Job name").assertExists()
+        rule.onNodeWithTag("personalAuditCreate.jobName.counter").assertTextEquals("4 / 200")
+        rule.onNodeWithTag("personalAuditCreate.date.value", useUnmergedTree = true).assertTextEquals("11 Dec 2026")
+        scrollTo("personalAuditCreate.photo.ph1.taken")
+        rule.onNodeWithTag("personalAuditCreate.photo.ph1.taken").assertExists()
+        rule.onNodeWithText("Taken 11 Dec 2026").assertExists()
+        rule.onNodeWithTag("personalAuditCreate.photo.ph1.title.counter").assertExists()
+    }
+
+    @Test fun typingEditsTheDraft() {
+        var draft = ready.draft
+        show(ready, onEdit = { change -> draft = change(draft) })
+        rule.onNodeWithTag("personalAuditCreate.jobNumber").performTextInput("J-1")
+        assertEquals("J-1", draft.jobNumber)
+    }
+
+    @Test fun photoButtonsSaveAndCancel() {
+        var saved = 0; var took = 0; var chose = 0; var closed = 0; val removed = mutableListOf<String>()
+        show(ready, onSave = { saved++ }, onTake = { took++ }, onChoose = { chose++ }, onClose = { closed++ }, onRemove = { removed += it })
+        scrollTo("personalAuditCreate.photo.ph1.remove")
+        rule.onNodeWithTag("personalAuditCreate.photo.ph1.remove").performClick()
+        scrollTo("personalAuditCreate.save")
+        rule.onNodeWithTag("personalAuditCreate.takePhoto").performClick()
+        rule.onNodeWithTag("personalAuditCreate.choosePhoto").performClick()
+        rule.onNodeWithTag("personalAuditCreate.save").assertIsEnabled().performClick()
+        rule.onNodeWithTag("personalAuditCreate.cancel").performClick()
+        assertEquals(listOf(1, 1, 1, 1), listOf(saved, took, chose, closed))
+        assertEquals(listOf("ph1"), removed)
+    }
+
+    @Test fun uploadingShowsProgressAndLocksTheForm() {
+        show(ready.copy(progress = PersonalAuditProgress.Uploading(1, 2)))
+        scrollTo("personalAuditCreate.save")
+        rule.onNodeWithText("Uploading photo 1 of 2").assertIsDisplayed()
+        rule.onNodeWithTag("personalAuditCreate.save").assertIsNotEnabled()
+        rule.onNodeWithTag("personalAuditCreate.takePhoto").assertIsNotEnabled()
+    }
+
+    /** `offlineAvailability("personal_site_audits.save")` is online only: the rulebook's line, and Save is off. */
+    @Test fun offlineBlocksSaveWithTheRulebooksLine() {
+        show(ready.copy(offlineMessage = "You're offline. This needs a connection."))
+        scrollTo("personalAuditCreate.offline")
+        rule.onNodeWithTag("personalAuditCreate.offline").assertIsDisplayed()
+        scrollTo("personalAuditCreate.save")
+        rule.onNodeWithTag("personalAuditCreate.save").assertIsNotEnabled()
+    }
+
+    @Test fun theRulebooksRefusalIsShownAsItIs() {
+        show(ready.copy(notice = PersonalAuditNotice.Text("Each photo needs a title before the audit can be saved."), photoError = "This type of file cannot be uploaded."))
+        scrollTo("personalAuditCreate.notice")
+        rule.onNodeWithText("Each photo needs a title before the audit can be saved.").assertIsDisplayed()
+        rule.onNodeWithTag("personalAuditCreate.photoError").assertExists()
+    }
+
+    @Test fun noRulesSaysSoWithTryAgain() {
+        var retried = 0
+        show(PersonalAuditFormUi(words = null, notice = PersonalAuditNotice.RulesUnavailable { retried++ }))
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("personalAuditCreate.save").assertDoesNotExist()
+        rule.onNodeWithTag("personalAuditCreate.retry").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test fun aDocumentTheRulebookWontBuildCannotBeSaved() {
+        show(ready.copy(notice = PersonalAuditNotice.NotSaveable))
+        scrollTo("personalAuditCreate.notice")
+        rule.onNodeWithText("This audit cannot be saved.").assertIsDisplayed()
+    }
+}

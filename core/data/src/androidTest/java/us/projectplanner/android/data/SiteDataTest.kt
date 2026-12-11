@@ -221,6 +221,7 @@ class SiteDataTest {
         val page = ready(PersonalSiteAuditData(engine, w.listener, w.session, w.scope).page)
         assertEquals("Personal", page.label)
         assertEquals("Only you can see your personal site audits.", page.note)
+        assertEquals("Create Personal Site Audit", page.createLabel)
         assertEquals(listOf("pa1"), page.audits.map { it.id })
         assertEquals("Site audit (General) · J-1 Shop · Tue 8 Dec", page.audits.first().title)
         assertEquals("8 Dec 2026", page.audits.first().dayText)
