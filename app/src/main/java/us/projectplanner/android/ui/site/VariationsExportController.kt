@@ -1,0 +1,155 @@
+package us.projectplanner.android.ui.site
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.currencySymbol
+import us.projectplanner.android.rulebook.variationDateTextEach
+import us.projectplanner.android.rulebook.variationExportFileName
+import us.projectplanner.android.rulebook.variationExportRows
+import java.io.File
+
+/** What loading the company logo gave. */
+sealed interface WorkbookLogoLoad {
+    data class Loaded(val logo: WorkbookLogo) : WorkbookLogoLoad
+
+    /** No logo (none set, no link the rulebook accepts, no connection, not a picture): the file is made without one. */
+    data object Missing : WorkbookLogoLoad
+
+    /** The rulebook had no answer while reading it: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : WorkbookLogoLoad
+}
+
+/** Loads the company logo as PNG or JPEG bytes ([VariationWorkbookLogos] in the app; fakes in tests). */
+fun interface WorkbookLogoLoader {
+    suspend fun load(url: String): WorkbookLogoLoad
+}
+
+/** Writes the zip entries as the named `.xlsx` file ([VariationWorkbookFiles] in the app). Null when it could not be written. */
+fun interface WorkbookFileWriter {
+    suspend fun write(fileName: String, entries: Map<String, ByteArray>): File?
+}
+
+/** What the export button shows. */
+sealed interface VariationsExportNotice {
+    /** "Couldn't load the rules — try again" with Try again. */
+    data class RulesUnavailable(val retry: () -> Unit) : VariationsExportNotice
+
+    /** The file could not be written: Android's generic "could not be opened" line. */
+    data object Failed : VariationsExportNotice
+}
+
+data class VariationsExportUi(
+    /** True while the logo loads and the file is written (the button is greyed). */
+    val preparing: Boolean = false,
+    /** The workbook to hand to the share sheet once. */
+    val share: File? = null,
+    val notice: VariationsExportNotice? = null,
+)
+
+/**
+ * One export's inputs, as iOS `VariationsListView.exportWorkbook` gathers them. [variations] are the job's rows as
+ * `mergeVariationSources` gave them ([us.projectplanner.android.data.VariationsPage.exportRows]); [includeCost] is
+ * `canSeeVariationCosts`; [currency] is `resolveOrganizationCurrency`; [generatedBy] the person's name, else their email.
+ */
+data class VariationsExportRequest(
+    val variations: List<JsonObject>,
+    val includeCost: Boolean,
+    val currency: String,
+    val companyName: String,
+    val jobNumber: String,
+    val jobLine: String,
+    val generatedBy: String,
+)
+
+/**
+ * The variations Excel export (parity A52, wave 7 slice 3), the twin of iOS `VariationsListView.exportWorkbook` +
+ * `VariationWorkbookBuilder.writeFile`:
+ * 1. `variationExportRows(variations, { timeZone, currency, includeCost })` with `VARIATION_EXPORT_COST_KEYS`.
+ * 2. `variationExportFileName(jobNumber)`.
+ * 3. The "Generated" day: `variationDateText(now, timeZone)`, the day only (iOS adds the time in Swift; Android waits for
+ *    P28 item 51, known issue #79).
+ * 4. `currencySymbol(currency)` for the money format.
+ * 5. The company logo (at most [LOGO_TIMEOUT_MS] for the organisation document and again for the download); none if it
+ *    does not load, as iOS.
+ * 6. [VariationWorkbook.entries] → [WorkbookFileWriter] → share.
+ *
+ * Any missing rulebook answer gives "Couldn't load the rules — try again" with Try again, never a guessed file. Nothing
+ * is written to the database. [timeZone] is the organisation's (`organizationTimeZone`); [nowMs] is the moment, never a
+ * phone-zone date.
+ */
+class VariationsExportController(
+    private val engine: RulebookEngine,
+    private val scope: CoroutineScope,
+    private val logos: WorkbookLogoLoader,
+    private val writer: WorkbookFileWriter,
+    private val timeZone: String,
+    private val words: VariationWorkbookWords,
+    /** `companyLogoURL` as `parseCompanyDetails` reads it; null for no answer, `.value` null for none. */
+    private val logoUrl: suspend () -> Answered<String>?,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val _ui = MutableStateFlow(VariationsExportUi())
+    val ui: StateFlow<VariationsExportUi> = _ui
+
+    fun export(request: VariationsExportRequest) {
+        if (_ui.value.preparing) return
+        _ui.update { it.copy(preparing = true, share = null, notice = null) }
+        scope.launch {
+            val outcome = build(request)
+            _ui.update {
+                when (outcome) {
+                    is Built.Ready -> it.copy(preparing = false, share = outcome.file)
+                    Built.RulesUnavailable -> it.copy(preparing = false, notice = VariationsExportNotice.RulesUnavailable { export(request) })
+                    Built.Failed -> it.copy(preparing = false, notice = VariationsExportNotice.Failed)
+                }
+            }
+        }
+    }
+
+    /** The share sheet has the file. */
+    fun shared() = _ui.update { it.copy(share = null) }
+
+    private sealed interface Built {
+        data class Ready(val file: File) : Built
+        data object RulesUnavailable : Built
+        data object Failed : Built
+    }
+
+    private suspend fun build(request: VariationsExportRequest): Built {
+        val rows = engine.variationExportRows(request.variations, timeZone, request.currency, request.includeCost) ?: return Built.RulesUnavailable
+        val fileName = engine.variationExportFileName(request.jobNumber) ?: return Built.RulesUnavailable
+        val day = engine.variationDateTextEach(listOf(nowMs().toDouble()), timeZone)?.singleOrNull() ?: return Built.RulesUnavailable
+        val symbol = engine.currencySymbol(rows.currency) ?: return Built.RulesUnavailable
+        val logo = when (val load = loadLogo()) {
+            is WorkbookLogoLoad.Loaded -> load.logo
+            WorkbookLogoLoad.Missing -> null
+            WorkbookLogoLoad.RulesUnavailable -> return Built.RulesUnavailable
+        }
+        val header = VariationWorkbookHeader(request.companyName, request.jobLine, day, request.generatedBy)
+        val entries = try {
+            VariationWorkbook.entries(rows, header, words, symbol, logo)
+        } catch (e: OutOfMemoryError) {
+            return Built.Failed
+        }
+        val file = writer.write(fileName, entries) ?: return Built.Failed
+        return Built.Ready(file)
+    }
+
+    private suspend fun loadLogo(): WorkbookLogoLoad {
+        val url = logoUrl() ?: return WorkbookLogoLoad.RulesUnavailable
+        val link = url.value?.takeIf(String::isNotBlank) ?: return WorkbookLogoLoad.Missing
+        return withTimeoutOrNull(LOGO_TIMEOUT_MS) { logos.load(link) } ?: WorkbookLogoLoad.Missing
+    }
+
+    companion object {
+        /** How long the logo may take (the site audit report's limit, iOS `CompanyLogoLoader`). */
+        const val LOGO_TIMEOUT_MS = 15_000L
+    }
+}
