@@ -1,9 +1,7 @@
 package us.projectplanner.android.ui.pay
 
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +75,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
@@ -464,7 +464,7 @@ private fun ClaimFormDialog(
     fun adopt(uri: Uri?, photo: Boolean) {
         uri ?: return
         scope.launch {
-            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+            val picked = pickedFacts(context, uri)
             if (picked == null) {
                 form.evidenceRefused(unreadable)
                 return@launch
@@ -472,7 +472,8 @@ private fun ClaimFormDialog(
             // The picker's size first: a file over the cap is refused before it is copied.
             if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
             // The form removes the copy's location once the rulebook has read its type (and refuses it if it can't).
-            val copied = withContext(Dispatchers.IO) { copyPicked(context, uri, claimFolder(), picked.name) }
+            // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
+            val copied = copyPicked(context, uri, claimFolder(), "claim", picked.name)
             if (copied == null) form.evidenceRefused(unreadable)
             else form.addEvidence(
                 PendingClaimEvidence(
@@ -648,37 +649,6 @@ private fun DayField(label: String, dayKey: String, shown: String, tag: String, 
             dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.pay_claims_cancel)) } },
         ) { DatePicker(picker) }
     }
-}
-
-/** What the picker says of a picked file: its display name, its size when known, and its type. */
-internal class PickedFacts(val name: String, val size: Long?, val type: String?)
-
-internal fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
-    val resolver = context.contentResolver
-    var name: String? = null
-    var size: Long? = null
-    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
-            size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
-        }
-    }
-    PickedFacts(name?.takeIf(String::isNotBlank) ?: "file", size?.takeIf { it >= 0 }, resolver.getType(uri))
-} catch (e: Exception) {
-    null
-}
-
-/**
- * Copies a picked document into the claim picks' folder. The cache file's name keeps at most the last 60 characters of
- * the display name (with its extension); the name the person sees is unchanged. Null when it cannot be read.
- */
-internal fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File? = try {
-    val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
-    val file = File(folder, "claim-${UUID.randomUUID()}-$safe")
-    context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
-    file
-} catch (e: Exception) {
-    null
 }
 
 // MARK: - Personal site audit picker (only audits that already exist: owner Q36)

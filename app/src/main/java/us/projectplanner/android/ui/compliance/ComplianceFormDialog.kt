@@ -73,7 +73,8 @@ internal fun ComplianceFormDialog(
                         TextButton(onClick = onChooseFile, enabled = !form.saving, modifier = Modifier.padding(horizontal = 6.dp).testTag("orgCompliance.form.chooseFile")) {
                             Text(stringResource(if (form.file == null) R.string.compliance_choose_file else R.string.compliance_change_file), fontWeight = FontWeight.SemiBold)
                         }
-                        form.file?.let {
+                        // A file the picker gave no name shows no name line (the stored name comes from `orgComplianceFileName`).
+                        form.file?.takeIf { it.name.isNotBlank() }?.let {
                             Text(it.name, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 10.dp).testTag("orgCompliance.form.fileName"))
                         }
                     }

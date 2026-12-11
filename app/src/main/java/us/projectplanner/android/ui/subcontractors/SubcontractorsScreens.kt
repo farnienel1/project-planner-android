@@ -84,6 +84,8 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -91,6 +93,7 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.io.File
+import java.util.UUID
 import javax.inject.Inject
 
 /** One firm operative (contact) as the reader gives it. Names only: no logins. */
@@ -242,14 +245,16 @@ class SubcontractorsViewModel @Inject constructor(
             val files = mutableListOf<PendingFile>()
             val refusals = mutableListOf<String>()
             for (uri in uris) {
-                val facts = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+                val facts = pickedFacts(context, uri)
                 val name = facts?.name.orEmpty()
                 val refusal = facts?.size?.let { size -> docs.refusalBeforeCopy(name, facts?.type, size) }
                 if (refusal != null) {
                     refusals += docs.line(name, refusal)
                     continue
                 }
-                val copy = withContext(Dispatchers.IO) { copyPicked(context, uri, pickFolder(), name) }
+                // A file that cannot be read gives a copy that is not there: `uploadAllowed` then refuses it with the
+                // rulebook's words ([SubcontractorDocumentsController.picked]).
+                val copy = copyPicked(context, uri, pickFolder(), "subdoc", name) ?: File(pickFolder(), "subdoc-${UUID.randomUUID()}")
                 files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
             }
             docs.picked(kind, label, files, refusals)

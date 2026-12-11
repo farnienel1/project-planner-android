@@ -1,8 +1,5 @@
 package us.projectplanner.android.ui.subcontractors
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -63,11 +60,9 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.theme.PPColor
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.UUID
 
 /** What the firm page's documents section shows and does (iOS `SubcontractorDocumentsSection`). */
 class DocumentsSectionUi(
@@ -189,43 +184,6 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
 }
 
 // MARK: - Picking files
-
-/**
- * What the picker says of a picked file: its display name ([name] empty when it gives none: the rulebook's builder then
- * names the entry), its size when known, and its type.
- */
-internal class PickedFacts(val name: String, val size: Long?, val type: String?)
-
-internal fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
-    val resolver = context.contentResolver
-    var name: String? = null
-    var size: Long? = null
-    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
-            size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
-        }
-    }
-    PickedFacts(name?.trim().orEmpty(), size?.takeIf { it >= 0 }, resolver.getType(uri))
-} catch (e: Exception) {
-    null
-}
-
-/**
- * Copies a picked document into [folder] as it is: its location is removed afterwards, once the rulebook has read its
- * type ([SubcontractorDocumentsController.picked], failing closed). A file that cannot be read gives a copy that is not
- * there: `uploadAllowed` then refuses it with the rulebook's words.
- */
-internal fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File {
-    val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
-    val file = File(folder, if (safe.isEmpty()) "subdoc-${UUID.randomUUID()}" else "subdoc-${UUID.randomUUID()}-$safe")
-    try {
-        context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-    } catch (e: Exception) {
-        file.delete()
-    }
-    return file
-}
 
 /**
  * The file picker for Upload (iOS `fileImporter`, several files at once). Photos and PDFs are offered; `uploadAllowed`
