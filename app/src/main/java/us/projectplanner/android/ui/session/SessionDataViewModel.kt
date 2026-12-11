@@ -14,12 +14,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BankHolidays
+import us.projectplanner.android.data.DataParityLogStore
+import us.projectplanner.android.data.DataParityMonitor
+import us.projectplanner.android.data.DataParityServer
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import javax.inject.Inject
@@ -36,6 +40,9 @@ class SessionDataViewModel @Inject constructor(
     val listener: PlannedListener,
     private val config: PlatformConfigRepository,
     nagerDate: NagerDateSource,
+    private val parityServer: DataParityServer,
+    private val parityLog: DataParityLogStore,
+    private val connectivity: Connectivity,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
     val bankHolidays = BankHolidays(engine, nagerDate)
@@ -64,6 +71,22 @@ class SessionDataViewModel @Inject constructor(
         val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
         opened = key to org
         return org
+    }
+
+    private var dataCheck: Pair<String, DataParityMonitor>? = null
+
+    /**
+     * The session's data check (RULEBOOK §27, parity A25) over [organization]'s listeners, made on first use. It runs in
+     * this view model's scope, so it ends with the session (a switch never reloads another company's listener).
+     */
+    fun dataCheck(session: Session): DataParityMonitor {
+        val key = "${session.uid}/${session.organizationId}"
+        dataCheck?.takeIf { it.first == key }?.let { return it.second }
+        val monitor = DataParityMonitor(
+            engine, organization(session).parity, parityServer, parityLog, connectivity.isOnline, session.organizationId, viewModelScope,
+        )
+        dataCheck = key to monitor
+        return monitor
     }
 
     /** The organisation days [owner] shows; replaces that screen's earlier ones. */
