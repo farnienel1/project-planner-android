@@ -122,17 +122,32 @@ class OrganizationData(
 
     private fun all(collection: String) = listOf<PlannedQuery>(PlannedQuery.All(collection))
 
+    /**
+     * What each of these listeners holds, for the data check (RULEBOOK §27, [DataParityMonitor]), and the way to reload
+     * one. Every list is recorded under its collection name.
+     */
+    val parity = DataParityLedger()
+
+    /**
+     * A plan's rows, live, through [parity] when the plan reads one collection. [notesReader]: the reader's kept ids are
+     * noted for the data check (projects and small works, as iOS passes its store's list).
+     */
     private fun read(
         queries: List<PlannedQuery>?,
         dateFromMs: Long? = null,
         keepStored: Boolean = false,
+        notesReader: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live> {
         if (queries == null) return flowOf(Live.RulesUnavailable)
-        return listener.listen(org, queries, dateFromMs)
+        val key = queries.map { it.collection }.distinct().singleOrNull()
+        val source = if (key == null) listener.listen(org, queries, dateFromMs)
+        else parity.track(key, ParityQuery.Plan(org, queries, dateFromMs)) { listener.listen(org, queries, dateFromMs) }
+        return source
             .distinctUntilChanged()
             .map { rows ->
                 val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
+                if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
                 Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList())
             }
             .distinctUntilChanged()
@@ -145,7 +160,7 @@ class OrganizationData(
     val subcontractors: Flow<Live> = read(all("subcontractors")) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
 
     /** Top-level `users` where `organizationId == org` (iOS `UserStore` roster). */
-    val users: Flow<Live> = listener.listenUsers(org)
+    val users: Flow<Live> = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
         .distinctUntilChanged()
         .map { rows ->
             val items = engine.parseUsers(rows.documents, zone) ?: return@map Live.RulesUnavailable
@@ -264,13 +279,14 @@ class OrganizationData(
     private fun Flow<Planned>.rows(
         filter: (PlannedQuery) -> Boolean,
         keepStored: Boolean = false,
+        notesReader: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
         flatMapLatest { planned ->
             when (planned) {
                 Planned.Loading -> flowOf(null)
                 Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
-                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, parse)
+                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, notesReader, parse)
             }
         }
 
@@ -279,7 +295,7 @@ class OrganizationData(
         keepStored: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, keepStored, parse).shareIn(scope, sharing, 1)
+        bookingPlan.rows({ it.collection == collection }, keepStored, parse = parse).shareIn(scope, sharing, 1)
 
     /** Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading. */
     val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
@@ -307,8 +323,8 @@ class OrganizationData(
     }.distinctUntilChanged()
 
     val jobs: Flow<Live?> = combine(
-        jobPlan.rows({ it.collection == "projects" }) { engine.parseJobs(it, "projects", zone) },
-        jobPlan.rows({ it.collection == "smallWorks" }) { engine.parseJobs(it, "smallWorks", zone) },
+        jobPlan.rows({ it.collection == "projects" }, notesReader = true) { engine.parseJobs(it, "projects", zone) },
+        jobPlan.rows({ it.collection == "smallWorks" }, notesReader = true) { engine.parseJobs(it, "smallWorks", zone) },
     ) { a, b ->
         when {
             a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
@@ -330,4 +346,20 @@ class OrganizationData(
     }.distinctUntilChanged()
 
     val leave: Flow<Live?> = leavePlan.rows({ true }) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+
+    // MARK: Data check (RULEBOOK §27)
+
+    private val clientQueries = all("clients")
+
+    /**
+     * The lists of `DATA_PARITY_CHECKS` this session listens to, which [DataParityMonitor] collects while a check runs:
+     * with a page open the tabs are not composed and their lists have stopped, while iOS stores stay attached. Each is
+     * recorded in [parity] under its collection (projects and small works through [jobs]; clients and tasks open the
+     * same queries their screens run). Plumbing only: collecting them reads, never writes.
+     */
+    val parityHolds: List<Flow<*>> = listOf(
+        users, operatives, managers, bookings, managerBookings, jobs, leave,
+        parity.track("clients", ParityQuery.Plan(org, clientQueries, null)) { listener.listen(org, clientQueries) },
+        organizationTasks(engine, listener, session, parity),
+    )
 }

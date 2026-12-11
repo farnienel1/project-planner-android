@@ -1,0 +1,283 @@
+package us.projectplanner.android.data
+
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.dataParityConfirmDelayMs
+import us.projectplanner.android.rulebook.dataParitySummary
+import us.projectplanner.android.rulebook.valueOrNull
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * The data check (wave 6 slice 2, parity A25) against **web's real security rules** on the Firebase emulator (owner
+ * answer Q7). The app's own [FirestorePlannedListener], [DataParityLedger], [FirestoreDataParityServer] and
+ * [DataParityMonitor] with the real rulebook; only the server is the emulator. The list is the organisation's
+ * `clients` (web `firestore.rules`: any member reads and creates).
+ *
+ * - The server's `count()` of the listener's own query matches what the listener holds on a seeded organisation.
+ * - A document the listener does not hold (planted: the listener's rows leave it out) is recorded as a mismatch only
+ *   after the second look `DATA_PARITY_CONFIRM_DELAY_MS` later; the listener is then reloaded and checked again, and
+ *   the log says whether that healed it.
+ *
+ * Skipped (not failed) when the emulators are not running. To run it (owner, on the Mac, from the Android folder):
+ *
+ *     firebase emulators:start --only firestore,auth --project demo-pp-rules --config ../project-planner-web/firebase.json
+ *
+ * then, in a second Terminal window, `./gradlew :core:data:connectedDebugAndroidTest
+ * -Pandroid.testInstrumentationRunnerArguments.class=us.projectplanner.android.data.DataParityEmulatorTest`. Runs with
+ * `runBlocking` in real time (each mismatch test waits the rulebook's 5-second second look and the 3-second settle).
+ */
+@RunWith(AndroidJUnit4::class)
+class DataParityEmulatorTest {
+    private companion object {
+        const val HOST = "10.0.2.2"
+        const val PROJECT = "demo-pp-rules"
+        const val APP = "dataParityRules"
+        const val LIST_WAIT_MS = 3_000L
+
+        fun reachable(port: Int): Boolean = runCatching {
+            Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
+        }.isSuccess
+    }
+
+    private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
+    private val engine get() = TestEngine.engine
+
+    private fun firebase(): Pair<FirebaseAuth, FirebaseFirestore> {
+        assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val existing = FirebaseApp.getApps(context).firstOrNull { it.name == APP }
+        val app = existing ?: FirebaseApp.initializeApp(
+            context,
+            FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key").build(),
+            APP,
+        )
+        val auth = FirebaseAuth.getInstance(app)
+        val db = FirebaseFirestore.getInstance(app)
+        if (existing == null) {
+            auth.useEmulator(HOST, 9099)
+            db.useEmulator(HOST, 8080)
+            db.firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+        }
+        return auth to db
+    }
+
+    /** Signs in an admin of [org] with the rulebook's own claims (`authClaimsForPerson`). */
+    private suspend fun signInAdmin(auth: FirebaseAuth) {
+        val uid = "parity-" + UUID.randomUUID().toString().take(8)
+        val user = JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(org),
+            "role" to JsonPrimitive("admin"),
+            "permissionLevel" to JsonPrimitive("admin"),
+            "permissions" to JsonObject(mapOf("adminAccess" to JsonPrimitive(true))),
+        ))
+        val input = JsonObject(mapOf(
+            "uid" to JsonPrimitive(uid),
+            "user" to user,
+            "organizations" to JsonObject(mapOf(org to JsonObject(mapOf("name" to JsonPrimitive("Parity rules"))))),
+            "memberships" to JsonObject(emptyMap()),
+        ))
+        val answer = engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
+        auth.signOut()
+        auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)).await()
+    }
+
+    /** The Auth emulator accepts an unsigned custom token (`alg: none`); a real project never does. */
+    private fun unsignedToken(uid: String, claims: JsonObject): String {
+        fun part(json: String) = Base64.encodeToString(json.toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        val now = System.currentTimeMillis() / 1000
+        val payload = JsonObject(mapOf(
+            "aud" to JsonPrimitive("https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit"),
+            "iat" to JsonPrimitive(now),
+            "exp" to JsonPrimitive(now + 3600),
+            "uid" to JsonPrimitive(uid),
+            "claims" to claims,
+        ))
+        return part("""{"alg":"none","typ":"JWT"}""") + "." + part(payload.toString()) + "."
+    }
+
+    private suspend fun seed(db: FirebaseFirestore, ids: List<String>) {
+        ids.forEach { id -> db.document("organizations/$org/clients/$id").set(mapOf("name" to "Client $id")).await() }
+    }
+
+    private class MemoryLog : DataParityLogStore {
+        var rows: List<JsonObject> = emptyList()
+        override fun load(organizationId: String) = rows
+        override fun save(organizationId: String, log: List<JsonObject>) { rows = log }
+    }
+
+    private class Run(val ledger: DataParityLedger, val monitor: DataParityMonitor, val log: MemoryLog, val scope: CoroutineScope)
+
+    /**
+     * The clients listener through the ledger; [rows] may change what it holds (a planted gap). [screenListens] false:
+     * no screen collects it (a page is open), so only the check's own hold attaches it. The other lists of
+     * `DATA_PARITY_CHECKS` have no listener here: the check waits [LIST_WAIT_MS] for them, not the app's 20 s.
+     */
+    private suspend fun start(
+        db: FirebaseFirestore,
+        screenListens: Boolean = true,
+        rows: (Flow<PlannedRows>) -> Flow<PlannedRows> = { it },
+    ): Run {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ledger = DataParityLedger()
+        val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
+        val listener = FirestorePlannedListener(db)
+        // Shared as the app's lists are, so the screen and the check's hold run one listener.
+        val clients = ledger.track("clients", ParityQuery.Plan(org, queries, null)) { rows(listener.listen(org, queries)) }
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+        if (screenListens) {
+            scope.launch { clients.collect { } }
+            withTimeout(15_000) { while (ledger.snapshot("clients")?.serverAnswered != true) delay(100) }
+        }
+        val log = MemoryLog()
+        val monitor = DataParityMonitor(
+            engine, ledger, FirestoreDataParityServer(db), log, MutableStateFlow(true), org, scope,
+            holdLists = listOf(clients), listWaitMs = LIST_WAIT_MS,
+        )
+        return Run(ledger, monitor, log, scope)
+    }
+
+    private fun JsonObject.keys(name: String) = this[name]!!.jsonArray.map { it.jsonPrimitive.content }
+
+    @Test fun countsMatchOnASeededOrganisation() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a", "b", "c"))
+        val run = start(db)
+        try {
+            run.monitor.run("manual")
+            val entry = run.log.rows.single()
+            assertEquals(JsonPrimitive(true), entry["ok"])
+            assertTrue(entry.keys("checked").contains("clients"))
+            assertTrue(entry["mismatches"]!!.jsonArray.isEmpty())
+            // Lists no listener here holds are recorded as not listening, never compared.
+            val skipped = entry["skipped"]!!.jsonArray.associate { it.jsonObject["key"]!!.jsonPrimitive.content to it.jsonObject["reason"]!!.jsonPrimitive.content }
+            assertEquals("notListening", skipped["projects"])
+            assertEquals("ok", engine.dataParitySummary(entry, "Europe/London")!!.tone)
+        } finally {
+            run.scope.cancel()
+        }
+    }
+
+    @Test fun checkNowWithNoScreenListeningHoldsTheListAndComparesIt() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a", "b"))
+        val run = start(db, screenListens = false)
+        try {
+            assertEquals(null, run.ledger.snapshot("clients"))
+            run.monitor.run("manual")
+            val entry = run.log.rows.single()
+            // Compared, not "not listening": the check attached the list itself and waited for its server answer.
+            assertTrue(entry.keys("checked").contains("clients"))
+            assertTrue(entry["mismatches"]!!.jsonArray.isEmpty())
+            // And let it go afterwards (shared lists stop 5 s after their last collector).
+            withTimeout(15_000) { while (run.ledger.snapshot("clients") != null) delay(200) }
+        } finally {
+            run.scope.cancel()
+        }
+    }
+
+    @Test fun theListenerFlagsAServerAnswerAndThisPhonesUnconfirmedWrite() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val seen = mutableListOf<PlannedRows>()
+        try {
+            val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
+            scope.launch { FirestorePlannedListener(db).listen(org, queries).collect { synchronized(seen) { seen += it } } }
+            withTimeout(15_000) { while (synchronized(seen) { seen.none { it.serverAnswered } }) delay(100) }
+            // A write from this phone shows at once with pendingWrites, and the server answer is kept.
+            db.document("organizations/$org/clients/b").set(mapOf("name" to "Client b"))
+            withTimeout(15_000) { while (synchronized(seen) { seen.none { it.pendingWrites } }) delay(20) }
+            val pending = synchronized(seen) { seen.first { it.pendingWrites } }
+            assertTrue(pending.serverAnswered)
+            assertTrue(pending.documents.any { it.id == "b" })
+            // Once the server confirms it, the flag clears.
+            withTimeout(15_000) { while (synchronized(seen) { seen.last().pendingWrites }) delay(100) }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun aPlantedGapIsAMismatchOnlyAfterTheSecondLookAndTheReloadHealsIt() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a", "b", "planted"))
+        // The first listener leaves "planted" out (a record the loading layer lost); the reloaded one holds it.
+        val attaches = AtomicInteger(0)
+        val run = start(db) { live ->
+            val attach = attaches.incrementAndGet()
+            live.map { rows -> if (attach == 1) rows.copy(documents = rows.documents.filterNot { it.id == "planted" }) else rows }
+        }
+        try {
+            val started = System.currentTimeMillis()
+            run.monitor.run("manual")
+            val waited = System.currentTimeMillis() - started
+            // The second look came the rulebook's delay after the first, then the reload.
+            assertTrue("waited $waited ms", waited >= engine.dataParityConfirmDelayMs()!!)
+            assertEquals(2, attaches.get())
+            val entry = run.log.rows.single()
+            val mismatch = entry["mismatches"]!!.jsonArray.single().jsonObject
+            assertEquals("clients", mismatch["key"]!!.jsonPrimitive.content)
+            assertEquals(3L, mismatch["serverCount"]!!.jsonPrimitive.content.toLong())
+            assertEquals(2L, mismatch["localCount"]!!.jsonPrimitive.content.toLong())
+            assertEquals(JsonPrimitive(true), mismatch["healed"])
+            assertEquals(JsonPrimitive(true), entry["ok"])
+        } finally {
+            run.scope.cancel()
+        }
+    }
+
+    @Test fun aGapTheReloadDoesNotFixStaysAWarning() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        signInAdmin(auth)
+        seed(db, listOf("a", "planted"))
+        val run = start(db) { live -> live.map { rows -> rows.copy(documents = rows.documents.filterNot { it.id == "planted" }) } }
+        try {
+            run.monitor.run("manual")
+            val entry = run.log.rows.single()
+            val mismatch = entry["mismatches"]!!.jsonArray.single().jsonObject
+            assertEquals(JsonPrimitive(false), mismatch["healed"])
+            assertEquals("warning", engine.dataParitySummary(entry, "Europe/London")!!.tone)
+        } finally {
+            run.scope.cancel()
+        }
+    }
+}

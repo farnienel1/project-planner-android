@@ -275,7 +275,7 @@ class HomeOverviewData(
     private val session: Session,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
-    taskSource: Flow<Live?> = organizationTasks(engine, listener, session),
+    taskSource: Flow<Live?> = organizationTasks(engine, listener, session, org.parity),
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)

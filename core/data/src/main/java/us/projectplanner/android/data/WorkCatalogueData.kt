@@ -83,7 +83,11 @@ class WorkCatalogueData(
             }
         }.distinctUntilChanged()
 
-    private val clientRows: Flow<Live> = listener.listen(session.organizationId, listOf(PlannedQuery.All("clients")))
+    private val clientQueries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
+
+    // Recorded for the data check (RULEBOOK §27).
+    private val clientRows: Flow<Live> = org.parity
+        .track("clients", ParityQuery.Plan(session.organizationId, clientQueries, null)) { listener.listen(session.organizationId, clientQueries) }
         .distinctUntilChanged()
         .map { rows -> engine.parseClients(rows.documents)?.let { Live.Rows(it, rows.fromCache, rows.failedSources) } ?: Live.RulesUnavailable }
         .distinctUntilChanged()
