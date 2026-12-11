@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.nav
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
@@ -10,10 +12,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * at its root, so an unsaved draft is never thrown away silently (known issue #48).
  *
  * A page below another keeps its entry (its draft is in its saved state); a page that is closed ([Navigator.back])
- * loses it. Screen state only: no rule and no write.
+ * loses it. The dirty page keys are saved with the page stack ([Saver]), so a rotation, a theme change or a resize,
+ * which composes only the top page again, never forgets a draft on a page below it. A restored key has no discard
+ * until its page is shown again; its draft then goes with the page's visit, as for any page closed by a tab.
+ * Screen state only: no rule and no write.
  */
-class UnsavedDrafts {
-    private val open = LinkedHashMap<String, () -> Unit>()
+class UnsavedDrafts(restored: Collection<String> = emptyList()) {
+    private val open = LinkedHashMap<String, () -> Unit>().apply { restored.forEach { put(it, {}) } }
+
+    /** The dirty page keys, for saved state. */
+    fun keys(): List<String> = synchronized(open) { open.keys.toList() }
 
     /** Some open page has an unsaved draft. */
     val any: Boolean get() = synchronized(open) { open.isNotEmpty() }
@@ -36,6 +44,11 @@ class UnsavedDrafts {
     /** The page [pageKey] was closed. */
     fun forget(pageKey: String) {
         synchronized(open) { open.remove(pageKey) }
+    }
+
+    companion object {
+        /** Saves the dirty page keys with the stack (`rememberSaveable`); the discards re-attach as pages compose. */
+        val Saver: Saver<UnsavedDrafts, Any> = listSaver(save = { it.keys() }, restore = { UnsavedDrafts(it) })
     }
 
     /** "Discard": every open draft is thrown away and forgotten. */

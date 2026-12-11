@@ -44,19 +44,34 @@ enum class NotificationPermission { Allowed, NotAskedYet, TurnedOff }
 /**
  * [enabled]: `NotificationManagerCompat.areNotificationsEnabled`. [runtimePermission]: Android 13 or later, where
  * `POST_NOTIFICATIONS` must be [granted]; [asked]: the app has shown its one prompt (`NotificationPermissionPrompt`).
+ * [channelBlocked]: the push channel (`PushChannel`) is switched off in Android's Settings, so pushes don't show even
+ * with the app allowed.
+ *
+ * Known gap: [asked] is saved when the prompt is launched, so a prompt dismissed without an answer (Android 13+ asks
+ * again later) reads as "Turned off"; the card then offers the settings, which still lets the person allow them.
  */
-internal fun notificationPermission(enabled: Boolean, runtimePermission: Boolean, granted: Boolean, asked: Boolean): NotificationPermission =
+internal fun notificationPermission(
+    enabled: Boolean,
+    runtimePermission: Boolean,
+    granted: Boolean,
+    asked: Boolean,
+    channelBlocked: Boolean = false,
+): NotificationPermission =
     when {
         runtimePermission && !granted -> if (asked) NotificationPermission.TurnedOff else NotificationPermission.NotAskedYet
-        enabled -> NotificationPermission.Allowed
+        enabled && !channelBlocked -> NotificationPermission.Allowed
         else -> NotificationPermission.TurnedOff
     }
 
 /** Reads [NotificationPermission] for this app now (on each return to the page, as iOS reads it on `.task`). */
 internal fun readNotificationPermission(context: Context): NotificationPermission {
     val runtime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val manager = NotificationManagerCompat.from(context)
+    // A channel the app has not made yet is not blocked (it is made with high importance before the first post).
+    val channel = manager.getNotificationChannelCompat(context.getString(R.string.push_channel_id))
     return notificationPermission(
-        enabled = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+        enabled = manager.areNotificationsEnabled(),
+        channelBlocked = channel?.importance == NotificationManagerCompat.IMPORTANCE_NONE,
         runtimePermission = runtime,
         granted = !runtime || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
         asked = notificationPromptAsked(context),

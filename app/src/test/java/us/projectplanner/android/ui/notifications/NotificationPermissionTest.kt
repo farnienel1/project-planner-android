@@ -13,6 +13,11 @@ class NotificationPermissionTest {
         assertEquals(NotificationPermission.TurnedOff, notificationPermission(enabled = false, runtimePermission = true, granted = true, asked = true))
     }
 
+    @Test fun aBlockedPushChannelIsOff() {
+        assertEquals(NotificationPermission.TurnedOff, notificationPermission(enabled = true, runtimePermission = true, granted = true, asked = true, channelBlocked = true))
+        assertEquals(NotificationPermission.TurnedOff, notificationPermission(enabled = true, runtimePermission = false, granted = true, asked = false, channelBlocked = true))
+    }
+
     @Test fun olderAndroidOnlyHasTheAppSwitch() {
         assertEquals(NotificationPermission.Allowed, notificationPermission(enabled = true, runtimePermission = false, granted = true, asked = false))
         assertEquals(NotificationPermission.TurnedOff, notificationPermission(enabled = false, runtimePermission = false, granted = true, asked = false))

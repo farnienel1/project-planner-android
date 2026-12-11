@@ -67,6 +67,35 @@ class NavigatorDraftsTest {
         assertEquals("Home", nav.pendingTab?.name)
     }
 
+    /**
+     * Review B1: a rotation rebuilds the navigator from saved state and composes only the top page again. A draft on a
+     * page below it must still be asked about (the saved keys), and Discard must work with no discard attached.
+     */
+    @Test fun aDraftBelowTheTopSurvivesANavigatorRebuild() {
+        openProfileWithDraft()
+        nav.open(Routes.SETTINGS)
+        val saved = nav.drafts.keys()
+
+        val rebuiltTabs = mutableListOf<String>()
+        val rebuilt = Navigator(stack, selectTab = { rebuiltTabs += it }, forget = {}, drafts = UnsavedDrafts(saved))
+        rebuilt.showTab("Home")
+        assertEquals("Home", rebuilt.pendingTab?.name)
+        assertEquals(2, stack.size)
+        rebuilt.discardAndShowTab()
+        assertTrue(stack.isEmpty())
+        assertEquals(listOf("Home"), rebuiltTabs)
+        assertFalse(rebuilt.drafts.any)
+    }
+
+    @Test fun aRestoredKeyTakesItsDiscardBackWhenThePageComposesAgain() {
+        val key = openProfileWithDraft()
+        val restored = UnsavedDrafts(listOf(key))
+        var discarded = 0
+        DraftSlot(restored, key).report(dirty = true) { discarded++ }
+        restored.discardAll()
+        assertEquals(1, discarded)
+    }
+
     @Test fun aClosedPageOrACleanOneHasNoDraft() {
         val key = openProfileWithDraft()
         DraftSlot(nav.drafts, key).report(dirty = false) {}

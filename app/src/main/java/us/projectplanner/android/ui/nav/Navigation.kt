@@ -137,7 +137,9 @@ fun PageHost(
         restore = { saved -> mutableStateListOf(*saved.map(Page::decode).toTypedArray()) },
     )) { mutableStateListOf() }
     val holder = rememberSaveableStateHolder()
-    val navigator = remember(stack, holder) { Navigator(stack, selectTab, holder::removeState) }
+    // Saved with the stack, so pages below the top keep their drafts across a rotation (only the top page re-reports).
+    val drafts = rememberSaveable(saver = UnsavedDrafts.Saver) { UnsavedDrafts() }
+    val navigator = remember(stack, holder, drafts) { Navigator(stack, selectTab, holder::removeState, drafts) }
     CompositionLocalProvider(LocalNavigator provides navigator) {
         always()
         val top = stack.lastOrNull()

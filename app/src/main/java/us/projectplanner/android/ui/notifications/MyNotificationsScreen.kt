@@ -252,9 +252,9 @@ internal fun MyNotificationsContent(
                         }
                         item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                     }
-                    // iOS draws the card under the switches whatever they are (`SettingsNotificationsHubView`).
-                    check?.let { item { NotificationsCheckCard(it) } }
                 }
+                // iOS draws the card under the switches whatever state they are in (`SettingsHubSupportViews.swift` :686).
+                check?.let { item { NotificationsCheckCard(it) } }
             }
         }
     }
