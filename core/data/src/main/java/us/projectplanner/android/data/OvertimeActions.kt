@@ -225,7 +225,7 @@ class OvertimeActions(
                 val docs = listOf(StoredDocument(bookingId, data))
                 val parsed = (if (collection == MANAGER_SITE_BOOKINGS) engine.parseManagerSiteBookings(docs, zone)?.let { emptyList<JsonObject>() to it }
                     else engine.parseBookings(docs, zone)?.let { it to emptyList() }) ?: noAnswer()
-                val input = overtimeBookingInputs(engine, zone, parsed.first, parsed.second, jobs)?.firstOrNull() ?: continue
+                val input = overtimeBookingInputs(engine, parsed.first, parsed.second, jobs, zone)?.firstOrNull() ?: continue
                 live[bookingId] = input
             }
             val plan = engine.overtimeReturnWrites(JsonObject(mapOf(

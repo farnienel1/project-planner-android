@@ -192,7 +192,7 @@ class OvertimeWork(
         val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
         val reports = engine.parseSavedOvertimeReports(rows[4].documents) ?: return unavailable
-        val bookings = overtimeBookingInputs(engine, zone, labour, site, jobs) ?: return unavailable
+        val bookings = overtimeBookingInputs(engine, labour, site, jobs, zone) ?: return unavailable
         val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(pay.name(u, it)) } }.toMap())
         val lines = engine.payeOvertimeLines(JsonObject(mapOf(
             "personIds" to JsonArray(ids.map(::JsonPrimitive)),

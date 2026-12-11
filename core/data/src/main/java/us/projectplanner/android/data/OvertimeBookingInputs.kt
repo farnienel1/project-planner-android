@@ -11,20 +11,21 @@ import us.projectplanner.android.rulebook.organizationDayKeys
 import us.projectplanner.android.rulebook.text
 
 /**
- * The `OvertimeBookingInput` rows the overtime rules read (iOS `OvertimeBookingInputs.labour` / `.managerSite` /
- * `.withJobs`): each booking as its reader gave it ([labour] from `parseBookingDocument`, [site] from
- * `parseManagerSiteBookingDocument`), its organisation day (`dayKeyInOrganizationZone`) and its job's number and site
- * name. Kotlin only copies fields here; nothing is decided. Null when the rulebook gave no day.
+ * Bookings as the overtime rules read them (`OvertimeBookingInput`): the booking readers' fields (`parseBookingDocument`
+ * for [labour], `parseManagerSiteBookingDocument` for [site]), the booking's organisation day (`dayKeyInOrganizationZone`
+ * of its `dateMs`, in [timeZone], never the phone's zone) and the job's number and site name from [jobs] (by stored id,
+ * any case). A mapping, not a rule. iOS: `OvertimeBookingInputs.labour` / `.managerSite` / `.withJobs`
+ * (`Rulebook+PayeOvertime.swift`). Null when the engine had no answer.
  */
 internal suspend fun overtimeBookingInputs(
     engine: RulebookEngine,
-    zone: String,
     labour: List<JsonObject>,
     site: List<JsonObject>,
     jobs: List<JsonObject>,
+    timeZone: String,
 ): List<JsonObject>? {
     val all = labour.map { it to "bookings" } + site.map { it to "managerSiteBookings" }
-    val dayKeys = engine.organizationDayKeys(all.map { (row, _) -> DailyOverviewInput.iso(((row["dateMs"] as? JsonPrimitive)?.doubleOrNull ?: 0.0).toLong()) }, zone)
+    val dayKeys = engine.organizationDayKeys(all.map { (row, _) -> DailyOverviewInput.iso(((row["dateMs"] as? JsonPrimitive)?.doubleOrNull ?: 0.0).toLong()) }, timeZone)
         ?: return null
     val jobsById = jobs.associateBy { it.text("id")?.lowercase() }
     fun field(row: JsonObject, name: String): JsonElement = row[name] ?: JsonNull
