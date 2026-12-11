@@ -60,7 +60,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A33 | Schedule subcontractor, subcontractor booking edit | 🟡 slice 3C2: subcontractor booking edit from the job grid and Daily Overview (times only: no rate, break, breakdown or chips, a solid timeline; the hidden break saved as removed, as iOS; delete online only with `OFFLINE_ONLINE_ONLY_MESSAGE`); no PAYE line (owner Q21, suggested). Not yet: "Operatives on site" (changing the people waits on P75, known issue #59), Schedule subcontractor (a new booking, waits on P51) | 3 | P75 |
 | A34 | Warnings (hero, filters, clash / unbooked / leave / materials / qualification cards, dismiss, approved clashes) | 🟡 wave 4 slice 2 (branch `wave4-warnings-approve`, PR #68). Built: clash cards (`operativeClashGroups`, `managerClashGroups`, `isWarningActive`, lookahead notice) with **Approve for weekly report** (`clashApprovalWrites`, one batch per card, online and staff only); approved clashes with **Un-approve** (`clashDocumentsToRemove` over `parseWarningResolutionDocument`, one batch of deletes); **qualification rows** listed plainly with the rulebook's title and message (`assignedQualificationExpiries`, `qualificationExpiryRows`, `withoutDismissedQualificationRows`); filters All / Clashes / Qualifications; **Oldest / Newest saved per person** (`parseWarningsSortDirection`, iOS `WarningsSortPreference`). Staff only (`canViewStaffWarnings`). Not yet: the trash on a clash row (iOS's booking delete sends the overtime reopen notice: owner Q14, waits on P72 / known issue #55); unbooked / leave / materials cards (inputs worked out in Swift, known issue #23, P64); severity; Dismiss and its notice (slice 8, P63); Open daily overview; full timeline. Differences: known issue #67 | 4 | |
 | A35 | Weekly report (launch, ranges, generate Excel + PDF, share) | 🟡 read only: This Week, Last Week, invoicing period and custom range (`invoicingPeriod`, `weeklyReportDatesText`). "Generate Report" says it comes later | 5 | |
-| A36 | Payrun snapshot | ⬜ | 5 | |
+| A36 | Payrun snapshot | 🟡 wave 5 slice 1, read only (branch `wave5-payrun-snapshot`): Weekly report → "PAYRUN" card → Payrun Snapshot. Gate `canOpenWeeklyReport`; periods `payrunSnapshotPeriods` / `payrunSnapshotCustomPeriod`; rows `payrunSnapshotRows` with every input iOS passes (sheets `parsePayrunSnapshotSheet`, `parseOvertimeRequest/Review/ReportDocument`, `parsePayeClaimReportDocument`, `parsePriceWork/ExpenseDocument`, bookings as `OvertimeBookingInput`, operatives, viewer, `userTimesheetSubjects`); privatePay overlay `securitySwitchOn` → `payProfileReadPlan` → `parsePayProfileDocument` → `overlayPayProfile`; words `PAYRUN_SNAPSHOT_*`. Cells open the read-only Timesheet, Overtime lines and PAYE claims pages. Known issue #70 | 5 | P84 (bookings change on signed sheets), P93 (pay gate words) |
 | A37 | Projects and Small works lists (hero, tiles, search, chips, cards with ring and deadline tag) | 🟡 cards with ring, days tag, type colour and label, manager line, and search, all from the rulebook (P19 in 1.122.2: `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay`, `jobManagerDisplayName`, `worksListSearch`). Wave 2 visual pass: the search row's filter menu (My / All / Active / Upcoming / Completed with `worksTabCounts`), tiles at radius 19 with the tint and faint stroke when selected, Active in the projects green on both lists (tiles and status tag), card shadow, meta-row icons and iOS ink colours, wrapping number / type chip and tags. The ⚙ My list picker and the empty My list's choose button are A38 (wave 3). The rulebook says Completed after a job's end, where iOS still draws a red ring and "N days over" in Swift (known issue #45) | 2 | P19 |
 | A38 | My works picker (⚙ My list) | 🟡 wave 3 slice 1: ⚙ beside My list opens the picker: rows from `myWorksPickerRows` (snapshot), ticks from `myWorksIds` through `myWorksPicksAfterToggle`, chips with `worksTabCounts` / `worksInTab`, search `worksListSearch`, loading and pre-fill notes, Cancel always on, Save closes at once and set-merges `myWorksPicksWriteFields` on `myWorksPicksPath` (server `updatedAt`, no metadata); ticks replayed on the server's list when it arrives. Online only until P59 (no offline action id). Follow-ups: the empty My list's `myWorksEmptyActionLabel` button ("Choose projects" / "Choose small works") opens the picker. Not built: haptics | 3 | P59 |
 | A39 | Job detail root (navy hero, Manage tiles with badges, Details, Location) | 🟡 read only: hero with the progress bar, "% Complete" and days stat (`worksCardProgress`, `worksCardDeadline`; iOS still Swift until P19 Part B) and open tasks, Manage tiles (`jobTileBadges`, `canScheduleOperatives`, `canCreateJob`, `canSeeVariations`), Details as iOS `PPDetailRowLabel` icon rows with the Manager row from `jobManagerDisplayNames`, Location page with the address (or pin) and Maps / Google Maps buttons. No edit, no map preview (P49, known issue #44), no Active users (P32) | 2 | P49 |
@@ -1454,7 +1454,7 @@ Opened from / who sees it: the launch shell (admins only).
 - [ ] "INVOICING PERIOD" card:
   - Schedule rows (date-ranges mode) or "Schedule" plus the recurring summary.
   - Green "CURRENT INVOICING PERIOD" button with the label and "Tap to use this range · configured in Settings → Invoicing."
-- [ ] "PAYRUN" card: a row titled `payrunSnapshotText("PAYRUN_SNAPSHOT_LABEL")` with subtitle "Where everyone's timesheet, overtime, expenses and price work stand". Pushes `PayrunSnapshotView`.
+- [x] "PAYRUN" card: a row titled `payrunSnapshotText("PAYRUN_SNAPSHOT_LABEL")` with subtitle "Where everyone's timesheet, overtime, expenses and price work stand". Pushes `PayrunSnapshotView`. (wave 5 slice 1; Android's "Payrun Snapshot" until the rulebook answers, #70)
 
 **Generate**
 - [ ] Centred explanation note (:185).
@@ -4088,17 +4088,17 @@ Who can edit:
 
 #### Payrun snapshot (`PayrunSnapshotView.swift`)
 Opened from the Weekly report. Admins only (`canOpenWeeklyReport`).
-- [ ] Period chooser rows from `payrunSnapshotPeriods`: Current PAYE period / Current payment run period / Custom range. Each has a tick, or "Not available".
-- [ ] Custom Start / End pickers, plus a period note.
-- [ ] States:
+- [x] Period chooser rows from `payrunSnapshotPeriods`: Current PAYE period / Current payment run period / Custom range. Each has a tick, or "Not available".
+- [x] Custom Start / End pickers, plus a period note.
+- [x] States (the pay gate with Android's own words until P93, #70):
   - load error
   - "Loading"
   - pay-gate failure with Retry (`retryPayProfiles`)
-- [ ] Rows from `payrunSnapshotRows`:
+- [x] Rows from `payrunSnapshotRows` (no `bookingsChange` until P84, #70):
   - name, "not active", "{level} · {employment}", note
   - a 2×2 grid: Timesheet / Overtime / Expenses / Price work
   - each cell toned good / warn / blocked / neutral, with a chevron when it links somewhere
-- [ ] The links open `MyTimesheetView`, `OperativeTimesheetsView`, `OvertimeLinesView` or `PayeClaimsRangeView`.
+- [ ] (Android opens the read-only Timesheet page, Overtime lines and PAYE claims; not iOS's timesheet lists, #70) The links open `MyTimesheetView`, `OperativeTimesheetsView`, `OvertimeLinesView` or `PayeClaimsRangeView`.
 
 #### Organisation settings hub (`OrganisationSettingsHubView.swift`)
 Opened from Settings when `userStore.hasAdminAccess()` is true and an organisation is open.
