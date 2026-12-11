@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ComplianceData
@@ -60,6 +61,7 @@ import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.OrganisationSettingsData
+import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WeekendCoverView
@@ -85,6 +87,7 @@ import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 
 /** The pages the hub opens (route arg `section`). */
@@ -97,10 +100,16 @@ enum class OrgSection(val id: String) {
     }
 }
 
-/** Organisation settings, read only (A70–A76): [OrganisationSettingsData] over the live organisation document. */
+/**
+ * Organisation settings (A70–A76): [OrganisationSettingsData] over the live organisation document, and the saves (wave 6
+ * slice 1) through [OrgSettingsEditController] over [OrgSettingsSaves].
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class OrgSettingsViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class OrgSettingsViewModel @Inject constructor(
+    private val config: PlatformConfigRepository,
+    saves: OrgSettingsSaves,
+) : ViewModel() {
     private val data = MutableStateFlow<OrganisationSettingsData?>(null)
 
     val settings: StateFlow<AccountLoad<OrganisationSettings>> = data
@@ -118,11 +127,29 @@ class OrgSettingsViewModel @Inject constructor(private val config: PlatformConfi
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val editor = OrgSettingsEditController(saves, viewModelScope)
+    val edit: StateFlow<OrgEditState> = editor.state
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val account = accountData(session, shared, config, viewModelScope)
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
+        editor.open(session)
+        // Clean pages follow the server; a draft keeps its own copy until it is saved or discarded.
+        viewModelScope.launch { settings.collect { editor.baseChanged((it as? AccountLoad.Ready)?.value?.edit) } }
+    }
+
+    private var visit: String? = null
+
+    /**
+     * The page was entered for [visit] (kept with `rememberSaveable`): the view model outlives the page, so a new visit
+     * starts clean even when the last one was left by system back; rotation keeps the visit and its drafts.
+     */
+    fun enter(visit: String) {
+        if (this.visit == visit) return
+        if (this.visit != null) editor.discard()
+        this.visit = visit
     }
 }
 
@@ -133,7 +160,7 @@ private fun monthShort(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayN
 private fun monthLong(month: Int) = Month.of(month.coerceIn(1, 12)).getDisplayName(TextStyle.FULL, Locale.UK)
 
 /** "11 Dec 2026" for a day key. Display only. */
-private fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${it.dayOfMonth} ${monthShort(it.monthValue)} ${it.year}" } }.getOrDefault(key)
+internal fun dayLabel(key: String) = runCatching { LocalDate.parse(key).let { "${it.dayOfMonth} ${monthShort(it.monthValue)} ${it.year}" } }.getOrDefault(key)
 
 @Composable
 fun OrgSettingsHubScreen(session: Session, shared: SessionDataViewModel, viewModel: OrgSettingsViewModel, onBack: () -> Unit, onOpen: (String, Map<String, String>) -> Unit) {
@@ -289,12 +316,46 @@ private fun OrgHero(s: OrganisationSettings) {
 
 @Composable
 fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: SessionDataViewModel, viewModel: OrgSettingsViewModel, onBack: () -> Unit) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    OrgSettingsPageContent(section, settings, onBack)
+    val edit by viewModel.edit.collectAsStateWithLifecycle()
+    val ready = (settings as? AccountLoad.Ready)?.value
+    if (ready != null && editable(section, ready, edit)) {
+        val e = viewModel.editor
+        OrgSettingsEditContent(
+            section, ready, edit,
+            OrgEditActions(
+                company = e::company,
+                companyCountry = e::companyCountry,
+                currency = e::currency,
+                hoursField = e::hoursField,
+                hoursFrom = e::hoursFrom,
+                schedule = e::schedule,
+                newItem = e::newItem,
+                addItem = e::addItem,
+                removeItem = e::removeItem,
+                cutOff = e::cutOff,
+                payRuns = e::payRuns,
+                paymentDate = e::paymentDate,
+                recurringPayDay = e::recurringPayDay,
+                save = e::save,
+                scheduleHours = e::scheduleHours,
+                cancelScheduled = e::cancelScheduledHours,
+                discard = e::discard,
+            ),
+            onBack,
+        )
+    } else {
+        OrgSettingsPageContent(section, settings, onBack)
+    }
 }
 
-/** One of the hub's pages, read only (no Save bar: saving comes with the writes). */
+/**
+ * One of the hub's pages, read only: Warnings and Annual leave always (P26 item 38, P111 / P113), the others for anyone
+ * but an admin, and Payment runs while the server has no `invoicing` map (P111 (d)).
+ */
 @Composable
 internal fun OrgSettingsPageContent(section: OrgSection, settings: AccountLoad<OrganisationSettings>, onBack: () -> Unit) {
     val title = stringResource(
