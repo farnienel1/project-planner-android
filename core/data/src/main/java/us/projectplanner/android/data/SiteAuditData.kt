@@ -6,14 +6,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
 import us.projectplanner.android.rulebook.parseSiteAudits
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
@@ -54,10 +59,16 @@ data class SiteAuditView(
     val dayText: String,
     val createdAtMs: Long?,
     val items: List<SiteAuditItemView>,
+    /** The audit as `parseSiteAuditDocument` read it: the report PDF is made from it (`siteAuditReportInput`). */
+    val audit: JsonObject = JsonObject(emptyMap()),
 )
 
-/** A job's Site audits page. */
-data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>)
+/**
+ * A job's Site audits page. [reportJob] is the job as `siteAuditReportInput` reads it (`clientName`, `addressLine1`,
+ * `addressLine2`, `townCity`, `postcode`; iOS `SiteAuditPDFBuilder.job(for:)`), null when this person's lists do not hold
+ * the job (iOS passes no job then either).
+ */
+data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>, val reportJob: JsonObject? = null)
 
 /** An item of a personal site audit (its photo is a private storage file, not shown on Android yet). */
 data class PersonalAuditItemView(val id: String, val title: String, val location: String, val comments: String, val assignee: String, val takenAtMs: Long?)
@@ -115,7 +126,11 @@ class SiteAuditData(
         val parsed = engine.parseSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
         val views = siteAuditViews(engine, parsed) ?: return SiteState.RulesUnavailable
         return SiteState.Ready(
-            SiteAuditsPage(SiteJob.find(jobs.items, jobId, kind), views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }),
+            SiteAuditsPage(
+                SiteJob.find(jobs.items, jobId, kind),
+                views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE },
+                siteAuditReportJob(jobs.items.firstOrNull { it.text("id") == jobId }),
+            ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
         )
     }
@@ -149,8 +164,43 @@ internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObj
                     photoRef = item.text("imageURL").orEmpty(),
                 )
             },
+            audit = audit,
         )
     }
+}
+
+/**
+ * The job as `siteAuditReportInput` reads it, from the job as `parseJobDocument` read it: its client's name and its
+ * address lines, renamed only (iOS `SiteAuditPDFBuilder.job(for:)`). The rulebook joins the address
+ * (`siteAuditReportSiteAddress`). Null for no job.
+ */
+internal fun siteAuditReportJob(job: JsonObject?): JsonObject? {
+    job ?: return null
+    val client = job["client"] as? JsonObject
+    return JsonObject(
+        mapOf(
+            "clientName" to (client?.get("name") ?: JsonNull),
+            "addressLine1" to (job["addressLine1"] ?: JsonNull),
+            "addressLine2" to (job["addressLine2"] ?: JsonNull),
+            "townCity" to (job["townCity"] ?: JsonNull),
+            "postcode" to (job["postcode"] ?: JsonNull),
+        ),
+    )
+}
+
+/**
+ * The organisation's `companyLogoURL` as `parseCompanyDetails` reads it, for the site audit report's logo (iOS
+ * `CompanyLogoLoader.logo(urlString: currentOrganization?.companyLogoURL)`). `.value` null when there is none or the
+ * organisation document did not arrive within [timeoutMs] (the report then has the initials badge, §29); null when the
+ * engine had no answer.
+ */
+suspend fun organizationLogoUrl(engine: RulebookEngine, listener: PlannedListener, organizationId: String, timeoutMs: Long): Answered<String>? {
+    val rows = withTimeoutOrNull(timeoutMs) {
+        listener.listenOrganization(organizationId).first { it.documents.isNotEmpty() || !it.fromCache }
+    } ?: return Answered(null)
+    val document = rows.documents.firstOrNull()?.data ?: return Answered(null)
+    val details = engine.parseCompanyDetails(document) ?: return null
+    return Answered(details.text("companyLogoURL")?.trim()?.ifEmpty { null })
 }
 
 /**

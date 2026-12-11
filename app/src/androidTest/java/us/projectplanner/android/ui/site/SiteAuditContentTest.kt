@@ -2,11 +2,14 @@ package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -117,5 +120,37 @@ class SiteAuditContentTest {
         )
         rule.setContent { PersonalSiteAuditContent(PageState.Ready(personal), "pa1", "Europe/London", onBack = {}) }
         rule.onNodeWithText("2. Window").assertExists()
+    }
+
+    /** iOS `SiteAuditDetailView` "Share": the parsed audit and the report job go to the controller. */
+    @Test fun shareHandsTheAuditAndJobToTheReport() {
+        val parsed = JsonObject(mapOf("id" to JsonPrimitive("a1")))
+        val job = JsonObject(mapOf("clientName" to JsonPrimitive("RED Construction")))
+        val ready = page.copy(audits = listOf(audit.copy(audit = parsed)), reportJob = job)
+        val shared = mutableListOf<Pair<JsonObject, JsonObject?>>()
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(ready), "a1", onBack = {}, onOpenPhoto = {}, onShare = { a, j -> shared += a to j }) }
+        rule.onNodeWithText("Share").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share").performClick()
+        assertEquals(listOf(parsed to job), shared)
+    }
+
+    @Test fun preparingDisablesShare() {
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(preparing = true)) }
+        rule.onNodeWithText("Preparing…").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share").assertIsNotEnabled()
+    }
+
+    @Test fun noRulesForTheReportSaysSoWithTryAgain() {
+        var retried = 0
+        val notice = SiteAuditReportNotice.RulesUnavailable { retried++ }
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = notice)) }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share.retry").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test fun aPdfThatCouldNotBeWrittenSaysSo() {
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed)) }
+        rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
     }
 }

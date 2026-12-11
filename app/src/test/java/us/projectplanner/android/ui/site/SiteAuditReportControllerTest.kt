@@ -1,0 +1,295 @@
+package us.projectplanner.android.ui.site
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.DrawingLayout
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import java.io.File
+
+/**
+ * The site audit report's controller (parity A53, iOS `SiteAuditDetailView.buildPDFPreview` / `SiteAuditPDFBuilder.makePDF`)
+ * against canned rulebook answers: what it passes to `siteAuditReportInput` (the organisation zone, the parsed audit,
+ * the job, the size of each photo that loaded and of the logo; nothing for a photo that did not), that it draws exactly
+ * `siteAuditReportLayout`'s answer with `siteAuditReportTextWidth`'s widths, and that any missing rulebook answer gives
+ * "Couldn't load the rules — try again" with Try again, never a guessed PDF. The real answers: `SiteAuditReportRulesTest`
+ * (emulator).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SiteAuditReportControllerTest {
+    private class Engine(val answers: MutableMap<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+        val asked = mutableListOf<Pair<String, JsonArray>>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            asked += function to args
+            return answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    private val layout = Json.parseToJsonElement(
+        """{"page":{"width":595.28,"height":841.89},"fileName":"SiteAudit_P1_Snags_7Dec26.pdf","reference":"SA-P1-1",
+            "pages":[{"number":1,"ops":[
+              {"kind":"text","x":32,"baseline":40,"size":9,"bold":true,"color":"#D9DCE3","text":"SITE AUDIT REPORT"},
+              {"kind":"image","ref":"i1","x":46,"y":250,"w":200,"h":150},
+              {"kind":"text","x":32,"baseline":800,"size":9,"bold":false,"color":"#6B7280","text":"Page 1 of 1"}]}]}""",
+    )
+
+    private val audit = Json.parseToJsonElement(
+        """{"id":"a1","projectJobNumber":"P1","projectName":"High Street","type":"Snags","authorName":"Bo Boss","dateMs":1796601600000,
+            "createdAtMs":1796634000000,"items":[
+              {"id":"i1","title":"Crack","imageURL":"https://files.test/crack.jpg"},
+              {"id":"i2","title":"Paint","imageURL":"https://files.test/gone.jpg"},
+              {"id":"i3","title":"Note","imageURL":null}]}""",
+    ).jsonObject
+
+    private val job = Json.parseToJsonElement("""{"clientName":"RED Construction","addressLine1":"1 Carnaby Street","addressLine2":null,"townCity":"London","postcode":"W1F 9QY"}""").jsonObject
+
+    private fun engine() = Engine(
+        mutableMapOf(
+            "siteAuditReportInput" to { a -> JsonObject(mapOf("composed" to JsonPrimitive(true), "request" to a[0])) },
+            "siteAuditReportLayout" to { _ -> layout },
+            "siteAuditReportTextWidth" to { a -> JsonPrimitive(if ((a[0] as JsonPrimitive).content == "Page 1 of 1") 41.5 else 88.0) },
+            // Constants come through `batch` with the constant's name (`RulebookEngine.constant`).
+            "SITE_AUDIT_REPORT_COLORS" to { _ -> Json.parseToJsonElement("""{"ink":"#0B1020","border":"#EEF0F3"}""") },
+        ),
+    )
+
+    private class Pictures(private val dir: File, private val answers: Map<String, (File) -> PictureLoad>) : ReportPictureLoader {
+        val asked = mutableListOf<String>()
+        val files = mutableListOf<File>()
+        override suspend fun load(url: String): PictureLoad {
+            asked += url
+            val file = File.createTempFile("pic", ".jpg", dir).also { files += it }
+            return answers[url]?.invoke(file) ?: PictureLoad.Missing.also { file.delete() }
+        }
+    }
+
+    private class Writer : ReportPdfWriter {
+        var drew: Triple<DrawingLayout, List<Double>, Map<String, File>>? = null
+        var fill: String? = null
+        var answer: File? = File("SiteAudit.pdf")
+        override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String): File? {
+            drew = Triple(layout, textWidths, pictures)
+            fill = missingPictureFill
+            return answer
+        }
+    }
+
+    private fun dir() = kotlin.io.path.createTempDirectory("report").toFile()
+
+    private fun loaded(w: Int, h: Int, drawable: Boolean = true): (File) -> PictureLoad = { PictureLoad.Loaded(ReportPicture(it, w, h, drawable)) }
+
+    private fun controller(
+        scope: TestScope,
+        engine: Engine,
+        pictures: ReportPictureLoader,
+        writer: ReportPdfWriter,
+        logo: Answered<String>? = Answered("https://files.test/logo.png"),
+    ) = SiteAuditReportController(engine, scope, pictures, writer, "Europe/London", "Raccord MEP", { logo })
+
+    private fun request(engine: Engine): JsonObject =
+        engine.asked.first { it.first == "siteAuditReportInput" }.second[0].jsonObject
+
+    @Test fun theRulebookComposesLaysOutAndTheOpsAreDrawnThenShared() = runTest {
+        val engine = engine()
+        val pictures = Pictures(dir(), mapOf("https://files.test/crack.jpg" to loaded(1170, 2532), "https://files.test/logo.png" to loaded(400, 300)))
+        val writer = Writer()
+        val c = controller(this, engine, pictures, writer)
+        c.share(audit, job)
+        assertTrue(c.ui.value.preparing)
+        advanceUntilIdle()
+
+        assertEquals(setOf("https://files.test/crack.jpg", "https://files.test/gone.jpg", "https://files.test/logo.png"), pictures.asked.toSet())
+        val sent = request(engine)
+        assertEquals(JsonPrimitive("Europe/London"), sent["timeZone"])
+        assertEquals(JsonPrimitive("Raccord MEP"), sent["organizationName"])
+        assertEquals(job, sent["job"])
+        assertEquals(audit, sent["audit"])
+        // Only the photo that loaded has a size; the rulebook gives the others `SITE_AUDIT_REPORT_MISSING_PHOTO`.
+        assertEquals(Json.parseToJsonElement("""{"i1":{"width":1170,"height":2532}}"""), sent["photos"])
+        assertEquals(Json.parseToJsonElement("""{"width":400,"height":300}"""), sent["logo"])
+        // The layout is asked with the input the rulebook composed, and drawn as answered.
+        val layoutAsked = engine.asked.first { it.first == "siteAuditReportLayout" }.second[0].jsonObject
+        assertEquals(JsonPrimitive(true), layoutAsked["composed"])
+        val (drawnLayout, widths, files) = writer.drew!!
+        assertEquals("SiteAudit_P1_Snags_7Dec26.pdf", drawnLayout.fileName)
+        assertEquals(listOf(88.0, 41.5), widths)
+        assertEquals(setOf("i1", "logo"), files.keys)
+        // The grey box of a photo that did not load is `SITE_AUDIT_REPORT_COLORS.border`.
+        assertEquals("#EEF0F3", writer.fill)
+        assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+        assertFalse(c.ui.value.preparing)
+        assertNull(c.ui.value.notice)
+        // The downloaded pictures are removed once the PDF is written.
+        assertTrue(pictures.files.none(File::exists))
+
+        c.shared()
+        assertNull(c.ui.value.share)
+    }
+
+    @Test fun noLogoAndAnUndecodableLogoGiveTheBadge() = runTest {
+        for (logo in listOf(Answered<String>(null), Answered("https://files.test/logo.pdf"))) {
+            val engine = engine()
+            val pictures = Pictures(dir(), mapOf("https://files.test/logo.pdf" to loaded(612, 792, drawable = false)))
+            val writer = Writer()
+            controller(this, engine, pictures, writer, logo).share(audit, null)
+            advanceUntilIdle()
+            assertEquals(JsonNull, request(engine)["logo"])
+            assertEquals(JsonNull, request(engine)["job"])
+            assertFalse(LOGO in writer.drew!!.third)
+        }
+    }
+
+    @Test fun aPhotoThePhoneCannotDecodeKeepsItsHeaderShapeAndIsTheGreyBox() = runTest {
+        val engine = engine()
+        val pictures = Pictures(dir(), mapOf("https://files.test/crack.jpg" to loaded(4032, 3024, drawable = false)))
+        val writer = Writer()
+        controller(this, engine, pictures, writer).share(audit, job)
+        advanceUntilIdle()
+        assertEquals(Json.parseToJsonElement("""{"i1":{"width":4032,"height":3024}}"""), request(engine)["photos"])
+        assertFalse("i1" in writer.drew!!.third)
+    }
+
+    @Test fun aSlowPhotoStopsAtTwentySecondsAndIsMissing() = runTest {
+        val engine = engine()
+        val slow = object : ReportPictureLoader {
+            override suspend fun load(url: String): PictureLoad {
+                delay(SiteAuditReportController.PHOTO_TIMEOUT_MS + 1)
+                return PictureLoad.Missing
+            }
+        }
+        val c = controller(this, engine, slow, Writer())
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals(JsonObject(emptyMap()), request(engine)["photos"])
+        assertEquals(JsonNull, request(engine)["logo"])
+        assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+    }
+
+    @Test fun noRulebookAnswerIsNeverAGuessedPdf() = runTest {
+        for (missing in listOf("siteAuditReportInput", "siteAuditReportLayout", "siteAuditReportTextWidth", "SITE_AUDIT_REPORT_COLORS")) {
+            val engine = engine().also { it.answers.remove(missing) }
+            val writer = Writer()
+            val c = controller(this, engine, Pictures(dir(), emptyMap()), writer)
+            c.share(audit, job)
+            advanceUntilIdle()
+            assertNull(missing, writer.drew)
+            assertNull(c.ui.value.share)
+            val notice = c.ui.value.notice as SiteAuditReportNotice.RulesUnavailable
+            // Try again builds it again once the rulebook answers.
+            engine().answers[missing]?.let { engine.answers[missing] = it }
+            notice.retry()
+            advanceUntilIdle()
+            assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+        }
+    }
+
+    @Test fun aLayoutThatIsNotALayoutIsNoAnswer() = runTest {
+        val engine = engine().also { it.answers["siteAuditReportLayout"] = { _ -> JsonObject(mapOf("pages" to JsonArray(emptyList()))) } }
+        val writer = Writer()
+        val c = controller(this, engine, Pictures(dir(), emptyMap()), writer)
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertTrue(c.ui.value.notice is SiteAuditReportNotice.RulesUnavailable)
+        assertNull(writer.drew)
+    }
+
+    @Test fun noAnswerForTheLogoOrAPictureIsNoRules() = runTest {
+        val cases = listOf<Pair<Answered<String>?, Map<String, (File) -> PictureLoad>>>(
+            null to emptyMap(),
+            Answered<String>(null) to mapOf("https://files.test/crack.jpg" to { f: File -> f.delete(); PictureLoad.RulesUnavailable }),
+        )
+        for ((logo, answers) in cases) {
+            val engine = engine()
+            val writer = Writer()
+            val c = controller(this, engine, Pictures(dir(), answers), writer, logo)
+            c.share(audit, job)
+            advanceUntilIdle()
+            assertTrue(c.ui.value.notice is SiteAuditReportNotice.RulesUnavailable)
+            assertTrue(engine.asked.none { it.first == "siteAuditReportInput" })
+            assertNull(writer.drew)
+        }
+    }
+
+    @Test fun aPdfThatCannotBeWrittenSaysSoAndSharesNothing() = runTest {
+        val writer = Writer().apply { answer = null }
+        val c = controller(this, engine(), Pictures(dir(), emptyMap()), writer)
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportNotice.Failed, c.ui.value.notice)
+        assertNull(c.ui.value.share)
+    }
+
+    @Test fun atMostSixPhotosDownloadAtOnceAndEachHasItsOwnTwentySeconds() = runTest {
+        val many = JsonObject(audit + ("items" to JsonArray((1..14).map { n ->
+            Json.parseToJsonElement("""{"id":"p$n","title":"T$n","imageURL":"https://files.test/$n.jpg"}""")
+        })))
+        var running = 0
+        var most = 0
+        val dir = dir()
+        val slowButInTime = object : ReportPictureLoader {
+            override suspend fun load(url: String): PictureLoad {
+                running += 1
+                most = maxOf(most, running)
+                // Each takes 15 s: 14 photos need three turns (45 s in all), but none is over its own 20 s.
+                delay(15_000)
+                running -= 1
+                return PictureLoad.Loaded(ReportPicture(File.createTempFile("photo", ".jpg", dir), 4, 3, true))
+            }
+        }
+        val engine = engine()
+        controller(this, engine, slowButInTime, Writer(), Answered(null)).share(many, job)
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportController.MAX_PARALLEL_PHOTOS, most)
+        assertEquals(14, request(engine)["photos"]!!.jsonObject.size)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun twoItemsWithTheSameIdLeaveNoFileBehind() = runTest {
+        val twice = JsonObject(audit + ("items" to Json.parseToJsonElement(
+            """[{"id":"i1","title":"A","imageURL":"https://files.test/a.jpg"},{"id":"i1","title":"B","imageURL":"https://files.test/b.jpg"}]""",
+        )))
+        val pictures = Pictures(dir(), mapOf("https://files.test/a.jpg" to loaded(4, 3), "https://files.test/b.jpg" to loaded(3, 4)))
+        val engine = engine()
+        controller(this, engine, pictures, Writer(), Answered(null)).share(twice, job)
+        advanceUntilIdle()
+        assertEquals(2, pictures.files.size)
+        assertTrue(pictures.files.none(File::exists))
+        assertEquals(Json.parseToJsonElement("""{"i1":{"width":4,"height":3}}"""), request(engine)["photos"])
+    }
+
+    @Test fun aSecondTapWhilePreparingIsIgnored() = runTest {
+        val engine = engine()
+        val c = controller(this, engine, Pictures(dir(), emptyMap()), Writer())
+        c.share(audit, job)
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals(1, engine.asked.count { it.first == "siteAuditReportInput" })
+    }
+
+    private companion object {
+        const val LOGO = SiteAuditReportController.LOGO_REF
+    }
+}
