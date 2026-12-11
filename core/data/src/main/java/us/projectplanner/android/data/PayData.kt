@@ -27,7 +27,11 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.activePaymentRunSummary
 import us.projectplanner.android.rulebook.canOpenUserTimesheets
+import us.projectplanner.android.rulebook.canEditPayeClaims
+import us.projectplanner.android.rulebook.canReviewPayeClaims
 import us.projectplanner.android.rulebook.canViewPayeClaims
+import us.projectplanner.android.rulebook.canWritePayeClaim
+import us.projectplanner.android.rulebook.claimEvidenceCountText
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
@@ -35,6 +39,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.isPayeAccount
+import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.isTimesheetOperativeSigned
 import us.projectplanner.android.rulebook.latestTimesheetVersions
@@ -48,12 +53,16 @@ import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
+import us.projectplanner.android.rulebook.parsePayeClaimReports
 import us.projectplanner.android.rulebook.parsePayeClaimReviews
 import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parseTimesheetEntries
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.payeClaimListRows
+import us.projectplanner.android.rulebook.payeClaimReportReady
+import us.projectplanner.android.rulebook.payeClaimReportRows
+import us.projectplanner.android.rulebook.payeClaimReportsOfKind
 import us.projectplanner.android.rulebook.payeClaimReviewLabels
 import us.projectplanner.android.rulebook.payeClaimsInRange
 import us.projectplanner.android.rulebook.payeClaimsTotal
@@ -222,9 +231,20 @@ data class OvertimeLines(
     val rangeTitle: String,
     val lines: List<OvertimeLineRow>, val total: Double, val totalLabel: String, val emptyMessage: String)
 
-data class ClaimRow(val id: String, val title: String, val figure: String, val subtitle: String, val reviewState: String, val reviewLabel: String)
+data class ClaimRow(
+    val id: String,
+    val title: String,
+    val figure: String,
+    val subtitle: String,
+    val reviewState: String,
+    val reviewLabel: String,
+    /** `claimEvidenceCountText(evidence.length)` ("" for none). */
+    val evidenceText: String = "",
+    /** `canEditPayeClaim(uid, item)`: Edit and Delete show on its detail. */
+    val editable: Boolean = false,
+)
 
-/** Price work or expenses of one person in a range (iOS `PayeClaimsRangeView`, read only). */
+/** Price work or expenses of one person in a range (iOS `PayeClaimsRangeView`). */
 data class PayeClaims(
     val personName: String,
     val visible: Boolean,
@@ -233,7 +253,33 @@ data class PayeClaims(
     val total: String?,
     /** `formatPayePayrunDay(start) – formatPayePayrunDay(end)`. */
     val rangeTitle: String = "",
+    /** The parsed items of [rows], in the same order: what the form, the review plan and the report are given. */
+    val items: List<JsonObject> = emptyList(),
+    /** The parsed reviews under the person's ids (`parsePayeClaimReviewDocument`). */
+    val reviews: List<JsonObject> = emptyList(),
+    /** `overtimePersonIds`: every id the person's items are filed under, users id first. */
+    val personIds: List<String> = emptyList(),
+    /** The person as `parseUserDocument` reads them, with `organizationId` (iOS `PayeClaimPeople.approverRow`). */
+    val subject: JsonObject = JsonObject(emptyMap()),
+    /** The roster rows for the approver list and the price work checks, each with `organizationId` (iOS `approverRoster`). */
+    val approverRoster: List<JsonObject> = emptyList(),
+    /** The viewer's own claims and `canWritePayeClaim`: Add, Generate report, Edit, Delete (iOS `writable`, scope mine). */
+    val writable: Boolean = false,
+    /** Someone else's claims and `canReviewPayeClaims`: ✓ / ✕ and Approve (iOS `reviewer`). */
+    val reviewer: Boolean = false,
+    /** `payeClaimReportReady(items)`. */
+    val reportReady: Boolean = false,
+    /** The organisation's currency (`resolveOrganizationCurrency`). */
+    val currency: String? = null,
+    /**
+     * The form's first day: today in the organisation's zone when the range holds it, else the range's first day (iOS
+     * `AddPayeClaimSheet.onAppear`, a Swift default; day keys compare as text).
+     */
+    val defaultDay: String = "",
 )
+
+/** One saved claim report (iOS `PayeClaimsPastPayrunsView` "SAVED REPORTS"): words from `payeClaimReportRows`. */
+data class ClaimReportRow(val id: String, val title: String, val subtitle: String, val report: JsonObject, val generatedByName: String?)
 
 /**
  * Pay, read only (RULEBOOK §4.5, §8, §26): the Timesheets landing, My Timesheets, User Timesheets, one timesheet,
@@ -825,6 +871,15 @@ class PayData(
         if (!visible || !paye || ids.isEmpty()) return@then flowOf(PayLoad.Ready(PayeClaims(personName, visible, paye, emptyList(), null, title), b.offline))
         // Amounts need the organisation's currency: none (organisation document not read) is "Couldn't load the rules".
         val currency = b.currency ?: return@then flowOf(PayLoad.RulesUnavailable)
+        // iOS `PayeClaimPeople.approverRow`: the rows carry their home organisation (every row here was read with
+        // `organizationId ==` this organisation, so that is what is stored).
+        fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
+        val subject = approverRow(person)
+        val approverRoster = b.users.map(::approverRow)
+        // Both answers are the rulebook's: `canWritePayeClaim` (own claims only) and `canReviewPayeClaims` (never your own).
+        val writable = engine.canWritePayeClaim(session.uid, personId)
+        val reviewer = engine.canReviewPayeClaims(session.user, person, b.users)
+        if (writable == null || reviewer == null) return@then flowOf(PayLoad.RulesUnavailable)
         val other = ids.first() != session.uid
         fun queries(target: String) = live(target, "userId", ids) + if (other) live(target, "personUserId", listOf(ids.first())) else emptyList()
         combine(listener.listen(orgId, queries(collection)), listener.listen(orgId, queries(reviewsCollection))) { items, reviews -> items to reviews }
@@ -837,17 +892,78 @@ class PayData(
                 val listRows = engine.payeClaimListRows(inRange, currency) ?: return@settled unavailable
                 val states = engine.payeClaimReviewLabels(inRange, parsedReviews) ?: return@settled unavailable
                 val total = engine.payeClaimsTotal(inRange)?.let { engine.formatMoney(it, currency) } ?: return@settled unavailable
+                val editable = engine.canEditPayeClaims(session.uid, inRange) ?: return@settled unavailable
+                val evidenceTexts = inRange.map { item ->
+                    engine.claimEvidenceCountText((item["evidence"] as? JsonArray)?.size ?: 0) ?: return@settled unavailable
+                }
+                val ready = engine.payeClaimReportReady(inRange) ?: return@settled unavailable
                 PayLoad.Ready(
-                    PayeClaims(personName, true, true, inRange.mapIndexed { i, item ->
-                        ClaimRow(
-                            id = item.text("id").orEmpty(),
-                            title = listRows[i].text("title").orEmpty(),
-                            figure = listRows[i].text("figure").orEmpty(),
-                            subtitle = listRows[i].text("subtitle").orEmpty(),
-                            reviewState = states[i].text("state").orEmpty(),
-                            reviewLabel = states[i].text("label").orEmpty(),
+                    PayeClaims(
+                        personName, true, true,
+                        inRange.mapIndexed { i, item ->
+                            ClaimRow(
+                                id = item.text("id").orEmpty(),
+                                title = listRows[i].text("title").orEmpty(),
+                                figure = listRows[i].text("figure").orEmpty(),
+                                subtitle = listRows[i].text("subtitle").orEmpty(),
+                                reviewState = states[i].text("state").orEmpty(),
+                                reviewLabel = states[i].text("label").orEmpty(),
+                                evidenceText = evidenceTexts[i],
+                                editable = editable[i],
+                            )
+                        },
+                        total, title,
+                        items = inRange,
+                        reviews = parsedReviews,
+                        personIds = ids,
+                        subject = subject,
+                        approverRoster = approverRoster,
+                        writable = writable,
+                        reviewer = reviewer,
+                        reportReady = ready,
+                        currency = currency,
+                        // No rulebook export picks the form's first day. iOS `AddPayeClaimSheet.load` (PayeClaimsViews.swift
+                        // :1118-1119) takes the organisation's today when the range holds it, else the range's first day; the
+                        // same here, a Swift-only default listed in known issue #71 until web exports it.
+                        defaultDay = if (b.today in start..end) b.today else start,
+                    ),
+                    offline = b.offline || offline,
+                )
+            }
+    }.distinctUntilChanged()
+
+    /**
+     * The saved claim reports of one person and [kind] (`payeClaimReports` where `userId ==`, `parsePayeClaimReportDocument`,
+     * `payeClaimReportsOfKind`), each worded by `payeClaimReportRows` (period, total, "made … by …"). Shown with Past PAYE
+     * payruns, for PAYE people the viewer may see (iOS `PayeClaimsPastPayrunsView`, which reads them on open; Android
+     * listens, so a report just made shows at once).
+     */
+    fun claimReports(personId: String, kind: String): Flow<PayLoad<List<ClaimReportRow>>> = base.then { b ->
+        val person = personOf(b, personId)
+        val visible = engine.canViewPayeClaims(session.user, person, b.users)
+        val paye = engine.isPayeAccount(person)
+        val collection = engine.textConstant("PAYE_CLAIM_REPORTS_COLLECTION")
+        if (visible == null || paye == null || collection == null) return@then flowOf(PayLoad.RulesUnavailable)
+        if (!visible || !paye) return@then flowOf(PayLoad.Ready(emptyList(), b.offline))
+        listener.listen(orgId, live(collection, "userId", listOf(personId)))
+            .distinctUntilChanged()
+            .settled({ listOf(it) }) { rows, offline ->
+                val unavailable = PayLoad.RulesUnavailable
+                val parsed = engine.parsePayeClaimReports(rows.documents) ?: return@settled unavailable
+                val ofKind = engine.payeClaimReportsOfKind(parsed, kind) ?: return@settled unavailable
+                PayLoad.Ready(
+                    ofKind.map { report ->
+                        val by = report.text("generatedBy")?.let { id -> b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
+                        val generatorName = by?.let { engine.claimPersonName(it) ?: return@settled unavailable }?.ifBlank { null }
+                        val words = engine.payeClaimReportRows(report, zone, generatorName) ?: return@settled unavailable
+                        ClaimReportRow(
+                            id = report.text("id").orEmpty(),
+                            title = listOf(words.text("period"), words.text("totalAmount")).filterNot { it.isNullOrBlank() }.joinToString(" · "),
+                            subtitle = words.text("generated").orEmpty(),
+                            report = report,
+                            generatedByName = generatorName,
                         )
-                    }, total, title),
+                    },
                     offline = b.offline || offline,
                 )
             }

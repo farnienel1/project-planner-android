@@ -1,0 +1,72 @@
+package us.projectplanner.android.ui.pay.claims
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.FetchMode
+import us.projectplanner.android.data.FetchOutcome
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.personalSiteAuditPdfRows
+import us.projectplanner.android.rulebook.text
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * The frozen PDF copy of a personal site audit attached as claim evidence (iOS `PersonalSiteAuditPDF`): every word is
+ * `personalSiteAuditPdfRows(audit, { timeZone })` (title, lines, each item's heading, lines and photo). Photos are read
+ * from the owner's private folder and drawn at most 1600 px on their longer side (iOS redraws them as JPEG; Android
+ * draws them into the page). A copy over the evidence cap is refused by `uploadAllowed` when it is checked, with the
+ * rulebook's words (iOS has its own Swift sentence: known issue #71). Null when it could not be drawn.
+ */
+class AuditCopyPdf(
+    private val engine: RulebookEngine,
+    private val fetcher: StoredFileFetcher,
+    private val timeZone: String,
+    private val folder: () -> File,
+) {
+    suspend fun make(audit: JsonObject): File? {
+        val rows = engine.personalSiteAuditPdfRows(audit, timeZone) ?: return null
+        val items = (rows["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        val photos = items.map { item ->
+            item.text("imagePath")?.takeIf(String::isNotBlank)?.let { path ->
+                (fetcher.fetch(path, FetchMode.Document) as? FetchOutcome.Fetched)?.file
+            }
+        }
+        return try {
+            withContext(Dispatchers.IO) {
+                val title = rows.text("title").orEmpty()
+                val pdf = PdfPages(title)
+                pdf.newPage()
+                pdf.paragraph(title, 18f, PdfPages.NAVY, bold = true)
+                lines(rows).forEach { pdf.paragraph(it, 10f, PdfPages.SLATE) }
+                items.forEachIndexed { i, item ->
+                    pdf.y += 12f
+                    pdf.paragraph(item.text("heading").orEmpty(), 12f, PdfPages.NAVY, bold = true)
+                    lines(item).forEach { pdf.paragraph(it, 10f, PdfPages.SLATE) }
+                    photos[i]?.let { PdfPages.decode(it) }?.let { bitmap ->
+                        if (pdf.room < 200f) pdf.newPage()
+                        pdf.y += 6f
+                        pdf.image(bitmap)
+                        bitmap.recycle()
+                    }
+                }
+                val dir = folder().apply { mkdirs() }
+                val file = File(dir, "site-audit-${audit.text("id").orEmpty().ifEmpty { "copy" }}.pdf")
+                pdf.write(file)
+                file
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            photos.filterNotNull().forEach { it.delete() }
+        }
+    }
+
+    private fun lines(row: JsonObject): List<String> =
+        (row["lines"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) }.orEmpty()
+}

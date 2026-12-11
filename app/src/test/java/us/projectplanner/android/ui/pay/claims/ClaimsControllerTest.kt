@@ -1,0 +1,248 @@
+package us.projectplanner.android.ui.pay.claims
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.PayeClaims
+import us.projectplanner.android.data.PendingClaimEvidence
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import java.io.File
+
+/**
+ * The claim pages' controllers (parity A69) against hand-canned rulebook answers: the reviewer's ✓ / ✕ are planned by
+ * `payeClaimReviewWrites` and Approve shows its message; the form offers `priceWorkApproverCandidates`, shows the
+ * rulebook's draft error once something is typed, refuses a file with `uploadAllowed`'s words, and closes once saved;
+ * a report that cannot be drawn says so and nothing is shared. The real answers: `PayeClaimRulesTest` (emulator).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ClaimsControllerTest {
+    private class Engine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+        val asked = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            asked += function
+            return answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    private class Sink : WriteSink {
+        val sets = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val batches = mutableListOf<List<SinkOp>>()
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; onComplete(null) }
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) { batches += ops; onComplete(null) }
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private class Store : ObjectStore {
+        val puts = mutableListOf<String>()
+        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        override suspend fun delete(path: String) = Unit
+    }
+
+    private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+    private fun s(v: String) = JsonPrimitive(v)
+
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to s("u1")), obj())
+    private val item = obj("id" to s("i1"), "userId" to s("u2"), "evidence" to JsonArray(emptyList()))
+    private val claims = PayeClaims(
+        "Sam", true, true, emptyList(), "£10.00", "1 Dec – 24 Dec",
+        items = listOf(item), personIds = listOf("u2"), subject = obj("id" to s("u2")),
+        approverRoster = listOf(obj("id" to s("u1"), "name" to s("Pat Paye"))), currency = "GBP", defaultDay = "2026-12-11",
+    )
+
+    private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
+        "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+        "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
+        "offlineAvailability" to { _ -> s("onlineOnly") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> s("Connect to the internet to change this") },
+        "PAYE_CLAIM_REVIEWS_COLLECTION" to { _ -> s("payeClaimReviews") },
+        "PAYE_CLAIM_REPORTS_COLLECTION" to { _ -> s("payeClaimReports") },
+        "payeClaimReviewWrites" to { a ->
+            val ids = a[0].jsonObject["items"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+            val decisions = JsonObject(a[0].jsonObject["decisions"]!!.jsonObject.filterKeys { it in ids })
+            obj(
+                "writes" to JsonArray(decisions.map { (id, d) -> obj("docId" to s("priceWork_$id"), "fields" to obj("itemId" to s(id), "decision" to d)) }),
+                "outcomes" to JsonObject(decisions.mapValues { s("applied") }),
+                "message" to s("Approved ${decisions.size} of 1."),
+            )
+        },
+        "payeClaimReviewOutcomeLabel" to { _ -> JsonNull },
+        "priceWorkApproverCandidates" to { _ -> JsonArray(listOf(obj("id" to s("m1"), "name" to s("Man Ager"), "level" to s("manager")))) },
+        "PAYE_CLAIM_EVIDENCE_MAX" to { _ -> JsonPrimitive(20) },
+        "priceWorkValidationError" to { a -> if (a[0].jsonObject["title"]!!.jsonPrimitive.content.isEmpty()) s("Enter a name.") else JsonNull },
+        "formatPayePayrunDay" to { a -> s("day ${a[0].jsonPrimitive.content}") },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "detectUploadContentType" to { _ -> JsonNull },
+        "uploadAllowed" to { _ -> obj("allowed" to JsonPrimitive(false), "reason" to s("type"), "message" to s("Use a photo or a PDF.")) },
+        "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"]!!, "generatedBy" to s("u1")) },
+        "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "generatedBy" to s("u1")) },
+        "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: s("") },
+    ) + extra
+
+    private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true) = PayeClaimEditor(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        object : DocumentReader {
+            override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
+            override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Found(mapOf("generatedBy" to "u1"), false)
+        },
+        StorageUploader(engine, store, Dispatchers.Unconfined), OfflineGate(engine), MutableStateFlow(online), nowMs = { 1L }, newId = { "r1" },
+    )
+
+    private fun TestScope.claimsController(engine: Engine, sink: Sink, pdf: ClaimPdfMaker = ClaimPdfMaker { _, _, _ -> null }, online: Boolean = true) =
+        ClaimsController(engine, editor(engine, sink, online = online), session, this, pdf)
+
+    @Test
+    fun tickingPlansTheReviewAndApproveSavesItWithTheRulebooksMessage() = runTest {
+        val engine = Engine(answers())
+        val sink = Sink()
+        val c = claimsController(engine, sink)
+        assertTrue(!c.ui.value.canApprove)
+        c.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        assertTrue(c.ui.value.canApprove)
+        c.approve(claims)
+        advanceUntilIdle()
+        assertEquals(ClaimNotice.Text("Approved 1 of 1."), c.ui.value.notice)
+        assertEquals("organizations/org1/payeClaimReviews/priceWork_i1", sink.batches.single().single().path)
+        assertTrue(c.ui.value.decisions.isEmpty())
+    }
+
+    @Test
+    fun aReportThatCannotBeDrawnSaysSoAndSharesNothing() = runTest {
+        val engine = Engine(answers())
+        val sink = Sink()
+        val c = claimsController(engine, sink)
+        c.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
+        advanceUntilIdle()
+        assertEquals("organizations/org1/payeClaimReports/r1", sink.sets.single().first)
+        assertEquals(ClaimNotice.PdfFailed, c.ui.value.notice)
+        assertNull(c.ui.value.share)
+    }
+
+    @Test
+    fun aDrawnReportGoesToTheShareSheet() = runTest {
+        val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
+        var named: String? = "unset"
+        val c = claimsController(Engine(answers()), Sink(), ClaimPdfMaker { _, name, _ -> named = name; file })
+        c.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
+        advanceUntilIdle()
+        assertEquals(SharedFile(file, "application/pdf"), c.ui.value.share)
+        assertEquals("Pat Paye", named)
+    }
+
+    @Test
+    fun theFormOffersTheRulebooksApproversAndChecksTheDraft() = runTest {
+        val engine = Engine(answers())
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims)
+        form.open(null)
+        advanceUntilIdle()
+        val ui = form.ui.value!!
+        assertEquals(listOf(Approver("m1", "Man Ager", "manager")), ui.approvers)
+        assertEquals("2026-12-11", ui.fields.from)
+        assertEquals("day 2026-12-11", ui.fromText)
+        assertEquals("Enter a name.", ui.draftError)
+        assertNull("not shown until something is typed", ui.shownError)
+        form.edit { it.copy(title = "Tiling") }
+        advanceUntilIdle()
+        assertNull(form.ui.value!!.draftError)
+        assertTrue(form.ui.value!!.canSave)
+    }
+
+    @Test
+    fun aFileTheRulebookRefusesIsNotAddedAndItsWordsShow() = runTest {
+        val engine = Engine(answers())
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims)
+        form.open(null)
+        advanceUntilIdle()
+        val file = File.createTempFile("note", ".txt").apply { deleteOnExit(); writeText("hello") }
+        form.addEvidence(PendingClaimEvidence(UploadSource(file, "note.txt", "text/plain", false), "note.txt", "file"))
+        advanceUntilIdle()
+        assertEquals("Use a photo or a PDF.", form.ui.value!!.evidenceError)
+        assertTrue(form.ui.value!!.pending.isEmpty())
+    }
+
+    private val words = ClaimWords(
+        "Add Price Work", "Generate price work report", "Amount", "Approve", "Edit", "Delete", "Save changes", "Delete this item?",
+        "Saving changes sends it back to Needs review.", "They are not notified; the report names them.", "Job number", "Evidence",
+        "Photos and PDFs up to 10MB.", "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted",
+        "No evidence", "Up to 20 pieces of evidence.", "Not drawn", "Unreadable", mapOf("admin" to "Admin", "manager" to "Manager"),
+    )
+
+    @Test
+    fun offlineEveryClaimActionIsBlockedWithTheRulebooksMessage() = runTest {
+        val c = claimsController(Engine(answers()), Sink(), online = false)
+        c.refreshGates()
+        advanceUntilIdle()
+        val message = "Connect to the internet to change this"
+        assertEquals(mapOf("paye_claims.save" to message, "paye_claims.review" to message, "paye_claims.report" to message), c.ui.value.blocked)
+        assertEquals(message, c.ui.value.offlineMessage)
+        c.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        assertTrue("Approve stays greyed out offline", !c.ui.value.canApprove)
+    }
+
+    @Test
+    fun approveMakesThePlanAgainFromTheLatestClaims() = runTest {
+        val sink = Sink()
+        val c = claimsController(Engine(answers()), sink)
+        c.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        assertTrue(c.ui.value.canApprove)
+        // The item was deleted meanwhile: the fresh plan has nothing to write, so nothing is saved.
+        val gone = claims.copy(items = emptyList())
+        c.claimsChanged(gone)
+        advanceUntilIdle()
+        assertTrue(!c.ui.value.canApprove)
+        c.approve(gone)
+        advanceUntilIdle()
+        assertTrue(sink.batches.isEmpty())
+    }
+
+    @Test
+    fun aPickedFileOverTheCapIsRefusedBeforeItIsCopied() = runTest {
+        val engine = Engine(answers())
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims)
+        form.open(null)
+        advanceUntilIdle()
+        assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))
+        assertEquals("Use a photo or a PDF.", form.ui.value!!.evidenceError)
+    }
+}
