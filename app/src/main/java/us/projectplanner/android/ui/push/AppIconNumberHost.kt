@@ -38,9 +38,15 @@ internal fun AppIconNumberHost(session: Session, viewModel: AppIconNumberViewMod
     val shared: SessionDataViewModel = hiltViewModel()
     val number = viewModel.number
     LaunchedEffect(session) {
-        number.sessionStarted(session.uid)
-        number.clearsOnForegroundRead(shared.engine.notificationIconBadgeClearsOnForeground())
-        viewModel.unread(session, shared).collect { number.unreadChanged(session.uid, it) }
+        val key = AppIconNumber.sessionKey(session.uid, session.organizationId)
+        number.sessionStarted(key)
+        try {
+            number.clearsOnForegroundRead(shared.engine.notificationIconBadgeClearsOnForeground())
+            viewModel.unread(session, shared).collect { number.unreadChanged(key, it) }
+        } finally {
+            // The host left the screen (switch, gate, sign-out, Activity gone): this session's count goes with it.
+            number.sessionEnded(key)
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, number) {
