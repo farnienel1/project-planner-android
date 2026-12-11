@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Organisation settings saves (wave 6 slice 1, A70–A76). Words from the iOS pages where iOS has them. -->
+    <string name="org_edit_saved">Saved.</string>
+    <string name="org_edit_not_allowed">Only an admin can change organisation settings.</string>
+
+    <!-- Company details (iOS CompanyDetailsEditView) -->
+    <string name="org_edit_office_toggle">Organisation has an office address</string>
+    <string name="org_edit_line1">Office address line 1</string>
+    <string name="org_edit_line2">Address line 2 (optional)</string>
+    <string name="org_edit_city">City / town</string>
+    <string name="org_edit_county">County (optional)</string>
+    <string name="org_edit_postcode">Postcode (optional)</string>
+    <string name="org_edit_abbreviation_hint">Only 3 characters for the abbreviation</string>
+    <string name="org_edit_no_regions">No bank-holiday calendar is listed for this country.</string>
+    <string name="org_edit_choose">Choose…</string>
+
+    <!-- Working hours (iOS OrganisationWorkingHoursView) -->
+    <string name="org_edit_hours_saved">Working hours saved. New bookings will use these rules.</string>
+    <string name="org_edit_hours_intro">These rules apply across the firm and decide how hours are costed on every timesheet — set the standard week, then how Saturday and Sunday are treated.</string>
+    <string name="org_edit_time_hint">24-hour time, e.g. 07:30</string>
+    <string name="org_edit_break_start">Lunch starts</string>
+    <string name="org_edit_break_end">Lunch ends</string>
+    <string name="org_edit_break_minutes">Lunch break (minutes)</string>
+    <string name="org_edit_break_paid">Lunch break is paid</string>
+    <string name="org_edit_all_hours">Every hour at the multiplier</string>
+    <string name="org_edit_all_hours_multiplier">Multiplier</string>
+    <string name="org_edit_window_start">Day starts</string>
+    <string name="org_edit_window_end">Day ends</string>
+    <string name="org_edit_counts_as">Counts as hours</string>
+    <string name="org_edit_outside_multiplier">Multiplier outside these hours</string>
+    <string name="org_edit_weekend_break_paid">Break is paid</string>
+    <string name="org_edit_same_as_saturday">Same setup as Saturday</string>
+    <string name="org_edit_schedule">Schedule</string>
+    <string name="org_edit_apply_title">Apply changes today?</string>
+    <string name="org_edit_apply_message">These hours will apply to today\'s bookings, timesheets, weekly report and invoices. To start on a later date, choose Schedule for a later date.</string>
+    <string name="org_edit_apply_today">Apply from today</string>
+    <string name="org_edit_apply_later">Schedule for a later date</string>
+    <string name="org_edit_cancel">Cancel</string>
+    <string name="org_edit_schedule_title">Schedule for a later date</string>
+    <string name="org_edit_schedule_date">Start date (YYYY-MM-DD)</string>
+    <string name="org_edit_cancel_scheduled">Cancel scheduled change</string>
+    <string name="org_edit_cancel_scheduled_title">Cancel scheduled change?</string>
+    <string name="org_edit_cancel_scheduled_message">The queued working hours will not take effect. The current working hours stay in place.</string>
+    <string name="org_edit_keep">Keep</string>
+    <string name="org_edit_cancel_change">Cancel change</string>
+
+    <!-- Schedule options -->
+    <string name="org_edit_office">Office</string>
+    <string name="org_edit_wfh">Working from home</string>
+    <string name="org_edit_site_survey">Site survey</string>
+    <string name="org_edit_new_item">New option</string>
+    <string name="org_edit_add">Add</string>
+    <string name="org_edit_remove">Remove</string>
+
+    <!-- Payment runs (iOS OrganisationInvoicingSettingsView) -->
+    <string name="org_edit_pay_intro">Set your pay periods first, then the pay day. Warnings can use the end of the pay period for detection.</string>
+    <string name="org_edit_pay_start">Start day</string>
+    <string name="org_edit_pay_end">End day</string>
+    <!-- iOS OrganisationInvoicingSettingsView :740: "1 day" / "N days" -->
+    <plurals name="org_edit_pay_reminder_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="org_edit_paye_short_month">In shorter months the payday is the last day of the month.</string>
+    <string name="org_edit_paye_next">Press Save to apply it from the next PAYE payrun.</string>
+</resources>

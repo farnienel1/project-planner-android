@@ -37,6 +37,10 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
                     tx.set(db.document(path), fields)
                 }
 
+                override fun update(path: String, fields: Map<String, Any?>) {
+                    tx.update(db.document(path), fields)
+                }
+
                 override fun delete(path: String) {
                     tx.delete(db.document(path))
                 }

@@ -119,6 +119,13 @@ interface TransactionScope {
     /** A plain `set` of the whole document at [path] (never a merge). */
     fun set(path: String, fields: Map<String, Any?>)
 
+    /**
+     * A partial `update` of the existing document at [path] (dotted keys are field paths; Firestore refuses it when the
+     * document is gone). For a save that reads the stored copy first and writes only the builder's fields (the
+     * organisation's working hours and payment runs, iOS `transaction.updateData`).
+     */
+    fun update(path: String, fields: Map<String, Any?>)
+
     fun delete(path: String)
 }
 
@@ -668,6 +675,30 @@ class TransactionWriter internal constructor(
             out["updatedAt"] = sink.serverTimestamp
         }
         scope.set(path, out)
+    }
+
+    /**
+     * A partial update of the existing document at [path] with [write] (a rulebook builder's fields; dotted keys are field
+     * paths, `remove` paths are deleted). [serverTimeFields] are written as the server time, as [FirestoreWriter.update]
+     * does. With [withMetadata], `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. An empty
+     * [write] with no [serverTimeFields] writes nothing. iOS: `transaction.updateData(WriteMetadata.stamped(fields, …))`
+     * in `FirebaseBackend.runPayrollPolicyTransaction`.
+     */
+    fun update(
+        path: String,
+        write: RulebookWrite,
+        withMetadata: Boolean,
+        tokens: Map<String, Any?> = emptyMap(),
+        serverTimeFields: List<String> = emptyList(),
+    ) {
+        if (write.isEmpty && serverTimeFields.isEmpty()) return
+        val out = LinkedHashMap(FirestoreValues.updateMap(write, sink.deleteField, tokens))
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        if (withMetadata) {
+            metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        scope.update(path, out)
     }
 
     fun delete(path: String) = scope.delete(path)

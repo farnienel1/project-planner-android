@@ -1,0 +1,121 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The Organisation settings saves' rules (OrganisationSettingsWriteRules.kt, wave 6 slice 1) answer from the real packed
+ * rulebook as iOS's wrappers get them (Rulebook+OrganisationSettings.swift, Rulebook+PayrollPolicyState.swift,
+ * Rulebook+SignOffReminder.swift, Rulebook+PayeOvertime.swift).
+ */
+@RunWith(AndroidJUnit4::class)
+class OrganisationSettingsWriteRulesTest {
+    private val engine get() = TestEngine.engine
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val company = json(
+        """{"name":" Acme ","hasOfficeAddress":true,"countryCode":"GB","documentAbbreviation":"acme","bankHolidayRegionId":"GB-ENG-WLS",
+        "officeAddressLine1":"1 High St","officeAddressLine2":"","officeCity":"Leeds","officeCounty":"","officePostcode":" ls1 1aa ",
+        "previous":{"countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS"}}""",
+    )
+
+    @Test fun companyDetailsLeaveTheMapCentreAndLogoAndDoNotTidyThePostcode() = runTest {
+        val write = engine.companyDetailsWriteFields(company)!!
+        val set = write["set"]!!.jsonObject
+        assertEquals(JsonPrimitive("Acme"), set["name"])
+        assertEquals(JsonPrimitive("ACM"), set["documentAbbreviation"])
+        // Spaces trimmed by the rulebook's text rule only: no capitals, no re-spacing (P23 item 25).
+        assertEquals(JsonPrimitive("ls1 1aa"), set["officePostcode"])
+        assertEquals(JsonPrimitive("GB-ENG-WLS"), set["settings.bankHolidayRegionId"])
+        assertFalse("defaultLatitude" in set || "defaultLongitude" in set || "companyLogoURL" in set)
+        assertEquals(json("""{"r":["officeAddress","officeAddressLine2","officeCounty"]}""")["r"], write["remove"])
+    }
+
+    @Test fun companyDetailsRefusalIsTheRulebooksSentence() = runTest {
+        assertNull(engine.companyDetailsValidationError(company)!!.value)
+        assertEquals(
+            "Name, country, address line 1 and town are required.",
+            engine.companyDetailsValidationError(JsonObject(company + ("name" to JsonPrimitive(" "))))!!.value,
+        )
+        assertEquals(listOf("GB", "IE"), engine.launchCountryOptions("GB")!!.map { (it["code"] as JsonPrimitive).content })
+    }
+
+    @Test fun currencyWritesThreeFieldsAndNothingForAnUnknownCode() = runTest {
+        assertEquals(
+            json("""{"currencyCode":"EUR","currency":"EUR","settings.currencyCode":"EUR"}"""),
+            engine.organizationCurrencyWriteFields("EUR")!!.value,
+        )
+        assertNull(engine.organizationCurrencyWriteFields("XXX")!!.value)
+        assertTrue(engine.currencyOptions()!!.any { it["code"] == JsonPrimitive("GBP") })
+    }
+
+    @Test fun storedOffStepTimesAreKeptButNewOnesRefused() = runTest {
+        val policy = engine.payrollTimePolicyTimeline(JsonObject(emptyMap()), "2026-12-11", "Europe/London")!!["current"]!!.jsonObject
+        val offStep = JsonObject(policy + ("standardDayStart" to JsonPrimitive("07:15")))
+        assertEquals("Working hours use 30-minute steps (e.g. 07:30).", engine.validatePayrollTimePolicy(offStep, policy)!!.value)
+        // Q42: a time stored off the step is shown and saved as stored.
+        assertNull(engine.validatePayrollTimePolicy(offStep, offStep)!!.value)
+    }
+
+    @Test fun aSecondSaveOnAStaleBaseIsRefused() = runTest {
+        val base = json("""{"payrollTimePolicyRevision":1}""")
+        assertNull(engine.payrollTimePolicySaveConflict(base, base, "Europe/London")!!.value)
+        assertEquals(
+            "Someone else changed the working hours while you were editing. Your change was not saved — check the latest working hours and try again.",
+            engine.payrollTimePolicySaveConflict(base, json("""{"payrollTimePolicyRevision":2}"""), "Europe/London")!!.value,
+        )
+    }
+
+    @Test fun applyFromTodayWritesThePolicyItsHistoryAndANewRevision() = runTest {
+        val policy = engine.payrollTimePolicyTimeline(JsonObject(emptyMap()), "2026-12-11", "Europe/London")!!["current"]!!.jsonObject
+        val fields = engine.payrollTimePolicyApplyNowWriteFields(JsonObject(emptyMap()), policy, "2026-12-11", "Europe/London")!!
+        assertEquals(JsonPrimitive("2026-12-11"), fields["payrollTimePolicyEffectiveFrom"])
+        assertEquals(JsonPrimitive(1), fields["payrollTimePolicyRevision"])
+        assertNotNull(fields["payrollTimePolicy"])
+        assertNotNull(fields["payrollTimePolicyHistory"])
+        assertEquals("Choose a date after today, or apply the change from today.", engine.payrollTimePolicyScheduleDateError("2026-12-11", "2026-12-11")!!.value)
+        assertNull(engine.payrollTimePolicyScheduleDateError("2027-01-04", "2026-12-11")!!.value)
+    }
+
+    @Test fun scheduleOptionsAreTrimmedAndDeDuplicated() = runTest {
+        val written = engine.scheduleOptionsWriteFields(json(
+            """{"showOffice":true,"showWorkingFromHome":false,"showSiteSurvey":true,"customItems":[" Yard ","Yard",""],"customItemEnabled":{" Yard ":false}}""",
+        ))
+        assertEquals(
+            json("""{"showOffice":true,"showWorkingFromHome":false,"showSiteSurvey":true,"customItems":["Yard"],"customItemEnabled":{"Yard":false}}"""),
+            written,
+        )
+    }
+
+    @Test fun theCutOffTimeGoesBackAsStored() = runTest {
+        val parsed = engine.parseMaterialCutOff(json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30}"""))!!
+        assertEquals(
+            json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}"""),
+            engine.materialCutOffToFirestore(parsed),
+        )
+    }
+
+    @Test fun theReminderAndPayeDayAreFieldPathsUnderInvoicing() = runTest {
+        assertEquals(listOf(1, 2, 3), engine.lineManagerReminderDaysOptions())
+        assertEquals(json("""{"invoicing.lineManagerReminderDaysBeforePayday":3}"""), engine.lineManagerReminderWriteFields(json("""{"lineManagerReminderDaysBeforePayday":2}"""), 3))
+        assertEquals(JsonObject(emptyMap()), engine.lineManagerReminderWriteFields(json("""{"lineManagerReminderDaysBeforePayday":3}"""), 3))
+        assertEquals("Choose 1, 2 or 3 days before payday for the line manager sign-off reminder.", engine.lineManagerReminderDaysValidationError(5)!!.value)
+        val source = json("""{"invoicing":{"payePayday":25}}""")
+        assertNull(engine.payePaydayWriteFields(source, 25, "2026-12-11")!!.value)
+        val moved = engine.payePaydayWriteFields(source, 28, "2026-12-11")!!.value!!
+        assertEquals(JsonPrimitive(28), moved["invoicing.payePayday"])
+        assertNotNull(moved["invoicing.payePaydayHistory"])
+        assertEquals("Choose a PAYE payday between the 1st and the 31st.", engine.payePaydayValidationError(JsonPrimitive(32))!!.value)
+    }
+}
