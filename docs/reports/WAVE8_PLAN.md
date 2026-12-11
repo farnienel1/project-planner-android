@@ -13,7 +13,7 @@ Wave 8 gets the Android app ready to be handed to testers through Google Play, a
    1. **A release build that really works.** Today CI builds only the debug version (`.github/workflows/build.yml` :29). The release version is shrunk by R8 (`app/build.gradle.kts` :33–35), and nobody has ever built or run it. Slice 1 builds it in CI, adds a signing setup that reads your upload key from **outside** the repo, and adds a check of the app's permissions.
    2. **Release-readiness tests**, the Android twin of the iPhone's `ReleaseReadinessTests`: the forced-update cases, the sign-out warning, the lapsed-subscription words and the permission list that the Data safety form must match.
    3. **Two guards in CI**: no Firestore write outside the shared writer, and the customer terms on Android still match web's word for word.
-   4. **The Data safety answers, written down** in `docs/ANDROID_RELEASE_GUIDE.md`, from the iPhone's privacy list plus what only Android collects, so you can copy them into Play Console.
+   4. **The Data safety answers, written down** in `docs/ANDROID_RELEASE_GUIDE.md`, from the iPhone's privacy list plus what only Android collects, so you can copy them into Play Console. (Note, slice 4: these files live in `docs/release/`, `RELEASE_GUIDE.md` and `PLAY_DATA_SAFETY.md`.)
 2. **Work that waits on web** [Certain]. Three things you already approved on 8 Dec are still not in the rulebook, and the first two block a useful tester build:
    1. **P1, forced update for Android.** The rulebook's `appUpdateRequired` only knows iPhone and web (`canonical-business.js` :23749–23762), so today you cannot force an old Android build off. Android's screen is already built and waiting.
    2. **P41, saving the phone's push token.** Until it ships, **no push reaches an Android phone** (`docs/reports/WAVE1_WRITES_PLAN.md` :78).
@@ -78,7 +78,7 @@ Not in this plan: Google Play Billing (owner decision: none, `docs/ANDROID_DECIS
 - [Certain] No signing config exists, and R8 has never run in CI. A crash that only shows in the shrunk build (reflection in Firebase, Hilt or kotlinx.serialization) would first appear on a tester's phone.
 - [Likely] The R8 keep rules needed are few. Firebase, Hilt and kotlinx.serialization ship their own consumer rules, and the engine bridge uses no reflection (`proguard-rules.pro` :1). The first `assembleRelease` will show it.
 - Signing: Gradle reads the upload key's path and passwords from **outside the repo** (the owner's own `~/.gradle/gradle.properties`, or environment variables), never from the project's `gradle.properties` (which the brief forbids committing). With nothing set, the release build is unsigned, which is what CI builds.
-- **Play App Signing** holds the real app signing key; the owner keeps only the upload key (`docs/ANDROID_RELEASE_GUIDE.md`, "What is settled").
+- **Play App Signing** holds the real app signing key; the owner keeps only the upload key (`docs/release/RELEASE_GUIDE.md`, "What is settled").
 - No rulebook function is involved (build plumbing). iOS twin: the Xcode Release configuration with its entitlements (`Project Planner.Release.entitlements`: `aps-environment` production, App Attest production).
 
 ### Forced update (D7 §1, A4)
@@ -138,7 +138,7 @@ The iOS suite has five tests (`ReleaseReadinessTests.swift` :15–78). Android's
 
 The iOS privacy manifest declares, all linked to the person, none for tracking, for app functionality only: Name, Email address, Phone number, Photos or videos, User ID, Other user content. Required-reason APIs: UserDefaults (CA92.1), file timestamps (C617.1). [Certain] `PrivacyInfo.xcprivacy`; `ReleaseReadinessTests.swift` :34–45.
 
-Draft Play Data safety answers (slice 4 writes them into `docs/ANDROID_RELEASE_GUIDE.md`; you answer the form):
+Draft Play Data safety answers (slice 4 writes them into `docs/ANDROID_RELEASE_GUIDE.md`; you answer the form): (Note, slice 4: these files live in `docs/release/`, `RELEASE_GUIDE.md` and `PLAY_DATA_SAFETY.md`.)
 
 | Play data type | Collected | Why | Evidence |
 |---|---|---|---|
@@ -230,7 +230,7 @@ Each slice: independent review, fast tests, the emulator tests listed, green CI,
 
 ### Slice 4 — Data safety answers and the release guide — **no web wait** (docs only; final after P8, P144, P146) (Q118)
 
-- `docs/ANDROID_RELEASE_GUIDE.md`: the Data safety table above, the approved permission list (checked by slice 1), the owner steps below, the version rule, and "before raising `minimumAndroidBuild`" (from web's P1 brief step 4).
+- `docs/ANDROID_RELEASE_GUIDE.md`: the Data safety table above, the approved permission list (checked by slice 1), the owner steps below, the version rule, and "before raising `minimumAndroidBuild`" (from web's P1 brief step 4). (Note, slice 4: these files live in `docs/release/`, `RELEASE_GUIDE.md` and `PLAY_DATA_SAFETY.md`.)
 - Updated when P8 (diagnostics), P144 (deletion URL) and P146 (the shared list) land.
 
 | Web | iOS | Android | Shared rule |

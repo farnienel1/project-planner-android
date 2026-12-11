@@ -203,7 +203,7 @@ project-planner-android/
   - `gitleaks`;
   - `pr-body`: the checker copied from iOS, with an **Android** row in the factor table.
 - **Also in the repo:** a PR template (4-factor) and `dependabot.yml` (Gradle + Actions, weekly).
-- **Docs:** `CLAUDE.md`, `ANDROID_ARCHITECTURE.md`, `ANDROID_FEATURE_INVENTORY.md`, `ANDROID_PROGRESS.md`, `ANDROID_DECISIONS.md`, `ANDROID_FIREBASE_INTEGRATION.md`, `ANDROID_TESTING_PLAN.md`, `ANDROID_RELEASE_GUIDE.md`, `ANDROID_KNOWN_ISSUES.md`, `docs/HANDOVER.md`.
+- **Docs:** `CLAUDE.md`, `ANDROID_ARCHITECTURE.md`, `ANDROID_FEATURE_INVENTORY.md`, `ANDROID_PROGRESS.md`, `ANDROID_DECISIONS.md`, `ANDROID_FIREBASE_INTEGRATION.md`, `ANDROID_TESTING_PLAN.md`, `ANDROID_RELEASE_GUIDE.md` (a pointer to `docs/release/RELEASE_GUIDE.md` and `docs/release/PLAY_DATA_SAFETY.md`), `ANDROID_KNOWN_ISSUES.md`, `docs/HANDOVER.md`.
 
 ## 12. Test plan
 
