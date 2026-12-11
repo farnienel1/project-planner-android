@@ -108,11 +108,14 @@ object XlsxParts {
 
     /**
      * [name] when Excel accepts it as a sheet name: not empty, at most [SHEET_NAME_MAX] characters, none of
-     * [SHEET_NAME_FORBIDDEN]. Sheet names are fixed app strings, so a failure is a programmer error (a wrong app string),
+     * [SHEET_NAME_FORBIDDEN], no `'` first or last, and not "History" (Excel's own, any case). Sheet names are fixed app strings, so a failure is a programmer error (a wrong app string),
      * not a business rule: it throws instead of writing a file Excel refuses to open.
      */
     fun sheetName(name: String): String {
-        require(name.isNotEmpty() && name.length <= SHEET_NAME_MAX && name.none { it in SHEET_NAME_FORBIDDEN }) {
+        require(
+            name.isNotEmpty() && name.length <= SHEET_NAME_MAX && name.none { it in SHEET_NAME_FORBIDDEN } &&
+                !name.startsWith("'") && !name.endsWith("'") && !name.equals("History", ignoreCase = true),
+        ) {
             "Not a sheet name Excel accepts: \"$name\""
         }
         return name

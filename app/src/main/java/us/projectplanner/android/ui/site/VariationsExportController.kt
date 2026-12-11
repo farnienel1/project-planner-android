@@ -108,20 +108,26 @@ class VariationsExportController(
         if (_ui.value.preparing) return
         _ui.update { it.copy(preparing = true, share = null, notice = null) }
         scope.launch {
-            val outcome = try {
-                build(request)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Anything unexpected (a bad cell, a write that throws) ends in the Failed line, never a stuck "Preparing".
-                Built.Failed
-            }
-            _ui.update {
-                when (outcome) {
-                    is Built.Ready -> it.copy(preparing = false, share = outcome.file)
-                    Built.RulesUnavailable -> it.copy(preparing = false, notice = VariationsExportNotice.RulesUnavailable { export(request) })
-                    Built.Failed -> it.copy(preparing = false, notice = VariationsExportNotice.Failed)
+            try {
+                val outcome = try {
+                    build(request)
+                } catch (e: CancellationException) {
+                    // A cancel (this scope's or a stray one) is never "Failed"; the finally below frees the button.
+                    throw e
+                } catch (e: Exception) {
+                    // Anything unexpected (a bad cell, a write that throws) ends in the Failed line.
+                    Built.Failed
                 }
+                _ui.update {
+                    when (outcome) {
+                        is Built.Ready -> it.copy(preparing = false, share = outcome.file)
+                        Built.RulesUnavailable -> it.copy(preparing = false, notice = VariationsExportNotice.RulesUnavailable { export(request) })
+                        Built.Failed -> it.copy(preparing = false, notice = VariationsExportNotice.Failed)
+                    }
+                }
+            } finally {
+                // However the coroutine ends, the button never stays on "Preparing".
+                _ui.update { if (it.preparing) it.copy(preparing = false) else it }
             }
         }
     }

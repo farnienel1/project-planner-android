@@ -43,8 +43,9 @@ internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = wit
 
 /**
  * Copies [uri] into [folder] off the main thread, as `{prefix}-{random}-{name}` (`{prefix}-{random}` for an empty
- * [name]). [folder] is resolved on the IO thread too, so a caller's `mkdirs()` never runs on the main thread. The cache file keeps at most the last 60 characters of the display name (with its extension); the name the
- * person sees is unchanged. Null, with no part-written copy left behind, when the file cannot be read.
+ * [name]). [folder] is resolved on the IO thread too, so a caller's `mkdirs()` never runs on the main thread. The
+ * cache file keeps at most the last 60 characters of the display name (with its extension); the name the person sees
+ * is unchanged. Null, with no part-written copy left behind, when the file cannot be read.
  */
 internal suspend fun copyPicked(context: Context, uri: Uri, folder: () -> File, prefix: String, name: String): File? = withContext(Dispatchers.IO) {
     val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)

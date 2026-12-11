@@ -224,7 +224,9 @@ class VariationWorkbookTest {
     @Test fun aSheetNameExcelRefusesIsAProgrammerError() {
         assertEquals("Line items", XlsxParts.sheetName("Line items"))
         assertEquals("x".repeat(31), XlsxParts.sheetName("x".repeat(31)))
-        for (bad in listOf("", "x".repeat(32), "a[b", "a]b", "a:b", "a*b", "a?b", "a/b", "a\\b")) {
+        assertEquals("It's", XlsxParts.sheetName("It's"))
+        assertEquals("Histories", XlsxParts.sheetName("Histories"))
+        for (bad in listOf("", "x".repeat(32), "a[b", "a]b", "a:b", "a*b", "a?b", "a/b", "a\\b", "'Quoted", "Quoted'", "History", "history")) {
             assertTrue(bad, runCatching { XlsxParts.sheetName(bad) }.exceptionOrNull() is IllegalArgumentException)
             assertTrue(bad, runCatching { XlsxParts.quotedSheetName(bad) }.exceptionOrNull() is IllegalArgumentException)
         }
