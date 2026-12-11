@@ -1,9 +1,14 @@
 package us.projectplanner.android.ui.materials
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +21,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.CatalogueItem
+import us.projectplanner.android.data.CatalogueEditing
+import us.projectplanner.android.data.CatalogueItemInput
+import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.JobMaterialHistoryData
 import us.projectplanner.android.data.MaterialHistory
 import us.projectplanner.android.data.JobMaterials
@@ -277,6 +287,8 @@ data class CatalogueRowUi(
     val category: String,
     val added: String?,
     val addedBy: String,
+    /** The item's fields for the editor sheet (Edit), as iOS fills it. */
+    val input: CatalogueItemInput = CatalogueItemInput(),
 )
 
 data class CatalogueGroupUi(val category: String, val rows: List<CatalogueRowUi>)
@@ -294,13 +306,50 @@ internal fun catalogueRow(item: CatalogueItem): CatalogueRowUi = CatalogueRowUi(
     category = item.row.text("category").orEmpty(),
     added = item.addedDayKey?.let(MaterialsFormat::medium),
     addedBy = item.row.text("createdByName").orEmpty(),
+    input = catalogueItemInput(item.row),
 )
+
+/** Whether the catalogue offers Add item, Upload / Download, Edit and Remove (`canManageMaterialCatalogue`). */
+sealed interface CatalogueManage {
+    data object Loading : CatalogueManage
+    /** No rulebook answer: "Couldn't load the rules — try again" where the buttons would be, with Try again. */
+    data object RulesUnavailable : CatalogueManage
+    /** Not an admin (or in operative mode): the catalogue is read only, as before. */
+    data object ReadOnly : CatalogueManage
+    /** An admin. [blocked]: offline, the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`; the writing buttons are greyed out. */
+    data class Allowed(val blocked: String?) : CatalogueManage
+}
+
+/** [CatalogueManage] for the signed-in person, asked again when the connection changes or [retries] ticks. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun catalogueManage(editing: CatalogueEditing, session: Session, retries: Flow<Int>): Flow<CatalogueManage> =
+    combine(editing.connection, retries) { online, _ -> online }.mapLatest {
+        when (editing.mayManage(session)) {
+            null -> CatalogueManage.RulesUnavailable
+            false -> CatalogueManage.ReadOnly
+            true -> when (val blocked = editing.blocked()) {
+                null -> CatalogueManage.Allowed(null)
+                is CatalogueSave.OnlineOnly -> CatalogueManage.Allowed(blocked.message)
+                else -> CatalogueManage.RulesUnavailable
+            }
+        }
+    }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MaterialCatalogueViewModel @Inject constructor() : ViewModel() {
+class MaterialCatalogueViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel() {
     private val data = MutableStateFlow<MaterialCatalogueData?>(null)
     val query = MutableStateFlow("")
+    private val session = MutableStateFlow<Session?>(null)
+    private val retries = MutableStateFlow(0)
+
+    private val _controller = MutableStateFlow<CatalogueEditorController?>(null)
+    /** The editor sheet (Add item), once the page is open. */
+    val controller: StateFlow<CatalogueEditorController?> = _controller
+
+    val manage: StateFlow<CatalogueManage> = session
+        .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
 
     val ui: StateFlow<PageState<CatalogueUi>> = combine(data, query) { d, q -> d to q }
         .flatMapLatest { (d, q) -> d?.state(q) ?: flowOf(ReadState.Loading) }
@@ -323,17 +372,34 @@ class MaterialCatalogueViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session)
+        this.session.value = session
     }
 
     fun search(text: String) {
         query.value = text
     }
+
+    /** Try again on the buttons' "Couldn't load the rules — try again". */
+    fun retryManage() {
+        retries.value += 1
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class CatalogueItemViewModel @Inject constructor() : ViewModel() {
+class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel() {
     private val data = MutableStateFlow<Pair<MaterialCatalogueData, String>?>(null)
+    private val session = MutableStateFlow<Session?>(null)
+    private val retries = MutableStateFlow(0)
+
+    private val _controller = MutableStateFlow<CatalogueEditorController?>(null)
+    /** Edit and Remove, once the page is open. */
+    val controller: StateFlow<CatalogueEditorController?> = _controller
+
+    val manage: StateFlow<CatalogueManage> = session
+        .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
 
     /** Ready with null: the item is not (or no longer) in the catalogue. */
     val ui: StateFlow<PageState<CatalogueRowUi?>> = data
@@ -350,6 +416,36 @@ class CatalogueItemViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (data.value != null) return
         data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope) to id
+        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session)
+        this.session.value = session
+    }
+
+    fun retryManage() {
+        retries.value += 1
+    }
+}
+
+/** The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): download and the upload preview. Writes nothing. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class CatalogueCsvViewModel @Inject constructor(
+    private val csv: MaterialCatalogueCsv,
+    @ApplicationContext app: Context,
+) : ViewModel() {
+    private val data = MutableStateFlow<MaterialCatalogueData?>(null)
+
+    /** The catalogue as read now (`parseMaterialCatalogueDocument` rows); null while loading or without rules. */
+    val catalogue: StateFlow<List<JsonObject>?> = data
+        .flatMapLatest { d -> d?.state("") ?: flowOf(ReadState.Loading) }
+        .map { state -> (state as? ReadState.Ready)?.value?.items?.map { it.row } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The page's state, once it is open. */
+    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app)) { catalogue.value }
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (data.value != null) return
+        data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
     }
 }
 

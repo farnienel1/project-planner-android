@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.materials
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,8 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -404,16 +407,51 @@ private fun recipients(list: List<RecipientUi>): String {
 // MARK: - Material catalogue
 
 @Composable
-fun MaterialCatalogueScreen(session: Session, shared: SessionDataViewModel, viewModel: MaterialCatalogueViewModel, onBack: () -> Unit, onItem: (String) -> Unit) {
+fun MaterialCatalogueScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: MaterialCatalogueViewModel,
+    onBack: () -> Unit,
+    onItem: (String) -> Unit,
+    onUploadDownload: () -> Unit,
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    MaterialCatalogueContent(ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem)
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    val editor by c.editor.collectAsState()
+    val alert by c.alert.collectAsState()
+    val open = editor
+    if (open != null) {
+        BackHandler(onBack = c::cancel)
+        CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
+    } else {
+        MaterialCatalogueContent(
+            ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem,
+            manage = manage, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
+        )
+    }
+    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
-/** Read only: Upload / Download, Add item, edit and remove come with the write layer. */
+/**
+ * iOS `MaterialCatalogueRootView`. People `canManageMaterialCatalogue` allows (admins) also get "Upload / Download" and
+ * "Add item" ([CatalogueActions]); everyone else sees the catalogue read only, as before.
+ */
 @Composable
-internal fun MaterialCatalogueContent(ui: PageState<CatalogueUi>, query: String, onBack: () -> Unit, onSearch: (String) -> Unit, onItem: (String) -> Unit) {
+internal fun MaterialCatalogueContent(
+    ui: PageState<CatalogueUi>,
+    query: String,
+    onBack: () -> Unit,
+    onSearch: (String) -> Unit,
+    onItem: (String) -> Unit,
+    manage: CatalogueManage = CatalogueManage.ReadOnly,
+    onUploadDownload: () -> Unit = {},
+    onAdd: () -> Unit = {},
+    onRetryManage: () -> Unit = {},
+) {
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
     val total = (ui as? PageState.Ready)?.value?.total
     PPPage(
@@ -432,6 +470,7 @@ internal fun MaterialCatalogueContent(ui: PageState<CatalogueUi>, query: String,
             }
         },
     ) {
+        item { CatalogueActions(manage, onUploadDownload, onAdd, onRetryManage) }
         item { SearchField(query, stringResource(R.string.catalogue_search), "catalogue.search", onSearch) }
         stateItems(ui, "catalogue") { c ->
             val matches = c.matches
@@ -531,13 +570,62 @@ private fun Chip(text: String, fg: Color, bg: Color, mono: Boolean = false, tag:
 fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewModel: CatalogueItemViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    CatalogueItemContent(ui, onBack)
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    val editor by c.editor.collectAsState()
+    val alert by c.alert.collectAsState()
+    val confirmRemove by c.confirmRemove.collectAsState()
+    val removing by c.removing.collectAsState()
+    val removed by c.removed.collectAsState()
+    // Removed: the detail page closes (iOS `selectedItem = nil`).
+    LaunchedEffect(removed) { if (removed) onBack() }
+    val open = editor
+    if (open != null) {
+        BackHandler(onBack = c::cancel)
+        CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
+    } else {
+        CatalogueItemContent(
+            ui, onBack,
+            manage = manage,
+            removing = removing,
+            onEdit = { row -> c.openEdit(row.id, row.input) },
+            onRemove = c::askRemove,
+            onRetryManage = viewModel::retryManage,
+        )
+    }
+    if (confirmRemove && open == null) CatalogueRemoveConfirm(onRemove = { c.remove(id) }, onCancel = c::cancelRemove)
+    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
-/** iOS `MaterialCatalogueDetailView`, read only: Edit and "Remove from catalogue" come with the write layer. */
+/**
+ * iOS `MaterialCatalogueDetailView`. For people `canManageMaterialCatalogue` allows: "Edit" in the bar and "Remove from
+ * catalogue" below (both greyed out offline, with the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`).
+ */
 @Composable
-internal fun CatalogueItemContent(ui: PageState<CatalogueRowUi?>, onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.catalogue_item_title), tag = "catalogueItem", onBack = onBack) {
+internal fun CatalogueItemContent(
+    ui: PageState<CatalogueRowUi?>,
+    onBack: () -> Unit,
+    manage: CatalogueManage = CatalogueManage.ReadOnly,
+    removing: Boolean = false,
+    onEdit: (CatalogueRowUi) -> Unit = {},
+    onRemove: () -> Unit = {},
+    onRetryManage: () -> Unit = {},
+) {
+    val shown = (ui as? PageState.Ready)?.value
+    val allowed = manage as? CatalogueManage.Allowed
+    PPPage(
+        title = stringResource(R.string.catalogue_item_title),
+        tag = "catalogueItem",
+        onBack = onBack,
+        actions = {
+            if (allowed != null && shown != null) {
+                TextButton(onClick = { onEdit(shown) }, enabled = allowed.blocked == null && !removing, modifier = Modifier.testTag("catalogueItem.edit")) {
+                    Text(stringResource(R.string.catalogue_edit), color = if (allowed.blocked == null) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+    ) {
         stateItems(ui, "catalogueItem") { row ->
             if (row == null) {
                 item { EmptyCard(stringResource(R.string.catalogue_item_gone), "catalogueItem.gone") }
@@ -565,6 +653,11 @@ internal fun CatalogueItemContent(ui: PageState<CatalogueRowUi?>, onBack: () -> 
                         InfoRow(stringResource(R.string.catalogue_added), stringResource(R.string.catalogue_added_value, row.added, row.addedBy), "catalogueItem.added")
                     }
                 }
+            }
+            when (manage) {
+                is CatalogueManage.Allowed -> item { CatalogueRemoveButton(manage.blocked, removing, onRemove) }
+                CatalogueManage.RulesUnavailable -> item { RulesRetry("catalogueItem.actions", onRetryManage) }
+                CatalogueManage.Loading, CatalogueManage.ReadOnly -> Unit
             }
         }
     }

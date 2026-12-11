@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.people.RosterViewModel
 import us.projectplanner.android.ui.subcontractors.FirmScreen
 import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
 import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
+import us.projectplanner.android.ui.materials.CatalogueCsvScreen
 import us.projectplanner.android.ui.materials.CatalogueItemScreen
 import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
 import us.projectplanner.android.ui.materials.JobMaterialsScreen
@@ -184,8 +185,10 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
             session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
             onItem = { nav.open(Routes.MATERIAL_CATALOGUE_ITEM, "id" to it) },
+            onUploadDownload = { nav.open(Routes.MATERIAL_CATALOGUE_CSV) },
         )
         Routes.MATERIAL_CATALOGUE_ITEM -> CatalogueItemScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.MATERIAL_CATALOGUE_CSV -> CatalogueCsvScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.WHOLESALERS -> WholesalersScreen(
             session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
             onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },

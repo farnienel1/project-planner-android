@@ -37,6 +37,8 @@ import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
+import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
@@ -182,6 +184,22 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
     ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * The material catalogue editor (wave 4 slice 3; parity A50): New item, Edit item and Remove, admins only
+     * (`canManageMaterialCatalogue`), online only, through the rulebook's builders and the writer.
+     */
+    @Provides @Singleton
+    fun provideMaterialCatalogueEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
+    @Provides @Singleton
+    fun provideMaterialCatalogueCsv(engine: RulebookEngine): MaterialCatalogueCsv = MaterialCatalogueCsv(engine)
 
     /**
      * Warnings' Approve for weekly report, Un-approve and the dismissal after a clash row's delete (wave 4 slice 2,

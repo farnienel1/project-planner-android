@@ -1,0 +1,744 @@
+{
+ "rulebook": "1.122.2",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, its exact arguments and the rulebook answer (constants have no arguments).",
+ "refs": {
+  "stored": {
+   "id": "id1",
+   "name": "Cable",
+   "brand": "",
+   "orderUnit": "Drum",
+   "contentAmount": 50,
+   "contentMeasure": "m",
+   "defaultUnit": "Drum",
+   "length": "50",
+   "sizeOrLength": "50",
+   "lengthUnit": "M",
+   "category": "Other",
+   "createdByUserId": "u1",
+   "createdByName": "Admin"
+  },
+  "apple": {
+   "id": "a1",
+   "name": "apple box",
+   "brand": "Acme",
+   "productCode": "AB-1",
+   "defaultUnit": "Box",
+   "orderUnit": "Box",
+   "contentAmount": 100,
+   "contentMeasure": "pcs",
+   "size": "20mm",
+   "length": null,
+   "lengthUnit": null,
+   "category": "Other",
+   "createdAtMs": null,
+   "createdByUserId": "",
+   "createdByName": "",
+   "updatedAtMs": null
+  },
+  "zebra": {
+   "id": "z1",
+   "name": "Zebra tape",
+   "brand": "",
+   "productCode": null,
+   "defaultUnit": "Number",
+   "orderUnit": "Each",
+   "contentAmount": null,
+   "contentMeasure": null,
+   "size": null,
+   "length": null,
+   "lengthUnit": null,
+   "category": "Electrical",
+   "createdAtMs": null,
+   "createdByUserId": "",
+   "createdByName": "",
+   "updatedAtMs": null
+  },
+  "good": "Name,Category,Order unit\nCable,Electrical,Drum\nCable,Electrical,Drum\nGlue,,Each\nTape,Electrical,Crate\n",
+  "empty": "Name,Category\n"
+ },
+ "calls": [
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     }
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": true,
+    "isManager": false,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "canManageMaterialCatalogue",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": true,
+     "isManager": false,
+     "isOperativeMode": false
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "permissions": {
+      "managerAccess": true
+     },
+     "permissionLevel": "manager"
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": true,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "canManageMaterialCatalogue",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": false,
+     "isManager": true,
+     "isOperativeMode": false
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "catalogue.save"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+   "args": [],
+   "answer": "This was deleted on another device."
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION",
+   "args": [],
+   "answer": "you no longer have permission"
+  },
+  {
+   "function": "rosterPersonName",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     }
+    }
+   ],
+   "answer": ""
+  },
+  {
+   "function": "rosterPersonName",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     },
+     "firstName": " Site ",
+     "surname": "Lead"
+    }
+   ],
+   "answer": "Site Lead"
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "materialContentError",
+   "args": [
+    "50",
+    "m",
+    "Drum"
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialContentError",
+   "args": [
+    "12,5",
+    "m",
+    "Drum"
+   ],
+   "answer": "Enter what is in one as a number above 0, or leave it blank."
+  },
+  {
+   "function": "materialCatalogueItemFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "productCode": "",
+     "orderUnit": "Drum",
+     "contentAmount": "50",
+     "contentMeasure": "m",
+     "size": "",
+     "category": "",
+     "createdByUserId": "u1",
+     "createdByName": "Admin"
+    }
+   ],
+   "answer": {
+    "id": "id1",
+    "name": "Cable",
+    "brand": "",
+    "orderUnit": "Drum",
+    "contentAmount": 50,
+    "contentMeasure": "m",
+    "defaultUnit": "Drum",
+    "length": "50",
+    "sizeOrLength": "50",
+    "lengthUnit": "M",
+    "category": "Other",
+    "productCode": null,
+    "size": null,
+    "createdByUserId": "u1",
+    "createdByName": "Admin"
+   }
+  },
+  {
+   "function": "materialCatalogueItemWriteFields",
+   "args": [
+    null,
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "50",
+     "sizeOrLength": "50",
+     "lengthUnit": "M",
+     "category": "Other",
+     "productCode": null,
+     "size": null,
+     "createdByUserId": "u1",
+     "createdByName": "Admin"
+    }
+   ],
+   "answer": {
+    "set": {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "50",
+     "sizeOrLength": "50",
+     "lengthUnit": "M",
+     "category": "Other",
+     "createdByUserId": "u1",
+     "createdByName": "Admin"
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "materialCatalogueItemFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable 2.5mm",
+     "brand": "",
+     "productCode": "",
+     "orderUnit": "Drum",
+     "contentAmount": "50",
+     "contentMeasure": "m",
+     "size": "",
+     "category": ""
+    }
+   ],
+   "answer": {
+    "id": "id1",
+    "name": "Cable 2.5mm",
+    "brand": "",
+    "orderUnit": "Drum",
+    "contentAmount": 50,
+    "contentMeasure": "m",
+    "defaultUnit": "Drum",
+    "length": "50",
+    "sizeOrLength": "50",
+    "lengthUnit": "M",
+    "category": "Other",
+    "productCode": null,
+    "size": null
+   }
+  },
+  {
+   "function": "materialCatalogueItemWriteFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "50",
+     "sizeOrLength": "50",
+     "lengthUnit": "M",
+     "category": "Other",
+     "createdByUserId": "u1",
+     "createdByName": "Admin"
+    },
+    {
+     "id": "id1",
+     "name": "Cable 2.5mm",
+     "brand": "",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "50",
+     "sizeOrLength": "50",
+     "lengthUnit": "M",
+     "category": "Other",
+     "productCode": null,
+     "size": null
+    }
+   ],
+   "answer": {
+    "set": {
+     "name": "Cable 2.5mm"
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "materialCatalogueItemFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "productCode": "",
+     "orderUnit": "Drum",
+     "contentAmount": "50",
+     "contentMeasure": "m",
+     "size": "",
+     "category": ""
+    }
+   ],
+   "answer": {
+    "id": "id1",
+    "name": "Cable",
+    "brand": "",
+    "orderUnit": "Drum",
+    "contentAmount": 50,
+    "contentMeasure": "m",
+    "defaultUnit": "Drum",
+    "length": "50",
+    "sizeOrLength": "50",
+    "lengthUnit": "M",
+    "category": "Other",
+    "productCode": null,
+    "size": null
+   }
+  },
+  {
+   "function": "materialCatalogueItemWriteFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "50",
+     "sizeOrLength": "50",
+     "lengthUnit": "M",
+     "category": "Other",
+     "createdByUserId": "u1",
+     "createdByName": "Admin"
+    },
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Drum",
+     "contentAmount": 50,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "50",
+     "sizeOrLength": "50",
+     "lengthUnit": "M",
+     "category": "Other",
+     "productCode": null,
+     "size": null
+    }
+   ],
+   "answer": {
+    "set": {},
+    "remove": []
+   }
+  },
+  {
+   "function": "MATERIAL_ORDER_UNITS",
+   "args": [],
+   "answer": [
+    "Each",
+    "Box",
+    "Pack",
+    "Drum",
+    "Reel",
+    "Coil",
+    "Pallet",
+    "Length",
+    "Metre"
+   ]
+  },
+  {
+   "function": "MATERIAL_ORDER_UNIT_DETAILS",
+   "args": [],
+   "answer": {
+    "Each": {
+     "label": "Each",
+     "singular": "",
+     "plural": "",
+     "hint": "Single items such as sockets or fittings.",
+     "measures": [
+      "m",
+      "mm"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Number"
+    },
+    "Box": {
+     "label": "Box",
+     "singular": "box",
+     "plural": "boxes",
+     "hint": "Sold by the box. Add what is in one box (100 pcs, 305 m).",
+     "measures": [
+      "pcs",
+      "m"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Box"
+    },
+    "Pack": {
+     "label": "Pack",
+     "singular": "pack",
+     "plural": "packs",
+     "hint": "Sold by the pack. Add what is in one pack (10 pcs).",
+     "measures": [
+      "pcs",
+      "m"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Box"
+    },
+    "Drum": {
+     "label": "Drum",
+     "singular": "drum",
+     "plural": "drums",
+     "hint": "Cable on a drum. Add the metres on one drum (50 m).",
+     "measures": [
+      "m"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Drum"
+    },
+    "Reel": {
+     "label": "Reel",
+     "singular": "reel",
+     "plural": "reels",
+     "hint": "Sold by the reel. Add the metres on one reel.",
+     "measures": [
+      "m"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Drum"
+    },
+    "Coil": {
+     "label": "Coil",
+     "singular": "coil",
+     "plural": "coils",
+     "hint": "Sold by the coil. Add the metres in one coil.",
+     "measures": [
+      "m"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Drum"
+    },
+    "Pallet": {
+     "label": "Pallet",
+     "singular": "pallet",
+     "plural": "pallets",
+     "hint": "Sold by the pallet. Add how many pieces are on one, if you know.",
+     "measures": [
+      "pcs"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Pallet"
+    },
+    "Length": {
+     "label": "Length",
+     "singular": "length",
+     "plural": "lengths",
+     "hint": "A fixed bar or stick (trunking, timber). Add the length of one (3 m).",
+     "measures": [
+      "m",
+      "mm"
+     ],
+     "decimalQuantity": false,
+     "legacyUnit": "Length"
+    },
+    "Metre": {
+     "label": "Metre",
+     "singular": "",
+     "plural": "",
+     "hint": "Cut to length. The quantity is the metres (12.5 m).",
+     "measures": [],
+     "decimalQuantity": true,
+     "legacyUnit": "Length"
+    }
+   }
+  },
+  {
+   "function": "MATERIAL_CATALOGUE_CSV_HEADER",
+   "args": [],
+   "answer": "Catalogue ID,Name,Category,Manufacturer/Brand,Product Code,Order unit,Contents amount,Contents measure,Size,Default Type (Length Drum Box Pallet or Number),Length,Length Unit (M or MM)"
+  },
+  {
+   "function": "MATERIAL_CATALOGUE_CSV_MAX_BYTES",
+   "args": [],
+   "answer": 2097152
+  },
+  {
+   "function": "materialQuantityWriteFields",
+   "args": [
+    {
+     "orderUnit": "Box",
+     "contentAmount": 100,
+     "contentMeasure": "pcs"
+    },
+    {
+     "unitField": "defaultUnit"
+    }
+   ],
+   "answer": {
+    "orderUnit": "Box",
+    "contentAmount": 100,
+    "contentMeasure": "pcs",
+    "defaultUnit": "Box",
+    "length": null,
+    "sizeOrLength": null,
+    "lengthUnit": null
+   }
+  },
+  {
+   "function": "materialQuantityWriteFields",
+   "args": [
+    {
+     "orderUnit": "Each",
+     "contentAmount": null,
+     "contentMeasure": null
+    },
+    {
+     "unitField": "defaultUnit"
+    }
+   ],
+   "answer": {
+    "orderUnit": "Each",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "defaultUnit": "Number",
+    "length": null,
+    "sizeOrLength": null,
+    "lengthUnit": null
+   }
+  },
+  {
+   "function": "materialCatalogueCsvExport",
+   "args": [
+    [
+     {
+      "orderUnit": "Box",
+      "contentAmount": 100,
+      "contentMeasure": "pcs",
+      "defaultUnit": "Box",
+      "length": null,
+      "sizeOrLength": null,
+      "lengthUnit": null,
+      "id": "a1",
+      "name": "apple box",
+      "category": "Other",
+      "brand": "Acme",
+      "productCode": "AB-1",
+      "size": "20mm"
+     },
+     {
+      "orderUnit": "Each",
+      "contentAmount": null,
+      "contentMeasure": null,
+      "defaultUnit": "Number",
+      "length": null,
+      "sizeOrLength": null,
+      "lengthUnit": null,
+      "id": "z1",
+      "name": "Zebra tape",
+      "category": "Electrical",
+      "brand": "",
+      "productCode": null,
+      "size": null
+     }
+    ]
+   ],
+   "answer": "Catalogue ID,Name,Category,Manufacturer/Brand,Product Code,Order unit,Contents amount,Contents measure,Size,Default Type (Length Drum Box Pallet or Number),Length,Length Unit (M or MM)\na1,apple box,Other,Acme,AB-1,Box,100,pcs,20mm,Box,,\nz1,Zebra tape,Electrical,,,Each,,,,Number,,\n"
+  },
+  {
+   "function": "materialCatalogueCsvFileError",
+   "args": [
+    {
+     "fileName": "catalogue.csv",
+     "byteLength": 102
+    }
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialCatalogueCsvTextError",
+   "args": [
+    "Name,Category,Order unit\nCable,Electrical,Drum\nCable,Electrical,Drum\nGlue,,Each\nTape,Electrical,Crate\n"
+   ],
+   "answer": null
+  },
+  {
+   "function": "parseMaterialCatalogueCsv",
+   "args": [
+    "Name,Category,Order unit\nCable,Electrical,Drum\nCable,Electrical,Drum\nGlue,,Each\nTape,Electrical,Crate\n"
+   ],
+   "answer": {
+    "rows": [
+     {
+      "id": "",
+      "name": "Cable",
+      "category": "Electrical",
+      "brand": "",
+      "productCode": "",
+      "orderUnit": "Drum",
+      "contentAmount": null,
+      "contentMeasure": null,
+      "size": "",
+      "rowNumber": 2
+     },
+     {
+      "id": "",
+      "name": "Glue",
+      "category": "Other",
+      "brand": "",
+      "productCode": "",
+      "orderUnit": "Each",
+      "contentAmount": null,
+      "contentMeasure": null,
+      "size": "",
+      "rowNumber": 4
+     }
+    ],
+    "errors": [
+     "Row 5: Order unit \"Crate\" is not one of Each, Box, Pack, Drum, Reel, Coil, Pallet, Length, Metre."
+    ],
+    "duplicateRows": [
+     3
+    ]
+   }
+  },
+  {
+   "function": "materialCatalogueCsvFileError",
+   "args": [
+    {
+     "fileName": "empty.csv",
+     "byteLength": 14
+    }
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialCatalogueCsvTextError",
+   "args": [
+    "Name,Category\n"
+   ],
+   "answer": null
+  },
+  {
+   "function": "parseMaterialCatalogueCsv",
+   "args": [
+    "Name,Category\n"
+   ],
+   "answer": {
+    "rows": [],
+    "errors": [],
+    "duplicateRows": []
+   }
+  },
+  {
+   "function": "materialCatalogueCsvFileError",
+   "args": [
+    {
+     "fileName": "catalogue.xlsx",
+     "byteLength": 5
+    }
+   ],
+   "answer": "Choose a .csv file. Excel (.xlsx) and Numbers files cannot be read — save as CSV first."
+  },
+  {
+   "function": "materialCatalogueCsvFileError",
+   "args": [
+    {
+     "fileName": "bad.csv",
+     "byteLength": 3
+    }
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialCatalogueCsvTextError",
+   "args": [
+    "N�\n"
+   ],
+   "answer": "That file is not saved as UTF-8 text. In your spreadsheet choose \"CSV UTF-8\" when you save it."
+  }
+ ]
+}
