@@ -55,7 +55,7 @@ Not in this plan: Google Play Billing (owner decision: none, `docs/ANDROID_DECIS
 | Sign-out queue warning | Built with iOS's words ("You have %d change(s) waiting to sync. Signing out will discard it / them."), Sync now / Sign out anyway. Site-audit drafts are not counted (wave 7 slice 4) | [Certain] `res/values/strings.xml` :137–140; `ui/offline/OfflineSyncViewModel.kt` :193–215; iOS `SignOutConfirmation.swift` :15, :52–53 |
 | Account deletion (in app) | Built (A22, PR #60): Settings and gates, web's `/api/account/delete`, rulebook `accountDeletionPath` and messages. Differences: known issue #62 | [Certain] `ui/settings/DeleteMyAccountScreen.kt`, `core/data/.../AccountDeleter.kt`, `FirebaseAccountDeletionBackend.kt`, `core/rulebook/.../AccountDeletionRules.kt`; tests `AccountDeleterTest`, `AccountDeletionRunnerTest`, `AccountDeletionRulesTest`. Known issue #41 still reads "no in-app deletion": it is out of date (slice 3 corrects it) |
 | Account deletion (web link for Play) | **None public.** Web's delete is inside the signed-in Settings only | [Certain] web `components/settings/SettingsScreen.tsx` → `DeleteAccountDialog.tsx`; privacy policy says "contact info@…" (`lib/legal/customerLegalPack.ts` :409) |
-| Legal pack gate | Built: `legalPackNeedsAcceptance` gate and the terms page; the pack is copied from web by `scripts/sync-legal-pack-from-web.mjs` (version 1.1, same as web) | [Certain] `SessionRepository.kt` :278–283; `app/src/main/assets/legal/customer-legal-pack.json` :2; web `customerLegalPack.ts` :16. **No CI check** that the copy still matches web: [Certain] `.github/workflows/rulebook.yml` :36, :40 check the rulebook mirror only |
+| Legal pack gate | Built: `legalPackNeedsAcceptance` gate and the terms page; the pack is copied from web by `scripts/sync-legal-pack-from-web.mjs` (version 1.1, same as web) | [Certain] `SessionRepository.kt` :278–283; `app/src/main/assets/legal/customer-legal-pack.json` :2 (source commit), :5 (`"version": "1.1"`); web `customerLegalPack.ts` :16. **No CI check** that the copy still matches web: [Certain] `.github/workflows/rulebook.yml` :36, :40 check the rulebook mirror only |
 | App lock | Built (A6, PR #62): device-only mirror of iOS `AppLockPolicy` / `AppLockService` (owner decision 9 Dec). Differences: known issue #63 | [Certain] `ui/applock/*`, `AppLockPolicyTest.kt`; `docs/ANDROID_DECISIONS.md` (9 Dec row) |
 | `ReleaseReadinessTests` twin | **None.** Pieces are covered elsewhere (`GateScreensTest`, `SessionRepositoryTest`, `OfflineSyncScreensTest`), but no forced-update case table and no privacy / permission check | [Certain] grep of test folders |
 | A82 tests mirrored from iOS | Rulebook parity, contract, data parity, time zones, and one rulebook test file per feature wave | [Certain] `core/rulebook/src/androidTest/.../` (38 files). See "Tests" below for the gaps |
@@ -68,7 +68,7 @@ Not in this plan: Google Play Billing (owner decision: none, `docs/ANDROID_DECIS
 |---|---|---|
 | §3 Writes | Write layer, metadata, partial writes, `syncWriteAllowed`, bounded waits (wave 1, PR #34); each feature's builders in its wave | A whole-app guard that no screen writes around `FirestoreWriter` (slice 3, this wave). [Likely] none does today: grep of `app/src/main` and `core/data/src/main` finds raw `.set(` / `.update(` only under `core/data/.../write/` |
 | §4 Offline | Table from `OFFLINE_ACTIONS`, outbox, replay, Not synced, sign-out warning (waves 1 and 3) | Site-audit queue and drafts (wave 7 slice 4, P10); toolbox signature queue (wave 7 slice 7) |
-| §5 Notifications | Push taps, channel, permission prompt, inbox, mark as read, preferences | **Push token write (P41)**; FCM Android block (P5, optional); badge (slice 6); local reminders (A77, wave 4 slice 10, after P70) |
+| §5 Notifications | Push taps, channel, permission prompt, inbox, mark as read, preferences | **Push token write (P41)**; FCM Android block (P5); badge (slice 6, pushes after P5); local reminders (A77, wave 4 slice 10, after P70) |
 | §6 Integrations | Account deletion, bank holidays, WhatsApp, PDFs, `.xlsx`, uploads, file reports | **Client errors (P8)**; calendar export (P147); geocoding (wave 7 slice 9); `sendEmail` with the App Check header (material request, wave 4); share links (P110) |
 
 ## Item by item
@@ -98,7 +98,7 @@ The iOS suite has five tests (`ReleaseReadinessTests.swift` :15–78). Android's
 | `testThePrivacyManifestDeclaresTheRequiredReasonAPIs` (:31–46) | No privacy manifest on Android. Its twin is a CI check that the **merged release manifest's** permissions equal an approved list kept in the release guide (the list the Data safety form is answered from), plus `allowBackup="false"` and no cleartext traffic | none |
 | `testPayIsNotWorkedOutUntilTheHistoryAndOrganisationLoaded` (:50–59) | Already covered per page by the pay slices (wave 5: known issue #30's notice and the payrun tests). Not repeated | none |
 | `testSignOutWarningCountsTheQueuedChanges` (:63–66) | A Compose test that the dialog shows iOS's two sentences for 1 and 3 changes (extends `OfflineSyncScreensTest`) | none (words: P38) |
-| `testNoPriceRenewalOrWebLinkIsShown` (:70–78) | A rulebook test that `subscriptionLapsedMessage`'s answer has no "http", "web" or "£", and a Compose test that the lapsed gate shows no link | none |
+| `testNoPriceRenewalOrWebLinkIsShown` (:70–78) | A rulebook test that the `SUBSCRIPTION_LAPSED_MESSAGE` constant (Android wrapper `RulebookEngine.subscriptionLapsedMessage`, `SessionRules.kt` :212–213) has no "http", "web" or "£", and a Compose test that the lapsed gate shows no link | none |
 
 ### Account deletion (D7 §6, Play requirement)
 
@@ -119,7 +119,7 @@ The iOS suite has five tests (`ReleaseReadinessTests.swift` :15–78). Android's
 ### Push token (D7 §5)
 
 - [Certain] Blocked on **P41** (already approved and asked). Without it, testers get no pushes: an inbox row appears, but nothing arrives on the phone. Slice 5 builds `onNewToken`, the token write in a transaction and the sign-out removal (5 s bounded wait, P37) once P41 is synced.
-- [Certain] **P5** (an `android` block in the push function, `functions/index.js` :187 has only `apns`) is optional: Android shows pushes on the default channel set in the manifest. It stays a brief, not a blocker.
+- [Certain] **P5** (an `android` block in the push function, `functions/index.js` :187 has only `apns`) is optional for showing pushes: Android shows them on the default channel set in the manifest. It is needed for the icon number on background pushes (slice 6).
 
 ### Client errors (D7 §6, A78)
 
@@ -132,7 +132,7 @@ The iOS suite has five tests (`ReleaseReadinessTests.swift` :15–78). Android's
 
 ### Badge (D7 §5)
 
-- [Certain] The rulebook exports `unreadNotificationBadgeCount` and `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` (manifest). [Likely] Android launchers show a dot or a number only from the app's **posted notifications** (`NotificationCompat.setNumber` is honoured by some launchers only), so the iOS badge can't be copied exactly. Slice 6 sets the number on posted notifications from `unreadNotificationBadgeCount` and clears the app's notifications on sign-out. The difference from iOS goes in that slice's known-issue row.
+- [Certain] The rulebook exports `unreadNotificationBadgeCount` and `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` (manifest). [Likely] Android launchers show a dot or a number only from the app's **posted notifications** (`NotificationCompat.setNumber` is honoured by some launchers only), so the iOS badge can't be copied exactly. Slice 6 sets the number on the notifications the app posts itself from `unreadNotificationBadgeCount` and clears the app's notifications on sign-out. Background pushes are posted by the FCM SDK, so their number needs P5 (`android.notification.notification_count`; `functions/index.js` :187 sends only `apns`). The difference from iOS goes in that slice's known-issue row.
 
 ### Data safety (D7 §8, iOS privacy manifest)
 
@@ -150,7 +150,7 @@ Draft Play Data safety answers (slice 4 writes them into `docs/ANDROID_RELEASE_G
 | Photos and videos › Photos | Yes, optional | Site audits, evidence, profile photo; location removed before upload | wave 5 / 7 uploads, `stripPhotoLocation` [Certain] |
 | Files and docs | Yes, optional | Certificates, RAMS, PDFs | uploads (waves 5–7) [Likely: iOS counts them as "Other user content"] |
 | App activity › Other user-generated content | Yes | Bookings, timesheets, notes, audits | iOS "Other user content" [Certain] |
-| Device or other IDs | Yes (once P41 ships; the Firebase SDKs also create an installation id) | Push delivery, App Check | [Likely] Play counts the FCM token |
+| Device or other IDs | **Yes, probably from the first build** [Guessing]: the Firebase SDKs create a Firebase installation id and an FCM token on first launch, before P41 stores the token | Push delivery, App Check | [Likely] Play counts these ids; [Guessing] that it applies before P41 |
 | App info and performance › Crash logs / Diagnostics | Yes, once P8 ships (`clientErrors`: kind, code, route, build, a hash of the message, never the text) | Fixing errors | parity :4613–4616 [Certain]. **Not declared in the iOS manifest either**, although iOS sends the same reports (P146) |
 | Location | **No** | Photo location is stripped before upload, and the photo is refused if it can't be; a job's map pin is a business address, not the person's location | [Certain] no location permission (`AndroidManifest.xml` :4–8) |
 
@@ -158,7 +158,7 @@ Also: shared with third parties: **No** (processors only, [Likely] per Play's de
 
 ## Gaps → proposals P143–P149 (for web and iOS sessions; Android never patches them)
 
-- **P143 — The Google Play link names the wrong app.** Web `lib/marketing/content.ts` :5 has `PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=us.projectplanner'`; Android's id is `us.projectplanner.android` (`app/build.gradle.kts` :21; owner decision 8 Dec). The website's Google Play badge (`components/marketing/StoreBadge.tsx` :9; `Platforms.tsx` :34–36) would open a page that doesn't exist. Proposal: (a) fix the id; (b) optionally a rulebook constant for each platform's store id and link (Android `us.projectplanner.android`, iOS's App Store id once it exists, `AppBranding.swift` :15–17), used by web's badges and by the forced-update screens. [Certain]
+- **P143 — The Google Play link names the wrong app.** Web `lib/marketing/content.ts` :5 has `PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=us.projectplanner'`; Android's id is `us.projectplanner.android` (`app/build.gradle.kts` :21; owner decision 8 Dec). The website's Google Play badge (`components/marketing/StoreBadge.tsx` :9; `Platforms.tsx` :34–36) and the marketing shell (`components/marketing/MarketingShell.tsx` :6 imports `PLAY_STORE_URL`) would open a page that doesn't exist. Proposal: (a) fix the id; (b) optionally a rulebook constant for each platform's store id and link (Android `us.projectplanner.android`, iOS's App Store id once it exists, `AppBranding.swift` :15–17), used by web's badges and by the forced-update screens. [Certain]
 - **P144 — A public account-deletion page for Google Play, and a statement of what deletion keeps.** Play's Data safety form needs a web link where a person can request deletion without installing the app. Web's deletion is inside signed-in Settings only (`components/settings/SettingsScreen.tsx`, `DeleteAccountDialog.tsx`); the privacy policy says to email (`customerLegalPack.ts` :409). Proposal: (a) a signed-out page, for example `/account/delete`, that explains the in-app path (iPhone and Android), offers sign-in to the existing Settings row, and gives the email route; (b) a short statement, in the legal pack or the rulebook, of what is deleted and what is kept and for how long (roster rows are anonymised, `accountDelete.ts` :203; organisation records a company needs; `DELETION_RESTORE_DAYS` where an organisation is deleted). Both phones link to (a) from their store listings; Android's form answers from (b). [Certain about the gap; the page's shape is web's choice]
 - **P145 — The processors list and privacy policy don't name Android.** `lib/legal/processors.ts`: Firebase surfaces "Web and iOS" (:24), FCM "iOS only" (:38), App Check "Web" (:45, although iOS uses App Attest and Android uses Play Integrity), Google Maps / Geocoding "Web" (:52). Android's terms page shows this list (`scripts/sync-legal-pack-from-web.mjs` :6, the processors URL). Proposal: add Android to each row it uses, add Play Integrity under App Check, and, if wave 7 Q94 / Q95 are yes, OpenStreetMap tiles and postcodes.io (which iOS already uses). Wording only, but it is legal text: owner approval in the web session. [Certain]
 - **P146 — One data-collection list for both store forms.** The iOS privacy manifest leaves out two things the apps do: **diagnostics** (`ClientErrorReporter` sends `clientErrors`) and **financial info** (pay rates, VAT / UTR numbers). Proposal: web keeps one list of what the apps collect (a doc or a `lib/legal` constant), and the iOS manifest and Android's Data safety answers are both checked against it. iOS part: add the two types to `PrivacyInfo.xcprivacy` and its test. [Certain for what the manifest lists; Likely that Apple and Google count these types this way]
@@ -166,7 +166,7 @@ Also: shared with third parties: **No** (processors only, [Likely] per Play's de
 - **P148 — Forced-update and unsupported-phone words.** "Update required", "This version of Project Planner is no longer supported…" and the store button are Swift text (`ForcedUpdateView.swift` :19) and Android strings (`strings.xml` :38–40). Proposal: rulebook constants next to `appUpdateRequired`, so a forced update reads the same on every app. Low priority. [Certain]
 - **P149 — App Check on web routes the phones call.** `/api/account/delete` already calls `enforceAppCheckOnAuthGate` (`route.ts` :32), switched off in code (`verifyAppCheckToken.ts` :25–26). iOS sends App Check only to `sendEmail` (`AppEmailClient.swift` :127), not to the deletion route, and Android sends it nowhere yet. Proposal: before web turns enforcement on for any route the phones call, it lists those routes and the header (`X-Firebase-AppCheck`), so both phones add it first. [Certain]
 
-**Already asked and still needed for release (not repeated):** **P1** (forced update), **P8** (client errors, plus a rules deploy), **P41** (push token write), **P37** (the 5 s token removal wait and other timings), **P38** (sign-out words), **P5** (FCM Android block, optional), **P2** / **P9** (Android hand-off and PR checkers on web and iOS), **P3** (Android write samples in the contract). [Certain: P1's `minimumAndroidBuild` is not in `canonical-business.js`; P8: `CLIENT_ERROR_PLATFORMS = ["web", "ios"]` at :35884; P41: no stored-list builder among the push exports.]
+**Already asked and still needed for release (not repeated):** **P1** (forced update), **P8** (client errors, plus a rules deploy), **P41** (push token write), **P37** (the 5 s token removal wait and other timings), **P38** (sign-out words), **P5** (FCM Android block: optional for delivery, needed for slice 6's number on pushes), **P2** / **P9** (Android hand-off and PR checkers on web and iOS), **P3** (Android write samples in the contract). [Certain: P1's `minimumAndroidBuild` is not in `canonical-business.js`; P8: `CLIENT_ERROR_PLATFORMS = ["web", "ios"]` at :35884; P41: no stored-list builder among the push exports.]
 
 ## Dependencies on earlier waves
 
@@ -193,9 +193,14 @@ Each slice: independent review, fast tests, the emulator tests listed, green CI,
 
 ### Slice 1 — Release build, signing and permission check — **no web wait** (Q114, Q116, Q117)
 
-- `signingConfigs.upload` reading `PP_UPLOAD_STORE_FILE`, `PP_UPLOAD_STORE_PASSWORD`, `PP_UPLOAD_KEY_ALIAS`, `PP_UPLOAD_KEY_PASSWORD` from Gradle properties or the environment. With none set, the release build stays unsigned. Nothing secret is in the repo.
-- A `releaseCheck` build type (`initWith(release)`, shrunk, signed with the **debug** key) so the owner can install the shrunk app on the emulator. It is never uploaded (Q116).
-- CI: add `assembleRelease lintRelease` to `build.yml`, then `scripts/check-release-manifest.sh`, which reads the merged release manifest and fails on any permission not in the approved list, on `allowBackup` not false, or on `usesCleartextTraffic`.
+- `signingConfigs.upload` reading `PP_UPLOAD_STORE_FILE`, `PP_UPLOAD_STORE_PASSWORD`, `PP_UPLOAD_KEY_ALIAS`, `PP_UPLOAD_KEY_PASSWORD` from Gradle properties or the environment. It is attached to `release` **only when all four are present**. With none set, the release build stays unsigned, so CI's release build needs no secrets. With only some set, the build **fails with a message naming the missing ones** (never a silently unsigned or half-configured build). Nothing secret is in the repo.
+- A `releaseCheck` build type so the owner can install the shrunk app on the emulator. It is never uploaded (Q116). `initWith(release)` copies only the build type's settings, so the slice also wires:
+  - the source set: `sourceSets["releaseCheck"]` uses `src/release/java` too, so it gets the release `AppCheckSetup.kt` (Play Integrity), not none;
+  - the dependency: `"releaseCheckImplementation"(libs.firebase.appcheck.playintegrity)`, as `releaseImplementation` does today (`app/build.gradle.kts` :58);
+  - `matchingFallbacks += "release"`, so core:rulebook and core:data resolve their release variants;
+  - `signingConfig = signingConfigs.getByName("debug")`.
+  [Likely] Play Integrity fails on a sideloaded emulator build; App Check is monitoring only, so nothing is refused.
+- CI: add `assembleRelease lintRelease` to `build.yml`, then `scripts/check-release-manifest.sh`, which reads the merged release manifest and fails on any permission not in the approved list (in particular `com.google.android.gms.permission.AD_ID` must be absent, which backs O1's Advertising ID answer), on `allowBackup` not false, or on `usesCleartextTraffic`.
 - R8 keep rules only where the release build needs them, each with its reason.
 - `versionCode` / `versionName` rule written in the release guide (Q115).
 
@@ -205,18 +210,18 @@ Each slice: independent review, fast tests, the emulator tests listed, green CI,
 
 ### Slice 2 — Release-readiness tests (A82, iOS `ReleaseReadinessTests`) — **no web wait**; the blocking cases **after P1**
 
-- `ReleaseReadinessRulesTest` (core:rulebook): `appUpdateRequired` for Android answers false for every config today (including `minimumIosBuild` set and a non-number); `platformConfigAppPath` is `platformConfig/app`; `subscriptionLapsedMessage` has no "http", "web" or "£".
+- `ReleaseReadinessRulesTest` (core:rulebook): `appUpdateRequired` for Android answers false for every config today (including `minimumIosBuild` set and a non-number); `PLATFORM_CONFIG_APP_PATH` is `platformConfig/app` (wrapper `RulebookEngine.platformConfigAppPath`, `SessionRules.kt` :251–252); `SUBSCRIPTION_LAPSED_MESSAGE` (wrapper `RulebookEngine.subscriptionLapsedMessage`) has no "http", "web" or "£".
 - Compose: the sign-out warning for 1 and 3 changes, word for word; the lapsed gate has no link; the forced-update cover blocks taps.
 - After P1 is synced (a follow-up PR): the iOS case table with `minimumAndroidBuild` (older blocked, equal and newer not, string number, bool, missing, unknown running build, the iOS minimum never blocks Android).
 
 | Web | iOS | Android | Shared rule |
 |---|---|---|---|
-| No change (P1 asked) | No change | Release-readiness tests | `appUpdateRequired`, `PLATFORM_CONFIG_APP_PATH`, `subscriptionAccess`, `subscriptionLapsedMessage` |
+| No change (P1 asked) | No change | Release-readiness tests | `appUpdateRequired`, `PLATFORM_CONFIG_APP_PATH`, `subscriptionAccess`, `SUBSCRIPTION_LAPSED_MESSAGE` |
 
 ### Slice 3 — Guards: writes and the legal pack — **no web wait**
 
-- `scripts/check-write-path.sh` in CI: Firestore `set` / `update` / `delete` / `batch` / `runTransaction` only under `core/data/.../write/`. iOS twin: `RulebookBypassGuardTests`.
-- `scripts/check-legal-pack-matches-web.mjs` in CI (read only, as `check-mirror-matches-web.mjs`): the asset's text equals web `lib/legal/customerLegalPack.ts` and `processors.ts` at web `main`. Red means "run `sync-legal-pack-from-web.mjs` in its own PR".
+- `scripts/check-write-path.sh` in CI: keyed on **Firestore imports and types**, not method names. A file that imports `com.google.firebase.firestore.*` and uses `DocumentReference`, `CollectionReference`, `WriteBatch`, `Transaction` or `FirebaseFirestore` write calls must be under `core/data/.../write/` (or on a short allowlist, each entry with its reason). Calls such as `File.delete()`, a store's `set(…)` or `writer.update(…)` are not Firestore and stay allowed. iOS twin: `RulebookBypassGuardTests`.
+- `scripts/check-legal-pack-matches-web.mjs` in CI (read only, as `check-mirror-matches-web.mjs`): it fetches web `lib/legal/customerLegalPack.ts` and `processors.ts` at web `main`, reruns the same transform as `sync-legal-pack-from-web.mjs` into a temp file, and diffs it with `app/src/main/assets/legal/customer-legal-pack.json`, ignoring only the stamped source commit. Red means "run `sync-legal-pack-from-web.mjs` in its own PR".
 - Known issues: mark #41 fixed (A22 merged, #62 holds the differences).
 
 | Web | iOS | Android | Shared rule |
@@ -240,13 +245,15 @@ Each slice: independent review, fast tests, the emulator tests listed, green CI,
 |---|---|---|---|
 | P41 | Switch the Swift copy when synced | Save the push token | P41, `pushTokenOwnerWrites`, `pushTokenList` |
 
-### Slice 6 — Notification number on the app icon — **no web wait** (best after wave 4 slice 10)
+### Slice 6 — Notification number on the app icon — **partly no web wait**; pushes **after P5** (best after wave 4 slice 10)
 
-- The posted notifications carry `unreadNotificationBadgeCount`; the app's notifications are cleared on sign-out. Known-issue row for the launcher difference.
+- **No web wait:** notifications the app posts itself (local banners, Not synced, later local reminders) carry `unreadNotificationBadgeCount` through `NotificationCompat.setNumber`; the app's notifications are cleared on sign-out.
+- **After P5:** a push that arrives while the app is in the background is shown by the FCM SDK, not by the app, so the app can't set its number. The push function sends only an `apns` block (web `functions/index.js` :187). It needs P5's `android.notification.notification_count` (or data-only messages that the app shows itself, a bigger change on web).
+- Known-issue row for the launcher difference and for pushes until P5.
 
 | Web | iOS | Android | Shared rule |
 |---|---|---|---|
-| No change | No change | Icon number | `unreadNotificationBadgeCount`, `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` |
+| No change now; P5 for pushes | No change | Icon number | `unreadNotificationBadgeCount`, `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` |
 
 ### Slice 7 — Client error reports (A78) — **after P8 and its rules deploy (owner step)**
 
@@ -269,51 +276,54 @@ Each slice: independent review, fast tests, the emulator tests listed, green CI,
 **O1 — Play Console app** (once; no upload yet)
 1. Open `https://play.google.com/console` and sign in with the Google account that will own the app. You should see the Play Console home, or "Create a developer account" if you have none (Q126 decides personal or organisation).
 2. Click **Create app**. Name: Project Planner; default language: English (United Kingdom); App; Free. Tick the two declarations; click **Create app**. You should see the app's dashboard.
-3. **Policy and programs › App content**, one form at a time:
+3. **Policy and programs › App content** [Likely: menu names change], one form at a time:
    1. Privacy policy: `https://www.projectplanner.us/privacy`.
    2. Ads: No.
    3. App access: "All or some functionality is restricted"; add the reviewer account from Q119. The password goes into this form only, never in chat.
    4. Content rating: complete the questionnaire (a business app, no user-to-user public content).
    5. Target audience: the age groups from Q120.
-   6. News app: No. Government app: No. Financial features: "My app doesn't provide any financial features". Health: none.
-   7. Data safety: see O5.
+   6. Advertising ID: "No", the app does not use an advertising ID. Slice 1's manifest check confirms `com.google.android.gms.permission.AD_ID` is absent.
+   7. News app: No. Government app: No. Financial features: "My app doesn't provide any financial features". Health: none.
+   8. Data safety: see O5.
 4. Do not create any production or closed release.
 
 **O2 — Upload key** (on your Mac; never in the repo, chat, docs or commits)
 1. `mkdir -p ~/Keys/project-planner` creates a folder outside every repo. You see no output.
-2. `keytool -genkeypair -v -keystore ~/Keys/project-planner/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` creates the key. It asks for a password twice and your name and company. You should see "Storing …/upload.jks".
+2. `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -genkeypair -v -keystore ~/Keys/project-planner/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` creates the key, using the keytool inside Android Studio [Likely: this is its path on a Mac]. It asks for a password twice and your name and company. You should see "Storing …/upload.jks". The file is PKCS12, which has **one** password: the key password is the same as the store password.
 3. Save the password in your password manager, under a name such as "Project Planner Android upload key".
 4. Copy `upload.jks` to your offline backup (an encrypted USB stick, or an attachment in the password manager).
-5. `keytool -list -v -keystore ~/Keys/project-planner/upload.jks -alias upload` shows the fingerprints. Note the `SHA1:` and `SHA256:` lines. They are not secret.
-6. `open -e ~/.gradle/gradle.properties` opens **your user** Gradle file (not the project's). Add four lines: `PP_UPLOAD_STORE_FILE=/Users/<you>/Keys/project-planner/upload.jks`, `PP_UPLOAD_KEY_ALIAS=upload`, `PP_UPLOAD_STORE_PASSWORD=…`, `PP_UPLOAD_KEY_PASSWORD=…`. Save. Slice 1 reads them.
-7. `./gradlew :app:signingReport` (in your Android checkout) shows the debug key's `SHA1` and `SHA-256` under "Variant: debug". Note them.
+5. `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool" -list -v -keystore ~/Keys/project-planner/upload.jks -alias upload` shows the fingerprints. Note the `SHA1:` and `SHA256:` lines. They are not secret.
+6. `mkdir -p ~/.gradle && touch ~/.gradle/gradle.properties` makes sure **your user** Gradle file exists (not the project's). You see no output.
+7. `open -e ~/.gradle/gradle.properties` opens it. Add four lines: `PP_UPLOAD_STORE_FILE=/Users/<you>/Keys/project-planner/upload.jks`, `PP_UPLOAD_KEY_ALIAS=upload`, `PP_UPLOAD_STORE_PASSWORD=…`, `PP_UPLOAD_KEY_PASSWORD=…` (the same password as the store, see step 2). Save. Slice 1 reads them.
+8. `chmod 600 ~/.gradle/gradle.properties` lets only your Mac user read the file. You see no output.
+9. `./gradlew :app:signingReport` (in your Android checkout) shows the debug key's `SHA1` and `SHA-256` under "Variant: debug". Note both.
 
 **O3 — Firebase Android app fingerprints** (Firebase console; you change it, Claude never does)
 1. Open `https://console.firebase.google.com`, project **project-planner-f986c**, the gear › **Project settings** › **Your apps** › the Android app `us.projectplanner.android`.
-2. Click **Add fingerprint** and paste the debug SHA-256 from O2 step 7, unless it is already listed. Repeat for the upload key's SHA-1 and SHA-256 (O2 step 5).
-3. After the first internal upload (O6): in Play Console, **Test and release › App integrity › App signing**, copy the **App signing key certificate** SHA-1 and SHA-256, and add both here too. Installs from Play are signed with this key, not your upload key.
+2. Click **Add fingerprint** and paste the debug SHA-1 from O2 step 9, then the debug SHA-256, unless they are already listed. Repeat for the upload key's SHA-1 and SHA-256 (O2 step 5). Keep a list of every SHA-1 you add: step 5 needs all of them.
+3. After the first internal upload (O6): in Play Console, **Test and release › App integrity › App signing** [Likely], copy the **App signing key certificate** SHA-1 and SHA-256, and add both here too. Installs from Play are signed with this key, not your upload key.
 4. If the page offers a new `google-services.json`, tell me. I compare it and change it in its own PR. You don't need to download it otherwise.
-5. Google Cloud console › **APIs & Services › Credentials** › the key named "Android key (auto created by Firebase)". Check that its first and last four characters match `current_key` in `app/google-services.json`. Under **Application restrictions** choose Android apps and add `us.projectplanner.android` with each SHA-1 from steps 2–3. Do not change the web or iOS keys. This is the restriction the 8 Dec decision promised (`docs/ANDROID_DECISIONS.md` :11).
+5. **Only after O6 step 5**, when you have all three SHA-1s (debug, upload, Play app signing). **Warning:** if one SHA-1 is missing from this restriction, every build signed with that key can no longer sign in or read data, including testers' Play installs. Google Cloud console › **APIs & Services › Credentials** › the key named "Android key (auto created by Firebase)". Check that its first and last four characters match `current_key` in `app/google-services.json`. Under **Application restrictions** choose Android apps and add `us.projectplanner.android` with each of the three SHA-1s. Do not change the web or iOS keys. Save. Then sign in on the emulator with a debug build: you should see Home. Ask one tester to open the Play build: they should see Home too. If either can't sign in, remove the restriction again and tell me. This is the restriction the 8 Dec decision promised (`docs/ANDROID_DECISIONS.md` :11).
 
 **O4 — App Check** (stays "Monitoring")
-1. Play Console › **Test and release › App integrity › Play Integrity API** › **Link a Cloud project** › choose `project-planner-f986c`. You should see "Linked".
+1. Play Console › **Test and release › App integrity › Play Integrity API** [Likely] › **Link a Cloud project** › choose `project-planner-f986c`. You should see "Linked".
 2. Firebase console › **App Check › Apps** › the Android app › **Play Integrity** › Register. You should see Play Integrity listed as the provider (it uses the SHA-256 fingerprints from O3).
 3. **Do not** click Enforce on Firestore, Storage or Authentication. Each should still say "Monitoring".
 4. Debug tokens: **App Check › Apps** › ⋮ on the Android app › **Manage debug tokens** › add the token Logcat prints on the emulator's first debug launch. The token is a secret: copy it from Logcat yourself.
 5. After testers have used the app for a week: **App Check › APIs › Cloud Firestore** shows verified and unverified requests. Send me the percentages (not tokens) before any enforcement decision (Q123).
 
 **O5 — Data safety form**
-1. Play Console › **Policy and programs › App content › Data safety** › **Start**.
+1. Play Console › **Policy and programs › App content › Data safety** [Likely] › **Start**.
 2. Answer "Yes, collects data", "Yes, encrypted in transit", account creation "Username and password" (and "Other" for invitations), and the deletion URL from P144 (until then the privacy policy link, which Play may refuse; Q122).
 3. Tick the data types in the table under "Data safety" (slice 4 keeps the final copy). Each one: collected, not shared, not processed ephemerally, required or optional as listed, purpose "App functionality" (plus "Analytics" for diagnostics only if you want it; I suggest "App functionality" only).
 4. **Save**, check the preview matches the table, then **Submit**.
 
 **O6 — Internal testing track** (only when you say so: hard rule 5)
-1. Play Console › **Testing › Internal testing › Testers** › **Create email list** with the testers' Google account emails (at most 100). Save.
-2. In your Android checkout on `main`, with slices 1–2 merged and P1 synced: `./gradlew :app:bundleRelease` builds the signed bundle. You should see `BUILD SUCCESSFUL` and `app/build/outputs/bundle/release/app-release.aab`.
-3. **Testing › Internal testing › Create new release**. Accept Play App Signing with a Google-generated key if asked (first time only). Upload `app-release.aab`, add short release notes, then **Next › Save › Start rollout to Internal testing**.
+1. Play Console › **Test and release › Testing › Internal testing** [Likely] › **Testers** › **Create email list** with the testers' Google account emails (at most 100). Save.
+2. In your Android checkout on `main`, with slices 1–2 merged and P1 synced: first `./gradlew :app:signingReport`. Under "Variant: release" you should see your upload store (`…/upload.jks`, alias `upload`). If it says no signing config, stop: O2 step 7 is incomplete (slice 1 makes a half-filled setup fail the build). Then `./gradlew :app:bundleRelease` builds the signed bundle. You should see `BUILD SUCCESSFUL` and `app/build/outputs/bundle/release/app-release.aab`.
+3. **Test and release › Testing › Internal testing › Create new release** [Likely]. Accept Play App Signing with a Google-generated key if asked (first time only). Upload `app-release.aab`, add short release notes, then **Next › Save and publish** [Likely: older consoles say "Start rollout to Internal testing"].
 4. **Testers** tab › copy the **opt-in link** and send it to the testers. They open it on their Android phone, accept, and install from Play.
-5. Do O3 step 3 now (the Play signing fingerprints), then check that a tester's phone signs in, then check O4 step 5 after a week.
+5. Do O3 step 3 now (the Play signing fingerprints), then O3 step 5 (the API key restriction, with all three SHA-1s), then check that a tester's phone signs in, then check O4 step 5 after a week.
 6. Each later build: I raise `versionCode` by one in a PR; you repeat steps 2–4.
 
 **O7 — Firebase-side steps that follow web PRs** (owner steps, after each web merge)
@@ -347,7 +357,7 @@ A82 gaps that remain after wave 8 [Certain, from parity :4672–4687]: snapshot 
 
 - **Q113 — What "wave 8" covers.** The parity checklist says "the launch checklist's sections 3–6", and I can't read the launch checklist page from here. I planned D7 §3–§6 (Writes, Offline, Notifications, Integrations: only their release-wide leftovers) plus the release-readiness items (forced update, privacy / Data safety, sign-out warning, account deletion, legal pack, app lock, the iOS release tests). If your launch checklist's sections 3–6 are something else, tell me their titles. Recommended: confirm this reading.
 - **Q114 — Go-ahead without web.** May I build slices 1 (release build and checks), 2 (release-readiness tests), 3 (CI guards) and 4 (release guide) now? None changes a screen's behaviour, writes data or touches Firebase. Recommended: yes.
-- **Q115 — Version numbers.** `versionCode` goes up by one for every build uploaded to Play (P1 compares it). `versionName` stays "0.x" while Android is behind the iPhone, then takes the iPhone's marketing version (today 1.1) at public launch. Recommended: yes.
+- **Q115 — Version numbers.** `versionCode` goes up by one for every build uploaded to Play (P1 compares it). `versionName` stays "0.x" while Android is behind the iPhone, then takes the iPhone's marketing version at public launch (today 1.0: `MARKETING_VERSION = 1.0` in the iOS `project.pbxproj` :506; the parity checklist's "1.1" at :4653 is wrong, 1.1 is the legal pack's version). Recommended: yes.
 - **Q116 — A shrunk test build on the emulator.** A `releaseCheck` build type, shrunk like release but signed with the debug key, only for your emulator check, never uploaded. Recommended: yes. It is the only way to see an R8 problem before a tester does.
 - **Q117 — Where the upload key lives.** In `~/Keys/project-planner/` on your Mac, its passwords in your password manager and in your **user** Gradle file (`~/.gradle/gradle.properties`, outside every repo), one offline backup. Play App Signing with a Google-generated app signing key. Recommended: yes. Never in the repo, chat or a commit.
 - **Q118 — Data safety answers.** Declare the iPhone's list (name, email, phone, user ids, photos, other user content), plus files and documents, **financial info** (pay rates, VAT and UTR numbers), **device ids** (push token), and **diagnostics** once P8 ships. None shared, none for ads or tracking. And ask the iPhone to add diagnostics and financial info to its privacy list (P146). Recommended: yes to both.
@@ -358,6 +368,6 @@ A82 gaps that remain after wave 8 [Certain, from parity :4672–4687]: snapshot 
 - **Q123 — App Check enforcement.** Keep "Monitoring" through internal testing. Decide on enforcement only after a week of Android traffic shows nearly all requests verified, and after P149 for web routes. Recommended: yes.
 - **Q124 — Sending P143–P149 to web and iOS.** One prompt, `docs/reports/WEB_PROMPT_P143_P149.md`: P143 first (a one-line fix), then P144, P145, P146 (with its iOS part), P149, P147, P148, and a reminder that P1, P8 and P41 are still waiting. Send it after the earlier prompts. Recommended: yes.
 - **Q125 — Calendar export in the first release?** The iPhone's "Add to calendar" builds its events in Swift. Android can only have it after web adds them (P147). Recommended: the first Android release goes without it, logged as a known issue; slice 8 follows P147.
-- **Q126 — Developer account type.** A **personal** Google Play developer account opened recently must run a closed test with at least 12 testers for 14 days before it can publish to production. An **organisation** account (it needs a D-U-N-S number for the company) does not, and shows the company as the developer. Recommended: an organisation account in the company's name, if the D-U-N-S number is easy to get. Either way, internal testing works at once.
+- **Q126 — Developer account type.** [Likely, Google's current rule] A **personal** Google Play developer account opened recently must run a closed test with at least 12 testers for 14 days before it can publish to production. An **organisation** account (it needs a D-U-N-S number for the company) does not, and shows the company as the developer. Recommended: an organisation account in the company's name, if the D-U-N-S number is easy to get. Either way, internal testing works at once. Note: the company name must match the D-U-N-S record exactly, and our own texts disagree: web's marketing writes "Projectplanner Systems Ltd" (`lib/marketing/content.ts` :8), the legal pack "ProjectPlanner Systems Ltd" (`customer-legal-pack.json` :3). Which is the registered spelling?
 
 ⏳ Waiting on your answers to Q113–Q126 · Next: slices 1–4 if Q114 is yes, and the web prompt for P143–P149 if Q124 is yes · Your move: answer Q113 and Q114 first (one word each is enough), then Q126 before you open the Play Console account.
