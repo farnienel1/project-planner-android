@@ -242,6 +242,46 @@ class MaterialCatalogueUploadTest {
         assertEquals(CatalogueUploadOutcome.Stopped(0, 4, "This was deleted on another device."), result)
     }
 
+    // MARK: - More than one batch (material-catalogue-upload-big-canned.json, gen-big.js: 550 new, 10 changed, 50 removed)
+
+    private val big: JsonObject =
+        Json.parseToJsonElement(javaClass.getResource("/material-catalogue-upload-big-canned.json")!!.readText()).jsonObject
+    private val bigRows = big["refs"]!!.jsonObject["rows"]!!.jsonArray.map { it.jsonObject }
+
+    @Suppress("UNCHECKED_CAST")
+    private val bigServerDocs: List<Pair<String, Map<String, Any?>>> = big["refs"]!!.jsonObject["storedDocs"]!!.jsonArray.map { pair ->
+        val (id, data) = pair.jsonArray
+        id.jsonPrimitive.content to plain(data) as Map<String, Any?>
+    }
+
+    private fun bigEngine() = Canned((canned["calls"]!!.jsonArray + big["calls"]!!.jsonArray).map { it.jsonObject })
+
+    @Test fun acrossBatchesEveryCreateAndUpdateGoesBeforeEveryDelete() = runTest {
+        val engine = bigEngine()
+        val sink = FakeSink()
+        val result = upload(engine, sink, Reads(CatalogueRead.Found(bigServerDocs))).save(session(), bigRows, 0, CatalogueUploadMode.Update) {}
+        assertEquals(engine.missed.toString(), CatalogueUploadOutcome.Done(CatalogueUploadCounts(added = 550, updated = 10, removed = 50, duplicatesSkipped = 0)), result)
+        assertEquals(listOf(500, 110), sink.batches.map { it.size })
+        val all = sink.batches.flatten()
+        val lastWrite = all.indexOfLast { it !is SinkOp.DeleteDoc }
+        val firstDelete = all.indexOfFirst { it is SinkOp.DeleteDoc }
+        assertEquals(559, lastWrite)
+        assertEquals(560, firstDelete)
+        assertTrue("the first batch is writes only", sink.batches[0].none { it is SinkOp.DeleteDoc })
+        assertEquals((10 until 60).map { "${base}s" + it.toString().padStart(2, '0') }.toSet(), all.filterIsInstance<SinkOp.DeleteDoc>().map { it.path }.toSet())
+    }
+
+    @Test fun aRunStoppedBetweenBatchesHasDeletedNothing() = runTest {
+        val sink = FakeSink()
+        // The second batch (the last 60 writes and every delete) is refused.
+        sink.onUpdate = { if (sink.batches.size == 1) sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val result = upload(bigEngine(), sink, Reads(CatalogueRead.Found(bigServerDocs))).save(session(), bigRows, 0, CatalogueUploadMode.Replace) {}
+        assertEquals(CatalogueUploadOutcome.Stopped(500, 610, "refused: permission-denied"), result)
+        // Only the first batch went: writes, no delete. The stored items are all still there.
+        assertTrue(sink.batches[0].none { it is SinkOp.DeleteDoc })
+        assertEquals(500, sink.batches[0].size)
+    }
+
     // MARK: - The app's runner
 
     @Test fun theRunnerRunsOneUploadAtATimeAndKeepsTheResult() = runTest {

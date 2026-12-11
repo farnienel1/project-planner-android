@@ -144,7 +144,12 @@ class CatalogueCsvControllerTest {
         files: CsvFiles = Files(),
         items: List<JsonObject>? = this@CatalogueCsvControllerTest.items,
         runner: CatalogueUploadRunner = CatalogueUploadRunner(FakeUpload(), backgroundScope),
-    ) = CatalogueCsvController(MaterialCatalogueCsv(engine(silent)), this, io, files, runner, { session }) { items }
+        signedIn: Session? = session,
+        replaceShown: Boolean = true,
+    ) = CatalogueCsvController(
+        MaterialCatalogueCsv(engine(silent)), this, io, files, runner,
+        session = { signedIn }, items = { items }, replaceShown = replaceShown,
+    )
 
     /** The events sent to the screen, collected as they come. */
     private fun TestScope.shared(c: CatalogueCsvController): MutableList<CsvShared> {
@@ -283,6 +288,45 @@ class CatalogueCsvControllerTest {
         c.importOtherRows()
         settle()
         assertEquals(listOf(Triple(2, 1, CatalogueUploadMode.Update)), fake.calls)
+    }
+
+    @Test fun withReplaceSwitchedOffStep3DoesNothing() = runTest {
+        val fake = FakeUpload()
+        val c = controller(runner = CatalogueUploadRunner(fake, backgroundScope), replaceShown = false)
+        c.askReplace()
+        assertNull(c.alert.value)
+        c.confirmReplace()
+        assertEquals(CatalogueUploadMode.Update, c.mode)
+        c.picked(Source("catalogue.csv", cleanText.toByteArray(Charsets.UTF_8)))
+        settle()
+        assertEquals(listOf(Triple(4, 1, CatalogueUploadMode.Update)), fake.calls)
+    }
+
+    @Test fun anUploadWithoutASessionSaysItDidNotStart() = runTest {
+        val fake = FakeUpload()
+        val c = controller(runner = CatalogueUploadRunner(fake, backgroundScope), signedIn = null)
+        c.picked(Source("catalogue.csv", cleanText.toByteArray(Charsets.UTF_8)))
+        settle()
+        assertEquals(CsvAlert.NotStarted(NotStartedReason.NoSession), c.alert.value)
+        assertTrue(fake.calls.isEmpty())
+    }
+
+    @Test fun anUploadRefusedByTheRunnerSaysAnotherIsRunning() = runTest {
+        val fake = FakeUpload().apply { gate = CompletableDeferred() }
+        val runner = CatalogueUploadRunner(fake, backgroundScope)
+        val c = controller(runner = runner)
+        c.picked(Source("catalogue.csv", refs["good"]!!.jsonPrimitive.content.toByteArray(Charsets.UTF_8)))
+        settle()
+        assertTrue(c.alert.value is CsvAlert.RowErrors)
+        // Another upload (another page of the app) starts while the alert is up.
+        assertTrue(runner.start(session, emptyList(), 0, CatalogueUploadMode.Update))
+        settle()
+        c.importOtherRows()
+        settle()
+        assertEquals(CsvAlert.NotStarted(NotStartedReason.AlreadyRunning), c.alert.value)
+        fake.gate!!.complete(Unit)
+        settle()
+        assertEquals(1, fake.calls.size)
     }
 
     @Test fun progressIsShownAndARunStoppedPartWaySaysHowFarItGot() = runTest {

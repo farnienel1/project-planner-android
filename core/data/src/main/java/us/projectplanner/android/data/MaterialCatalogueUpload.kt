@@ -180,10 +180,14 @@ class MaterialCatalogueUpload(
         val stored = documents.map { (id, data) -> id to FirestoreJson.document(data) }
 
         // A row's Catalogue ID names a stored item when the rulebook's `normalizeDocumentId` says so; that item keeps its
-        // stored id. Otherwise the row is a new item on a new id.
+        // stored id. Otherwise the row is a new item on a new id. A row WITHOUT a Catalogue ID is never matched to a
+        // stored item by name and product code here (iOS `makeImportPlan` and web do): that matching is a business rule,
+        // asked of web as P83 (owner question Q27). Until then a sheet without IDs makes new items and removes the
+        // stored ones (known issue #69 (1)).
         val storedKeys = engine.normalizeDocumentIds(stored.map { it.first }) ?: return CatalogueUploadOutcome.RulesUnavailable
         val storedByKey = LinkedHashMap<String, String>()
-        storedKeys.zip(stored.map { it.first }).forEach { (key, id) -> storedByKey.putIfAbsent(key, id) }
+        // Last one wins, as the rulebook's own `storedByKey` (a `Map.set` per stored item).
+        storedKeys.zip(stored.map { it.first }).forEach { (key, id) -> storedByKey[key] = id }
         val rowIds = rows.map { it.text("id")?.trim().orEmpty() }
         val named = rowIds.filter(String::isNotEmpty)
         val namedKeys = engine.normalizeDocumentIds(named) ?: return CatalogueUploadOutcome.RulesUnavailable

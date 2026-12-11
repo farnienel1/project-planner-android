@@ -454,7 +454,9 @@ class CatalogueCsvViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
 
     /** The page's state, once it is open. */
-    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, { session.value }) { catalogue.value }
+    val controller = CatalogueCsvController(
+        csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, session = { session.value }, items = { catalogue.value },
+    )
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return

@@ -43,6 +43,7 @@ class CatalogueCsvContentTest {
         manage: CatalogueManage = CatalogueManage.Allowed(null),
         upload: CatalogueUploadRunner.Run? = null,
         alert: CsvAlert? = null,
+        replaceShown: Boolean = true,
     ) = rule.setContent {
         CatalogueCsvContent(
             catalogueReady = ready, busy = busy, manage = manage, upload = upload, alert = alert,
@@ -52,6 +53,7 @@ class CatalogueCsvContentTest {
             onImportOtherRows = { taps += "importOther" }, onCancelRowErrors = { taps += "cancelRows" },
             onCloseResult = { taps += "close" }, onRetryUpload = { taps += "retryUpload" }, onRetryManage = { taps += "retryManage" },
             onDismissAlert = { taps += "dismiss" }, onRetry = { taps += "retry" },
+            replaceShown = replaceShown,
         )
     }
 
@@ -85,6 +87,24 @@ class CatalogueCsvContentTest {
         // The downloads write nothing to Firestore: still there.
         rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag("catalogueCsv.template"))
         rule.onNodeWithTag("catalogueCsv.template").assertIsEnabled()
+    }
+
+    @Test fun replaceIsHiddenWhileItsSwitchIsOff() {
+        show(replaceShown = false)
+        scrollTo("catalogueCsv.upload")
+        rule.onNodeWithTag("catalogueCsv.upload").assertIsEnabled()
+        rule.onNodeWithTag("catalogueCsv.replace").assertDoesNotExist()
+        rule.onNodeWithText("STEP 3 · REPLACE ENTIRE CATALOGUE").assertDoesNotExist()
+    }
+
+    @Test fun replaceIsOffByDefaultUntilTheOwnerAnswersQ27() {
+        assertEquals(false, CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE)
+    }
+
+    @Test fun anUploadThatDidNotStartSaysWhy() {
+        show(alert = CsvAlert.NotStarted(NotStartedReason.AlreadyRunning))
+        rule.onNodeWithTag("catalogueCsv.importError")
+            .assertTextEquals("The upload did not start: another catalogue upload is still running. Wait for it to finish, then try again.")
     }
 
     @Test fun someoneTheRulebookDoesNotAllowGetsNoUpload() {
@@ -135,15 +155,16 @@ class CatalogueCsvContentTest {
         assertEquals(listOf("cancelRows"), taps)
     }
 
-    @Test fun theProgressOverlayAsIosAndBackWaits() {
+    @Test fun theProgressOverlayAsIosAndBackLeavesThePageWhileTheRunGoesOn() {
         show(upload = CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 500, 1_201)))
         rule.onNodeWithTag("catalogueCsv.progress.phase").assertTextEquals("Saving materials…")
         rule.onNodeWithTag("catalogueCsv.progress.count").assertTextEquals("500 of 1201")
         rule.onNodeWithTag("catalogueCsv.progress.percent").assertTextEquals("42%")
         rule.onNodeWithText("Keep this screen open until the upload finishes.").assertIsDisplayed()
+        // Back is not held (known issue #69 (6)): the page closes; the run is the app's and is not stopped here.
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
-        assertEquals(emptyList<String>(), taps)
+        assertEquals(listOf("back"), taps)
     }
 
     @Test fun preparingAndUploadingUseTheIosLines() {
@@ -175,7 +196,7 @@ class CatalogueCsvContentTest {
         rule.onNodeWithText("Import error").assertIsDisplayed()
         rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals(
             "Missing or insufficient permissions.\n\n500 of 1201 changes were saved. The other 701 were not saved. " +
-                "Upload the same file again to finish: changes already saved are not made again.",
+                "Uploading the same file again finishes only if every row has its Catalogue ID; rows without one would be added again as new items.",
         )
         rule.onNodeWithTag("catalogueCsv.importError.ok").performClick()
         assertEquals(listOf("close"), taps)

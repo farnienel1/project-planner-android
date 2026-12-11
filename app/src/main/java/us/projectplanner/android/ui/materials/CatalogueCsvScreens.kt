@@ -180,6 +180,7 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
         onRetryManage = viewModel::retryManage,
         onDismissAlert = c::dismissAlert,
         onRetry = c::retryAlert,
+        replaceShown = c.replaceShown,
     )
 }
 
@@ -187,8 +188,9 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
  * iOS `MaterialCatalogueBulkImportView`: the info banner, Step 1 (Download Material Catalogue, Download blank template,
  * each after the CSV warning), Step 2 (upload the updated catalogue) and Step 3 (Replace entire catalogue, asked first),
  * then the row errors alert, the progress overlay and the result. Steps 2 and 3 are for people
- * `canManageMaterialCatalogue` allows, online only ([manage]). While an upload runs every button and Back wait (iOS
- * `isBusy`, Close disabled); the run itself is the app's, so it is not lost if the page goes anyway.
+ * `canManageMaterialCatalogue` allows, online only ([manage]); Step 3 only when [replaceShown]
+ * ([CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE], off until owner Q27). While an upload runs every button waits (iOS
+ * `isBusy`); Back leaves the page, and the run, which is the app's, goes on (known issue #69 (6)).
  */
 @Composable
 internal fun CatalogueCsvContent(
@@ -210,14 +212,17 @@ internal fun CatalogueCsvContent(
     onRetryManage: () -> Unit,
     onDismissAlert: () -> Unit,
     onRetry: () -> Unit,
+    replaceShown: Boolean = CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE,
 ) {
     val running = upload is CatalogueUploadRunner.Run.Running
-    // iOS `.interactiveDismissDisabled(isBusy)` and a disabled Close while the upload runs.
-    BackHandler(enabled = running) {}
+    // iOS disables Close while it runs (`.interactiveDismissDisabled(isBusy)`). Android lets Back leave the page
+    // (known issue #69 (6)): the run is the app's, so it goes on, and the overlay is back when the page is opened again.
+    // Without this a dropped connection (each batch waits for the server) would hold the person on the page.
+    BackHandler(enabled = running) { onBack() }
     val idle = !busy && !running
     val allowed = manage as? CatalogueManage.Allowed
     val uploadEnabled = idle && allowed != null && allowed.blocked == null
-    PPPage(title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = { if (!running) onBack() }, inlineTitle = true) {
+    PPPage(title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = onBack, inlineTitle = true) {
         item { InfoBanner() }
         item { Step(stringResource(R.string.catalogue_csv_step_download)) }
         item {
@@ -254,8 +259,8 @@ internal fun CatalogueCsvContent(
                         onClick = onUpload,
                     )
                 }
-                item { Step(stringResource(R.string.catalogue_csv_step_replace)) }
-                item {
+                if (replaceShown) item { Step(stringResource(R.string.catalogue_csv_step_replace)) }
+                if (replaceShown) item {
                     UploadZone(
                         title = stringResource(R.string.catalogue_csv_replace_title),
                         detail = stringResource(R.string.catalogue_csv_replace_detail),
@@ -277,7 +282,7 @@ internal fun CatalogueCsvContent(
         }
     }
     when (upload) {
-        is CatalogueUploadRunner.Run.Running -> ProgressOverlay(upload.progress)
+        is CatalogueUploadRunner.Run.Running -> ProgressOverlay(upload.progress, onLeave = onBack)
         is CatalogueUploadRunner.Run.Finished -> UploadResult(upload.outcome, onClose = onCloseResult, onRetry = onRetryUpload, onDone = {
             onCloseResult()
             // iOS "Done" closes the page (`dismiss()`).
@@ -360,10 +365,13 @@ private fun UploadZone(
     }
 }
 
-/** iOS `importProgressOverlay`: the phase, the bar, "N of M" and the percentage, "Keep this screen open…". Not dismissable. */
+/**
+ * iOS `importProgressOverlay`: the phase, the bar, "N of M" and the percentage, "Keep this screen open…". A tap outside
+ * does nothing; Back leaves the page ([onLeave]) while the app's run goes on (known issue #69 (6)).
+ */
 @Composable
-private fun ProgressOverlay(progress: CatalogueUploadProgress) {
-    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+private fun ProgressOverlay(progress: CatalogueUploadProgress, onLeave: () -> Unit) {
+    Dialog(onDismissRequest = onLeave, properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)) {
         Column(
             Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).padding(20.dp).testTag("catalogueCsv.progress"),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -526,6 +534,15 @@ private fun CsvAlertDialog(
             },
         )
         is CsvAlert.ImportError -> ImportError(alert.message, onDismiss)
+        is CsvAlert.NotStarted -> ImportError(
+            stringResource(
+                when (alert.reason) {
+                    NotStartedReason.NoSession -> R.string.catalogue_csv_not_started_session
+                    NotStartedReason.AlreadyRunning -> R.string.catalogue_csv_not_started_running
+                },
+            ),
+            onDismiss,
+        )
         CsvAlert.CannotRead -> ImportError(stringResource(R.string.catalogue_csv_cannot_access), onDismiss)
         CsvAlert.NoRows -> ImportError(stringResource(R.string.catalogue_csv_no_rows), onDismiss)
         is CsvAlert.RulesUnavailable -> AlertDialog(

@@ -71,6 +71,8 @@
     <string name="catalogue_csv_updated_count">Updated</string>
     <string name="catalogue_csv_removed">Removed</string>
     <!-- Android only (no iOS twin; known issue #69): iOS shows only the error's own words in "Import error". -->
-    <string name="catalogue_csv_stopped_detail">%1$d of %2$d changes were saved. The other %3$d were not saved. Upload the same file again to finish: changes already saved are not made again.</string>
+    <string name="catalogue_csv_stopped_detail">%1$d of %2$d changes were saved. The other %3$d were not saved. Uploading the same file again finishes only if every row has its Catalogue ID; rows without one would be added again as new items.</string>
+    <string name="catalogue_csv_not_started_session">The upload did not start: you are not signed in to this organisation yet. Please try again.</string>
+    <string name="catalogue_csv_not_started_running">The upload did not start: another catalogue upload is still running. Wait for it to finish, then try again.</string>
     <string name="catalogue_csv_server_read_detail">Nothing was saved: the whole catalogue could not be read from the server.</string>
 </resources>

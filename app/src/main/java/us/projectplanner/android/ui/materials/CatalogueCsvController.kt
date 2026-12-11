@@ -65,6 +65,21 @@ sealed interface CsvAlert {
      * [importable] rows are left, "Import the other rows".
      */
     data class RowErrors(val errors: List<String>, val importable: Int) : CsvAlert
+
+    /** The upload did not start (Android-only words, known issue #69): no session yet, or one is already running. */
+    data class NotStarted(val reason: NotStartedReason) : CsvAlert
+}
+
+/** Why an upload did not start ([CsvAlert.NotStarted]). */
+enum class NotStartedReason { NoSession, AlreadyRunning }
+
+/**
+ * Switches for the catalogue upload. **Replace entire catalogue** is off by default until the owner answers Q27
+ * (rows without a Catalogue ID are not matched by name and product code on Android, P83): with it off Step 3 is not
+ * shown and Replace never starts; Step 2 Update is unaffected. Turn it on here, in its own reviewed PR.
+ */
+object CatalogueUploadFlags {
+    const val REPLACE_ENTIRE_CATALOGUE: Boolean = false
 }
 
 /**
@@ -90,6 +105,8 @@ class CatalogueCsvController(
     private val uploads: CatalogueUploadRunner,
     private val session: () -> Session?,
     private val items: () -> List<JsonObject>?,
+    /** Whether Step 3 "Replace entire catalogue" is offered ([CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE]). */
+    val replaceShown: Boolean = CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE,
 ) {
     private val _share = Channel<CsvShared>(Channel.BUFFERED)
     /**
@@ -163,15 +180,16 @@ class CatalogueCsvController(
         mode = CatalogueUploadMode.Update
     }
 
-    /** Step 3: "Replace entire catalogue?" first (iOS shows it before the file picker). */
+    /** Step 3: "Replace entire catalogue?" first (iOS shows it before the file picker). Nothing while it is switched off. */
     fun askReplace() {
-        if (_busy.value || running()) return
+        if (!replaceShown || _busy.value || running()) return
         _alert.value = CsvAlert.ReplaceConfirm
     }
 
     /** "Continue" on "Replace entire catalogue?": the next picked file replaces the catalogue. */
     fun confirmReplace() {
         _alert.value = null
+        if (!replaceShown) return
         mode = CatalogueUploadMode.Replace
     }
 
@@ -230,11 +248,18 @@ class CatalogueCsvController(
         _alert.value = null
     }
 
-    /** Hands the rows to the app's runner; a second start while one runs is refused there (a double tap). */
+    /**
+     * Hands the rows to the app's runner; a second start while one runs is refused there (a double tap). Neither case is
+     * silent: with no session yet, or an upload already running, the page says so and nothing is saved.
+     */
     private fun start(rows: List<JsonObject>, duplicates: Int, mode: CatalogueUploadMode) {
-        val s = session() ?: return
+        if (mode == CatalogueUploadMode.Replace && !replaceShown) return
+        val s = session() ?: run {
+            _alert.value = CsvAlert.NotStarted(NotStartedReason.NoSession)
+            return
+        }
         lastStart = Triple(rows, duplicates, mode)
-        uploads.start(s, rows, duplicates, mode)
+        if (!uploads.start(s, rows, duplicates, mode)) _alert.value = CsvAlert.NotStarted(NotStartedReason.AlreadyRunning)
     }
 
     /** True while an upload runs: the page's buttons and Back wait for it (iOS `isBusy`, Close disabled). */

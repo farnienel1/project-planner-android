@@ -209,6 +209,32 @@ class MaterialCatalogueUploadEmulatorTest {
         )
     }
 
+    /**
+     * Today's behaviour, documented (known issue #69 (1), owner question Q27, proposal P83): a sheet WITHOUT Catalogue
+     * IDs is not matched to the stored items by name and product code, so a Replace makes every row a new item and
+     * removes the stored ones (new ids; material lines pointing at the old ids lose their catalogue item). iOS and web
+     * keep the stored ids. This test pins the current behaviour so a change to it is seen; it is not the wanted one.
+     */
+    @Test fun anIdLessReplaceMakesNewItemsAndRemovesTheStoredOnes() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        val s = signIn(auth, person("admin"))
+        val u = upload(db)
+        val (rows, duplicates) = parse("Name,Category,Order unit\nCable,Electrical,Each\nGlue,Other,Each\n")
+        assertEquals(
+            CatalogueUploadOutcome.Done(CatalogueUploadCounts(added = 2, updated = 0, removed = 0, duplicatesSkipped = duplicates)),
+            u.save(s, rows, duplicates, CatalogueUploadMode.Update) {},
+        )
+        val before = catalogue(db).keys
+
+        assertEquals(
+            CatalogueUploadOutcome.Done(CatalogueUploadCounts(added = 2, updated = 0, removed = 2, duplicatesSkipped = duplicates)),
+            u.save(s, rows, duplicates, CatalogueUploadMode.Replace) {},
+        )
+        val after = catalogue(db)
+        assertEquals(setOf("Cable", "Glue"), after.values.map { it.getString("name") }.toSet())
+        assertTrue("every stored id was replaced by a new one", after.keys.none { it in before })
+    }
+
     @Test fun withoutTheServerNothingIsWritten() = runBlocking<Unit> {
         val (auth, db) = firebase()
         val s = signIn(auth, person("admin"))
