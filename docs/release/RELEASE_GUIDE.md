@@ -159,6 +159,46 @@ From web's P1 brief step 4 (`docs/reports/WEB_BRIEFS_P1_P8_P10.md` :35) and web'
 
 - **Version code** (`versionCode` in `app/build.gradle.kts`) is the build number. Web's `minimumAndroidBuild` (P1, rulebook §18) is compared with it to force an update. It goes up by one for every build sent to testers or Play.
 - **Play App Signing** holds the release key. The upload keystore and its passwords never go into git, chat or docs (`*.jks` and `*.keystore` are in `.gitignore`).
-- **Release builds** are shrunk with R8 (`isMinifyEnabled = true`); keep rules live in `app/proguard-rules.pro`, each with a reason.
+- **Release builds** are shrunk with R8 (`isMinifyEnabled = true`); keep rules live in `app/proguard-rules.pro`, each with a reason. None were needed (slice 1; the file says why).
 - **Tracks:** internal testing only, until the owner approves more.
-- **Approved permission list:** comes with slice 1 (`scripts/check-release-manifest.sh`); until then see `PLAY_DATA_SAFETY.md` section 3.
+- **Approved permission list:** below, under "Release checks in CI".
+
+## Version numbers (Q115, wave 8 slice 1)
+
+- `versionCode` is set **by hand** in `app/build.gradle.kts`. I raise it by one, in its own PR, before every build uploaded to Play (internal testing included). It is never reused or lowered: Play refuses a code it has seen, and web's `minimumAndroidBuild` (P1) compares with it.
+- `versionName` stays "0.x" (today "0.1.0") while Android is behind the iPhone. At public launch it takes the iPhone's marketing version.
+- Nothing in CI sets either number.
+
+## Signing (wave 8 slice 1, read by O2 step 7 and O6 step 2)
+
+- Gradle reads four values from your own `~/.gradle/gradle.properties` or from environment variables, never from a file in the repo: `PP_UPLOAD_STORE_FILE` (the full path of `upload.jks`), `PP_UPLOAD_STORE_PASSWORD`, `PP_UPLOAD_KEY_ALIAS`, `PP_UPLOAD_KEY_PASSWORD`.
+- **All four set:** `release` is signed with the upload key; `./gradlew :app:signingReport` shows it under "Variant: release".
+- **None set:** `release` comes out unsigned (`app-release-unsigned.apk`). This is what CI builds, so CI holds no signing secret. On your Mac, `assembleRelease` and `bundleRelease` then end with "WARNING: UNSIGNED — not uploadable to Play" (a warning; the build still succeeds).
+- **Some set:** every Gradle command stops with "The upload key setup is incomplete. Missing: …", naming the missing ones (never a value). A store file path that doesn't exist, or any of the four written into the repo's own `gradle.properties`, stops the build too.
+- `releaseCheck` is the release build (R8 on, Play Integrity App Check) signed with the **debug** key, only for your emulator check (Q116). It is never uploaded; Play refuses a debug-signed build.
+
+## Release checks in CI (wave 8 slice 1)
+
+The `release-build` job in `.github/workflows/build.yml` runs on every PR, beside the debug build (it is the slowest job, about 15 minutes): `assembleRelease` (unsigned), `lintRelease`, `:app:assembleReleaseCheck`, then `scripts/check-release-manifest.sh`. The script reads the merged release manifest and fails on any permission not on this list (naming the library that added it), on `com.google.android.gms.permission.AD_ID` (the Advertising ID answer is "No", O1 step 5.6), on `allowBackup` not "false", on a missing `dataExtractionRules` or a `fullBackupContent` that is not a rules file (so "nothing leaves through backup or device transfer" in `PLAY_DATA_SAFETY.md` stays true), and on `usesCleartextTraffic` or `debuggable` set to true. A new permission goes on the list in the PR that needs it, with its reason, and is checked against `PLAY_DATA_SAFETY.md`.
+
+| Permission | From | Why |
+|---|---|---|
+| `POST_NOTIFICATIONS` | `app/src/main/AndroidManifest.xml` | Showing pushes on Android 13 and later (wave 1 slice 6) |
+| `ACCESS_NETWORK_STATE` | `core/data` manifest; Firebase | The offline banner and queue (wave 1 slice 2) |
+| `INTERNET` | Firebase libraries | Every network call |
+| `WAKE_LOCK` | Firebase Messaging | Receiving a push while the phone sleeps |
+| `com.google.android.c2dm.permission.RECEIVE` | Firebase Messaging | Receiving pushes |
+| `USE_BIOMETRIC`, `USE_FINGERPRINT` | androidx.biometric | App lock (A6) |
+| `us.projectplanner.android.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core | The app's own broadcast receivers only (not a permission other apps can use) |
+| `com.google.android.providers.gsf.permission.READ_GSERVICES` | Firebase Auth's reCAPTCHA library (`com.google.android.recaptcha:recaptcha` 18.6.1) | Firebase sign-in's bot check reads Google services settings. Kept so sign-in behaves as Firebase ships it (known issue #80) |
+
+## Emulator check of the shrunk build (Q116; checklist item 1 above)
+
+With the emulator running, in Terminal, in your Android checkout on the branch to test:
+
+1. `./gradlew :app:installReleaseCheck`. This builds the shrunk app, signs it with your debug key and installs it over the debug app. You should see `BUILD SUCCESSFUL` and "Installed on 1 device".
+2. On the emulator, open Project Planner, sign in to the test organisation and open Home. You should see the same Home as the debug build.
+3. Edit your own profile and save; lock the app and unlock it; tap a push if one is there; sign out. You should see no crash. If it crashes, send me the Logcat lines that start `FATAL EXCEPTION` (they hold no password).
+4. `./gradlew :app:installDebug`. This puts the debug app back for everyday testing. You should see "Installed on 1 device".
+
+App Check may report that Play Integrity failed on the emulator [Likely]: it is in monitoring mode, so nothing is refused.

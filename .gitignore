@@ -27,6 +27,8 @@ render.experimental.xml
 # Keystore files
 *.jks
 *.keystore
+*.p12
+*.pfx
 
 # google-services.json IS committed (owner decision 8 Dec 2026, like the iOS plist). It holds no secret;
 # its API key is restricted to the app id and signing fingerprints in Google Cloud.

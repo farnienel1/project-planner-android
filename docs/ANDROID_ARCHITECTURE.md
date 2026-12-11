@@ -185,7 +185,7 @@ project-planner-android/
 
 - **Network:** HTTPS only. The network security config allows cleartext only to the emulator's Firebase emulator host, in debug builds.
 - **Logs:** release builds strip debug logging; no personal data in logs.
-- **Release shrinking:** R8 with keep rules for kotlinx.serialization and the engine bridge.
+- **Release shrinking:** R8. No keep rules needed (wave 8 slice 1): the engine bridge passes text, kotlinx.serialization and the libraries ship their own rules; `app/proguard-rules.pro` says why. CI builds release and `releaseCheck` on every PR.
 - **Secrets:** nothing secret in the repo. The keystore and passwords stay out of git; Play App Signing holds the release key.
 - **Sign-out:** clears every organisation-scoped cache, listener, Room table and DataStore key.
 
