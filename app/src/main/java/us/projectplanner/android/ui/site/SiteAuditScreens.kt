@@ -14,8 +14,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import android.content.Context
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +50,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.PersonalAuditView
@@ -57,6 +62,8 @@ import us.projectplanner.android.data.SiteAuditItemView
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.WorksListData
 import us.projectplanner.android.data.WorksListState
 import us.projectplanner.android.rulebook.text
@@ -80,13 +87,30 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.shareViewerFile
+import java.io.File
 import javax.inject.Inject
 
-/** A job's submitted site audits, live ([SiteAuditData]). One per page. */
+/**
+ * A job's submitted site audits, live ([SiteAuditData]), and the report PDF of the one open ([SiteAuditReportController]).
+ * One per page.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobSiteAuditsViewModel @Inject constructor() : ViewModel() {
+class JobSiteAuditsViewModel @Inject constructor(
+    private val fetcher: StoredFileFetcher,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<SiteAuditData?>(null)
+    private val _report = MutableStateFlow<SiteAuditReportController?>(null)
+
+    /** The report PDF's controller, once [open] has run. */
+    val report: StateFlow<SiteAuditReportController?> = _report
+
+    /** The report button's state ([SiteAuditReportController.ui]). */
+    val reportUi: StateFlow<SiteAuditReportUi> = _report
+        .flatMapLatest { it?.ui ?: flowOf(SiteAuditReportUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteAuditReportUi())
 
     val state: StateFlow<SiteState<SiteAuditsPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
@@ -95,6 +119,15 @@ class JobSiteAuditsViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         data.value = SiteAuditData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        _report.value = SiteAuditReportController(
+            engine = shared.engine,
+            scope = viewModelScope,
+            pictures = SiteAuditReportImages(shared.engine, fetcher),
+            writer = SiteAuditPdfFiles { File(context.cacheDir, "viewer") },
+            timeZone = session.timeZone,
+            organizationName = session.organizationName,
+            logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS) },
+        )
     }
 }
 
@@ -261,10 +294,27 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     // iOS `SiteAuditView`: each item photo's `.fileReportContextMenu(photoReportTarget(url))` (A24 / D1).
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
+    val controller by viewModel.report.collectAsStateWithLifecycle()
+    val report by viewModel.reportUi.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalFileReports provides reports) {
-        SiteAuditDetailContent(state.asPage(), auditId, onBack, onOpenPhoto = { openSafeLink(context, it) }, onReportFile = { reporting = it })
+        SiteAuditDetailContent(
+            state.asPage(),
+            auditId,
+            onBack,
+            onOpenPhoto = { openSafeLink(context, it) },
+            onReportFile = { reporting = it },
+            report = report,
+            onShare = { audit, job -> controller?.share(audit, job) },
+        )
     }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
+    // iOS `ShareSheet(activityItems: [pdfURL])`: the drawn PDF, once.
+    LaunchedEffect(report.share) {
+        report.share?.let { file ->
+            shareViewerFile(context, file, "application/pdf")
+            controller?.shared()
+        }
+    }
 }
 
 @Composable
@@ -274,6 +324,8 @@ internal fun SiteAuditDetailContent(
     onBack: () -> Unit,
     onOpenPhoto: (String) -> Unit,
     onReportFile: (FileReportTarget) -> Unit = {},
+    report: SiteAuditReportUi = SiteAuditReportUi(),
+    onShare: (JsonObject, JsonObject?) -> Unit = { _, _ -> },
 ) {
     val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(
@@ -289,6 +341,8 @@ internal fun SiteAuditDetailContent(
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "siteAuditDetail.notFound") }
                 return@stateItems
             }
+            // iOS `SiteAuditDetailView`: "Share" ("Preparing…" while the PDF is made) above the summary.
+            item { ShareReportRow(report, onShare = { onShare(shown.audit, page.reportJob) }) }
             item { SectionTitle(stringResource(R.string.site_audit_summary)) }
             item {
                 PPCard(tag = "siteAuditDetail.summary") {
@@ -308,6 +362,34 @@ internal fun SiteAuditDetailContent(
                 val report = item.photoUrl?.let { FileReportTarget(SITE_AUDIT_SURFACE, shown.id, item.photoRef.ifEmpty { it }) }
                 AuditItemCard(index + 1, item, onOpenPhoto, report, onReportFile)
             }
+        }
+    }
+}
+
+@Composable
+private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Button(
+            onClick = onShare,
+            enabled = !report.preparing,
+            modifier = Modifier.fillMaxWidth().testTag("siteAuditDetail.share"),
+        ) {
+            Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (report.preparing) R.string.site_audit_preparing else R.string.site_audit_share))
+        }
+        when (val notice = report.notice) {
+            is SiteAuditReportNotice.RulesUnavailable -> Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("siteAuditDetail.share.rulesUnavailable"))
+                TextButton(onClick = notice.retry, modifier = Modifier.testTag("siteAuditDetail.share.retry")) { Text(stringResource(R.string.try_again)) }
+            }
+            SiteAuditReportNotice.Failed -> Text(
+                stringResource(R.string.viewer_cannot_open),
+                color = PPInk.Red,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 6.dp).testTag("siteAuditDetail.share.failed"),
+            )
+            null -> Unit
         }
     }
 }

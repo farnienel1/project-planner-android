@@ -25,4 +25,7 @@
     <string name="site_audit_not_found">This audit is no longer here.</string>
     <string name="site_audit_personal_empty">No personal site audits yet.</string>
     <string name="site_audit_photo_taken">Taken %1$s</string>
+    <!-- The report PDF's button (iOS SiteAuditDetailView). -->
+    <string name="site_audit_share">Share</string>
+    <string name="site_audit_preparing">Preparing…</string>
 </resources>
