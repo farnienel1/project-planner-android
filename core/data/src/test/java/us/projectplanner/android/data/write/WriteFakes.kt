@@ -83,6 +83,8 @@ internal class FakeSink : WriteSink {
     /** Server refusals for the next transactions, in order (null: it commits). */
     val transactionErrors = ArrayDeque<Throwable?>()
     var transactionRuns = 0
+    /** The paths a transaction updated (partial updates; their fields are also in [committed]). */
+    val updated = mutableListOf<String>()
     /** Runs before each transaction with its number (1 for the first): another device's change in between. */
     var beforeTransaction: ((Int) -> Unit)? = null
     override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
@@ -96,6 +98,11 @@ internal class FakeSink : WriteSink {
                 return docs[path]
             }
             override fun set(path: String, fields: Map<String, Any?>) { wrote = true; staged += path to fields }
+            override fun update(path: String, fields: Map<String, Any?>) {
+                wrote = true
+                staged += path to fields
+                updated += path
+            }
             override fun delete(path: String) { wrote = true; staged += path to null }
         }
         try {

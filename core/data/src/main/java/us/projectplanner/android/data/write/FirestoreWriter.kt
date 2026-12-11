@@ -119,6 +119,13 @@ interface TransactionScope {
     /** A plain `set` of the whole document at [path] (never a merge). */
     fun set(path: String, fields: Map<String, Any?>)
 
+    /**
+     * A partial `update` of the existing document at [path] (Firestore refuses it when the document is gone). Only the
+     * overtime Return writes one in a transaction (iOS `transaction.updateData`); a scope that never runs one keeps this
+     * default, which ends the transaction with nothing written.
+     */
+    fun update(path: String, fields: Map<String, Any?>): Unit = throw UnsupportedOperationException("update in a transaction")
+
     fun delete(path: String)
 }
 
@@ -663,6 +670,41 @@ class TransactionWriter internal constructor(
             out["updatedAt"] = sink.serverTimestamp
         }
         scope.set(path, out)
+    }
+
+    /**
+     * A whole-document `set` at [path] that may replace a stored document (iOS `transaction.setData`): an overtime review
+     * `overtimeReviews/{userId}_{bookingId}` written again by a later Return. The same fields, metadata and guard as
+     * [create].
+     */
+    fun set(
+        path: String,
+        fields: JsonObject,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+    ) = create(path, fields, withMetadata, serverTimeFields)
+
+    /**
+     * A partial `update` of the existing document at [path] with a rulebook [write] (`set` paths and `remove` paths as
+     * Firestore's delete value), [tokens] and [serverTimeFields] as in [FirestoreWriter.update] and, with [withMetadata],
+     * `writeMetadataFields(uid, 'android')` and the server `updatedAt`. An empty write with no server time is left out.
+     * iOS: `transaction.updateData` (the overtime Return's booking changes and its request).
+     */
+    fun update(
+        path: String,
+        write: RulebookWrite,
+        withMetadata: Boolean,
+        tokens: Map<String, Any?> = emptyMap(),
+        serverTimeFields: List<String> = emptyList(),
+    ) {
+        if (write.isEmpty && serverTimeFields.isEmpty()) return
+        val out = LinkedHashMap(FirestoreValues.updateMap(write, sink.deleteField, tokens))
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        if (withMetadata) {
+            metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        scope.update(path, out)
     }
 
     fun delete(path: String) = scope.delete(path)

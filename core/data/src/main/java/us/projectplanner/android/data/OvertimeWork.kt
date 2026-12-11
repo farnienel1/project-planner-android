@@ -1,0 +1,316 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canDecideOvertimeRequest
+import us.projectplanner.android.rulebook.canEditOwnBookingOvertime
+import us.projectplanner.android.rulebook.hasActiveLineManager
+import us.projectplanner.android.rulebook.overtimeBookingsAreTheirs
+import us.projectplanner.android.rulebook.overtimeEditableUntil
+import us.projectplanner.android.rulebook.overtimeLinesStale
+import us.projectplanner.android.rulebook.overtimeLinesTotal
+import us.projectplanner.android.rulebook.overtimePersonIds
+import us.projectplanner.android.rulebook.overtimeReportRows
+import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
+import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.parseOvertimeReviews
+import us.projectplanner.android.rulebook.parseSavedOvertimeReports
+import us.projectplanner.android.rulebook.payeOvertimeLines
+import us.projectplanner.android.rulebook.rosterPersonName
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+
+/** One of the person's overtime lines with what the screen needs beside it. */
+data class OvertimeLineItem(
+    /** The `payeOvertimeLines` row, as the rulebook gave it. */
+    val line: JsonObject,
+    /** Its `OvertimeBookingInput`; null for a deleted line (its booking is gone). */
+    val booking: JsonObject?,
+    /**
+     * `canEditOwnBookingOvertime`: `request` (✓ ✕ ⚙ then Send for approval), `direct` or `none`. Only on the person's
+     * own page; `none` everywhere else and on deleted and cancelled lines, as iOS `editMode`.
+     */
+    val mode: String,
+) {
+    val bookingId: String get() = line.text("bookingId").orEmpty()
+    val key: String get() = "${line.text("collection")}/${line.text("bookingId")}"
+}
+
+/** One line of a pending request as the decider sees it. */
+data class OvertimeRequestLineItem(
+    /** The stored request line (`parseOvertimeRequestDocument`). */
+    val line: JsonObject,
+    /** The live booking, or null when it is gone or this viewer cannot read it. */
+    val booking: JsonObject?,
+    /** `overtimeBookingIsTheirs`; false without a booking. */
+    val theirs: Boolean,
+    /** `overtimeLineIsStale` of the stored fingerprint; false without a booking. */
+    val stale: Boolean,
+) {
+    val bookingId: String get() = line.text("bookingId").orEmpty()
+}
+
+/** A pending request of the person, with its open lines (not yet applied or dropped). */
+data class OvertimeRequestCard(
+    val request: JsonObject,
+    val rangeTitle: String,
+    val lines: List<OvertimeRequestLineItem>,
+    /** Lines the Return leaves out and names (unreadable or not theirs), passed to `overtimeReturnReady`. */
+    val skipBookingIds: List<String>,
+) {
+    val id: String get() = request.text("id").orEmpty()
+}
+
+/** A saved overtime report of exactly this range. */
+data class OvertimeSavedReport(
+    val id: String,
+    /** `parseOvertimeReportDocument`. */
+    val report: JsonObject,
+    /** `overtimeReportRows`: every text of its tile and its PDF. */
+    val rows: JsonObject,
+    /** `overtimeReportOutOfDate` against the live lines. */
+    val outOfDate: Boolean,
+)
+
+/** One person's overtime in one range, for reading and for the writes (iOS `OvertimeLinesView`). */
+data class OvertimePage(
+    val personId: String,
+    val personName: String,
+    /** iOS `OvertimeRangesView.visible`: nothing else is filled when false. */
+    val visible: Boolean,
+    /** The viewer's own overtime (iOS scope `.mine`); else the review scope. */
+    val mine: Boolean,
+    val rangeStart: String,
+    val rangeEnd: String,
+    val rangeTitle: String,
+    val lines: List<OvertimeLineItem> = emptyList(),
+    val bookings: List<JsonObject> = emptyList(),
+    val personIds: List<String> = emptyList(),
+    val organization: JsonObject = JsonObject(emptyMap()),
+    val total: Double = 0.0,
+    val totalLabel: String = "",
+    val emptyMessage: String = "",
+    /** Every request of the person (`parseOvertimeRequestDocument`). */
+    val requests: List<JsonObject> = emptyList(),
+    /** The pending requests the lines name (`payeOvertimeLines` `requestId`). */
+    val pending: List<OvertimeRequestCard> = emptyList(),
+    /** `canDecideOvertimeRequest` (review scope only). */
+    val canDecide: Boolean = false,
+    /** `hasActiveLineManager` of the person. */
+    val hasLineManager: Boolean = false,
+    val reports: List<OvertimeSavedReport> = emptyList(),
+    /** The person as `parseUserDocument` reads them. */
+    val person: JsonObject = JsonObject(emptyMap()),
+    /** The roster (parsed users), for the notices. */
+    val roster: List<JsonObject> = emptyList(),
+    val timeZone: String = "",
+)
+
+/**
+ * PAYE overtime: one person's lines in one range, live (wave 5 slice 3, parity A68; RULEBOOK §4.5, §25). The twin of
+ * iOS `OvertimeLinesView`'s reads (`Views/Overtime/OvertimeViews.swift`, `FirebaseBackend+Overtime.swift` listeners and
+ * `loadOvertimeReports`). Every decision is the rulebook's: the lines (`payeOvertimeLines`), who may mark them
+ * (`canEditOwnBookingOvertime` with `overtimeEditableUntil`), who may decide (`canDecideOvertimeRequest`), the line
+ * manager (`hasActiveLineManager`), each request line's booking (`overtimeBookingIsTheirs`, `overtimeLineIsStale`) and
+ * each saved report (`overtimeReportOutOfDate`, `overtimeReportRows`). The writes are [OvertimeActions].
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OvertimeWork(
+    private val engine: RulebookEngine,
+    private val pay: PayData,
+    private val org: OrganizationData,
+    private val listener: PlannedListener,
+    private val session: Session,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val zone = session.timeZone
+    private val orgId = session.organizationId
+
+    // MARK: - The page
+
+    /**
+     * One person's overtime in a range, live: their labour bookings (`operativeId ==`) and manager site bookings
+     * (`userId ==`) under every `overtimePersonIds` id, their requests and reviews (as [PayData.overtimeLines]), and
+     * their saved reports (`userId ==` the person, iOS `loadOvertimeReports`).
+     */
+    fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
+        base.then { b ->
+            val person = personOf(b, personId)
+            val visible = canSeeOvertimeOf(b, personId)
+            val title = rangeTitle(start, end)
+            if (visible == null || title == null) return@then flowOf(PayLoad.RulesUnavailable)
+            val mine = personId.equals(session.uid, ignoreCase = true)
+            val hidden = OvertimePage(personId, name(person, personId), false, mine, start, end, title)
+            if (!visible) return@then flowOf(PayLoad.Ready(hidden, b.offline))
+            if (!b.organizationLoaded) return@then flowOf(PayLoad.RulesUnavailable)
+            val ids = engine.overtimePersonIds(person, b.users, b.operatives)
+            val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
+            val empty = engine.textConstant("OVERTIME_NO_LINES_MESSAGE")
+            if (ids == null || totalLabel == null || empty == null) return@then flowOf(PayLoad.RulesUnavailable)
+            val rows = combine(
+                listener.listen(orgId, live("bookings", "operativeId", ids)),
+                listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
+                listener.listen(orgId, live("overtimeRequests", "userId", ids)),
+                listener.listen(orgId, live("overtimeReviews", "userId", ids)),
+                listener.listen(orgId, live("overtimeReports", "userId", listOf(personId))),
+            ) { a, s, r, v, p -> listOf(a, s, r, v, p) }
+            val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
+            combine(rows, context) { r, c -> r to c }
+                .distinctUntilChanged()
+                .settled({ (r, _) -> r }) { (r, c), offline ->
+                    val (jobs, managers, viewer) = c
+                    when {
+                        jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
+                        jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable || viewer is ViewerState.RulesUnavailable -> PayLoad.RulesUnavailable
+                        else -> build(
+                            b, hidden.copy(visible = true), person, ids, r, (jobs as Live.Rows).items, (managers as Live.Rows).items,
+                            (viewer as ViewerState.Ready).viewer.viewer, totalLabel, empty, offline,
+                        )
+                    }
+                }
+        }.distinctUntilChanged()
+    }
+
+    internal suspend fun build(
+        b: PayData.Base, page: OvertimePage, person: JsonObject, ids: List<String>, rows: List<PlannedRows>,
+        jobs: List<JsonObject>, managers: List<JsonObject>, viewer: JsonObject, totalLabel: String, empty: String, offline: Boolean,
+    ): PayLoad<OvertimePage> {
+        val unavailable = PayLoad.RulesUnavailable
+        val labour = engine.parseBookings(rows[0].documents, zone) ?: return unavailable
+        val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
+        val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
+        val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
+        val reports = engine.parseSavedOvertimeReports(rows[4].documents) ?: return unavailable
+        val bookings = overtimeBookingInputs(engine, zone, labour, site, jobs) ?: return unavailable
+        val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(pay.name(u, it)) } }.toMap())
+        val lines = engine.payeOvertimeLines(JsonObject(mapOf(
+            "personIds" to JsonArray(ids.map(::JsonPrimitive)),
+            "bookings" to JsonArray(bookings),
+            "organization" to b.organization,
+            "timeZone" to JsonPrimitive(zone),
+            "range" to JsonObject(mapOf("start" to JsonPrimitive(page.rangeStart), "end" to JsonPrimitive(page.rangeEnd))),
+            "reviews" to JsonArray(reviews),
+            "requests" to JsonArray(requests),
+            "names" to names,
+            "jobs" to JsonArray(overtimeJobRows(jobs)),
+        ))) ?: return unavailable
+        val total = engine.overtimeLinesTotal(lines) ?: return unavailable
+        val hasLineManager = engine.hasActiveLineManager(person, b.users) ?: return unavailable
+        val bookingById = bookings.associateBy { it.text("id")?.lowercase() }
+
+        // Who may change what (iOS `editMode` / `canDecide`): the person's own lines on their own page only.
+        val modes = if (page.mine) {
+            val until = engine.overtimeEditableUntil(b.organization, b.today) ?: return unavailable
+            val jobsById = jobs.associateBy { it.text("id")?.lowercase() }
+            lines.map { line ->
+                val state = line.text("state")
+                if (state == "cancelled" || state == "deleted") return@map NONE
+                val jobId = line.text("jobId")
+                val ref = if (line.text("collection") == "managerSiteBookings") mapOf(
+                    "collection" to JsonPrimitive("managerSiteBookings"),
+                    "dayKey" to (line["dayKey"] ?: JsonNull),
+                    "userId" to JsonPrimitive(page.personId),
+                    "locationType" to JsonPrimitive(if (jobId == null) "office" else "project"),
+                    "locationId" to (jobId?.let(::JsonPrimitive) ?: JsonNull),
+                ) else mapOf(
+                    "collection" to (line["collection"] ?: JsonNull),
+                    "dayKey" to (line["dayKey"] ?: JsonNull),
+                    "projectId" to (jobId?.let(::JsonPrimitive) ?: JsonNull),
+                )
+                engine.canEditOwnBookingOvertime(JsonObject(mapOf(
+                    "viewer" to viewer,
+                    "isPaye" to JsonPrimitive(true),
+                    "booking" to JsonObject(ref),
+                    "job" to (jobId?.lowercase()?.let(jobsById::get) ?: JsonNull),
+                    "managers" to JsonArray(managers),
+                    "todayKey" to JsonPrimitive(b.today),
+                    "editableUntilKey" to JsonPrimitive(until),
+                    "person" to person,
+                    "roster" to JsonArray(b.users),
+                ))) ?: return unavailable
+            }
+        } else lines.map { NONE }
+        val items = lines.mapIndexed { i, line -> OvertimeLineItem(line, line.text("bookingId")?.lowercase()?.let(bookingById::get), modes[i]) }
+
+        // The pending requests the lines name, in the order the lines name them.
+        val pendingIds = lines.mapNotNull { it.text("requestId") }.distinctBy { it.lowercase() }
+        val pendingRequests = pendingIds.mapNotNull { id -> requests.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
+        val canDecide = if (page.mine) false else engine.canDecideOvertimeRequest(session.user, person, b.users) ?: return unavailable
+        val cards = pendingRequests.map { request -> card(request, bookingById, ids) ?: return unavailable }
+
+        // Saved reports of exactly this range (iOS `rangeReports`), with their rows and Out of date.
+        val rangeReports = reports.filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd }
+        val outOfDate = engine.overtimeReportsOutOfDate(rangeReports, lines) ?: return unavailable
+        val saved = rangeReports.mapIndexed { i, report ->
+            val by = report.text("generatedBy")
+            val byName = by?.let { id -> b.user(id)?.let { overtimePersonName(engine, it) } }
+            val reportRows = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return unavailable
+            OvertimeSavedReport(report.text("id").orEmpty(), report, reportRows, outOfDate[i])
+        }
+        return PayLoad.Ready(
+            page.copy(
+                lines = items,
+                bookings = bookings,
+                personIds = ids,
+                organization = b.organization,
+                total = total,
+                totalLabel = totalLabel,
+                emptyMessage = empty,
+                requests = requests,
+                pending = cards,
+                canDecide = canDecide,
+                hasLineManager = hasLineManager,
+                reports = saved,
+                person = person,
+                roster = b.users,
+                timeZone = zone,
+            ),
+            offline = b.offline || offline,
+        )
+    }
+
+    /** A pending request's open lines (not applied or dropped by an earlier Return), as iOS `requestReviewCard`. */
+    private suspend fun card(request: JsonObject, bookingById: Map<String?, JsonObject>, ids: List<String>): OvertimeRequestCard? {
+        val done = (texts(request["appliedBookingIds"]) + texts(request["droppedBookingIds"])).map { it.lowercase() }.toSet()
+        val all = (request["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+        val withBooking = all.map { it to it.text("bookingId")?.lowercase()?.let(bookingById::get) }
+        val present = withBooking.mapNotNull { it.second }
+        val theirs = engine.overtimeBookingsAreTheirs(present, ids) ?: return null
+        val stale = engine.overtimeLinesStale(withBooking.filter { it.second != null }.map { (line, booking) -> line.text("fingerprint").orEmpty() to booking })
+            ?: return null
+        var k = 0
+        val items = withBooking.map { (line, booking) ->
+            if (booking == null) OvertimeRequestLineItem(line, null, theirs = false, stale = false)
+            else OvertimeRequestLineItem(line, booking, theirs[k], stale[k]).also { k++ }
+        }
+        val skip = items.filter { it.booking == null || !it.theirs }.map { it.bookingId }
+        val title = pay.rangeTitle(request.text("rangeStart").orEmpty(), request.text("rangeEnd").orEmpty()) ?: return null
+        return OvertimeRequestCard(request, title, items.filter { it.bookingId.lowercase() !in done }, skip)
+    }
+
+    private fun texts(value: JsonElement?): List<String> =
+        (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
+    companion object {
+        const val REQUEST = "request"
+        const val DIRECT = "direct"
+        const val NONE = "none"
+    }
+}
+
+/** `rosterPersonName`, else the email (P79(a)): `requesterName`, `deciderName`, `userName`. Null without an answer. */
+internal suspend fun overtimePersonName(engine: RulebookEngine, user: JsonObject): String? {
+    val name = engine.rosterPersonName(user) ?: return null
+    return name.ifBlank { user.text("email").orEmpty() }
+}

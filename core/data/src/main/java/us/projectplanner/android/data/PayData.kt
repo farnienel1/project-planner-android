@@ -39,7 +39,6 @@ import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.isTimesheetOperativeSigned
 import us.projectplanner.android.rulebook.latestTimesheetVersions
 import us.projectplanner.android.rulebook.lineManagerLabels
-import us.projectplanner.android.rulebook.organizationDayKeys
 import us.projectplanner.android.rulebook.overtimeHubAccess
 import us.projectplanner.android.rulebook.overtimeLinesTotal
 import us.projectplanner.android.rulebook.overtimePersonIds
@@ -363,10 +362,10 @@ class PayData(
         )
     }
 
-    private fun name(row: JsonObject?, fallback: String = ""): String =
+    internal fun name(row: JsonObject?, fallback: String = ""): String =
         listOf("displayName", "name", "email").firstNotNullOfOrNull { row?.text(it)?.takeIf(String::isNotBlank) } ?: fallback
 
-    private fun <T> Flow<PayLoad<Base>>.then(block: suspend (Base) -> Flow<PayLoad<T>>): Flow<PayLoad<T>> = flatMapLatest { load ->
+    internal fun <T> Flow<PayLoad<Base>>.then(block: suspend (Base) -> Flow<PayLoad<T>>): Flow<PayLoad<T>> = flatMapLatest { load ->
         when (load) {
             PayLoad.Loading -> flowOf<PayLoad<T>>(PayLoad.Loading)
             PayLoad.RulesUnavailable -> flowOf<PayLoad<T>>(PayLoad.RulesUnavailable)
@@ -374,7 +373,7 @@ class PayData(
         }
     }
 
-    private fun live(collection: String, field: String, values: List<String>, op: String = "=="): List<PlannedQuery> =
+    internal fun live(collection: String, field: String, values: List<String>, op: String = "=="): List<PlannedQuery> =
         if (op == "in") values.distinct().chunked(10).map { PlannedQuery.Where(collection, field, "in", it) }
         else values.distinct().map { PlannedQuery.Where(collection, field, "==", listOf(it)) }
 
@@ -385,7 +384,7 @@ class PayData(
      * Builds a page from live [rows]. While a snapshot is cache-only and empty (see [cacheOnlyEmpty]) the page waits;
      * after [offlineWaitMs] it is built from it and shown offline. A server snapshot cancels the wait. As `ComplianceData`.
      */
-    private fun <S, T> Flow<S>.settled(rows: (S) -> List<PlannedRows>, build: suspend (S, offline: Boolean) -> PayLoad<T>): Flow<PayLoad<T>> =
+    internal fun <S, T> Flow<S>.settled(rows: (S) -> List<PlannedRows>, build: suspend (S, offline: Boolean) -> PayLoad<T>): Flow<PayLoad<T>> =
         transformLatest { value ->
             val all = rows(value)
             if (all.any(::cacheOnlyEmpty)) {
@@ -398,7 +397,7 @@ class PayData(
         }
 
     /** `formatPayePayrunDay(start) – formatPayePayrunDay(end)` (iOS `OvertimeScreenSupport.rangeTitle`). */
-    private suspend fun rangeTitle(start: String, end: String): String? {
+    internal suspend fun rangeTitle(start: String, end: String): String? {
         val from = engine.formatPayePayrunDay(start) ?: return null
         val to = engine.formatPayePayrunDay(end) ?: return null
         return "$from – $to"
@@ -409,7 +408,7 @@ class PayData(
      * gives `mine`, anyone else `overtimeUserSubjects` lists (iOS `OvertimeRangesView.visible`, web `OvertimeScreen`).
      * Null when the rules gave no answer.
      */
-    private suspend fun canSeeOvertimeOf(b: Base, personId: String): Boolean? {
+    internal suspend fun canSeeOvertimeOf(b: Base, personId: String): Boolean? {
         if (personId.equals(session.uid, ignoreCase = true)) {
             val access = engine.overtimeHubAccess(session.user, b.users) ?: return null
             if (access.flag("mine") == true) return true
@@ -695,7 +694,7 @@ class PayData(
         flowOf(PayLoad.Ready(ids.map { PersonRow(it, name(b.user(it), it)) }, b.offline))
     }.distinctUntilChanged()
 
-    private fun personOf(b: Base, personId: String): JsonObject = b.user(personId) ?: if (personId == session.uid) session.user else JsonObject(mapOf("id" to JsonPrimitive(personId)))
+    internal fun personOf(b: Base, personId: String): JsonObject = b.user(personId) ?: if (personId == session.uid) session.user else JsonObject(mapOf("id" to JsonPrimitive(personId)))
 
     /** The PAYE payruns of one person's overtime, price work or expenses (`payePayrunPeriod`, `payePastPayruns`). */
     fun ranges(personId: String): Flow<PayLoad<PayRanges>> = base.then { b ->
@@ -767,31 +766,7 @@ class PayData(
         val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
         val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
-        val all = labour.map { it to "bookings" } + site.map { it to "managerSiteBookings" }
-        val dayKeys = engine.organizationDayKeys(all.map { (row, _) -> DailyOverviewInput.iso(((row["dateMs"] as? JsonPrimitive)?.doubleOrNull ?: 0.0).toLong()) }, zone)
-            ?: return unavailable
-        val jobsById = jobs.associateBy { it.text("id")?.lowercase() }
-        fun field(row: JsonObject, name: String): JsonElement = row[name] ?: JsonNull
-        val inputs = all.mapIndexed { i, (row, collection) ->
-            val labourRow = collection == "bookings"
-            val jobId = row.text(if (labourRow) "projectId" else "locationId")
-            val job = jobId?.lowercase()?.let(jobsById::get)
-            JsonObject(mapOf(
-                "id" to field(row, "id"),
-                "collection" to JsonPrimitive(collection),
-                "personId" to field(row, if (labourRow) "operativeId" else "userId"),
-                "dayKey" to JsonPrimitive(dayKeys[i]),
-                "timeSlot" to field(row, "timeSlot"),
-                "workStartTime" to field(row, "workStartTime"),
-                "workEndTime" to field(row, "workEndTime"),
-                "isBreakRemoved" to JsonPrimitive(row.flag("isBreakRemoved") == true),
-                "otMultiplierOverride" to field(row, "otMultiplierOverride"),
-                "status" to if (labourRow) field(row, "status") else JsonNull,
-                "jobId" to (jobId?.let(::JsonPrimitive) ?: JsonNull),
-                "jobNumber" to JsonPrimitive(job?.text("jobNumber").orEmpty()),
-                "jobName" to JsonPrimitive(job?.text("siteName").orEmpty()),
-            ))
-        }
+        val inputs = overtimeBookingInputs(engine, zone, labour, site, jobs) ?: return unavailable
         val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(name(u, it)) } }.toMap())
         val lines = engine.payeOvertimeLines(JsonObject(mapOf(
             "personIds" to JsonArray(ids.map(::JsonPrimitive)),
@@ -802,7 +777,7 @@ class PayData(
             "reviews" to JsonArray(reviews),
             "requests" to JsonArray(requests),
             "names" to names,
-            "jobs" to JsonArray(jobs.map { j -> JsonObject(mapOf("id" to field(j, "id"), "jobNumber" to field(j, "jobNumber"), "jobName" to field(j, "siteName"))) }),
+            "jobs" to JsonArray(overtimeJobRows(jobs)),
         ))) ?: return unavailable
         val total = engine.overtimeLinesTotal(lines) ?: return unavailable
         return PayLoad.Ready(

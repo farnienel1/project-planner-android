@@ -81,7 +81,7 @@ import us.projectplanner.android.ui.theme.PPColor
 /** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
 enum class UserTimesheetsTab { Awaiting, Signed, Exported }
 
-/** Draws one pay page from its route. Read only: nothing here writes. */
+/** Draws one pay page from its route. Only the overtime lines page writes ([OvertimeLinesPage], parity A68). */
 @Composable
 fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val nav = LocalNavigator.current
@@ -151,8 +151,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.OVERTIME_LINES -> {
             val start = page.arg("start").orEmpty()
             val end = page.arg("end").orEmpty()
-            val state by vm.state("lines|$person|$start|$end") { it.overtimeLines(person, start, end) }.collectAsStateWithLifecycle()
-            OvertimeLinesContent(state, onBack = nav::back)
+            OvertimeLinesPage(session, shared, person, start, end, onBack = nav::back)
         }
         Routes.PAYE_CLAIMS -> {
             val kind = page.arg("kind") ?: "priceWork"
@@ -708,6 +707,7 @@ internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack:
     }
 }
 
+/** The read-only lines (wave 3). The route now draws [OvertimeLinesPage]; this stays for its content tests. */
 @Composable
 internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
