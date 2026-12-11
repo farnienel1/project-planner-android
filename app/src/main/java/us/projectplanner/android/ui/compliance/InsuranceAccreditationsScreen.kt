@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.compliance
 
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -144,14 +144,46 @@ class InsuranceAccreditationsViewModel @Inject constructor(
         if (data.value != null) return
         engine = shared.engine
         data.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
-        val controller = ComplianceController(shared.engine, editor, zipper, session, viewModelScope)
+        val controller = ComplianceController(
+            shared.engine, editor, zipper, session, viewModelScope,
+            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+        )
         _controller.value = controller
         // Online only: the buttons follow the connection (`offlineAvailability`).
         viewModelScope.launch { editor.online.collect { controller.refreshGate() } }
+        // Picks and zip work left by a page that was closed mid-way (or a crash): anything older than a day.
+        viewModelScope.launch(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - STALE_MS
+            listOf("compliance-picks", "compliance-zip").forEach { name ->
+                File(context.cacheDir, name).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+            }
+        }
+    }
+
+    /**
+     * A picked document (OpenDocument): the picker's size first (a file over the cap is refused before it is copied),
+     * then the copy into [pickFolder], then the controller's check and location step. Runs in [viewModelScope], so a
+     * rotation does not drop it.
+     */
+    fun pickFrom(uri: Uri, unreadable: String) {
+        val c = _controller.value ?: return
+        viewModelScope.launch {
+            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+            if (picked == null) {
+                c.pickFailed(ComplianceProblem.Words(unreadable))
+                return@launch
+            }
+            if (picked.size != null && !c.mayCopy(picked.name, picked.type, picked.size)) return@launch
+            val photo = picked.type?.startsWith("image/") == true
+            val copied = withContext(Dispatchers.IO) { copyPicked(context, uri, pickFolder(), picked.name) }
+            if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable))
+            else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name))
+        }
     }
 
     override fun onCleared() {
-        _controller.value?.closeForm()
+        // viewModelScope is already cancelled here, so the pick is deleted now, not launched.
+        _controller.value?.release()
         super.onCleared()
     }
 
@@ -215,7 +247,6 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val closed = remember { MutableStateFlow(ComplianceUi()) }
     val ui by (controller?.ui ?: closed).collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     LaunchedEffect(link) {
         link?.let { viewModel.linkHandled(openSafeLink(context, it)) }
     }
@@ -228,23 +259,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     }
     val unreadable = stringResource(R.string.compliance_unreadable)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val c = controller ?: return@rememberLauncherForActivityResult
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
-            if (picked == null) {
-                c.pickFailed(ComplianceProblem.Words(unreadable))
-                return@launch
-            }
-            // The picker's size first: a file over the cap is refused before it is copied.
-            if (picked.size != null && !c.mayCopy(picked.name, picked.type, picked.size)) return@launch
-            val photo = picked.type?.startsWith("image/") == true
-            val copied = withContext(Dispatchers.IO) {
-                copyPicked(context, uri, viewModel.pickFolder(), picked.name)?.also { if (photo) stripPhotoLocation(it) }
-            }
-            if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable))
-            else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name))
-        }
+        uri?.let { viewModel.pickFrom(it, unreadable) }
     }
     val page = (state as? SiteState.Ready)?.value
     InsuranceAccreditationsContent(
@@ -296,6 +311,9 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     }
 }
 
+/** Picks and zip work older than this are swept when the page opens. */
+private const val STALE_MS = 24L * 60 * 60 * 1000
+
 /** The file kinds the picker offers (iOS `allowedTypes`: PDF, JPEG, PNG, HEIC, HEIF, WebP); `uploadAllowed` decides. */
 private val PICK_TYPES = arrayOf("application/pdf", "image/jpeg", "image/png", "image/heic", "image/heif", "image/webp")
 
@@ -309,6 +327,8 @@ internal fun problemText(problem: ComplianceProblem): String = when (problem) {
     is ComplianceProblem.ZipTooMany -> stringResource(R.string.compliance_zip_too_many, problem.max)
     is ComplianceProblem.ZipNotDownloaded -> stringResource(R.string.compliance_zip_not_downloaded, problem.title)
     is ComplianceProblem.ZipCannotOpen -> stringResource(R.string.compliance_zip_cannot_open, problem.title)
+    // One shared wording with the claims form (known issue #71, P126).
+    ComplianceProblem.LocationNotRemoved -> stringResource(R.string.pay_claims_location_not_removed)
 }
 
 /** The page's change actions (wave 6 slice 3). The defaults do nothing (read-only tests). */

@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -156,6 +157,10 @@ class ComplianceControllerTest {
 
     private class Rig(val controller: ComplianceController, val sink: Sink, val store: Store)
 
+    /** What the location step answers, and the (file name, content type) pairs it was asked about. */
+    private var strip = LocationStrip.Clean
+    private val stripped = mutableListOf<Pair<String, String>>()
+
     private fun TestScope.rig(online: Boolean = true): Rig {
         val engine = Engine(answers("onlineOnly"))
         val sink = Sink()
@@ -173,7 +178,7 @@ class ComplianceControllerTest {
             { url, into -> zipped += url; into.writeText("x${counter.incrementAndGet()}"); DownloadAnswer(200, null) },
             gate, onlineFlow, { File(tmp, "work") }, { File(tmp, "share") }, io = StandardTestDispatcher(testScheduler),
         )
-        return Rig(ComplianceController(engine, editor, zipper, session, this, io = StandardTestDispatcher(testScheduler)), sink, store)
+        return Rig(ComplianceController(engine, editor, zipper, session, this, { f, t -> stripped += f.name to t; strip }, io = StandardTestDispatcher(testScheduler)), sink, store)
     }
 
     private fun pick(name: String = "PL.pdf"): PickedComplianceFile {
@@ -238,6 +243,35 @@ class ComplianceControllerTest {
         assertEquals(ComplianceProblem.Words("Use a photo or a PDF."), r.controller.ui.value.form!!.problem)
         assertNull(r.controller.ui.value.form!!.file)
         assertFalse(bad.source.file.exists())
+    }
+
+    @Test
+    fun aPhotoWhoseLocationCannotBeRemovedIsRefusedAndDeleted() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        strip = LocationStrip.Failed
+        val file = pick()
+        r.controller.pick(file)
+        advanceUntilIdle()
+        assertEquals(listOf(file.source.file.name to "application/pdf"), stripped)
+        assertEquals(ComplianceProblem.LocationNotRemoved, r.controller.ui.value.form!!.problem)
+        assertNull(r.controller.ui.value.form!!.file)
+        assertFalse(file.source.file.exists())
+    }
+
+    @Test
+    fun aCleanOrNotRewritablePickIsKept() = runTest {
+        for (answer in listOf(LocationStrip.Clean, LocationStrip.NotRewritable)) {
+            val r = rig()
+            r.controller.openAdd(insurance, "2026-12-11")
+            strip = answer
+            val file = pick()
+            r.controller.pick(file)
+            advanceUntilIdle()
+            assertEquals(file, r.controller.ui.value.form!!.file)
+            assertNull(r.controller.ui.value.form!!.problem)
+            assertTrue(file.source.file.exists())
+        }
     }
 
     @Test

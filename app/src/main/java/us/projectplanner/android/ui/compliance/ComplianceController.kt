@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.OrgComplianceDetails
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
+import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
 /** What the form is doing (iOS `OrgComplianceFormMode`). */
@@ -64,6 +65,9 @@ sealed interface ComplianceProblem {
 
     /** Web "{title} could not be opened." (the link was not one `safeExternalUrl` accepts). */
     data class ZipCannotOpen(val title: String) : ComplianceProblem
+
+    /** A JPEG, PNG or WebP whose location could not be removed ([LocationStrip.Failed]): the claims wording, never uploaded. */
+    data object LocationNotRemoved : ComplianceProblem
 }
 
 /** The form's fields as typed (iOS `OrgComplianceDocumentForm`'s state). [expiresOn] is a `YYYY-MM-DD` day. */
@@ -124,6 +128,8 @@ class ComplianceController(
     private val zipper: ComplianceZipper,
     private val session: Session,
     private val scope: CoroutineScope,
+    /** Removes a picked photo's location (`stripPhotoLocation`, as the claims form), by the rulebook-checked type. */
+    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
     private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _ui = MutableStateFlow(ComplianceUi())
@@ -213,11 +219,19 @@ class ComplianceController(
             UploadCheckResult.RulesUnavailable -> { setFormProblem(ComplianceProblem.RulesUnavailable); false }
         }
 
-    /** Checks the picked copy (`uploadAllowed` for `org_compliance_document`) and keeps it, replacing an earlier pick. */
+    /**
+     * Checks the picked copy (`uploadAllowed` for `org_compliance_document`), removes its location and keeps it,
+     * replacing an earlier pick. A copy whose location could not be removed is deleted and refused.
+     */
     fun pick(file: PickedComplianceFile) {
         scope.launch {
             when (val checked = editor.checkFile(file.source)) {
                 is UploadCheckResult.Allowed -> {
+                    if (stripLocation(file.source.file, checked.contentType) == LocationStrip.Failed) {
+                        delete(file)
+                        setFormProblem(ComplianceProblem.LocationNotRemoved)
+                        return@launch
+                    }
                     val earlier = _ui.value.form?.file
                     if (_ui.value.form == null) {
                         delete(file)
@@ -277,6 +291,14 @@ class ComplianceController(
         saving?.cancel()
         saving = null
         _ui.value.form?.file?.let(::delete)
+        _ui.update { it.copy(form = null) }
+    }
+
+    /** The page is gone ([scope] is cancelled): stop a save and delete the pick on this thread. */
+    fun release() {
+        saving?.cancel()
+        saving = null
+        _ui.value.form?.file?.source?.file?.delete()
         _ui.update { it.copy(form = null) }
     }
 

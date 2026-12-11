@@ -142,17 +142,21 @@ class ComplianceEditor(
     suspend fun remove(session: Session, section: String, entryId: String): ComplianceOutcome {
         gateOutcome()?.let { return it }
         val docPath = engine.orgComplianceDocumentPath(session.organizationId) ?: return ComplianceOutcome.RulesUnavailable
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val plan = engine.orgComplianceRemoveWriteFields(read(docPath), section, session.organizationId, entryId) ?: noAnswer()
-            plan.payload?.let { setMerge(docPath, it, withMetadata = true) }
-            plan
+        // Sent from here: the transaction and the old file's clean-up finish even if the page closes.
+        return withContext(NonCancellable) {
+            val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+                val plan = engine.orgComplianceRemoveWriteFields(read(docPath), section, session.organizationId, entryId) ?: noAnswer()
+                plan.payload?.let { setMerge(docPath, it, withMetadata = true) }
+                plan
+            }
+            when (result) {
+                is TransactionResult.Committed -> {
+                    result.value.oldPath?.let { deleteIfUnlinked(docPath, it) }
+                    ComplianceOutcome.Saved
+                }
+                else -> failure(result)
+            }
         }
-        val plan = when (result) {
-            is TransactionResult.Committed -> result.value
-            else -> return failure(result)
-        }
-        plan.oldPath?.let { deleteIfUnlinked(docPath, it) }
-        return ComplianceOutcome.Saved
     }
 
     // MARK: - Plumbing
@@ -181,41 +185,53 @@ class ComplianceEditor(
         // From here the new object exists. Until the transaction is sent, any way out (a refusal, no answer, the person
         // closing the form) deletes it; once sent, it may still land, so it is kept unless the server says it is unlinked.
         var sent = false
-        var settled = false
         try {
             val fileName = engine.orgComplianceFileName(source.fileName, path) ?: return ComplianceOutcome.RulesUnavailable
             val file = OrgComplianceFile(path, fileName, type, source.file.length(), uploadedAt, session.uid)
             sent = true
-            val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-                val stored = read(docPath)
-                val plan = if (replacing == null) {
-                    engine.orgComplianceAddWriteFields(stored, section, session.organizationId, today, details, file)
-                } else {
-                    engine.orgComplianceReplaceWriteFields(stored, section, session.organizationId, replacing, today, details, file)
-                } ?: noAnswer()
-                plan.payload?.let { setMerge(docPath, it, withMetadata = true) }
-                plan
-            }
-            settled = true
-            val plan = when (result) {
-                is TransactionResult.Committed -> result.value
-                else -> {
-                    // The write may still have committed (a lost answer): delete the file only when no entry names it.
-                    deleteIfUnlinked(docPath, path)
-                    return failure(result)
-                }
-            }
-            val linked = if (replacing == null) plan.outcome == "added" || plan.outcome == "alreadyLinked" else plan.outcome == "replaced" || plan.outcome == "alreadyLinked"
-            if (!linked) {
-                // The builder wrote nothing (full section, missing entry, invalid): the new file is nobody's.
-                uploader.deleteEach(listOf(path))
-                return refusal(plan)
-            }
-            plan.oldPath?.let { deleteIfUnlinked(docPath, it) }
-            return ComplianceOutcome.Saved
+            // Sent: the transaction and its clean-up finish even if the person closes the form now (known issue #75).
+            return withContext(NonCancellable) { commitNewFile(session, section, docPath, today, details, file, replacing) }
         } finally {
-            if (!sent && !settled) withContext(NonCancellable) { uploader.deleteEach(listOf(path)) }
+            if (!sent) withContext(NonCancellable) { uploader.deleteEach(listOf(path)) }
         }
+    }
+
+    /** The transaction of an upload or replace and its clean-up, once the new file exists. Called without cancellation. */
+    private suspend fun commitNewFile(
+        session: Session,
+        section: String,
+        docPath: String,
+        today: String,
+        details: OrgComplianceDetails,
+        file: OrgComplianceFile,
+        replacing: String?,
+    ): ComplianceOutcome {
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(docPath)
+            val plan = if (replacing == null) {
+                engine.orgComplianceAddWriteFields(stored, section, session.organizationId, today, details, file)
+            } else {
+                engine.orgComplianceReplaceWriteFields(stored, section, session.organizationId, replacing, today, details, file)
+            } ?: noAnswer()
+            plan.payload?.let { setMerge(docPath, it, withMetadata = true) }
+            plan
+        }
+        val plan = when (result) {
+            is TransactionResult.Committed -> result.value
+            else -> {
+                // The write may still have committed (a lost answer): delete the file only when no entry names it.
+                deleteIfUnlinked(docPath, file.path)
+                return failure(result)
+            }
+        }
+        val linked = if (replacing == null) plan.outcome == "added" || plan.outcome == "alreadyLinked" else plan.outcome == "replaced" || plan.outcome == "alreadyLinked"
+        if (!linked) {
+            // The builder wrote nothing (full section, missing entry, invalid): the new file is nobody's.
+            uploader.deleteEach(listOf(file.path))
+            return refusal(plan)
+        }
+        plan.oldPath?.let { deleteIfUnlinked(docPath, it) }
+        return ComplianceOutcome.Saved
     }
 
     /**

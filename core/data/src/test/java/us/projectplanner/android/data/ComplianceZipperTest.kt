@@ -78,7 +78,9 @@ class ComplianceZipperTest {
         objects["organizations/org1/compliance/b"] = "BBB".toByteArray()
         val outcome = zipper().zip(listOf(item("a.pdf"), item("b", "b", "organizations/org1/compliance/b").copy(fileName = "a.pdf")), "2026-12-11")
         outcome as ComplianceZipOutcome.Ready
-        assertEquals(File(share, "Insurance-and-accreditations-2026-12-11.zip"), outcome.file)
+        assertEquals("Insurance-and-accreditations-2026-12-11.zip", outcome.file.name)
+        assertEquals(share, outcome.file.parentFile.parentFile)
+        assertTrue(outcome.file.parentFile.name.startsWith("compliance-"))
         ZipFile(outcome.file).use { zip ->
             val entries = zip.entries().toList()
             assertEquals(listOf("a.pdf", "a (2).pdf"), entries.map { it.name })
@@ -86,6 +88,15 @@ class ComplianceZipperTest {
             assertEquals("BBB", zip.getInputStream(entries[1]).readBytes().decodeToString())
         }
         assertTrue(work.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun aSecondZipOfTheSameDayDoesNotOverwriteTheFirst() = runTest {
+        objects["organizations/org1/compliance/a.pdf"] = "A".toByteArray()
+        val first = zipper().zip(listOf(item("a.pdf")), "2026-12-11") as ComplianceZipOutcome.Ready
+        val second = zipper().zip(listOf(item("a.pdf")), "2026-12-11") as ComplianceZipOutcome.Ready
+        assertTrue(first.file != second.file)
+        assertTrue(first.file.exists() && second.file.exists())
     }
 
     @Test
@@ -110,7 +121,7 @@ class ComplianceZipperTest {
             zipper().zip(listOf(item("a.pdf"), item("b.pdf")), "2026-12-11"),
         )
         assertTrue(work.listFiles().isNullOrEmpty())
-        assertFalse(File(share, "Insurance-and-accreditations-2026-12-11.zip").exists())
+        assertTrue(share.listFiles().isNullOrEmpty())
     }
 
     @Test

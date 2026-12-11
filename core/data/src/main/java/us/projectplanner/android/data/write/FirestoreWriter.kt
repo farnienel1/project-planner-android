@@ -730,7 +730,8 @@ class TransactionWriter internal constructor(
         serverTimeFields: List<String> = emptyList(),
         tokens: Map<String, Any?> = emptyMap(),
     ) {
-        if ((fields.keys + serverTimeFields).any { '.' in it }) stop(Stop.NOT_ALLOWED)
+        // A merge creates the document when it is missing, so it passes the create guard as every set does.
+        if (!guard.allows(path) || (fields.keys + serverTimeFields).any { '.' in it }) stop(Stop.NOT_ALLOWED)
         if (fields.isEmpty() && serverTimeFields.isEmpty()) return
         val out = LinkedHashMap<String, Any?>()
         fields.forEach { (key, value) -> out[key] = FirestoreValues.convert(value, tokens) }

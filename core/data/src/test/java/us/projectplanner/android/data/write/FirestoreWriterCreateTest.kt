@@ -153,6 +153,16 @@ class FirestoreWriterCreateTest {
         assertTrue(sink.committedMerges.isEmpty())
     }
 
+    @Test fun aTransactionMergeSetOfAGuardedDocumentWritesNothing() = runTest {
+        // A merge can create the document, so it passes the create guard as every other set (known issue #49).
+        val sink = FakeSink()
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) {
+            setMerge("organizations/o1/bookings/n1", fields, withMetadata = true)
+        }
+        assertEquals(TransactionResult.NotAllowed, result)
+        assertTrue(sink.committedMerges.isEmpty())
+    }
+
     @Test fun anUpdateOfAMissingDocumentRefusesTheWholeTransaction() = runTest {
         val sink = FakeSink()
         sink.docs["a/1"] = fields

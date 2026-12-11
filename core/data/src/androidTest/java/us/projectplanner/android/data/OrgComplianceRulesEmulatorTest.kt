@@ -76,15 +76,16 @@ class OrgComplianceRulesEmulatorTest {
 
     private class Rig(val auth: FirebaseAuth, val db: FirebaseFirestore, val storage: FirebaseStorage)
 
-    private fun firebase(): Rig {
+    /** One Firebase app (its own signed-in person); [name] gives a second writer its own app. */
+    private fun firebase(name: String = APP): Rig {
         assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099) && reachable(9199))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val existing = FirebaseApp.getApps(context).firstOrNull { it.name == APP }
+        val existing = FirebaseApp.getApps(context).firstOrNull { it.name == name }
         val app = existing ?: FirebaseApp.initializeApp(
             context,
             FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key")
                 .setStorageBucket("$PROJECT.appspot.com").build(),
-            APP,
+            name,
         )
         val auth = FirebaseAuth.getInstance(app)
         val db = FirebaseFirestore.getInstance(app)
@@ -187,13 +188,14 @@ class OrgComplianceRulesEmulatorTest {
         who.uid, null, org, "Compliance rules", ZONE, level, JsonObject(engine.parseUserDocument(who.uid, who.document, ZONE)!!), who.document,
     )
 
-    private fun editor(rig: Rig) = ComplianceEditor(
+    private fun editor(rig: Rig, nowMs: () -> Long = System::currentTimeMillis) = ComplianceEditor(
         engine,
         FirestoreWriter(engine, FirestoreWriteSink(rig.db), PendingWrites()),
         FirestoreDocumentReader(rig.db),
         StorageUploader(engine, EmulatorStore(rig.storage)),
         OfflineGate(engine),
         MutableStateFlow(true),
+        nowMs = nowMs,
     )
 
     private fun details(title: String) = OrgComplianceDetails("public_liability", title, "Aviva", "P-1", "10000000", "2030-03-31")
@@ -256,15 +258,20 @@ class OrgComplianceRulesEmulatorTest {
     }
 
     @Test fun twoAdminsSavingAtOnceAreBothKept() = runBlocking<Unit> {
+        // Two admins, each signed in on their own Firebase app, so there really are two writers. Each has its own clock,
+        // so their Storage names differ even in the same millisecond (storage.rules refuses an object that exists).
         val rig = firebase()
+        val other = firebase("${APP}Second")
         val org = newOrg()
-        val admin = person(org, "admin")
-        signIn(rig.auth, org, admin)
-        val me = session(org, admin, "admin")
-        val first = async { editor(rig).add(me, "insurance", details("First"), source("a.pdf")) }
-        val second = async { editor(rig).add(me, "insurance", details("Second"), source("b.pdf")) }
-        assertEquals(ComplianceOutcome.Saved, first.await())
-        assertEquals(ComplianceOutcome.Saved, second.await())
+        val first = person(org, "admin")
+        val second = person(org, "admin")
+        signIn(rig.auth, org, first)
+        signIn(other.auth, org, second)
+        val base = System.currentTimeMillis()
+        val a = async { editor(rig) { base }.add(session(org, first, "admin"), "insurance", details("First"), source("a.pdf")) }
+        val b = async { editor(other) { base + 1 }.add(session(org, second, "admin"), "insurance", details("Second"), source("b.pdf")) }
+        assertEquals(ComplianceOutcome.Saved, a.await())
+        assertEquals(ComplianceOutcome.Saved, b.await())
         assertEquals(setOf("First", "Second"), stored(rig, org).map { it["title"] }.toSet())
     }
 

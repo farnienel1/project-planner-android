@@ -6,8 +6,8 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Which new documents the writer may create ([FirestoreWriter.create], [FirestoreWriter.setMerge],
- * [FirestoreWriter.setDocument], [TransactionWriter.create]; a `set` can create a document too). A safety catch, not
- * a business rule: it decides nothing about the data, only keeps a document shape Android cannot yet write correctly
+ * [FirestoreWriter.setDocument], [TransactionWriter.create], [TransactionWriter.setMerge]; a `set` can create a
+ * document too). A safety catch, not a business rule: it decides nothing about the data, only keeps a document shape Android cannot yet write correctly
  * out of Firestore.
  *
  * [UntilP51] refuses every new labour, manager schedule and subcontractor booking and every new leave request. Their

@@ -61,8 +61,8 @@ sealed interface ComplianceZipOutcome {
  *   then downloaded ([downloader]); once the downloaded total passes `ORG_COMPLIANCE_ZIP_MAX_BYTES` it stops with
  *   `ORG_COMPLIANCE_ZIP_TOO_LARGE_MESSAGE`;
  * - the entries sit at the zip's top level, stored without compression, as web (`zipSync(files, { level: 0 })`);
- * - the downloaded parts are deleted at once; the zip is written into [shareFolder] (`cache/viewer`, shared through the
- *   viewers' FileProvider and swept after an hour, known issue #75), replacing an earlier one of the same name.
+ * - the downloaded parts are deleted at once; the zip is written into its own `compliance-<uuid>` folder in [shareFolder]
+ *   (`cache/viewer`, shared through the viewers' FileProvider; the folder is swept after an hour, known issue #75).
  */
 class ComplianceZipper(
     private val engine: RulebookEngine,
@@ -100,10 +100,12 @@ class ComplianceZipper(
                 if (total > rules.maxBytes) return ComplianceZipOutcome.TooLarge(rules.tooLargeMessage)
                 parts += part
             }
-            val out = File(shareFolder(), rules.fileName)
+            // Its own folder per zip: a second zip of the same day never overwrites one still being shared.
+            val folder = File(shareFolder(), "compliance-${UUID.randomUUID()}")
+            val out = File(folder, rules.fileName)
             return try {
                 withContext(io) {
-                    shareFolder().mkdirs()
+                    folder.mkdirs()
                     write(out, names, parts)
                 }
                 ComplianceZipOutcome.Ready(out)
