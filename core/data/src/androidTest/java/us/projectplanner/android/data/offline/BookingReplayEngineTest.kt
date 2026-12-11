@@ -254,6 +254,7 @@ private class MemorySink : WriteSink {
         val scope = object : TransactionScope {
             override fun read(path: String): JsonObject? = docs[path]
             override fun set(path: String, fields: Map<String, Any?>) { staged += path to fields }
+            override fun update(path: String, fields: Map<String, Any?>) = error("the booking replay never updates in a transaction")
             override fun delete(path: String) { staged += path to null }
         }
         try {

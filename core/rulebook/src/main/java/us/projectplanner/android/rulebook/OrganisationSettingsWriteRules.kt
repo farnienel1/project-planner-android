@@ -1,0 +1,254 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+
+// Organisation settings saves (wave 6 slice 1, parity A70–A76; RULEBOOK §4.1 company details, §4.2 currency, §4.3
+// working hours, §4.5 invoicing and PAYE payday, §16 material cut-off, §20 schedule options). Each wrapper names the iOS
+// wrapper it mirrors. Kotlin passes the inputs as iOS does and returns the answer; nothing is worked out here. A null
+// return means the engine had no answer: the page says "Couldn't load the rules — try again". [Answered] tells a rule
+// that answered "nothing" (no error, nothing to write) from no answer at all.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private suspend fun RulebookEngine.answer(function: String, vararg values: JsonElement): JsonElement? =
+    call(function, args(*values)).valueOrNull()
+
+/** A string or null answer: `Answered(text)` or `Answered(null)`; no answer (or another shape) is null. */
+private suspend fun RulebookEngine.message(function: String, vararg values: JsonElement): Answered<String>? =
+    when (val v = answer(function, *values)) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+
+/** An object or null answer. */
+private suspend fun RulebookEngine.optionalObject(function: String, vararg values: JsonElement): Answered<JsonObject>? =
+    when (val v = answer(function, *values)) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(v)
+        else -> null
+    }
+
+// MARK: - Company details (iOS CompanyDetailsEditView, FirebaseBackend.updateOrganizationCompanyDetails)
+
+/**
+ * `launchCountryOptions(storedCountryCode)`: `[{ code, title }]`, the launch countries plus a stored other one, so the
+ * picker never loses the saved country. iOS: `CanonicalBusinessEngine.launchCountryOptions(storedCountryCode:)`
+ * (`Rulebook+OrganisationSettings.swift`).
+ */
+suspend fun RulebookEngine.launchCountryOptions(storedCountryCode: String?): List<JsonObject>? =
+    answer("launchCountryOptions", str(storedCountryCode)).objects()
+
+/**
+ * `bankHolidayRegionsForCountry(code)`: `[{ id, title, countryCode, … }]`, only that country's regions. iOS:
+ * `CanonicalBusinessEngine.bankHolidayRegionsForCountry` (`Rulebook+BankHolidays.swift`).
+ */
+suspend fun RulebookEngine.bankHolidayRegionsForCountry(countryCode: String): List<JsonObject>? =
+    answer("bankHolidayRegionsForCountry", JsonPrimitive(countryCode)).objects()
+
+/** `defaultBankHolidayRegionForCountry(code)`: a region id, or null. iOS: same name (`Rulebook+BankHolidays.swift`). */
+suspend fun RulebookEngine.defaultBankHolidayRegionForCountry(countryCode: String): Answered<String>? =
+    message("defaultBankHolidayRegionForCountry", JsonPrimitive(countryCode))
+
+/** `normalizeBankHolidayRegionId(id)`: the listed id, or null. iOS: same name (`Rulebook+BankHolidays.swift`). */
+suspend fun RulebookEngine.normalizeBankHolidayRegionId(regionId: String?): Answered<String>? =
+    message("normalizeBankHolidayRegionId", str(regionId))
+
+/**
+ * `companyDetailsRegionPrompt(previous, next)`: `{ required, choices?, defaultRegionId?, message? }` — a country change
+ * asks for a region of the new country. [previous] is `{ countryCode, bankHolidayRegionId }` as saved, [next]
+ * `{ countryCode }`. iOS: `CanonicalBusinessEngine.companyDetailsRegionPrompt(previousCountryCode:
+ * previousBankHolidayRegionId:countryCode:)` (`Rulebook+BankHolidays.swift`).
+ */
+suspend fun RulebookEngine.companyDetailsRegionPrompt(previous: JsonObject, next: JsonObject): JsonObject? =
+    answer("companyDetailsRegionPrompt", previous, next) as? JsonObject
+
+/**
+ * `companyDetailsValidationError(input)`: the sentence that stops a save, or null when it may be saved. [input] is the
+ * `CompanyDetailsInput` iOS builds in `CanonicalBusinessEngine.companyDetailsInput` (`Rulebook+OrganisationSettings.swift`).
+ */
+suspend fun RulebookEngine.companyDetailsValidationError(input: JsonObject): Answered<String>? =
+    message("companyDetailsValidationError", input)
+
+/**
+ * `companyDetailsWriteFields(input)`: `{ set, remove }` for a partial update of `organizations/{orgId}`. iOS:
+ * `CanonicalBusinessEngine.companyDetailsWriteFields` (`Rulebook+OrganisationSettings.swift`).
+ */
+suspend fun RulebookEngine.companyDetailsWriteFields(input: JsonObject): JsonObject? =
+    answer("companyDetailsWriteFields", input) as? JsonObject
+
+// MARK: - Currency (iOS OrganisationCurrencyView, FirebaseBackend.updateOrganizationCurrencyCode)
+
+/** `CURRENCY_OPTIONS`: `[{ code, title, symbol }]` in the rulebook's order. iOS: `OrganizationCurrencyCatalog.all` (`RulebookFoundation.swift`). */
+suspend fun RulebookEngine.currencyOptions(): List<JsonObject>? =
+    constant("CURRENCY_OPTIONS").valueOrNull().objects()
+
+/**
+ * `organizationCurrencyWriteFields(code)`: `{ currencyCode, currency, "settings.currencyCode" }`, or null for a code the
+ * rulebook does not list. iOS: `CanonicalBusinessEngine.organizationCurrencyWriteFields` (`Rulebook+OrganisationSettings.swift`).
+ */
+suspend fun RulebookEngine.organizationCurrencyWriteFields(code: String): Answered<JsonObject>? =
+    optionalObject("organizationCurrencyWriteFields", JsonPrimitive(code))
+
+// MARK: - Working hours & overtime (iOS OrganisationWorkingHoursView, FirebaseBackend.runPayrollPolicyTransaction)
+
+/** `withDerivedWeekdayPaidHours(policy)`: the policy as it will be saved. iOS: same name (`Rulebook+WeekdayPaidDay.swift`). */
+suspend fun RulebookEngine.withDerivedWeekdayPaidHours(policy: JsonObject): JsonObject? =
+    answer("withDerivedWeekdayPaidHours", policy) as? JsonObject
+
+/**
+ * `validatePayrollTimePolicy(policy, previous)`: the sentence that stops a save, or null. [previous] is the policy the
+ * page loaded, so a stored time off the 30-minute step passes until it is changed (Q42). iOS:
+ * `CanonicalBusinessEngine.validateDerivedPayrollTimePolicy` calls it with [withDerivedWeekdayPaidHours] first
+ * (`Rulebook+WeekdayPaidDay.swift`, `Rulebook+OrganisationSettings.swift`).
+ */
+suspend fun RulebookEngine.validatePayrollTimePolicy(policy: JsonObject, previous: JsonObject?): Answered<String>? =
+    message("validatePayrollTimePolicy", policy, previous ?: JsonNull)
+
+/**
+ * `payrollTimePolicySaveConflict(base, live, timeZone)`: `PAYROLL_POLICY_STALE_SAVE_MESSAGE` when the working hours
+ * changed since the page loaded [base], else null. iOS: `CanonicalBusinessEngine.payrollTimePolicySaveConflict`
+ * (`Rulebook+PayrollPolicyState.swift`).
+ */
+suspend fun RulebookEngine.payrollTimePolicySaveConflict(base: JsonObject, live: JsonObject, timeZone: String): Answered<String>? =
+    message("payrollTimePolicySaveConflict", base, live, JsonPrimitive(timeZone))
+
+/**
+ * `payrollTimePolicyApplyNowWriteFields({ orgDoc, policy, todayKey, timeZone })`: the working-hours fields of the
+ * organisation document (history appended, revision bumped). iOS: `CanonicalBusinessEngine.payrollTimePolicyApplyNowWriteFields`
+ * (`Rulebook+OrganisationSettings.swift`).
+ */
+suspend fun RulebookEngine.payrollTimePolicyApplyNowWriteFields(organization: JsonObject, policy: JsonObject, todayKey: String, timeZone: String): JsonObject? =
+    answer("payrollTimePolicyApplyNowWriteFields", JsonObject(mapOf(
+        "orgDoc" to organization,
+        "policy" to policy,
+        "todayKey" to JsonPrimitive(todayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+    ))) as? JsonObject
+
+/**
+ * `payrollTimePolicyScheduleWriteFields({ orgDoc, policy, effectiveFrom, todayKey, timeZone })`: the fields, or null when
+ * [effectiveFrom] (`YYYY-MM-DD`) is refused. iOS: `CanonicalBusinessEngine.payrollTimePolicyScheduleWriteFields`.
+ */
+suspend fun RulebookEngine.payrollTimePolicyScheduleWriteFields(
+    organization: JsonObject,
+    policy: JsonObject,
+    effectiveFrom: String,
+    todayKey: String,
+    timeZone: String,
+): Answered<JsonObject>? =
+    optionalObject("payrollTimePolicyScheduleWriteFields", JsonObject(mapOf(
+        "orgDoc" to organization,
+        "policy" to policy,
+        "effectiveFrom" to JsonPrimitive(effectiveFrom),
+        "todayKey" to JsonPrimitive(todayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+    )))
+
+/** `payrollTimePolicyCancelScheduleWriteFields({ orgDoc, todayKey, timeZone })`. iOS: same name (`Rulebook+OrganisationSettings.swift`). */
+suspend fun RulebookEngine.payrollTimePolicyCancelScheduleWriteFields(organization: JsonObject, todayKey: String, timeZone: String): JsonObject? =
+    answer("payrollTimePolicyCancelScheduleWriteFields", JsonObject(mapOf(
+        "orgDoc" to organization,
+        "todayKey" to JsonPrimitive(todayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+    ))) as? JsonObject
+
+/** `payrollTimePolicyScheduleDateError(effectiveFrom, todayKey)`: the sentence, or null. iOS: same name. */
+suspend fun RulebookEngine.payrollTimePolicyScheduleDateError(effectiveFrom: String, todayKey: String): Answered<String>? =
+    message("payrollTimePolicyScheduleDateError", JsonPrimitive(effectiveFrom), JsonPrimitive(todayKey))
+
+// MARK: - Schedule options (iOS MyScheduleGeneralOptionsView, FirebaseBackend.updateOrganizationMyScheduleOptions)
+
+/**
+ * `scheduleOptionsWriteFields(options)`: exactly the list given (trimmed, case-insensitive de-dupe), never merged with
+ * the stored list. Written whole at `settings.myScheduleOptions`. iOS: `CanonicalBusinessEngine.scheduleOptionsWriteFields`.
+ */
+suspend fun RulebookEngine.scheduleOptionsWriteFields(options: JsonObject): JsonObject? =
+    answer("scheduleOptionsWriteFields", options) as? JsonObject
+
+// MARK: - Material cut-off (iOS OrganisationMaterialCutOffSettingsView, FirebaseBackend.updateOrganizationMaterialCutOff)
+
+/** `parseMaterialCutOff(raw)`: `{ materialOrderCutOff, materialCutOffHour, materialCutOffMinute, …OnSaturday, …OnSunday }`. iOS: `OrgMaterialCutOff` (`AppModels.swift`). */
+suspend fun RulebookEngine.parseMaterialCutOff(raw: JsonObject?): JsonObject? =
+    answer("parseMaterialCutOff", raw ?: JsonNull) as? JsonObject
+
+/** `materialCutOffToFirestore(prefs)`: the map stored at `settings.materialCutOff`. iOS: `OrgMaterialCutOff.asFirestoreDictionary`. */
+suspend fun RulebookEngine.materialCutOffToFirestore(prefs: JsonObject): JsonObject? =
+    answer("materialCutOffToFirestore", prefs) as? JsonObject
+
+// MARK: - Payment runs & timesheets (iOS OrganisationInvoicingSettingsView, FirebaseBackend.updateOrganizationInvoicingSettings)
+
+/** `validateInvoicingSettings(settings)`: the sentence that stops a save, or null. iOS: `CanonicalBusinessEngine.validateInvoicingSettings`. */
+suspend fun RulebookEngine.validateInvoicingSettings(settings: JsonObject): Answered<String>? =
+    message("validateInvoicingSettings", settings)
+
+/** `invoicingToFirestore(settings)`: the `invoicing` keys to write. iOS: `CanonicalBusinessEngine.invoicingToFirestore`. */
+suspend fun RulebookEngine.invoicingToFirestore(settings: JsonObject): JsonObject? =
+    answer("invoicingToFirestore", settings) as? JsonObject
+
+/**
+ * `paymentRunHistoryAfterChange({ previous, next, existingHistory, recordedAtDayKey })`: the history to save. [previous]
+ * and [next] are `{ paymentRunMode, ranges, recurringRunStartDay, recurringRunEndDay }` (iOS `paymentRunWindow()`).
+ * iOS: `CanonicalBusinessEngine.paymentRunHistoryAfterChange` (`CanonicalBusinessEngine.swift`).
+ */
+suspend fun RulebookEngine.paymentRunHistoryAfterChange(previous: JsonObject, next: JsonObject, existingHistory: JsonArray, recordedAtDayKey: String): JsonArray? =
+    answer("paymentRunHistoryAfterChange", JsonObject(mapOf(
+        "previous" to previous,
+        "next" to next,
+        "existingHistory" to existingHistory,
+        "recordedAtDayKey" to JsonPrimitive(recordedAtDayKey),
+    ))) as? JsonArray
+
+/** `LINE_MANAGER_REMINDER_DAYS_OPTIONS`: the days before payday offered (1, 2, 3). iOS: `lineManagerReminderDaysOptions` (`Rulebook+SignOffReminder.swift`). */
+suspend fun RulebookEngine.lineManagerReminderDaysOptions(): List<Int>? =
+    (constant("LINE_MANAGER_REMINDER_DAYS_OPTIONS").valueOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull ?: return null }
+
+/** `lineManagerReminderDaysValidationError(days)`: the sentence, or null. */
+suspend fun RulebookEngine.lineManagerReminderDaysValidationError(days: Int): Answered<String>? =
+    message("lineManagerReminderDaysValidationError", JsonPrimitive(days))
+
+/**
+ * `lineManagerReminderWriteFields(storedInvoicing, days)`: `{ "invoicing.lineManagerReminderDaysBeforePayday" }`, or
+ * `{}` when unchanged. iOS: `CanonicalBusinessEngine.lineManagerReminderWriteFields` (`Rulebook+SignOffReminder.swift`).
+ */
+suspend fun RulebookEngine.lineManagerReminderWriteFields(storedInvoicing: JsonObject?, days: Int): JsonObject? =
+    answer("lineManagerReminderWriteFields", storedInvoicing ?: JsonNull, JsonPrimitive(days)) as? JsonObject
+
+/** `payePayday({ invoicing })`: the PAYE payday in force last, or null when none is set. iOS: `CanonicalBusinessEngine.payePayday` (`Rulebook+PayeOvertime.swift`). */
+suspend fun RulebookEngine.payePayday(source: JsonObject): Answered<Int>? =
+    when (val v = answer("payePayday", source)) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (v as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.let { Answered(it) }
+    }
+
+/** `payePaydayValidationError(day)`: `PAYE_PAYDAY_INVALID_MESSAGE` or null. [day] goes in as typed. iOS: same name. */
+suspend fun RulebookEngine.payePaydayValidationError(day: JsonElement): Answered<String>? =
+    message("payePaydayValidationError", day)
+
+/**
+ * `payePaydayWriteFields({ invoicing }, day, todayKey)`: `{ "invoicing.payePayday", "invoicing.payePaydayHistory" }`,
+ * or null when nothing changes (already this payday) or [day] is refused. iOS: `CanonicalBusinessEngine.payePaydayWriteFields`.
+ */
+suspend fun RulebookEngine.payePaydayWriteFields(source: JsonObject, day: Int, todayKey: String): Answered<JsonObject>? =
+    optionalObject("payePaydayWriteFields", source, JsonPrimitive(day), JsonPrimitive(todayKey))
+
+/** `timesheetSubmissionAfterPaymentDayChange(row, day)`: the row's deadline and notice moved with the payment date, unless customised. iOS: same name. */
+suspend fun RulebookEngine.timesheetSubmissionAfterPaymentDayChange(row: JsonObject, paymentDay: Int): JsonObject? =
+    answer("timesheetSubmissionAfterPaymentDayChange", row, JsonPrimitive(paymentDay)) as? JsonObject
+
+/** `timesheetSubmissionAfterPaymentWeekdayChange(row, weekday)`. iOS: same name. */
+suspend fun RulebookEngine.timesheetSubmissionAfterPaymentWeekdayChange(row: JsonObject, paymentWeekday: String): JsonObject? =
+    answer("timesheetSubmissionAfterPaymentWeekdayChange", row, JsonPrimitive(paymentWeekday)) as? JsonObject

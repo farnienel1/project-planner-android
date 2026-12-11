@@ -1,0 +1,363 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.cannedOfflineRules
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+
+/*
+ * The Organisation settings saves' routing (wave 6 slice 1) with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The
+ * canned builders return the packed rulebook's answers (1.122.2) for the inputs used here only; the real rulebook is
+ * checked on the emulator (core/rulebook OrganisationSettingsWriteRulesTest) and against web's rules
+ * (core/data OrganisationSettingsEmulatorTest).
+ */
+class OrganisationSettingsEditorTest {
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val stale = "Someone else changed the working hours while you were editing. Your change was not saved — check the latest working hours and try again."
+    private val asked = mutableMapOf<String, MutableList<JsonArray>>()
+
+    private val builders: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "permissionLevelOf" to { a -> JsonPrimitive(if (a[0].jsonObject["adminAccess"] == JsonPrimitive(true)) "admin" else "manager") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "dayKeyInOrganizationZone" to { _ -> JsonPrimitive("2026-12-11") },
+        "normalizeBankHolidayRegionId" to { a -> if (a[0] == JsonPrimitive("GB-ENG")) JsonPrimitive("GB-ENG-WLS") else a[0] },
+        "companyDetailsValidationError" to { a ->
+            if ((a[0].jsonObject["name"] as JsonPrimitive).content.isBlank()) JsonPrimitive("Name, country, address line 1 and town are required.") else JsonNull
+        },
+        // As the rulebook answered for this input (no office address lines 2 / county; abbreviation capped to 3).
+        "companyDetailsWriteFields" to { _ ->
+            json("""{"set":{"name":"Acme","countryCode":"GB","officeAddressLine1":"1 High St","officeCity":"Leeds","officePostcode":"ls1 1aa","documentAbbreviation":"ACM","bankHolidayRegionId":"GB-ENG-WLS","settings.bankHolidayRegionId":"GB-ENG-WLS"},"remove":["officeAddress","officeAddressLine2","officeCounty"]}""")
+        },
+        "organizationCurrencyWriteFields" to { a ->
+            if (a[0] == JsonPrimitive("EUR")) json("""{"currencyCode":"EUR","currency":"EUR","settings.currencyCode":"EUR"}""") else JsonNull
+        },
+        "withDerivedWeekdayPaidHours" to { a -> JsonObject(a[0].jsonObject + mapOf("paidHoursDerived" to JsonPrimitive(true))) },
+        "validatePayrollTimePolicy" to { a ->
+            if (a[0].jsonObject["standardDayStart"] == JsonPrimitive("07:15")) JsonPrimitive("Working hours use 30-minute steps (e.g. 07:30).") else JsonNull
+        },
+        "payrollTimePolicySaveConflict" to { a ->
+            if (a[0].jsonObject["payrollTimePolicyRevision"] == a[1].jsonObject["payrollTimePolicyRevision"]) JsonNull else JsonPrimitive(stale)
+        },
+        "payrollTimePolicyApplyNowWriteFields" to { a ->
+            JsonObject(mapOf(
+                "payrollTimePolicy" to a[0].jsonObject["policy"]!!,
+                "payrollTimePolicyEffectiveFrom" to a[0].jsonObject["todayKey"]!!,
+                "payrollTimePolicyRevision" to JsonPrimitive(1),
+                "payrollTimePolicyScheduled" to JsonNull,
+            ))
+        },
+        "payrollTimePolicyScheduleDateError" to { a ->
+            if ((a[0] as JsonPrimitive).content <= (a[1] as JsonPrimitive).content) JsonPrimitive("Choose a date after today, or apply the change from today.") else JsonNull
+        },
+        "payrollTimePolicyScheduleWriteFields" to { a ->
+            JsonObject(mapOf(
+                "payrollTimePolicyScheduled" to JsonObject(mapOf("policy" to a[0].jsonObject["policy"]!!, "effectiveFrom" to a[0].jsonObject["effectiveFrom"]!!)),
+                "payrollTimePolicyRevision" to JsonPrimitive(1),
+            ))
+        },
+        "payrollTimePolicyCancelScheduleWriteFields" to { _ -> json("""{"payrollTimePolicyScheduled":null,"payrollTimePolicyRevision":1}""") },
+        "scheduleOptionsWriteFields" to { _ ->
+            json("""{"showOffice":true,"showWorkingFromHome":false,"showSiteSurvey":true,"customItems":["Yard"],"customItemEnabled":{"Yard":true}}""")
+        },
+        "materialCutOffToFirestore" to { a -> a[0] },
+        "parseInvoicing" to { a -> JsonObject(a[0].jsonObject + mapOf("paymentRunHistory" to JsonArray(emptyList()), "lineManagerReminderDaysBeforePayday" to JsonPrimitive(2))) },
+        "paymentRunHistoryAfterChange" to { a -> a[0].jsonObject["existingHistory"]!! },
+        "validateInvoicingSettings" to { a ->
+            val ranges = a[0].jsonObject["paymentRunDateRanges"] as JsonArray
+            if ((ranges[1].jsonObject["endDay"] as JsonPrimitive).content != "31") JsonPrimitive("Payment run 2 must end on day 31 so all days of the month are covered.") else JsonNull
+        },
+        "invoicingToFirestore" to { a ->
+            val s = a[0].jsonObject
+            JsonObject(mapOf("paymentRunMode" to s["paymentRunMode"]!!, "paymentRunDateRanges" to s["paymentRunDateRanges"]!!, "noteToUsers" to s["noteToUsers"]!!))
+        },
+        "lineManagerReminderDaysValidationError" to { a ->
+            if ((a[0] as JsonPrimitive).content in setOf("1", "2", "3")) JsonNull else JsonPrimitive("Choose 1, 2 or 3 days before payday for the line manager sign-off reminder.")
+        },
+        "lineManagerReminderWriteFields" to { a -> JsonObject(mapOf("invoicing.lineManagerReminderDaysBeforePayday" to a[1])) },
+        "payePaydayValidationError" to { a -> if ((a[0] as JsonPrimitive).isString) JsonPrimitive("Choose a PAYE payday between the 1st and the 31st.") else JsonNull },
+        "payePaydayWriteFields" to { a ->
+            JsonObject(mapOf("invoicing.payePayday" to a[1], "invoicing.payePaydayHistory" to JsonArray(listOf(JsonObject(mapOf("day" to a[1], "effectiveFrom" to JsonPrimitive("2026-12-29")))))))
+        },
+        "payePayday" to { _ -> JsonNull },
+        "timesheetSubmissionAfterPaymentDayChange" to { a -> JsonObject(mapOf("timesheetDeadlineDay" to JsonPrimitive((a[1] as JsonPrimitive).content.toInt() - 1))) },
+    )
+
+    private fun engine(silent: Set<String> = emptySet()): CannedEngine {
+        val all = (cannedOfflineRules + builders).filterKeys { it !in silent }
+        return CannedEngine(all.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } })
+    }
+
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+
+    private fun editor(e: CannedEngine = engine()) =
+        OrganisationSettingsEditor(e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(e), online, nowMs = { 0L })
+
+    private fun session(admin: Boolean = true) = Session(
+        uid = "u1", email = null, organizationId = "o1", organizationName = "Acme", timeZone = "Europe/London",
+        permissionLevel = if (admin) "admin" else "manager", user = JsonObject(emptyMap()),
+        userDocument = JsonObject(if (admin) mapOf("adminAccess" to JsonPrimitive(true)) else emptyMap()),
+    )
+
+    private val saved = json("""{"countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS"}""")
+    private val company = CompanyDraft(
+        name = " Acme ", abbreviation = "acme", hasOfficeAddress = true, line1 = "1 High St", city = "Leeds",
+        postcode = " ls1 1aa ", countryCode = "GB", regionId = "GB-ENG",
+    )
+
+    // MARK: who, and the connection
+
+    @Test fun aManagerSavesNothing() = runTest {
+        assertEquals(SettingsSave.NotAllowed, editor().saveCompany(session(admin = false), saved, company))
+        assertEquals(SettingsSave.NotAllowed, editor().saveCurrency(session(admin = false), "EUR"))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(0, sink.transactionRuns)
+    }
+
+    @Test fun offlineEveryPageIsGreyedWithTheRulebooksWords() = runTest {
+        online.value = false
+        val e = editor()
+        for (page in OrgSettingsSave.entries) {
+            assertEquals(page.name, ActionGate.Disabled("Connect to the internet to change this"), e.saveGate(page, online = false))
+        }
+        assertEquals(SettingsSave.Offline("Connect to the internet to change this"), e.saveCurrency(session(), "EUR"))
+        assertTrue(sink.written.isEmpty())
+        assertEquals(listOf("settings.company_details", "settings.currency", "settings.working_hours_overtime", "settings.schedule_options", "settings.material_order_cut_off", "settings.payment_runs"), OrgSettingsSave.entries.map { it.actionId })
+    }
+
+    @Test fun noPermissionAnswerOrOfflineAnswerWritesNothing() = runTest {
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("permissionLevelOf"))).saveCurrency(session(), "EUR"))
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("offlineAvailability"))).saveCurrency(session(), "EUR"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: company details
+
+    @Test fun companyDetailsIsOnePartialUpdateOfTheBuildersFields() = runTest {
+        assertEquals(SettingsSave.Saved, editor().saveCompany(session(), saved, company))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1", path)
+        assertEquals("Acme", fields["name"])
+        assertEquals("GB-ENG-WLS", fields["settings.bankHolidayRegionId"])
+        assertEquals("DELETE", fields["officeAddressLine2"])
+        assertEquals("DELETE", fields["officeAddress"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("u1", fields["updatedBy"])
+        assertEquals("SERVER_TIME", fields["updatedAt"])
+        assertFalse("the map centre is left as stored", "defaultLatitude" in fields || "defaultLongitude" in fields)
+        assertFalse("the logo is left as stored", "companyLogoURL" in fields)
+        assertTrue("never a merge", sink.sets.isEmpty())
+    }
+
+    @Test fun theBuilderGetsThePostcodeAsTypedAndTheSavedCountryAsPrevious() = runTest {
+        editor().saveCompany(session(), saved, company)
+        val input = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
+        assertEquals(" ls1 1aa ", input["officePostcode"]!!.jsonPrimitive.content)
+        assertEquals("GB-ENG-WLS", input["bankHolidayRegionId"]!!.jsonPrimitive.content)
+        assertEquals(saved, input["previous"])
+        assertFalse("defaultLatitude" in input)
+        assertFalse("companyLogoURL" in input)
+    }
+
+    @Test fun withoutAnOfficeAddressNoAddressGoesIn() = runTest {
+        editor().saveCompany(session(), saved, company.copy(hasOfficeAddress = false))
+        val input = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
+        assertFalse("officeAddressLine1" in input)
+        assertFalse("officePostcode" in input)
+    }
+
+    @Test fun aRefusedDraftIsTheRulebooksSentenceAndNothingIsWritten() = runTest {
+        assertEquals(
+            SettingsSave.Invalid("Name, country, address line 1 and town are required."),
+            editor().saveCompany(session(), saved, company.copy(name = " ")),
+        )
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aServerRefusalIsFailedWithItsCode() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val result = editor().saveCompany(session(), saved, company)
+        assertEquals("permission-denied", (result as SettingsSave.Failed).code)
+    }
+
+    // MARK: currency
+
+    @Test fun currencyWritesTheThreeFields() = runTest {
+        assertEquals(SettingsSave.Saved, editor().saveCurrency(session(), "EUR"))
+        val fields = sink.written.single().second
+        assertEquals("EUR", fields["currencyCode"])
+        assertEquals("EUR", fields["currency"])
+        assertEquals("EUR", fields["settings.currencyCode"])
+    }
+
+    @Test fun aCurrencyTheRulebookDoesNotListIsNotGuessed() = runTest {
+        assertEquals(SettingsSave.RulesUnavailable, editor().saveCurrency(session(), "XXX"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: working hours
+
+    private val loaded = json("""{"standardDayStart":"07:30","standardDayEnd":"16:00"}""")
+    private val base = json("""{"name":"Acme","payrollTimePolicyRevision":0}""")
+
+    @Test fun applyFromTodayReadsTheServerCopyAndWritesTheBuildersFields() = runTest {
+        sink.docs["organizations/o1"] = base
+        val policy = json("""{"standardDayStart":"08:00","standardDayEnd":"16:00"}""")
+        assertEquals(SettingsSave.Saved, editor().applyHoursNow(session(), base, loaded, policy))
+        val (path, fields) = sink.committedUpdates.single()
+        assertEquals("organizations/o1", path)
+        assertEquals("2026-12-11", fields["payrollTimePolicyEffectiveFrom"])
+        assertEquals(mapOf("standardDayStart" to "08:00", "standardDayEnd" to "16:00"), fields["payrollTimePolicy"])
+        assertTrue("payrollTimePolicyScheduled" in fields)
+        assertNull(fields["payrollTimePolicyScheduled"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("SERVER_TIME", fields["updatedAt"])
+        // The check is on the policy as it will be saved, against the one the page loaded.
+        val check = asked.getValue("validatePayrollTimePolicy").single()
+        assertEquals(JsonPrimitive(true), check[0].jsonObject["paidHoursDerived"])
+        assertEquals(loaded, check[1])
+    }
+
+    @Test fun aStaleSaveIsRefusedWithTheRulebooksMessage() = runTest {
+        sink.docs["organizations/o1"] = json("""{"name":"Acme","payrollTimePolicyRevision":3}""")
+        val policy = json("""{"standardDayStart":"08:00","standardDayEnd":"16:00"}""")
+        assertEquals(SettingsSave.Invalid(stale), editor().applyHoursNow(session(), base, loaded, policy))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun anOffStepTimeIsRefusedBeforeAnyRead() = runTest {
+        val policy = json("""{"standardDayStart":"07:15","standardDayEnd":"16:00"}""")
+        assertEquals(SettingsSave.Invalid("Working hours use 30-minute steps (e.g. 07:30)."), editor().applyHoursNow(session(), base, loaded, policy))
+        assertEquals(0, sink.transactionRuns)
+    }
+
+    @Test fun scheduleRefusesTodayAndWritesALaterDay() = runTest {
+        sink.docs["organizations/o1"] = base
+        val policy = json("""{"standardDayStart":"08:00","standardDayEnd":"16:00"}""")
+        assertEquals(
+            SettingsSave.Invalid("Choose a date after today, or apply the change from today."),
+            editor().scheduleHours(session(), base, loaded, policy, "2026-12-11"),
+        )
+        assertEquals(SettingsSave.Saved, editor().scheduleHours(session(), base, loaded, policy, "2027-01-04"))
+        val fields = sink.committedUpdates.single().second
+        assertEquals("2027-01-04", (fields["payrollTimePolicyScheduled"] as Map<*, *>)["effectiveFrom"])
+    }
+
+    @Test fun cancelScheduledWritesTheBuildersFields() = runTest {
+        sink.docs["organizations/o1"] = base
+        assertEquals(SettingsSave.Saved, editor().cancelScheduledHours(session(), base))
+        assertNull(sink.committedUpdates.single().second["payrollTimePolicyScheduled"])
+    }
+
+    @Test fun noBuilderAnswerInsideTheTransactionWritesNothing() = runTest {
+        sink.docs["organizations/o1"] = base
+        val policy = json("""{"standardDayStart":"08:00","standardDayEnd":"16:00"}""")
+        assertEquals(
+            SettingsSave.RulesUnavailable,
+            editor(engine(silent = setOf("payrollTimePolicyApplyNowWriteFields"))).applyHoursNow(session(), base, loaded, policy),
+        )
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    // MARK: schedule options, cut-off
+
+    @Test fun scheduleOptionsAreWrittenWholeAtTheirFieldPath() = runTest {
+        val draft = ScheduleOptionsDraft(showWorkingFromHome = false, customItems = listOf(" Yard ", "yard"), customItemEnabled = mapOf(" Yard " to true))
+        assertEquals(SettingsSave.Saved, editor().saveScheduleOptions(session(), draft))
+        val fields = sink.written.single().second
+        assertEquals(listOf("Yard"), (fields["settings.myScheduleOptions"] as Map<*, *>)["customItems"])
+        assertEquals(false, (fields["settings.myScheduleOptions"] as Map<*, *>)["showWorkingFromHome"])
+        assertEquals(listOf(" Yard ", "yard"), (asked.getValue("scheduleOptionsWriteFields").single()[0].jsonObject["customItems"] as JsonArray).map { it.jsonPrimitive.content })
+    }
+
+    @Test fun cutOffWritesTheSwitchesAndKeepsTheStoredTime() = runTest {
+        val clock = json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
+        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(on = false, saturday = true, sunday = false)))
+        val map = sink.written.single().second["settings.materialCutOff"] as Map<*, *>
+        assertEquals(false, map["materialOrderCutOff"])
+        assertEquals(true, map["materialCutOffOnSaturday"])
+        assertEquals(14L, map["materialCutOffHour"])
+        assertEquals(30L, map["materialCutOffMinute"])
+    }
+
+    // MARK: payment runs
+
+    private val invoicing = json("""{"paymentRunMode":"date_ranges","paymentDateMode":"specific_dates","paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"paymentDates":["20","5"],"noteToUsers":"hi"}""")
+    private val payRuns = PayRunsDraft(
+        ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), note = "Hello", reminderDays = 2,
+    )
+
+    @Test fun withNoInvoicingMapOnTheServerThePageStaysReadOnly() = runTest {
+        sink.docs["organizations/o1"] = json("""{"name":"Acme"}""")
+        assertEquals(SettingsSave.ReadOnly, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun paymentRunsAreFieldPathsUnderInvoicingWithMetadata() = runTest {
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        val fields = sink.committedUpdates.single().second
+        assertEquals("Hello", fields["invoicing.noteToUsers"])
+        assertEquals("date_ranges", fields["invoicing.paymentRunMode"])
+        assertFalse("invoicing" in fields)
+        assertFalse("the reminder is written only when changed", "invoicing.lineManagerReminderDaysBeforePayday" in fields)
+        assertFalse("invoicing.payePayday" in fields)
+        assertEquals("android", fields["updatedFrom"])
+        // iOS's settings carry no reminder: `invoicingToFirestore` never writes it.
+        assertEquals(JsonNull, asked.getValue("invoicingToFirestore").single()[0].jsonObject["lineManagerReminderDaysBeforePayday"])
+    }
+
+    @Test fun theReminderAndPayeDayGoInTheSameUpdateWhenChanged() = runTest {
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        val draft = payRuns.copy(reminderDays = 3, payePayday = "25")
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), draft, reminderChanged = true, payeChanged = true))
+        val fields = sink.committedUpdates.single().second
+        assertEquals(3L, fields["invoicing.lineManagerReminderDaysBeforePayday"])
+        assertEquals(25L, fields["invoicing.payePayday"])
+        assertTrue("invoicing.payePaydayHistory" in fields)
+    }
+
+    @Test fun refusedPaymentRunsAreTheRulebooksSentences() = runTest {
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        assertEquals(
+            SettingsSave.Invalid("Payment run 2 must end on day 31 so all days of the month are covered."),
+            editor().savePayRuns(session(), payRuns.copy(ranges = listOf("1" to "15", "16" to "30")), reminderChanged = false, payeChanged = false),
+        )
+        assertEquals(
+            SettingsSave.Invalid("Choose a PAYE payday between the 1st and the 31st."),
+            editor().savePayRuns(session(), payRuns.copy(payePayday = "x"), reminderChanged = false, payeChanged = true),
+        )
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun aChangedPaymentDateMovesItsTimesheetRow() = runTest {
+        val rows = JsonArray(listOf(json("""{"timesheetDeadlineDay":19}"""), json("""{"timesheetDeadlineDay":4}""")))
+        val moved = editor().withPaymentDate(payRuns.copy(timesheetSubmission = rows), 0, "22")
+        assertEquals(listOf("22", "5"), moved.paymentDates)
+        assertEquals(json("""{"timesheetDeadlineDay":21}"""), moved.timesheetSubmission[0])
+        assertEquals(rows[1], moved.timesheetSubmission[1])
+        // Not a whole number: only the text changes; Save is refused by the rulebook.
+        val typed = editor().withPaymentDate(payRuns.copy(timesheetSubmission = rows), 1, "x")
+        assertEquals(rows, typed.timesheetSubmission)
+    }
+}

@@ -80,6 +80,8 @@ internal class FakeSink : WriteSink {
     val docs = mutableMapOf<String, JsonObject>()
     /** Each committed transaction's writes: `set` with its fields, or `delete` with null. */
     val committed = mutableListOf<List<Pair<String, Map<String, Any?>?>>>()
+    /** Each committed transaction's partial updates, in order: the path and its fields. */
+    val committedUpdates = mutableListOf<Pair<String, Map<String, Any?>>>()
     /** Server refusals for the next transactions, in order (null: it commits). */
     val transactionErrors = ArrayDeque<Throwable?>()
     var transactionRuns = 0
@@ -89,6 +91,7 @@ internal class FakeSink : WriteSink {
         transactionRuns++
         beforeTransaction?.invoke(transactionRuns)
         val staged = mutableListOf<Pair<String, Map<String, Any?>?>>()
+        val stagedUpdates = mutableListOf<Pair<String, Map<String, Any?>>>()
         var wrote = false
         val scope = object : TransactionScope {
             override fun read(path: String): JsonObject? {
@@ -96,6 +99,7 @@ internal class FakeSink : WriteSink {
                 return docs[path]
             }
             override fun set(path: String, fields: Map<String, Any?>) { wrote = true; staged += path to fields }
+            override fun update(path: String, fields: Map<String, Any?>) { wrote = true; stagedUpdates += path to fields }
             override fun delete(path: String) { wrote = true; staged += path to null }
         }
         try {
@@ -114,6 +118,13 @@ internal class FakeSink : WriteSink {
             else docs[path] = JsonObject(fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
         }
         committed += staged.toList()
+        // A committed update merges its fields (as text, like a set) into the stored document; a missing one refuses
+        // the whole transaction, as Firestore does.
+        for ((path, fields) in stagedUpdates) {
+            val before = docs[path] ?: run { onComplete(Refusal("not-found")); return }
+            docs[path] = JsonObject(before + fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
+        }
+        committedUpdates += stagedUpdates.toList()
         onComplete(null)
     }
 }
