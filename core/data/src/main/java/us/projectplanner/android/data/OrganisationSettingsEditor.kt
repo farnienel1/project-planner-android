@@ -14,6 +14,8 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.bankHolidayRegionsForCountry
 import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.companyDetailsRegionPrompt
@@ -155,9 +157,9 @@ data class CutOffDraft(val on: Boolean = true, val saturday: Boolean = false, va
  * (`parseInvoicing`), moved by `timesheetSubmissionAfterPaymentDayChange` / `…WeekdayChange` when a payment day changes.
  */
 data class PayRunsDraft(
-    /** `date_ranges` or `recurring_timeframe`. */
+    /** `date_ranges` or `recurring_timeframe`, as stored: shown only, never changed on Android (P116, known issue #73). */
     val runMode: String = "date_ranges",
-    /** `specific_dates` or `recurring_date`. */
+    /** `specific_dates` or `recurring_date`, as stored: shown only, never changed on Android (P116). */
     val payDateMode: String = "specific_dates",
     /** The two runs' start and end days, as typed. */
     val ranges: List<Pair<String, String>> = emptyList(),
@@ -382,6 +384,15 @@ class OrganisationSettingsEditor(
         is TransactionResult.Failed -> SettingsSave.Failed(message, code)
     }
 
+    /**
+     * The organisation document is gone: the rulebook's refusal (`editOfMissingDocumentIsRefused`,
+     * `EDIT_OF_MISSING_DOCUMENT_MESSAGE`), never Kotlin's own words. Null without an answer.
+     */
+    private suspend fun missingOrganisation(): SettingsSave? {
+        if (engine.editOfMissingDocumentIsRefused(isCreate = false, exists = false) != true) return null
+        return engine.textConstant(MISSING_MESSAGE)?.let { SettingsSave.Failed(it, NOT_FOUND) }
+    }
+
     private suspend fun today(session: Session): String? =
         engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone)
 
@@ -510,8 +521,8 @@ class OrganisationSettingsEditor(
     private suspend fun hoursTransaction(session: Session, base: JsonObject, build: suspend (JsonObject, String) -> Built): SettingsSave {
         val path = path(session)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            // The organisation is always there while the session is open; a missing one is "not found", as iOS.
-            val live = read(path) ?: return@transaction SettingsSave.Failed("Organisation not found.", NOT_FOUND)
+            // The organisation is always there while the session is open; a missing one gets the rulebook's words.
+            val live = read(path) ?: return@transaction (missingOrganisation() ?: noAnswer())
             val today = today(session) ?: noAnswer()
             val stale = engine.payrollTimePolicySaveConflict(base, live, session.timeZone) ?: noAnswer()
             stale.value?.let { return@transaction SettingsSave.Invalid(it) }
@@ -571,12 +582,13 @@ class OrganisationSettingsEditor(
 
     /**
      * The settings iOS `canonicalInvoicingSettings()` hands the rulebook: [previous] (`parseInvoicing` of the server copy)
-     * with the page's choices, and no line manager reminder (iOS's Swift settings do not carry it; it is written by
+     * with the page's choices within the stored modes, and no line manager reminder (iOS's Swift settings do not carry it; it is written by
      * `lineManagerReminderWriteFields`).
      */
     fun payRunSettings(previous: JsonObject, draft: PayRunsDraft): JsonObject = JsonObject(previous + mapOf(
-        "paymentRunMode" to JsonPrimitive(draft.runMode),
-        "paymentDateMode" to JsonPrimitive(draft.payDateMode),
+        // The run mode and pay-date mode are never changed here: iOS pairs them and rebuilds the ranges and timesheet
+        // rows in Swift when one changes (`ensureTwoDateRanges`, `parseTimesheetSubmissionList`), which has no rulebook
+        // export yet (P116, known issue #73). The stored modes are kept whatever the draft says.
         "paymentRunDateRanges" to JsonArray(draft.ranges.map { (start, end) -> JsonObject(mapOf("startDay" to day(start), "endDay" to day(end))) }),
         "paymentDates" to JsonArray(draft.paymentDates.map { JsonPrimitive(it.trim()) }),
         "recurringRunStartDay" to JsonPrimitive(draft.recurringStart),
@@ -610,7 +622,7 @@ class OrganisationSettingsEditor(
         } else null
         val path = path(session)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val live = read(path) ?: return@transaction SettingsSave.Failed("Organisation not found.", NOT_FOUND)
+            val live = read(path) ?: return@transaction (missingOrganisation() ?: noAnswer())
             val stored = live[INVOICING] as? JsonObject ?: return@transaction SettingsSave.ReadOnly
             val today = today(session) ?: noAnswer()
             val previous = engine.parseInvoicing(stored) ?: noAnswer()
@@ -648,6 +660,7 @@ class OrganisationSettingsEditor(
         const val SCHEDULE_OPTIONS = "settings.myScheduleOptions"
         const val MATERIAL_CUT_OFF = "settings.materialCutOff"
         const val NOT_FOUND = "not-found"
+        private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
 
         /** iOS's currency preview amount (`OrgMoney.format(1250, …)`). Display only. */
         const val EXAMPLE_AMOUNT = 1250.0

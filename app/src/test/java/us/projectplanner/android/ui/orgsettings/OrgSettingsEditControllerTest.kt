@@ -207,6 +207,21 @@ class OrgSettingsEditControllerTest {
         assertEquals(true, saves.payRunsCall!!.third)
     }
 
+    @Test fun thePaymentRunModesCannotChange() = scope {
+        val (c, saves) = controller()
+        // P116: a mode change needs the rulebook's pairing, ranges and rows; Android keeps the stored modes.
+        c.payRuns(c.currentPayRuns()!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date"))
+        assertEquals("date_ranges", c.state.value.payRuns!!.runMode)
+        assertEquals("specific_dates", c.state.value.payRuns!!.payDateMode)
+        assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, base()))
+        c.save(OrgSettingsSave.PayRuns)
+        assertNull(saves.payRunsCall)
+        c.payRuns(c.currentPayRuns()!!.copy(runMode = "recurring_timeframe", note = "x"))
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals("date_ranges", saves.payRunsCall!!.first.runMode)
+        assertEquals("x", saves.payRunsCall!!.first.note)
+    }
+
     @Test fun withoutAnInvoicingMapPayRunsNeverDirty() = scope {
         val (c, _) = controller(edit = base(payRuns = null))
         c.payRuns(PayRunsDraft(note = "x"))

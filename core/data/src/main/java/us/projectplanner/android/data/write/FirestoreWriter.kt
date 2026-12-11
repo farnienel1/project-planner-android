@@ -674,13 +674,21 @@ class TransactionWriter internal constructor(
 
     /**
      * A partial update of the existing document at [path] with [write] (a rulebook builder's fields; dotted keys are field
-     * paths, `remove` paths are deleted). With [withMetadata], `writeMetadataFields(uid, 'android')` and the server
-     * `updatedAt` are added, as [FirestoreWriter.update] does. An empty [write] writes nothing. iOS:
-     * `transaction.updateData(WriteMetadata.stamped(fields, …))` in `FirebaseBackend.runPayrollPolicyTransaction`.
+     * paths, `remove` paths are deleted). [serverTimeFields] are written as the server time, as [FirestoreWriter.update]
+     * does. With [withMetadata], `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. An empty
+     * [write] with no [serverTimeFields] writes nothing. iOS: `transaction.updateData(WriteMetadata.stamped(fields, …))`
+     * in `FirebaseBackend.runPayrollPolicyTransaction`.
      */
-    fun update(path: String, write: RulebookWrite, withMetadata: Boolean, tokens: Map<String, Any?> = emptyMap()) {
-        if (write.isEmpty) return
+    fun update(
+        path: String,
+        write: RulebookWrite,
+        withMetadata: Boolean,
+        tokens: Map<String, Any?> = emptyMap(),
+        serverTimeFields: List<String> = emptyList(),
+    ) {
+        if (write.isEmpty && serverTimeFields.isEmpty()) return
         val out = LinkedHashMap(FirestoreValues.updateMap(write, sink.deleteField, tokens))
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
         if (withMetadata) {
             metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
             out["updatedAt"] = sink.serverTimestamp

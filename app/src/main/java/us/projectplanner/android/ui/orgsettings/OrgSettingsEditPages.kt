@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -139,7 +140,7 @@ internal fun OrgSettingsEditContent(
                 when (section) {
                     OrgSection.Company -> companyPage(edit, base, actions, tag)
                     OrgSection.Currency -> currencyPage(edit, base, actions, tag)
-                    OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, blocked == null, onSchedule = { askSchedule = true }, onCancel = { askCancel = true })
+                    OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], onSchedule = { askSchedule = true }, onCancel = { askCancel = true })
                     OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
                     OrgSection.CutOff -> cutOffPage(settings, edit, base, actions, tag)
                     OrgSection.PayRuns -> payRunsPage(settings, edit, base, actions, tag)
@@ -180,7 +181,7 @@ internal fun OrgSettingsEditContent(
             confirmButton = {
                 TextButton(
                     onClick = { askSchedule = false; actions.scheduleHours() },
-                    enabled = blocked == null && edit.saving == null,
+                    enabled = edit.gates[OrgSettingsSave.Hours] == ActionGate.Enabled && edit.saving == null,
                     modifier = Modifier.testTag("$tag.scheduleConfirm"),
                 ) { Text(stringResource(R.string.org_edit_schedule)) }
             },
@@ -219,7 +220,8 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         OrgNote.Saved -> SaveNoteLine(stringResource(if (page == OrgSettingsSave.Hours) R.string.org_edit_hours_saved else R.string.org_edit_saved), ok = true, tag = tag)
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.org_edit_read_only_pay), ok = false, tag = tag)
+        // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
+        OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
     }
 }
@@ -310,7 +312,8 @@ private fun LazyListScope.hoursPage(
     base: OrgSettingsEditBase,
     actions: OrgEditActions,
     tag: String,
-    online: Boolean,
+    /** Working hours' `offlineAvailability` answer: Schedule and Cancel scheduled are offered only when it is [ActionGate.Enabled]. */
+    gate: ActionGate?,
     onSchedule: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -323,7 +326,7 @@ private fun LazyListScope.hoursPage(
     settings.hours.scheduledFrom?.let { from ->
         item { SettingsFooter(stringResource(R.string.org_hours_scheduled, dayLabel(from)), "$tag.scheduled") }
         item {
-            TextButton(onClick = onCancel, enabled = enabled && online, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.cancelScheduled")) {
+            TextButton(onClick = onCancel, enabled = enabled && gate == ActionGate.Enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.cancelScheduled")) {
                 Text(stringResource(R.string.org_edit_cancel_scheduled), color = PPInk.Red)
             }
         }
@@ -370,7 +373,7 @@ private fun LazyListScope.hoursPage(
         (if (day == "saturday") edit.hoursPreview?.saturday else edit.hoursPreview?.sunday)?.let { item { SettingsFooter(it, "$tag.$day.preview") } }
     }
     item {
-        TextButton(onClick = onSchedule, enabled = enabled && online, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.schedule")) {
+        TextButton(onClick = onSchedule, enabled = enabled && gate == ActionGate.Enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.schedule")) {
             Text(stringResource(R.string.org_edit_apply_later))
         }
     }
@@ -444,11 +447,8 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { GroupTitle("1. " + stringResource(R.string.org_pay_how)) }
     item {
         SettingsCard {
-            val modes = listOf(
-                OrgChoice("date_ranges", stringResource(R.string.org_pay_mode_ranges)),
-                OrgChoice("recurring_timeframe", stringResource(R.string.org_pay_mode_recurring)),
-            )
-            ChoiceRow(stringResource(R.string.org_pay_how), modes, d.runMode, "$tag.mode", enabled) { actions.payRuns(d.copy(runMode = it)) }
+            // Shown as stored, never changed here (P116, known issue #73).
+            ValueRow(stringResource(if (d.runMode == "recurring_timeframe") R.string.org_pay_mode_recurring else R.string.org_pay_mode_ranges), "", "$tag.mode")
         }
     }
     item { GroupTitle("2. " + stringResource(R.string.org_pay_periods)) }
@@ -472,12 +472,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { GroupTitle("3. " + stringResource(R.string.org_pay_day)) }
     item {
         SettingsCard {
-            val modes = listOf(
-                OrgChoice("specific_dates", stringResource(R.string.org_edit_pay_specific)),
-                OrgChoice("recurring_date", stringResource(R.string.org_edit_pay_recurring)),
-            )
-            ChoiceRow(stringResource(R.string.org_pay_day), modes, d.payDateMode, "$tag.payDateMode", enabled) { actions.payRuns(d.copy(payDateMode = it)) }
-            CardDivider()
+            // The pay-date mode follows the run mode on iOS; shown by its rows, never changed here (P116, #73).
             if (d.payDateMode == "specific_dates") {
                 repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
                     NumberText(stringResource(R.string.org_pay_date_n, index + 1), d.paymentDates.getOrElse(index) { "" }, "$tag.payDate.$index", enabled) { actions.paymentDate(index, it) }
@@ -593,6 +588,6 @@ private fun ChoiceRow(title: String, choices: List<OrgChoice>, selected: String,
 
 @Composable
 private fun ReminderRow(options: List<Int>, selected: Int, tag: String, enabled: Boolean, onPick: (Int) -> Unit) {
-    val choices = options.map { OrgChoice(it.toString(), stringResource(R.string.org_edit_pay_reminder_days, it)) }
+    val choices = options.map { OrgChoice(it.toString(), pluralStringResource(R.plurals.org_edit_pay_reminder_days, it, it)) }
     ChoiceRow(stringResource(R.string.org_pay_line_manager), choices, selected.toString(), tag, enabled) { id -> id.toIntOrNull()?.let(onPick) }
 }

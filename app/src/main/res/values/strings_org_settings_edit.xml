@@ -3,7 +3,6 @@
     <!-- Organisation settings saves (wave 6 slice 1, A70–A76). Words from the iOS pages where iOS has them. -->
     <string name="org_edit_saved">Saved.</string>
     <string name="org_edit_not_allowed">Only an admin can change organisation settings.</string>
-    <string name="org_edit_read_only_pay">This company\'s payment runs have not been set up yet. Set them up on the web app first; they can be changed here after that.</string>
 
     <!-- Company details (iOS CompanyDetailsEditView) -->
     <string name="org_edit_office_toggle">Organisation has an office address</string>
@@ -58,9 +57,11 @@
     <string name="org_edit_pay_intro">Set your pay periods first, then the pay day. Warnings can use the end of the pay period for detection.</string>
     <string name="org_edit_pay_start">Start day</string>
     <string name="org_edit_pay_end">End day</string>
-    <string name="org_edit_pay_specific">Specific dates</string>
-    <string name="org_edit_pay_recurring">Recurring weekday</string>
-    <string name="org_edit_pay_reminder_days">%1$d days before payday</string>
+    <!-- iOS OrganisationInvoicingSettingsView :740: "1 day" / "N days" -->
+    <plurals name="org_edit_pay_reminder_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <string name="org_edit_paye_short_month">In shorter months the payday is the last day of the month.</string>
     <string name="org_edit_paye_next">Press Save to apply it from the next PAYE payrun.</string>
 </resources>

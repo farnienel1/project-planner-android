@@ -91,6 +91,49 @@ class FirestoreWriterCreateTest {
         assertEquals(listOf("a/1" to null, "a/2" to mapOf("status" to "Pending", "deletedAt" to "SERVER_TIME")), sink.committed.single())
     }
 
+    @Test fun aTransactionUpdateWritesServerTimeFieldsAndMetadata() = runTest {
+        val sink = FakeSink()
+        sink.docs["a/1"] = fields
+        val write = RulebookWrite(JsonObject(mapOf("x.y" to JsonPrimitive("z"))), listOf("old"))
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) {
+            update("a/1", write, withMetadata = true, serverTimeFields = listOf("resolvedAt"))
+        }
+        assertEquals(TransactionResult.Committed(Unit), result)
+        val (path, written) = sink.committedUpdates.single()
+        assertEquals("a/1", path)
+        assertEquals("z", written["x.y"])
+        assertEquals("DELETE", written["old"])
+        assertEquals("SERVER_TIME", written["resolvedAt"])
+        assertEquals("SERVER_TIME", written["updatedAt"])
+        assertEquals("android", written["updatedFrom"])
+        assertEquals("u1", written["updatedBy"])
+    }
+
+    @Test fun aServerTimeFieldAloneIsStillAnUpdate() = runTest {
+        val sink = FakeSink()
+        sink.docs["a/1"] = fields
+        writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) {
+            update("a/1", RulebookWrite(JsonObject(emptyMap())), withMetadata = false, serverTimeFields = listOf("seenAt"))
+        }
+        assertEquals(mapOf("seenAt" to "SERVER_TIME"), sink.committedUpdates.single().second)
+    }
+
+    @Test fun anUpdateOfAMissingDocumentRefusesTheWholeTransaction() = runTest {
+        val sink = FakeSink()
+        sink.docs["a/1"] = fields
+        val result = writer(sink).transaction("u1", SyncWriteTrigger.USER_ACTION) {
+            delete("a/1")
+            create("a/2", fields, withMetadata = false)
+            update("gone/1", RulebookWrite(fields), withMetadata = false)
+        }
+        assertEquals("not-found", (result as TransactionResult.Failed).code)
+        // Nothing was applied: the staged delete and create are not committed either.
+        assertTrue(sink.committed.isEmpty())
+        assertTrue(sink.committedUpdates.isEmpty())
+        assertTrue("a/1" in sink.docs)
+        assertFalse("a/2" in sink.docs)
+    }
+
     @Test fun aGuardedCreateEndsTheTransactionWithNothingWritten() = runTest {
         val sink = FakeSink()
         sink.docs["organizations/o1/bookings/old"] = fields

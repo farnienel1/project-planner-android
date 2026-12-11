@@ -234,8 +234,14 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
 
     fun currentPayRuns(): PayRunsDraft? = mutable.value.payRuns ?: base?.payRuns
 
+    /**
+     * The payment runs draft changed. The run mode and pay-date mode stay as stored: iOS pairs them and rebuilds the
+     * ranges and timesheet rows in Swift on a mode change, which has no rulebook export yet (P116, known issue #73).
+     */
     fun payRuns(draft: PayRunsDraft) {
-        mutable.update { it.copy(payRuns = draft, notes = it.notes - OrgSettingsSave.PayRuns) }
+        val stored = base?.payRuns ?: return
+        val kept = draft.copy(runMode = stored.runMode, payDateMode = stored.payDateMode)
+        mutable.update { it.copy(payRuns = kept, notes = it.notes - OrgSettingsSave.PayRuns) }
         refreshReminder()
     }
 

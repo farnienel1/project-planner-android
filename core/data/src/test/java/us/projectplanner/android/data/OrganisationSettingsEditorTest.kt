@@ -327,6 +327,28 @@ class OrganisationSettingsEditorTest {
         assertEquals(JsonNull, asked.getValue("invoicingToFirestore").single()[0].jsonObject["lineManagerReminderDaysBeforePayday"])
     }
 
+    @Test fun theStoredModesAreKeptWhateverTheDraftSays() = runTest {
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        val draft = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), draft, reminderChanged = false, payeChanged = false))
+        assertEquals("date_ranges", sink.committedUpdates.single().second["invoicing.paymentRunMode"])
+        val checked = asked.getValue("validateInvoicingSettings").single()[0].jsonObject
+        assertEquals(JsonPrimitive("date_ranges"), checked["paymentRunMode"])
+        assertEquals(JsonPrimitive("specific_dates"), checked["paymentDateMode"])
+    }
+
+    @Test fun aMissingOrganisationIsTheRulebooksMessage() = runTest {
+        assertEquals(
+            SettingsSave.Failed("This was deleted on another device.", "not-found"),
+            editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false),
+        )
+        assertEquals(
+            SettingsSave.Failed("This was deleted on another device.", "not-found"),
+            editor().cancelScheduledHours(session(), base),
+        )
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
     @Test fun theReminderAndPayeDayGoInTheSameUpdateWhenChanged() = runTest {
         sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
         val draft = payRuns.copy(reminderDays = 3, payePayday = "25")

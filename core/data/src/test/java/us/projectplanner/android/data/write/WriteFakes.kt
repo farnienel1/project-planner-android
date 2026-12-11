@@ -113,15 +113,21 @@ internal class FakeSink : WriteSink {
             onComplete(error)
             return
         }
+        // All or nothing, as Firestore: an update of a document that is missing (and not created by this transaction)
+        // refuses the whole transaction before anything is applied.
+        val creates = staged.filter { it.second != null }.map { it.first }.toSet()
+        if (stagedUpdates.any { (path, _) -> docs[path] == null && path !in creates }) {
+            onComplete(Refusal("not-found"))
+            return
+        }
         for ((path, fields) in staged) {
             if (fields == null) docs.remove(path)
             else docs[path] = JsonObject(fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
         }
         committed += staged.toList()
-        // A committed update merges its fields (as text, like a set) into the stored document; a missing one refuses
-        // the whole transaction, as Firestore does.
+        // A committed update merges its fields (as text, like a set) into the stored document.
         for ((path, fields) in stagedUpdates) {
-            val before = docs[path] ?: run { onComplete(Refusal("not-found")); return }
+            val before = docs.getValue(path)
             docs[path] = JsonObject(before + fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
         }
         committedUpdates += stagedUpdates.toList()
@@ -138,8 +144,10 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "editOfMissingDocumentIsRefused" to { a ->
         val input = a[0].jsonObject
         JsonPrimitive(
-            (input["isCreate"] as? JsonPrimitive)?.content == "false" &&
-                input["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found",
+            (input["isCreate"] as? JsonPrimitive)?.content == "false" && (
+                (input["exists"] as? JsonPrimitive)?.content == "false" ||
+                    input["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found"
+                ),
         )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },

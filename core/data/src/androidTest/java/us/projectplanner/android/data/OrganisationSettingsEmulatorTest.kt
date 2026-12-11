@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -36,6 +37,8 @@ import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
 import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -145,10 +148,10 @@ class OrganisationSettingsEmulatorTest {
     /** The organisation as created (web `orgCreateShape`): only the creator in `members`, billing pending, an `invoicing` map. */
     private fun created(adminUid: String): JsonObject = Json.parseToJsonElement(
         """{"name":"Settings rules","creatorUserId":"$adminUid","members":{"$adminUid":"admin"},"billing":{"status":"pending"},
-        "countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS","currencyCode":"GBP",
+        "countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS","currencyCode":"GBP","defaultLatitude":53.8,"defaultLongitude":-1.55,
         "invoicing":{"paymentRunMode":"date_ranges","paymentDateMode":"specific_dates",
           "paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"paymentDates":["20","5"],
-          "noteToUsers":"","lineManagerReminderDaysBeforePayday":2}}""",
+          "noteToUsers":"","lineManagerReminderDaysBeforePayday":2,"keptByAndroid":"sibling"}}""",
     ).jsonObject
 
     /** Signs the admin in, creates the organisation and adds a manager and an operative to `members` (an admin update). */
@@ -188,7 +191,8 @@ class OrganisationSettingsEmulatorTest {
         val doc = stored(db)
         assertEquals("Settings rules Ltd", doc.getString("name"))
         assertEquals("ls1 1aa", doc.getString("officePostcode"))
-        assertNull("the map centre is left as stored", doc.get("defaultLatitude"))
+        assertEquals("the map centre is left as stored", 53.8, doc.getDouble("defaultLatitude")!!, 0.0)
+        assertEquals(-1.55, doc.getDouble("defaultLongitude")!!, 0.0)
         assertEquals("EUR", doc.getString("currencyCode"))
         assertEquals(listOf("Yard"), doc.get("settings.myScheduleOptions.customItems"))
         assertEquals(14L, doc.getLong("settings.materialCutOff.materialCutOffHour"))
@@ -196,10 +200,31 @@ class OrganisationSettingsEmulatorTest {
         assertEquals("Hello", doc.getString("invoicing.noteToUsers"))
         assertEquals(3L, doc.getLong("invoicing.lineManagerReminderDaysBeforePayday"))
         assertEquals(28L, doc.getLong("invoicing.payePayday"))
+        assertEquals("a sibling invoicing key is kept (field paths only)", "sibling", doc.getString("invoicing.keptByAndroid"))
         assertEquals("16:30", doc.getString("payrollTimePolicy.standardDayEnd"))
         assertEquals("android", doc.getString("updatedFrom"))
         assertEquals(admin.uid, doc.getString("updatedBy"))
         assertEquals("pending", doc.getString("billing.status"))
+    }
+
+    @Test fun aScheduledChangeIsSavedThenCancelled() = runBlocking<Unit> {
+        val (auth, db) = firebase()
+        val (admin, _, _) = setUp(auth, db)
+        val base = created(admin.uid)
+        val now = policy(base)
+        val e = editor(db)
+        // A week after today in the organisation's zone (never the phone's).
+        val later = LocalDate.now(ZoneId.of(ZONE)).plusDays(7).toString()
+        assertEquals(SettingsSave.Saved, e.scheduleHours(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30"))), later))
+        val scheduled = stored(db)
+        assertNotNull(scheduled.get("payrollTimePolicyScheduled"))
+        assertEquals("android", scheduled.getString("updatedFrom"))
+        // Today's hours are unchanged until then.
+        assertNull(scheduled.get("payrollTimePolicy.standardDayEnd"))
+
+        val live = FirestoreJson.of(scheduled.data) as JsonObject
+        assertEquals(SettingsSave.Saved, e.cancelScheduledHours(admin, live))
+        assertNull(stored(db).get("payrollTimePolicyScheduled"))
     }
 
     @Test fun theRulesRefuseAManagerAndAnOperative() = runBlocking<Unit> {

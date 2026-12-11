@@ -150,7 +150,7 @@ data class OrgSettingsEditBase(
     /** `resolveMaterialCutOffClock(settings)`: the parsed cut-off, whose time is written back unchanged (Q43). */
     val cutOffClock: JsonObject,
     val cutOff: CutOffDraft,
-    /** The payment runs draft, or null when the server has no `invoicing` map (the page stays read only, P111 (d)). */
+    /** The payment runs draft, or null when the server has no `invoicing` map (P111 (d)) or a starting value had no rulebook answer: the page stays read only. */
     val payRuns: PayRunsDraft?,
 )
 
@@ -170,7 +170,7 @@ data class OrganisationSettings(
     val warnings: WarningsView,
     val cutOff: CutOffView,
     val payRuns: PayRunsView,
-    /** The saving pages' starting values; null on a page drawn for a test that does not edit. */
+    /** The saving pages' starting values; null when the rulebook gave none (the pages stay read only) or on a page drawn for a test. */
     val edit: OrgSettingsEditBase? = null,
 )
 
@@ -323,44 +323,50 @@ class OrganisationSettingsData(
             payeHelp = engine.payePaydayHelp() ?: return unavailable,
         )
 
-        val edit = OrgSettingsEditBase(
-            organization = org,
-            companyDetails = details,
-            company = CompanyDraft(
-                name = details.text("name").orEmpty(),
-                abbreviation = details.text("documentAbbreviation").orEmpty(),
-                hasOfficeAddress = details.flag("hasOfficeAddress") == true,
-                line1 = details.text("officeAddressLine1").orEmpty(),
-                line2 = details.text("officeAddressLine2").orEmpty(),
-                city = details.text("officeCity").orEmpty(),
-                county = details.text("officeCounty").orEmpty(),
-                postcode = details.text("officePostcode").orEmpty(),
-                countryCode = details.text("countryCode").orEmpty(),
-                regionId = regionId.orEmpty(),
-            ),
-            currencyCode = code,
-            policy = policy,
-            scheduleOptions = engine.scheduleOptionsWriteFields(settings?.obj("myScheduleOptions") ?: JsonObject(emptyMap()))
-                ?.let(ScheduleOptionsDraft::of) ?: return unavailable,
-            cutOffClock = clock,
-            cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday),
-            payRuns = invoicingRaw?.let { raw ->
-                val paye = engine.payePayday(JsonObject(mapOf("invoicing" to raw))) ?: return unavailable
-                PayRunsDraft(
-                    runMode = payRuns.runMode,
-                    payDateMode = payRuns.payDateMode,
-                    ranges = payRuns.rangeDays.map { (a, b) -> a.toString() to b.toString() },
-                    paymentDates = (invoicing["paymentDates"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content.orEmpty() } ?: return unavailable,
-                    recurringStart = invoicing.text("recurringRunStartDay").orEmpty(),
-                    recurringEnd = invoicing.text("recurringRunEndDay").orEmpty(),
-                    recurringPayDay = invoicing.text("recurringPaymentDay").orEmpty(),
-                    note = payRuns.noteToUsers,
-                    reminderDays = invoicing.number("lineManagerReminderDaysBeforePayday")?.toInt() ?: return unavailable,
-                    payePayday = paye.value?.toString().orEmpty(),
-                    timesheetSubmission = invoicing["timesheetSubmission"] as? JsonArray ?: return unavailable,
+        // The editors' starting values. One with no rulebook answer holds back only its editor (null), never the
+        // read-only pages: no schedule options answer → no editors; no payment-run answer → Payment runs stays read only.
+        suspend fun payRunsDraft(raw: JsonObject): PayRunsDraft? {
+            val paye = engine.payePayday(JsonObject(mapOf("invoicing" to raw))) ?: return null
+            return PayRunsDraft(
+                runMode = payRuns.runMode,
+                payDateMode = payRuns.payDateMode,
+                ranges = payRuns.rangeDays.map { (a, b) -> a.toString() to b.toString() },
+                paymentDates = (invoicing["paymentDates"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content.orEmpty() } ?: return null,
+                recurringStart = invoicing.text("recurringRunStartDay").orEmpty(),
+                recurringEnd = invoicing.text("recurringRunEndDay").orEmpty(),
+                recurringPayDay = invoicing.text("recurringPaymentDay").orEmpty(),
+                note = payRuns.noteToUsers,
+                reminderDays = invoicing.number("lineManagerReminderDaysBeforePayday")?.toInt() ?: return null,
+                payePayday = paye.value?.toString().orEmpty(),
+                timesheetSubmission = invoicing["timesheetSubmission"] as? JsonArray ?: return null,
+            )
+        }
+        val edit = engine.scheduleOptionsWriteFields(settings?.obj("myScheduleOptions") ?: JsonObject(emptyMap()))
+            ?.let(ScheduleOptionsDraft::of)
+            ?.let { scheduleOptions ->
+                OrgSettingsEditBase(
+                    organization = org,
+                    companyDetails = details,
+                    company = CompanyDraft(
+                        name = details.text("name").orEmpty(),
+                        abbreviation = details.text("documentAbbreviation").orEmpty(),
+                        hasOfficeAddress = details.flag("hasOfficeAddress") == true,
+                        line1 = details.text("officeAddressLine1").orEmpty(),
+                        line2 = details.text("officeAddressLine2").orEmpty(),
+                        city = details.text("officeCity").orEmpty(),
+                        county = details.text("officeCounty").orEmpty(),
+                        postcode = details.text("officePostcode").orEmpty(),
+                        countryCode = details.text("countryCode").orEmpty(),
+                        regionId = regionId.orEmpty(),
+                    ),
+                    currencyCode = code,
+                    policy = policy,
+                    scheduleOptions = scheduleOptions,
+                    cutOffClock = clock,
+                    cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday),
+                    payRuns = invoicingRaw?.let { payRunsDraft(it) },
                 )
-            },
-        )
+            }
 
         return AccountLoad.Ready(
             OrganisationSettings(
