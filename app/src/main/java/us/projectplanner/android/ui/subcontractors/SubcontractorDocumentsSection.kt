@@ -163,7 +163,7 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
         Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 14.dp, end = 4.dp).testTag("$tag.row.${doc.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (doc.contentType == "application/pdf") Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.BrandLight)
+        Icon(if (doc.contentType == "application/pdf") Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.Brand)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(doc.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 2)
@@ -283,7 +283,7 @@ internal fun UploadDocumentsDialog(
                 Text(pending.label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
                 pending.files.forEach { file ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (file.name.lowercase().endsWith(".pdf")) Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.BrandLight, modifier = Modifier.size(18.dp))
+                        Icon(if (file.name.lowercase().endsWith(".pdf")) Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                     }

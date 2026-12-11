@@ -16,10 +16,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
 
-/** iOS `Color.blue` (system blue, light), which the legal pages use for their links and buttons. */
-internal val LegalBlue = Color(0xFF007AFF)
+/** iOS `Color.blue` (system blue, light or dark with the app), which the legal pages use for their links and buttons. */
+internal val LegalBlue: Color get() = PPSystem.Blue
 
 /**
  * iOS `CustomerLegalWebLinks`: "Privacy on web", "Terms on web", "Processors on web" (subheadline semibold, system

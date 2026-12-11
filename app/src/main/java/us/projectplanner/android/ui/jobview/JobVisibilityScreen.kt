@@ -162,7 +162,7 @@ private fun PersonRow(person: VisibilityPerson) {
         Icon(
             if (person.canSee) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (person.canSee) PPColor.BrandLight else PPInk.Ink3,
+            tint = if (person.canSee) PPColor.Brand else PPInk.Ink3,
             modifier = Modifier.size(24.dp).testTag(if (person.canSee) "projectVisibilitySettings.visible.${person.id}" else "projectVisibilitySettings.hidden.${person.id}"),
         )
     }

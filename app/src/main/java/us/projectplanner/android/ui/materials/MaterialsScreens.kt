@@ -68,15 +68,16 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** iOS `MaterialsOrderingTheme` (light). */
+/** iOS `MaterialsOrderingTheme`, light and dark (Settings → Appearance). */
 internal object MaterialsTheme {
-    val Primary = PPColor.BrandLight
-    val PrimaryTint = Color(0xFFE3F2FE)
-    val Success = PPInk.Green
-    val Well = PPInk.SlateTint
+    val Primary: Color get() = PPColor.Brand
+    val PrimaryTint: Color get() = ppDynamic(Color(0xFFE3F2FE), Color(0xFF1C2C3F))
+    val Success: Color get() = PPInk.Green
+    val Well: Color get() = PPInk.SlateTint
 }
 
 // MARK: - A job's materials

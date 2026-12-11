@@ -58,17 +58,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
+import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 
-/** iOS system colours (light) on this screen, which iOS draws with the standard (not navy) bar. */
+/** iOS system colours on this screen, which iOS draws with the standard (not navy) bar; light or dark with the app. */
 private object TermsColor {
-    val GroupedBackground = Color(0xFFF2F2F7)
-    val SecondaryBackground = Color(0xFFF2F2F7)
-    val Label = Color.Black
-    val Secondary = Color(0x993C3C43)
-    val Orange = Color(0xFFFF9500)
-    val Green = Color(0xFF34C759)
-    val Gray = Color(0xFF8E8E93)
+    val GroupedBackground: Color get() = PPSystem.GroupedBackground
+    val SecondaryBackground: Color get() = PPSystem.SecondaryBackground
+    val Label: Color get() = PPSystem.Label
+    val Secondary: Color get() = PPSystem.SecondaryLabel
+    val Orange: Color get() = PPSystem.Orange
+    val Green: Color get() = PPSystem.Green
+    val Gray: Color get() = PPSystem.Gray
 }
 
 /** iOS text styles at the default size. */
@@ -97,12 +99,14 @@ fun LegalTermsScreen(
     val orgName = session.organizationName
     val canWelcome = pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
     // The app's status bar icons are white for the navy headers (MainActivity); this page's bar is pale, as iOS's
-    // standard bar, so the icons turn dark while it shows (as OfflineBanner does).
+    // standard bar, so the icons turn dark while it shows in light mode (as OfflineBanner does); in dark mode the bar is
+    // dark and the icons stay white.
     val view = LocalView.current
-    DisposableEffect(view) {
+    val dark = PPAppearance.isDark
+    DisposableEffect(view, dark) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = true
+        controller?.isAppearanceLightStatusBars = !dark
         onDispose { controller?.isAppearanceLightStatusBars = false }
     }
 
@@ -190,7 +194,7 @@ fun LegalTermsScreen(
                                     stringResource(R.string.delete_account_button),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                                    color = PPColor.Danger.copy(alpha = 0.85f),
                                 )
                             }
                         }
@@ -201,7 +205,7 @@ fun LegalTermsScreen(
                 // iOS: "Saving acceptance…" with a spinner at the bottom while the acceptance saves.
                 Row(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 10.dp)
+                        .background(PPSystem.SecondaryGroupedBackground.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 10.dp)
                         .testTag("policyAcceptance.savingToast"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

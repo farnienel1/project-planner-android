@@ -62,6 +62,7 @@ import us.projectplanner.android.ui.gates.SignOutButton
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -83,8 +84,8 @@ fun SettingsScreen(
     val nav = LocalNavigator.current
     SettingsContent(
         hub = hub,
-        // Only Light is offered for now (see `AppearanceContent`).
-        appearance = ThemeChoice.Light,
+        // The saved Light / Dark / System (iOS shows `appSettings.settings.theme.displayName`).
+        appearance = PPAppearance.choice,
         rulesLabel = rules,
         onOpen = { route, args -> nav.open(route, *args.toList().toTypedArray()) },
         onSignOut = onSignOut,

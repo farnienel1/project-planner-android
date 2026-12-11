@@ -56,12 +56,14 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
@@ -93,18 +95,23 @@ class HealthSafetyViewModel @Inject constructor() : ViewModel() {
     }
 }
 
-/** iOS `HS` tokens used here. */
+/** iOS `HS` tokens used here (`HSTheme.swift`), light and dark (Settings → Appearance). */
 private object HS {
-    val Teal = Color(0xFF0FAE9E)
-    val Green = Color(0xFF12A46A)
-    val GreenBg = Color(0xFFE3F6ED)
-    val Amber = Color(0xFFE08A1E)
-    val AmberBg = Color(0xFFFDF3E3)
-    val Violet = Color(0xFF6D5AE6)
-    val VioletBg = Color(0xFFEFE8FC)
-    val Blue = Color(0xFF2F6BFF)
-    val BlueBg = Color(0xFFE9F0FF)
-    val Navy = Color(0xFF12233C)
+    val Teal: Color get() = ppDynamic(Color(0xFF0FAE9E), Color(0xFF2BD3C1))
+    val Green: Color get() = ppDynamic(Color(0xFF12A46A), Color(0xFF2ED18D))
+    val GreenBg: Color get() = ppDynamic(Color(0xFFE3F6ED), Color(0xFF12321F))
+    val Amber: Color get() = ppDynamic(Color(0xFFE08A1E), Color(0xFFF2AE45))
+    val AmberBg: Color get() = ppDynamic(Color(0xFFFDF3E3), Color(0xFF382A12))
+    val Violet: Color get() = ppDynamic(Color(0xFF6D5AE6), Color(0xFF9585F5))
+    /** Near iOS `violetBg` (`#EEEBFC`); dark is iOS's. */
+    val VioletBg: Color get() = ppDynamic(Color(0xFFEFE8FC), Color(0xFF241F45))
+    val Blue: Color get() = ppDynamic(Color(0xFF2F6BFF), Color(0xFF6B95FF))
+    val BlueBg: Color get() = ppDynamic(Color(0xFFE9F0FF), Color(0xFF16244A))
+    /**
+     * iOS `HS.navy` as an icon colour: its dark value (`#0D1622`) would vanish on the dark tile, so dark mode uses iOS
+     * `HS.ink`'s dark value instead.
+     */
+    val NavyIcon: Color get() = ppDynamic(Color(0xFF12233C), Color(0xFFF2F5F9))
 }
 
 @Composable
@@ -170,7 +177,7 @@ internal fun HealthSafetyContent(
                             if (count != null) "$label ($count)" else label,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) PPInk.Ink else Color.White,
+                            color = if (selected) PPInkLight.Ink else Color.White,
                             modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
                                 .clickable(role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
                         )
@@ -215,7 +222,7 @@ internal fun HealthSafetyContent(
                         DocumentRow(
                             tag = "healthSafety.other.${doc.id}",
                             icon = Icons.Rounded.Folder,
-                            tint = HS.Navy,
+                            tint = HS.NavyIcon,
                             tile = PPInk.SlateTint,
                             title = doc.title,
                             meta = (doc.trade ?: stringResource(R.string.hs_general)) + " · " + categoryText(doc.category),

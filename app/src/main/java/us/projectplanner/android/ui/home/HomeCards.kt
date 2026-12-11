@@ -47,6 +47,7 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.InitialsAvatar
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 
 /** Where a Getting started item or the insurance card goes: a page with its arguments, or a main tab. */
@@ -126,7 +127,7 @@ private fun GettingStartedCard(checklist: OnboardingChecklist, optionalLabel: St
         Text(checklist.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
         LinearProgressIndicator(
             progress = { checklist.progress.toFloat().coerceIn(0f, 1f) },
-            color = PPColor.BrandLight,
+            color = PPColor.Brand,
             trackColor = PPInk.Line,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = checklist.progressLabel }.testTag("home.gettingStarted.progress"),
         )
@@ -187,7 +188,7 @@ private fun InsuranceReminderCard(reminder: OrgComplianceReminder, onClick: () -
 }
 
 /** iOS `.orange` (system orange). */
-private val Orange = Color(0xFFFF9500)
+private val Orange: Color get() = PPSystem.Orange
 
 /**
  * The header's 40dp avatar (iOS `ProfilePhotoAvatar` over initials on blue, with a faint white ring): opens the profile

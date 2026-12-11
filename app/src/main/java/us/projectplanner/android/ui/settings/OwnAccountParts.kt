@@ -68,7 +68,7 @@ fun StickySaveBar(
             onClick = onSave,
             enabled = dirty && !saving && blockedMessage == null,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().height(50.dp).testTag(tag),
         ) {
             if (saving) {

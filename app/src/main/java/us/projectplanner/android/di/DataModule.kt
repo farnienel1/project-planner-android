@@ -17,6 +17,8 @@ import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
+import us.projectplanner.android.ui.settings.AppearancePreference
+import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
@@ -236,6 +238,11 @@ object DataModule {
     /** Each person's Warnings sort on this phone (iOS `WarningsSortPreference`). */
     @Provides @Singleton
     fun provideWarningsSortStore(@ApplicationContext context: Context): WarningsSortStore = SharedPreferencesWarningsSortStore(context)
+
+    /** Light / Dark / System on this phone (iOS `UserDefaults` `appAppearanceMode`; RULEBOOK §15, device only). */
+    @Provides @Singleton
+    fun provideAppearancePreference(@ApplicationContext context: Context): AppearancePreference =
+        AppearancePreference(SharedPreferencesAppearanceStore(context))
 
     /**
      * The booked person's timesheets for the signed-timesheet warning after a booking delete (known issue #57; iOS

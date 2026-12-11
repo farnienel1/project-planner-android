@@ -166,7 +166,7 @@ private fun PeriodRow(option: PayrunPeriodOption, selected: Boolean, onClick: ()
         Icon(
             if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (selected) PPColor.BrandLight else PPInk.Ink3,
+            tint = if (selected) PPColor.Brand else PPInk.Ink3,
             modifier = Modifier.size(24.dp).then(if (selected) Modifier.testTag("payrunSnapshot.period.${option.id}.selected") else Modifier),
         )
         Spacer(Modifier.width(12.dp))

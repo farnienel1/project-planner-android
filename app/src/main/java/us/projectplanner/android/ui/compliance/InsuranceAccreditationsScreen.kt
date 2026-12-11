@@ -489,7 +489,7 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
         Icon(
             if (entry.isPdf) Icons.Rounded.Description else Icons.Rounded.Image,
             contentDescription = null,
-            tint = PPColor.BrandLight,
+            tint = PPColor.Brand,
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -500,7 +500,7 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("orgCompliance.menu.${entry.section}.${entry.id}")) {
-                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.compliance_actions, entry.title), tint = PPColor.BrandLight)
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.compliance_actions, entry.title), tint = PPColor.Brand)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(page.viewLabel) }, onClick = { menu = false; onView(entry) }, modifier = Modifier.testTag("orgCompliance.view.${entry.section}.${entry.id}"))

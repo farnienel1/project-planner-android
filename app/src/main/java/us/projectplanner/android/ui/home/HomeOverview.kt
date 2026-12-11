@@ -51,6 +51,7 @@ import us.projectplanner.android.data.HomeUpNextRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -132,7 +133,7 @@ private fun HomeSectionHeader(title: String, action: String, actionTag: String, 
             action,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = PPColor.BrandLight,
+            color = PPColor.Brand,
             maxLines = 1,
             modifier = Modifier.clickable(role = Role.Button, onClick = onAction).padding(vertical = 4.dp).testTag(actionTag),
         )
@@ -222,7 +223,7 @@ private fun CalendarStub(weekday: String, day: String) {
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
             color = Color.White,
-            modifier = Modifier.fillMaxWidth().background(PPColor.DangerLight).padding(vertical = 3.dp),
+            modifier = Modifier.fillMaxWidth().background(PPColor.Danger).padding(vertical = 3.dp),
             textAlign = TextAlign.Center,
         )
         Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))
@@ -310,5 +311,5 @@ private fun MaintenanceTeaser() {
 }
 
 /** iOS `Color.blue` and `Color.red` (system colours) for the map's dot keys. */
-private val SystemBlue = Color(0xFF007AFF)
-private val SystemRed = Color(0xFFFF3B30)
+private val SystemBlue: Color get() = PPSystem.Blue
+private val SystemRed: Color get() = PPSystem.Red

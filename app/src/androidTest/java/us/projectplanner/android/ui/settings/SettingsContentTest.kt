@@ -2,7 +2,10 @@ package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -92,13 +95,18 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.rulesUnavailable").assertIsDisplayed()
     }
 
-    @Test fun appearanceOffersLightOnlyForNow() {
-        rule.setContent { AppearanceContent(onBack = {}) }
+    @Test fun appearanceOffersLightDarkAndSystem() {
+        var selected by mutableStateOf(ThemeChoice.Light)
+        val chosen = mutableListOf<ThemeChoice>()
+        rule.setContent { AppearanceContent(selected = selected, onChoose = { chosen += it; selected = it }, onBack = {}) }
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark").assertIsDisplayed()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}").assertIsNotEnabled()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsNotEnabled()
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertDoesNotExist()
-        rule.onNodeWithTag("appearanceSettings.darkLater").assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}").assertIsEnabled().performClick()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark").assertDoesNotExist()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsEnabled().performClick()
+        assertEquals(listOf(ThemeChoice.Dark, ThemeChoice.System), chosen)
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertTextEquals("System")
         rule.onNodeWithTag("appearanceSettings.footer").assertTextEquals(
             "Light keeps the usual white screens. Dark uses black and white. Match system follows your phone appearance setting.",
         )

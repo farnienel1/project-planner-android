@@ -54,31 +54,42 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.ppDynamic
 import java.text.DecimalFormat
 
-/** iOS `AnnualLeavePalette` (light). */
+/**
+ * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
+ * dark value (its light value here is iOS `slateTint`, near iOS's `#EDEDF0`).
+ */
 private object LeavePalette {
-    val Ink = Color(0xFF0E1726)
-    val Ink2 = Color(0xFF46556B)
-    val Ink3 = Color(0xFF7A879B)
-    val Line = Color(0xFFE2E8F2)
-    val Approved = Color(0xFF0EA97C)
-    val ApprovedTint = Color(0xFFE1F7EF)
-    val Amber = Color(0xFFC98400)
-    val AmberTint = Color(0xFFFCF3DA)
-    val Red = Color(0xFFD93A3F)
-    val Weekend = Color(0xFFEDF1F6)
-    /** iOS `AnnualLeavePalette.manyAway`: two or more on leave. */
+    val Ink: Color get() = ppDynamic(Color(0xFF0E1726), Color(0xFFEAF0F8))
+    val Ink2: Color get() = ppDynamic(Color(0xFF46556B), Color(0xFFAFBBCE))
+    val Ink3: Color get() = ppDynamic(Color(0xFF7A879B), Color(0xFF7E8CA5))
+    val Line: Color get() = ppDynamic(Color(0xFFE2E8F2), Color(0xFF24314B))
+    val Approved: Color get() = ppDynamic(Color(0xFF0EA97C), Color(0xFF3BCB98))
+    val ApprovedTint: Color get() = ppDynamic(Color(0xFFE1F7EF), Color(0xFF11322A))
+    val Amber: Color get() = ppDynamic(Color(0xFFC98400), Color(0xFFF5B93A))
+    val AmberTint: Color get() = ppDynamic(Color(0xFFFCF3DA), Color(0xFF3A2C0C))
+    val Red: Color get() = ppDynamic(Color(0xFFD93A3F), Color(0xFFFF6B6B))
+    val Weekend: Color get() = ppDynamic(Color(0xFFEDF1F6), Color(0xFF20222A))
+    /** iOS `AnnualLeavePalette.manyAway`: two or more on leave. Fixed in both modes on iOS (white text on it). */
     val ManyAway = Color(0xFF2563C9)
     /** iOS `AnnualLeavePalette.violet` / `violetTint`: bank holidays. */
-    val Violet = Color(0xFF7A5BF0)
-    val VioletTint = Color(0xFFEEEAFE)
+    val Violet: Color get() = ppDynamic(Color(0xFF7A5BF0), Color(0xFFA78BFF))
+    val VioletTint: Color get() = ppDynamic(Color(0xFFEEEAFE), Color(0xFF241C4A))
     /** iOS `AnnualLeavePalette.leave` (the balance hero) and `redTint` (a balance over). */
-    val Leave = Color(0xFFE0457E)
-    val RedTint = Color(0xFFFBE8E7)
-    /** iOS `AnnualLeavePalette.leaveTint` and `soft` (light). */
-    val LeaveTint = Color(0xFFFCE8F0)
-    val Soft = Color(0xFFEEF3F9)
+    val Leave: Color get() = ppDynamic(Color(0xFFE0457E), Color(0xFFF06A9A))
+    val RedTint: Color get() = ppDynamic(Color(0xFFFBE8E7), Color(0xFF3D1717))
+    /** iOS `AnnualLeavePalette.leaveTint` and `soft`. */
+    val LeaveTint: Color get() = ppDynamic(Color(0xFFFCE8F0), Color(0xFF3A1526))
+    val Soft: Color get() = ppDynamic(Color(0xFFEEF3F9), Color(0xFF172238))
+    /**
+     * The ring round today and the chosen day: navy in light mode (as before), iOS's today ring `ink3` in dark mode,
+     * where navy would not show on the dark card.
+     */
+    val Ring: Color get() = ppDynamic(PPColor.Navy, Color(0xFF7E8CA5))
+    /** iOS `AnnualLeavePalette.card`. */
+    val Card: Color get() = ppDynamic(Color.White, Color(0xFF131C2E))
 }
 
 @Composable
@@ -202,7 +213,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
         Text(stringResource(R.string.leave_team_calendar_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
     }
     item {
-        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(10.dp).testTag("leave.teamCalendar")) {
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(10.dp).testTag("leave.teamCalendar")) {
             TeamMonthNavigation(ui.teamMonthTitle, onTeamMonth)
             TeamCalendar(ui, selectedDay, onDay)
             ui.teamDays.firstOrNull { it.dayKey == selectedDay }?.let { TeamDaySummary(it) }
@@ -219,7 +230,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
     } else {
         items(ui.people, key = { "person." + it.id }) { person ->
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
                     .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).clickable(role = Role.Button) { onPerson(person.id) }
                     .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -346,11 +357,11 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         cell.off.size == 1 -> LeavePalette.Approved to Color.White
         cell.bankHoliday != null -> LeavePalette.VioletTint to LeavePalette.Violet
         cell.isWeekend -> LeavePalette.Weekend to LeavePalette.Ink3
-        else -> Color.White to LeavePalette.Ink
+        else -> LeavePalette.Card to LeavePalette.Ink
     }
     Column(
         Modifier.fillMaxSize().clip(shape).background(fill)
-            .then(if (selected) Modifier.border(2.dp, PPColor.Navy, shape) else if (cell.isToday) Modifier.border(1.5.dp, PPColor.Navy, shape) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, LeavePalette.Ring, shape) else if (cell.isToday) Modifier.border(1.5.dp, LeavePalette.Ring, shape) else Modifier)
             .clickable(role = Role.Button) { onDay(cell.dayKey) }
             .testTag("leave.teamDay.${cell.dayKey}"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -402,7 +413,7 @@ private fun EmptyCard(text: String, tag: String) {
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = LeavePalette.Ink3,
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(18.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(18.dp).testTag(tag),
     )
 }
 
@@ -463,15 +474,15 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
         "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.Approved, LeavePalette.Approved)), Color.White, null)
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
         "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.Approved, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
-        "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to Color.White), LeavePalette.Amber, LeavePalette.Amber)
+        "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to LeavePalette.Card), LeavePalette.Amber, LeavePalette.Amber)
         // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
-        else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else Color.White, if (cell.isWeekend) LeavePalette.Weekend else Color.White)), if (cell.isWeekend) LeavePalette.Ink3 else LeavePalette.Ink, null)
+        else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink3 else LeavePalette.Ink, null)
     }
     val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
     Box(
         Modifier.fillMaxSize().clip(shape).background(fill)
-            .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, PPColor.Navy, shape) else Modifier)
+            .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, LeavePalette.Ring, shape) else Modifier)
             .semantics { contentDescription = listOfNotNull(cell.dayKey, cell.kind, holidayLabel).joinToString(" ") }
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
@@ -495,7 +506,7 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
     val cancellation = row.status == "cancellation"
     val name = row.name.orEmpty()
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(Color.White)
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
             .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(if (cancellation) LeavePalette.Violet else LeavePalette.Amber))
@@ -534,7 +545,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
         else -> null to LeavePalette.Ink3
     }
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(Color.White)
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
             .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(colour))

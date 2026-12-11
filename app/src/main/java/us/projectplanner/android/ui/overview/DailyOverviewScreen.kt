@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -291,7 +292,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
         Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
     }
     if (view.unbookedNames.isNotEmpty()) {
-        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.DangerLight.copy(alpha = 0.35f)) {
+        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.Danger.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size))
             view.unbookedNames.forEach { name ->
                 HorizontalDivider()
@@ -300,7 +301,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
         }
     }
     if (view.leaveCover.isNotEmpty()) {
-        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = Color(0xFFFF9500).copy(alpha = 0.35f)) {
+        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = PPSystem.Orange.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size))
             view.leaveCover.forEach { row ->
                 HorizontalDivider()

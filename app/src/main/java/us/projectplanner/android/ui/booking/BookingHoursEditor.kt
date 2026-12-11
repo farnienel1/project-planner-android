@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -340,7 +341,7 @@ private fun TheDayCard(ui: BookingEditorUi) {
             // A solid bar (subcontractor bookings) has no legend.
             if (!ui.solidTimeline) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LegendDot(stringResource(R.string.booking_edit_legend_standard), PPColor.BrandLight)
+                    LegendDot(stringResource(R.string.booking_edit_legend_standard), PPColor.Brand)
                     LegendDot(stringResource(R.string.booking_edit_legend_overtime), PPColor.WarningAmber)
                     if (ui.legendShowsBreak) LegendDot(stringResource(R.string.booking_edit_legend_break), Color.White.copy(alpha = 0.55f))
                 }
@@ -363,7 +364,7 @@ private fun TimelineBar(timeline: Timeline, onNavy: Boolean) {
                         .offset(x = width * (s.start / DAY_MINUTES))
                         .width(width * ((s.end - s.start).coerceAtLeast(0) / DAY_MINUTES))
                         .fillMaxHeight()
-                        .background(if (s.overtime) PPColor.WarningAmber else PPColor.BrandLight),
+                        .background(if (s.overtime) PPColor.WarningAmber else PPColor.Brand),
                 )
             }
             val bs = timeline.breakStart
@@ -460,7 +461,7 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
-                    .background(if (selected) PPColor.BrandLight else MaterialTheme.colorScheme.surface)
+                    .background(if (selected) PPColor.Brand else MaterialTheme.colorScheme.surface)
                     .semantics { this.selected = selected }
                     .clickable(role = Role.Tab) { actions.onSlot(slot) }
                     .testTag("bookingEditor.slot.$slot"),
@@ -533,7 +534,7 @@ private fun TimeTile(title: String, value: String, active: Boolean, tag: String,
     Row(
         modifier
             .clip(shape)
-            .background(if (active) PPColor.BrandLight.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background)
+            .background(if (active) PPColor.Brand.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
@@ -585,7 +586,7 @@ private fun WheelItem(text: String, selected: Boolean, tag: String, onClick: () 
             .fillMaxWidth()
             .height(WHEEL_ROW)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) PPColor.BrandLight else Color.Transparent)
+            .background(if (selected) PPColor.Brand else Color.Transparent)
             .semantics { this.selected = selected }
             .clickable(onClick = onClick)
             .testTag(tag),
@@ -638,7 +639,7 @@ private fun RemovedNote() {
     ) {
         Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFD2760B), modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.booking_edit_break_removed_note), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = Color(0xFF8A5300))
+        Text(stringResource(R.string.booking_edit_break_removed_note), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ppDynamic(Color(0xFF8A5300), Color(0xFFFFC56B)))  // iOS `PPChipTone.amber.ink`
     }
 }
 
@@ -649,7 +650,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
             Text(stringResource(R.string.booking_edit_overtime_rate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
                 stringResource(R.string.booking_edit_more_rates),
-                color = PPColor.BrandLight,
+                color = PPColor.Brand,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
             )
@@ -670,7 +671,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (chip.selected) PPColor.BrandLight else MaterialTheme.colorScheme.background)
+                        .background(if (chip.selected) PPColor.Brand else MaterialTheme.colorScheme.background)
                         .semantics {
                             selected = chip.selected
                             contentDescription = description
@@ -760,8 +761,8 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(if (orgSelected) PPColor.BrandLight.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
-                .border(if (orgSelected) 1.5.dp else 0.dp, if (orgSelected) PPColor.BrandLight else Color.Transparent, shape)
+                .background(if (orgSelected) PPColor.Brand.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
+                .border(if (orgSelected) 1.5.dp else 0.dp, if (orgSelected) PPColor.Brand else Color.Transparent, shape)
                 .semantics { selected = orgSelected }
                 .clickable { actions.onRateSheetPick(null) }
                 .padding(14.dp)
@@ -776,7 +777,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
             Icon(
                 if (orgSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = null,
-                tint = if (orgSelected) PPColor.BrandLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (orgSelected) PPColor.Brand else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(stringResource(R.string.booking_edit_rate_custom_header), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.8.sp)
@@ -788,7 +789,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) PPColor.BrandLight else MaterialTheme.colorScheme.surfaceVariant)
+                            .background(if (selected) PPColor.Brand else MaterialTheme.colorScheme.surfaceVariant)
                             .semantics { this.selected = selected }
                             .clickable { actions.onRateSheetPick(option.value) }
                             .padding(vertical = 10.dp)
@@ -880,7 +881,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (prominent) PPColor.BrandLight else MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (prominent) PPColor.Brand else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(14.dp)
             .testTag(tag),

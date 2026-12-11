@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.net.HttpURLConnection
@@ -89,11 +90,11 @@ internal object SettingsText {
     val Caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp)
 }
 
-/** iOS system colours the settings pages use (light): `.separator`, `.tertiaryLabel`, `tertiarySystemFill`. */
+/** iOS system colours the settings pages use, light or dark with the app: `.separator`, `.tertiaryLabel`, `tertiarySystemFill`. */
 internal object SettingsColor {
-    val Separator = Color(0x4A3C3C43)
-    val Tertiary = Color(0x4D3C3C43)
-    val Well = Color(0x1F767680)
+    val Separator: Color get() = PPSystem.Separator
+    val Tertiary: Color get() = PPSystem.TertiaryLabel
+    val Well: Color get() = PPSystem.TertiaryFill
 }
 
 /** iOS `PPIconTile`: a rounded square (radius 29% of the side) with the family's gradient, a white symbol and a hairline. */
@@ -212,7 +213,7 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
             checked = on,
             onCheckedChange = null,
             enabled = false,
-            colors = SwitchDefaults.colors(disabledCheckedTrackColor = PPColor.BrandLight.copy(alpha = 0.55f), disabledCheckedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(disabledCheckedTrackColor = PPColor.Brand.copy(alpha = 0.55f), disabledCheckedThumbColor = Color.White),
             modifier = Modifier.testTag(tag).semantics { disabled() },
         )
     }
@@ -263,7 +264,7 @@ private suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatche
 
 /** Initials on the glow → brand gradient (iOS Settings profile avatar). */
 @Composable
-fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.BrandLight))) {
+fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand))) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(brush), contentAlignment = Alignment.Center) {
         Text(initials, color = Color.White, fontWeight = FontWeight.Bold, style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)

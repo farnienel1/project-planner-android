@@ -202,9 +202,9 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             enabled = !state.authenticating && state.deviceCanLock,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = PPColor.BrandLight,
+                containerColor = PPColor.Brand,
                 contentColor = Color.White,
-                disabledContainerColor = PPColor.BrandLight,
+                disabledContainerColor = PPColor.Brand,
                 disabledContentColor = Color.White,
             ),
             modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 50.dp)
@@ -322,7 +322,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             onClick = onTurnOn,
             enabled = !state.authenticating,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 50.dp).testTag("appLockOffer.turnOn"),
         ) {
             Text(stringResource(R.string.app_lock_offer_turn_on, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

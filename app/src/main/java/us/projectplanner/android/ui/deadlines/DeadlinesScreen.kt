@@ -51,7 +51,7 @@ private fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
     "red" -> PPInk.Red to PPInk.RedTint
     "amber" -> PPInk.Amber to PPInk.AmberTint
     "green" -> PPInk.Green to PPInk.GreenTint
-    "primary" -> PPColor.BrandLight to PPInk.BlueTint
+    "primary" -> PPColor.Brand to PPInk.BlueTint
     else -> PPInk.Slate to PPInk.SlateTint
 }
 

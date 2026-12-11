@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.theme.PPSystem
 
 /**
  * The "Pending sync" chip on a booking row whose change is still on this phone (iOS `PendingSyncBadge`,
@@ -44,4 +45,4 @@ fun PendingSyncBadge(label: String, tag: String, modifier: Modifier = Modifier) 
 }
 
 /** iOS `Color.orange` (the system orange the badge uses). Display only. */
-private val PendingOrange = Color(0xFFFF9500)
+private val PendingOrange: Color get() = PPSystem.Orange
