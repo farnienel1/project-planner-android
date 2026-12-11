@@ -26,6 +26,8 @@ import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -217,15 +219,19 @@ class OvertimeWorkTest {
         val p = page(w, "sam", listOf(r0))
         assertEquals("changedSinceRequest", p.lines.first { it.bookingId == "b1" }.line.text("state"))
         val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("tick")))
+        // The same request and marks the emulator test sends: the rulebook says Send is ready.
+        assertTrue(OvertimeChoices(w.engine).view(p, choices, JsonObject(emptyMap()))!!.submit!!.ready)
         val writes = actions(w)
-        writes.actions.send(p, choices, null)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), writes.actions.send(p, choices, null))
         val batch = writes.sink.batches.single()
         val withdraw = batch.first() as SinkOp.UpdateDoc
         assertEquals("organizations/o1/overtimeRequests/r0", withdraw.path)
         assertEquals("withdrawn", withdraw.fields["status"])
         assertEquals("SERVER_TIME", withdraw.fields["withdrawnAt"])
         assertEquals("sam", withdraw.fields["updatedBy"])
-        assertEquals("organizations/o1/overtimeRequests/new-1", batch.last().path)
+        val created = batch.last() as SinkOp.SetDoc
+        assertEquals("organizations/o1/overtimeRequests/new-1", created.path)
+        assertEquals(2, (created.fields["lines"] as List<*>).size)
     }
 
     @Test fun nothingMarkedSendsNothing() = runTest {
@@ -346,12 +352,23 @@ class OvertimeWorkTest {
     @Test fun noDayAnswerForABookingReturnsNothing() = runTest {
         val w = world("lee")
         val p = page(w, "sam", listOf(r1))
-        val writes = actions(w, engine = OvertimeCanned.engine(silent = setOf("dayKeyInOrganizationZone")))
+        val asked = mutableListOf<String>()
+        val silent = OvertimeCanned.engine(silent = setOf("dayKeyInOrganizationZone"))
+        val recording = object : RulebookEngine by silent {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                silent.call(function, args, memo).also { asked += function }
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+                silent.batch(calls).also { asked += calls.map { it.function } }
+        }
+        val writes = actions(w, engine = recording)
         stored(writes)
         val decisions = JsonObject(mapOf("b1" to JsonObject(mapOf("action" to JsonPrimitive("approve"))), "b2" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
         assertEquals(OvertimeWriteResult.RulesUnavailable, writes.actions.returnRequest(p, "r1", decisions))
         assertTrue(writes.sink.committed.all { it.isEmpty() })
         assertTrue(writes.sink.committedUpdates.isEmpty())
+        // It stopped at the missing day: the plan was never asked for (the old code went on and dropped the booking).
+        assertTrue("dayKeyInOrganizationZone" in asked)
+        assertFalse("overtimeReturnWrites" in asked)
     }
 
     @Test fun thePersonMayNotReturnTheirOwnRequest() = runTest {

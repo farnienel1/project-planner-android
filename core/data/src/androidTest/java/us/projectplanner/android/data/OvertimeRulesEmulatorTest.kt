@@ -205,7 +205,7 @@ class OvertimeRulesEmulatorTest {
      * A fresh pair of Sam's bookings and his pending request naming both: Mon 7 Dec 07:30–19:00 (kept) and Sun 6 Dec
      * 08:00–12:00 (all overtime, struck: a ✓ on it removes the booking). Returns (requestId, b1, b2).
      */
-    private fun pending(): Triple<String, String, String> {
+    private fun pending(stale: Boolean = false): Triple<String, String, String> {
         val tag = UUID.randomUUID().toString().take(8)
         val (b1, b2, request) = Triple("b1-$tag", "b2-$tag", "r-$tag")
         fun booking(day: Long, start: String, end: String) = json(
@@ -213,6 +213,15 @@ class OvertimeRulesEmulatorTest {
         )
         seed("organizations/$ORG/bookings", b1, booking(1796601600, "07:30", "19:00"))
         seed("organizations/$ORG/bookings", b2, booking(1796515200, "08:00", "12:00"))
+        if (stale) {
+            // As the JVM test's r0: only b1, sent before b1's finish moved from 18:00 to 19:00, so b1 reads
+            // `changedSinceRequest` and both lines can be sent again.
+            seed("organizations/$ORG/overtimeRequests", request, json(
+                """{"userId":"$samUid","rangeStart":"2026-11-26","rangeEnd":"2026-12-25","status":"pending","lines":[""" +
+                    """{"bookingId":"$b1","collection":"bookings","dayKey":"2026-12-07","jobId":"j1","fingerprint":"2026-12-07|CUSTOM HOURS|07:30|18:00|||confirmed","action":"keep","proposedStart":null,"proposedEnd":null,"proposedMultiplier":null,"cancel":false,"overtimeHoursBefore":3,"overtimeHoursAfter":3}]}""",
+            ))
+            return Triple(request, b1, b2)
+        }
         seed("organizations/$ORG/overtimeRequests", request, json(
             """{"userId":"$samUid","rangeStart":"2026-11-26","rangeEnd":"2026-12-25","status":"pending","lines":[""" +
                 """{"bookingId":"$b1","collection":"bookings","dayKey":"2026-12-07","jobId":"j1","fingerprint":"2026-12-07|CUSTOM HOURS|07:30|19:00|||confirmed","action":"keep","proposedStart":null,"proposedEnd":null,"proposedMultiplier":null,"cancel":false,"overtimeHoursBefore":4.5,"overtimeHoursAfter":4.5},""" +
@@ -250,12 +259,13 @@ class OvertimeRulesEmulatorTest {
 
     /**
      * Send for approval through the app's own [OvertimeActions.send]: Sam's two lines (both ✓) go as a new request, and
-     * the pending one they supersede is withdrawn in the same batch. The lines are `payeOvertimeLines` of his bookings
+     * the pending one they supersede (stale: it named b1 at its old finish) is withdrawn in the same batch. The JVM test
+     * `sendWithdrawsTheRequestItReplacesInTheSameBatch` checks the rulebook says Send is ready for the same request. The lines are `payeOvertimeLines` of his bookings
      * as the emulator returns them.
      */
     @Test fun thePersonSendsAndTheSupersededRequestIsWithdrawnInTheSameBatch() = runBlocking<Unit> {
         val db = db(samDb)
-        val (old, b1, b2) = pending()
+        val (old, b1, b2) = pending(stale = true)
         val engine = TestEngine.engine
         val docs = listOf(b1, b2).map { id ->
             StoredDocument(id, FirestoreJson.document(db.document("organizations/$ORG/bookings/$id").get().await().data))
@@ -286,6 +296,7 @@ class OvertimeRulesEmulatorTest {
         assertEquals("pending", created.getString("status"))
         assertEquals(samUid, created.getString("userId"))
         assertTrue(created.get("createdAt") is Timestamp)
+        assertEquals(2, (created.get("lines") as List<*>).size)
         val superseded = db.document("organizations/$ORG/overtimeRequests/$old").get().await()
         assertEquals("withdrawn", superseded.getString("status"))
         assertTrue(superseded.get("withdrawnAt") is Timestamp)

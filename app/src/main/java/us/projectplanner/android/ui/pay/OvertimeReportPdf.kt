@@ -57,7 +57,7 @@ object OvertimeReportPdf {
 
     /**
      * Writes `cache/overtime/{fileName}` and returns the file. Earlier files are left alone (a share sheet may still be
-     * reading one); [clean] removes them when the page next opens.
+     * reading one); [clean] removes old ones when the page next opens.
      */
     fun write(context: Context, content: OvertimeReportContent, fileName: String): File {
         val dir = File(context.cacheDir, "overtime").apply { mkdirs() }
@@ -72,10 +72,15 @@ object OvertimeReportPdf {
         return file
     }
 
-    /** Removes the PDFs an earlier visit shared (called when the page opens). */
-    fun clean(context: Context) {
-        File(context.cacheDir, "overtime").listFiles()?.forEach { it.delete() }
+    /**
+     * Removes PDFs older than ten minutes (called when the page opens, also after a rotation): a share sheet may still be
+     * reading a newer one.
+     */
+    fun clean(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        File(context.cacheDir, "overtime").listFiles()?.filter { nowMs - it.lastModified() > CLEAN_AFTER_MS }?.forEach { it.delete() }
     }
+
+    private const val CLEAN_AFTER_MS = 10 * 60 * 1000L
 
     /** The share sheet with a read-only copy of [file] (iOS `HSDocumentActivityView`). */
     fun share(context: Context, file: File) {
