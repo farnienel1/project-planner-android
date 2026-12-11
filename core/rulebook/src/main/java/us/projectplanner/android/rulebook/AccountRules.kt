@@ -233,6 +233,14 @@ suspend fun RulebookEngine.unreadNotificationBadgeCount(rows: List<JsonObject>, 
         JsonPrimitive(nowMs),
     ).asNumber()?.toInt()
 
+/**
+ * `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` (§13, 1.79.0): whether the app-icon number clears while the app is open.
+ * False today: the icon is the unread inbox count, always. iOS: `CanonicalBusinessEngine.notificationIconBadgeClearsOnForeground`
+ * (read by `NotificationService.clearAppIconBadgeIfNeeded` / `syncAppIconBadgeToUnreadCount`). Null: no answer.
+ */
+suspend fun RulebookEngine.notificationIconBadgeClearsOnForeground(): Boolean? =
+    constant("NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND").valueOrNull().asBool()
+
 /** What `notificationReadWriteFields` says for one row. */
 sealed interface NotificationReadWrite {
     /** Write these fields (`{ isRead: true }`), with no write metadata. */

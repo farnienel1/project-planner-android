@@ -19,6 +19,7 @@ import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.ui.applock.AppLockService
+import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.ui.push.PushTapInbox
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -42,6 +43,7 @@ class SessionViewModel @Inject constructor(
     private val switcher: OrganizationSwitcher,
     private val pushTaps: PushTapInbox,
     private val appLock: AppLockService,
+    private val iconNumber: AppIconNumber,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -70,7 +72,12 @@ class SessionViewModel @Inject constructor(
                     // in the root view's auth listener).
                     appLock.deactivate()
                     // Any sign-out, ours or Firebase's (iOS does this in its auth listener).
-                    if (previous != null) sessions.afterSignOut()
+                    if (previous != null) {
+                        sessions.afterSignOut()
+                        // After Firebase Auth signed out, as iOS (`.appDidSignOut` → `resetInbox(clearIconBadge: true)`):
+                        // the app's posted notifications go, and with them the launcher's number (wave 8 slice 6).
+                        iconNumber.signedOut()
+                    }
                     // A tap kept across a switch belonged to the account that signed out.
                     pushTaps.dropAfterSwitch()
                     settled = null

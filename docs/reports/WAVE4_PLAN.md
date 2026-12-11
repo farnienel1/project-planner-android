@@ -386,6 +386,7 @@ Each slice: independent review, fast tests (`./gradlew testDebugUnitTest`), the 
 ### Slice 10 — Local reminders (A77) — **after P70** (timesheet rows after P55; delivery after P41)
 
 - Reminder scheduler (one-shots at the rulebook's instants; rebuilt on start-up, boot, update, zone change, settings or toggle change, sign-out clears all); the three local kinds; the timesheet submission inbox row; Sounds & haptics stay device-only.
+- (Added by wave 8 slice 6.) Each reminder is posted through `withAppIconNumber` (`ui/push/AppIconNumber.kt`), so it carries the app-icon number (`unreadNotificationBadgeCount`) like every notification the app posts itself; sign-out already clears posted notifications (known issue #81).
 
 | Web | iOS | Android | Shared rule |
 |---|---|---|---|

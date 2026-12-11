@@ -53,6 +53,8 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
+import us.projectplanner.android.ui.push.AndroidPostedNotifications
+import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
@@ -154,11 +156,20 @@ object DataModule {
         writer: FirestoreWriter,
         engine: RulebookEngine,
         results: OfflineSyncResultStore,
+        iconNumber: AppIconNumber,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
-        notifier = AndroidSyncResultNotifier(context),
+        notifier = AndroidSyncResultNotifier(context, iconNumber),
     )
+
+    /**
+     * The number the app's own notifications carry (wave 8 slice 6, `unreadNotificationBadgeCount`); one per app, as
+     * iOS `NotificationService` sets the one app-icon badge. Sign-out clears the app's posted notifications through it.
+     */
+    @Provides @Singleton
+    fun provideAppIconNumber(@ApplicationContext context: Context): AppIconNumber =
+        AppIconNumber(AndroidPostedNotifications(context))
 
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton

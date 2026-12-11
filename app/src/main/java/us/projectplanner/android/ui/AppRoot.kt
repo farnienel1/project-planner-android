@@ -62,6 +62,7 @@ import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
+import us.projectplanner.android.ui.push.AppIconNumberHost
 import us.projectplanner.android.ui.push.DropPushTaps
 import us.projectplanner.android.ui.push.NotificationPermissionPrompt
 import us.projectplanner.android.ui.push.PushTapRouting
@@ -309,6 +310,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                 always = {
                     DataCheckHost(session)
                     PushTapRouting(session)
+                    AppIconNumberHost(session)
                     NotSyncedHost(sync)
                 },
             )
