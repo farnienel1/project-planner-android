@@ -27,8 +27,8 @@ import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
-import us.projectplanner.android.ui.pay.copyPicked
-import us.projectplanner.android.ui.pay.pickedFacts
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
 import androidx.compose.foundation.background
@@ -168,14 +168,15 @@ class InsuranceAccreditationsViewModel @Inject constructor(
     fun pickFrom(uri: Uri, unreadable: String) {
         val c = _controller.value ?: return
         viewModelScope.launch {
-            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+            val picked = pickedFacts(context, uri)
             if (picked == null) {
                 c.pickFailed(ComplianceProblem.Words(unreadable))
                 return@launch
             }
             if (picked.size != null && !c.mayCopy(picked.name, picked.type, picked.size)) return@launch
             val photo = picked.type?.startsWith("image/") == true
-            val copied = withContext(Dispatchers.IO) { copyPicked(context, uri, pickFolder(), picked.name) }
+            // A file the picker gives no name keeps an empty name: `orgComplianceFileName` then names it from its stored path.
+            val copied = copyPicked(context, uri, pickFolder(), "compliance", picked.name)
             if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable))
             else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name))
         }

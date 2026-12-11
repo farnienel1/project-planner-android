@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.DocumentOutcome
@@ -116,7 +117,8 @@ class SubcontractorDocumentsController(
      * location could not be removed ([LocationStrip.Failed]) is deleted and never uploaded; a type that cannot be
      * rewritten (HEIC, PDF: [LocationStrip.NotRewritable]) is kept as picked (known issue #71). A refused file, or one
      * with no rulebook answer, is deleted too. [refusals] are files already refused before copying ("name: reason"); all
-     * of them are named under the section, as iOS shows a failed upload.
+     * of them are named under the section, as iOS shows a failed upload. The pick replaces the files already waiting on
+     * the sheet, and their copies are deleted.
      */
     suspend fun picked(kind: String, label: String, files: List<PendingFile>, refusals: List<String> = emptyList()) {
         val kept = mutableListOf<PendingFile>()
@@ -134,12 +136,15 @@ class SubcontractorDocumentsController(
                 refused += line(file.name, reason)
             }
         }
-        mutable.update {
+        // The new pick replaces the sheet's earlier files (even when none of the new ones is kept): their copies are
+        // deleted, unless an upload is using them (its own clean-up deletes them when it ends).
+        val replaced = mutable.getAndUpdate {
             it.copy(
                 pending = if (kept.isEmpty()) null else PendingUpload(kind, label, kept),
                 message = if (refused.isEmpty()) null else words.notUploadedPrefix + refused.joinToString(" · "),
             )
         }
+        if (!replaced.uploading) replaced.pending?.files?.filterNot { it in kept }?.forEach(discard)
     }
 
     /** "name: reason", or the reason alone for a file the picker gave no name. */

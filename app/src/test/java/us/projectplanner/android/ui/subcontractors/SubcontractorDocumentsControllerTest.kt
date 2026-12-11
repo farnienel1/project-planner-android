@@ -270,6 +270,39 @@ class SubcontractorDocumentsControllerTest {
     }
 
     @Test
+    fun aNewPickDeletesTheCopiesOfTheFilesItReplaces() = runTest {
+        val r = rig()
+        r.controller.picked("insurance", "Insurance", listOf(file("First.pdf"), file("Second.pdf")))
+        assertTrue(r.discarded.isEmpty())
+        r.controller.picked("rams", "RAMS", listOf(file("Third.pdf")))
+        assertEquals(listOf("Third.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+        assertEquals("rams", r.controller.state.value.pending!!.kind)
+        assertEquals(listOf("First.pdf", "Second.pdf"), r.discarded)
+
+        // A pick whose files are all refused still replaces the sheet: the waiting copy goes too.
+        r.controller.picked("rams", "RAMS", listOf(file("Empty.pdf", ByteArray(0))))
+        assertNull(r.controller.state.value.pending)
+        assertEquals(listOf("First.pdf", "Second.pdf", "Empty.pdf", "Third.pdf"), r.discarded)
+
+        r.controller.upload(null)
+        advanceUntilIdle()
+        assertTrue("nothing left to upload", r.store.puts.isEmpty())
+    }
+
+    @Test
+    fun aPickDuringAnUploadLeavesTheUploadingCopiesToTheUpload() = runTest {
+        val r = rig()
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf")))
+        r.controller.upload(null)
+        assertTrue(r.controller.state.value.uploading)
+        r.controller.picked("rams", "RAMS", listOf(file("Next.pdf")))
+        assertTrue("the upload still uses Cover.pdf", r.discarded.isEmpty())
+        advanceUntilIdle()
+        assertEquals(1, r.store.puts.size)
+        assertEquals("deleted once, by the upload", listOf("Cover.pdf"), r.discarded.filter { it == "Cover.pdf" })
+    }
+
+    @Test
     fun aKeptFileWithNoRulebookWordsSaysTheRulesCouldNotLoad() = runTest {
         deleteAllowed = false
         val r = rig(withoutKeptWords = true)
