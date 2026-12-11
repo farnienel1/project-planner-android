@@ -1,0 +1,49 @@
+{
+  "source": "Rulebook 1.122.2 (core/rulebook/src/main/assets/canonical/canonical-business.js, section lib/canonical/fileReports.ts, plus offlineAvailability, syncWriteAllowed, editOfMissingDocumentIsRefused and the OFFLINE_* texts). Each answer is the packed script's answer to exactly these arguments; FileReportRulesTest (core:rulebook, emulator) asserts the same answers from the real engine.",
+  "refs": {
+    "taskFile": "https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2Ftasks%2Ftask1%2Ffiles%2Fquote.pdf?alt=media&token=abc",
+    "taskImage": "gs://pp-test.appspot.com/organizations/org1/tasks/task1/images/photo1.jpg",
+    "otherOrg": "organizations/org2/tasks/task9/files/x.pdf",
+    "external": "https://files.example.com/a.pdf"
+  },
+  "calls": [
+    { "function": "FILE_REPORT_LINK_LABEL", "args": [], "answer": "Report a problem with this file" },
+    { "function": "FILE_REPORT_REASONS", "args": [], "answer": ["copyright", "personal_data", "offensive", "wrong_file", "other"] },
+    { "function": "FILE_REPORT_DETAILS_MAX", "args": [], "answer": 1000 },
+    { "function": "FILE_REPORT_SENT_COPY", "args": [], "answer": "Thanks — an admin will review this." },
+    { "function": "OFFLINE_PENDING_SYNC_LABEL", "args": [], "answer": "Pending sync" },
+    { "function": "OFFLINE_ONLINE_ONLY_MESSAGE", "args": [], "answer": "Connect to the internet to change this" },
+    { "function": "fileReportReasonCopy", "args": ["copyright"], "answer": "Copyright or someone else’s work" },
+    { "function": "fileReportReasonCopy", "args": ["personal_data"], "answer": "Personal information that should not be shared" },
+    { "function": "fileReportReasonCopy", "args": ["offensive"], "answer": "Offensive or inappropriate" },
+    { "function": "fileReportReasonCopy", "args": ["wrong_file"], "answer": "Wrong file or wrong job" },
+    { "function": "fileReportReasonCopy", "args": ["other"], "answer": "Something else" },
+    { "function": "isFileReportSurface", "args": ["task_attachment"], "answer": true },
+    { "function": "isFileReportSurface", "args": ["site_audit"], "answer": true },
+    { "function": "isFileReportSurface", "args": ["timesheet"], "answer": false },
+    { "function": "fileReportStoragePath", "args": ["https://firebasestorage.googleapis.com/v0/b/pp-test.appspot.com/o/organizations%2Forg1%2Ftasks%2Ftask1%2Ffiles%2Fquote.pdf?alt=media&token=abc"], "answer": "organizations/org1/tasks/task1/files/quote.pdf" },
+    { "function": "fileReportStoragePath", "args": ["gs://pp-test.appspot.com/organizations/org1/tasks/task1/images/photo1.jpg"], "answer": "organizations/org1/tasks/task1/images/photo1.jpg" },
+    { "function": "fileReportStoragePath", "args": ["organizations/org2/tasks/task9/files/x.pdf"], "answer": "organizations/org2/tasks/task9/files/x.pdf" },
+    { "function": "fileReportStoragePath", "args": ["https://files.example.com/a.pdf"], "answer": null },
+    { "function": "fileReportCollectionPath", "args": ["org1"], "answer": "organizations/org1/fileReports" },
+    {
+      "function": "fileReportWriteFields",
+      "args": [{ "organizationId": "org1", "storagePath": "organizations/org1/tasks/task1/files/quote.pdf", "surface": "task_attachment", "parentId": "task1", "fileName": "quote.pdf", "reason": "wrong_file", "details": "  Not this job  ", "reportedByUserId": "u1" }],
+      "answer": { "ok": true, "fields": { "organizationId": "org1", "storagePath": "organizations/org1/tasks/task1/files/quote.pdf", "surface": "task_attachment", "parentId": "task1", "fileName": "quote.pdf", "reason": "wrong_file", "details": "Not this job", "reportedByUserId": "u1", "status": "open" } }
+    },
+    {
+      "function": "fileReportWriteFields",
+      "args": [{ "organizationId": "org1", "storagePath": "organizations/org1/tasks/task1/images/photo1.jpg", "surface": "task_attachment", "parentId": "task1", "fileName": "", "reason": "personal_data", "details": "", "reportedByUserId": "u1" }],
+      "answer": { "ok": true, "fields": { "organizationId": "org1", "storagePath": "organizations/org1/tasks/task1/images/photo1.jpg", "surface": "task_attachment", "parentId": "task1", "fileName": "photo1.jpg", "reason": "personal_data", "details": "", "reportedByUserId": "u1", "status": "open" } }
+    },
+    {
+      "function": "fileReportWriteFields",
+      "args": [{ "organizationId": "org1", "storagePath": "organizations/org2/tasks/task9/files/x.pdf", "surface": "task_attachment", "parentId": "task9", "fileName": "", "reason": "other", "details": "", "reportedByUserId": "u1" }],
+      "answer": { "ok": false, "error": "bad_path" }
+    },
+    { "function": "offlineAvailability", "args": ["files.report"], "answer": "onlineOnly" },
+    { "function": "syncWriteAllowed", "args": ["userAction"], "answer": true },
+    { "function": "editOfMissingDocumentIsRefused", "args": [{ "isCreate": true, "exists": null, "code": "permission-denied" }], "answer": false },
+    { "function": "editOfMissingDocumentIsRefused", "args": [{ "isCreate": true, "exists": null, "code": null }], "answer": false }
+  ]
+}

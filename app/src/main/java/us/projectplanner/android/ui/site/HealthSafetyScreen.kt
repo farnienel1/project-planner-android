@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.site
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,14 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
 import java.util.Locale
 import javax.inject.Inject
 
@@ -104,8 +114,15 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     // iOS `HSRowFileButton` → `InAppRemoteDocumentViewer` (parity A24): the file opens inside the app.
     var viewing by rememberFileViewerRequest()
-    HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it })
+    // "Report a problem with this file" (A24 / D1): iOS offers it on the RAMS and document pages (a long press on
+    // "Preview" and the "…" menu); Android has no such page, so a long press on the row's View offers it (known issue #66).
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it })
+    }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 /**
@@ -120,6 +137,7 @@ internal fun HealthSafetyContent(
     onTab: (String) -> Unit,
     onBack: () -> Unit,
     onOpenFile: (FileViewerRequest) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
     val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("rams", "other")
@@ -184,6 +202,9 @@ internal fun HealthSafetyContent(
                             url = doc.url,
                             noun = stringResource(R.string.viewer_noun_rams),
                             onOpenFile = onOpenFile,
+                            // iOS `HSRamsDocumentDetailView.reportTarget`: surface "health_safety", the document id, its file.
+                            report = doc.url?.let { FileReportTarget(HEALTH_SAFETY_SURFACE, doc.id, it, doc.fileName.orEmpty()) },
+                            onReportFile = onReportFile,
                         )
                     }
                 }
@@ -203,6 +224,9 @@ internal fun HealthSafetyContent(
                             url = doc.url,
                             noun = stringResource(R.string.viewer_noun_document),
                             onOpenFile = onOpenFile,
+                            // iOS `HSOtherDocumentDetailView.reportTarget`: surface "health_safety", the document id, its file.
+                            report = doc.url?.let { FileReportTarget(HEALTH_SAFETY_SURFACE, doc.id, it, doc.fileName.orEmpty()) },
+                            onReportFile = onReportFile,
                         )
                     }
                 }
@@ -263,7 +287,10 @@ private fun DocumentRow(
     url: String?,
     noun: String,
     onOpenFile: (FileViewerRequest) -> Unit,
+    report: FileReportTarget?,
+    onReportFile: (FileReportTarget) -> Unit,
 ) {
+    val menu = rememberFileReportMenu(report)
     PPCard(tag = tag) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint, tile, size = 42.dp)
@@ -278,14 +305,17 @@ private fun DocumentRow(
                 badge?.let { SitePill(it, HS.Green, HS.GreenBg) }
                 val shape = RoundedCornerShape(12.dp)
                 if (url != null) {
-                    Text(
-                        stringResource(R.string.hs_view),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = HS.Blue,
-                        modifier = Modifier.clip(shape).background(HS.BlueBg).clickable(role = Role.Button) { onOpenFile(FileViewerRequest(url, title, noun)) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.view"),
-                    )
+                    Box {
+                        Text(
+                            stringResource(R.string.hs_view),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = HS.Blue,
+                            modifier = Modifier.clip(shape).background(HS.BlueBg).reportableClickable(menu) { onOpenFile(FileViewerRequest(url, title, noun)) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.view"),
+                        )
+                        FileReportMenu(menu, tag, onReportFile)
+                    }
                 } else {
                     Text(
                         stringResource(R.string.hs_no_file),
@@ -298,3 +328,6 @@ private fun DocumentRow(
         }
     }
 }
+
+/** iOS `FileReportTarget(surface: "health_safety", …)`: the rulebook's `FILE_REPORT_SURFACES` code for H&S files. */
+private const val HEALTH_SAFETY_SURFACE = "health_safety"

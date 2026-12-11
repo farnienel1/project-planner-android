@@ -1,0 +1,187 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * "Report a problem with this file" (parity A24 / D1, iOS `FirebaseBackend.submitFileReport`) against canned rulebook
+ * answers. `file-report-canned.json` holds the packed rulebook's answer for each exact call Android must make; the fake
+ * engine answers only those (anything else is "no answer"), and `FileReportRulesTest` (core:rulebook, emulator) checks
+ * the real engine gives the same. The writer is the real [FirestoreWriter] over a fake Firestore.
+ */
+class FileReporterTest {
+    private val canned: JsonObject =
+        Json.parseToJsonElement(javaClass.getResource("/file-report-canned.json")!!.readText()).jsonObject
+    private val refs = canned["refs"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+    private val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }
+
+    private inner class Canned(private val silent: Set<String> = emptySet()) : RulebookEngine {
+        val asked = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            asked += function
+            if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
+                ?: return RuleAnswer.NoAnswer("not canned: $function $args")
+            return RuleAnswer.Value(hit["answer"]!!)
+        }
+    }
+
+    private class Setup(val engine: RulebookEngine, val sink: FakeSink, val online: MutableStateFlow<Boolean>, val reporter: FileReporter)
+
+    private fun setup(silent: Set<String> = emptySet(), online: Boolean = true, waitMillis: Long = 1_000): Setup {
+        val engine = Canned(silent)
+        val sink = FakeSink()
+        val flow = MutableStateFlow(online)
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = waitMillis)
+        var n = 0
+        return Setup(engine, sink, flow, FileReporter(engine, writer, OfflineGate(engine), flow, newId = { "report-${++n}" }))
+    }
+
+    private val taskFile get() = FileReportTarget("task_attachment", "task1", refs.getValue("taskFile"), "quote.pdf")
+
+    // MARK: the link
+
+    @Test fun aStorageFileOnAListedSurfaceGetsTheRulebooksLabel() = runTest {
+        assertEquals("Report a problem with this file", setup().reporter.linkLabel(taskFile))
+        assertEquals("Report a problem with this file", setup().reporter.linkLabel(FileReportTarget("site_audit", "a1", refs.getValue("taskImage"))))
+    }
+
+    @Test fun noLinkForALinkThatIsNotAStorageFile() = runTest {
+        assertNull(setup().reporter.linkLabel(FileReportTarget("task_attachment", "task1", refs.getValue("external"))))
+    }
+
+    @Test fun noLinkForASurfaceTheRulebookDoesNotList() = runTest {
+        assertNull(setup().reporter.linkLabel(FileReportTarget("timesheet", "t1", refs.getValue("taskFile"))))
+    }
+
+    @Test fun noLinkWithoutARulebookAnswer() = runTest {
+        assertNull(setup(silent = setOf("FILE_REPORT_LINK_LABEL")).reporter.linkLabel(taskFile))
+        assertNull(setup(silent = setOf("isFileReportSurface")).reporter.linkLabel(taskFile))
+        assertNull(setup(silent = setOf("fileReportStoragePath")).reporter.linkLabel(taskFile))
+    }
+
+    // MARK: the sheet's words
+
+    @Test fun theFormIsTheRulebooksReasonsLimitAndMessages() = runTest {
+        val form = setup().reporter.form()!!
+        assertEquals(listOf("copyright", "personal_data", "offensive", "wrong_file", "other"), form.reasons.map { it.code })
+        assertEquals("Wrong file or wrong job", form.reasons[3].copy)
+        assertEquals("Copyright or someone else’s work", form.reasons[0].copy)
+        assertEquals(1000, form.detailsMax)
+        assertEquals("Thanks — an admin will review this.", form.sentCopy)
+        assertEquals("Pending sync", form.pendingLabel)
+    }
+
+    @Test fun anyMissingAnswerMeansNoForm() = runTest {
+        for (name in listOf("FILE_REPORT_REASONS", "fileReportReasonCopy", "FILE_REPORT_DETAILS_MAX", "FILE_REPORT_SENT_COPY", "OFFLINE_PENDING_SYNC_LABEL")) {
+            assertNull(name, setup(silent = setOf(name)).reporter.form())
+        }
+    }
+
+    @Test fun sendIsOnlineOnlyAsTheRulebookAnswersForTheUnlistedId() = runTest {
+        val s = setup()
+        assertEquals(ActionGate.Enabled, s.reporter.sendGate(true))
+        assertEquals(ActionGate.Disabled("Connect to the internet to change this"), s.reporter.sendGate(false))
+        assertEquals(ActionGate.RulesUnavailable, setup(silent = setOf("offlineAvailability")).reporter.sendGate(true))
+    }
+
+    // MARK: the write
+
+    @Test fun oneCreateWithTheBuildersFieldsServerCreatedAtAndNoMetadata() = runTest {
+        val s = setup()
+        val outcome = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ")
+        assertEquals(FileReportOutcome.Sent, outcome)
+        val (path, fields, merge) = s.sink.sets.single()
+        assertEquals("organizations/org1/fileReports/report-1", path)
+        assertFalse("a create is a plain set, never a merge", merge)
+        assertEquals(
+            setOf("organizationId", "storagePath", "surface", "parentId", "fileName", "reason", "details", "reportedByUserId", "status", "createdAt"),
+            fields.keys,
+        )
+        assertEquals("org1", fields["organizationId"])
+        assertEquals("organizations/org1/tasks/task1/files/quote.pdf", fields["storagePath"])
+        assertEquals("task_attachment", fields["surface"])
+        assertEquals("task1", fields["parentId"])
+        assertEquals("quote.pdf", fields["fileName"])
+        assertEquals("wrong_file", fields["reason"])
+        assertEquals("Not this job", fields["details"])
+        assertEquals("u1", fields["reportedByUserId"])
+        assertEquals("open", fields["status"])
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertFalse("no write metadata (web firestore.rules fileReports)", "writeMetadataFields" in (s.engine as Canned).asked)
+    }
+
+    @Test fun anImageWithNoNameTakesTheRulebooksName() = runTest {
+        val s = setup()
+        val target = FileReportTarget("task_attachment", "task1", refs.getValue("taskImage"))
+        assertEquals(FileReportOutcome.Sent, s.reporter.send("org1", "u1", target, "personal_data", ""))
+        assertEquals("photo1.jpg", s.sink.sets.single().second["fileName"])
+    }
+
+    @Test fun offlineNothingIsWritten() = runTest {
+        val s = setup(online = false)
+        assertEquals(FileReportOutcome.Offline("Connect to the internet to change this"), s.reporter.send("org1", "u1", taskFile, "wrong_file", ""))
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test fun aPathOutsideTheOrganisationIsTheRulebooksRefusal() = runTest {
+        val s = setup()
+        val target = FileReportTarget("task_attachment", "task9", refs.getValue("otherOrg"))
+        assertEquals(FileReportOutcome.NotSent("bad_path"), s.reporter.send("org1", "u1", target, "other", ""))
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test fun aLinkThatIsNotAStorageFileIsNotSent() = runTest {
+        val s = setup()
+        val target = FileReportTarget("task_attachment", "task1", refs.getValue("external"))
+        assertEquals(FileReportOutcome.NotSent(FileReporter.NOT_A_FILE), s.reporter.send("org1", "u1", target, "other", ""))
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test fun aServerRefusalIsNotSentWithItsCode() = runTest {
+        val s = setup()
+        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(FileReportOutcome.NotSent("permission-denied"), s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  "))
+    }
+
+    @Test fun noServerAnswerInTimeIsPendingSync() = runTest {
+        val s = setup(waitMillis = 50)
+        s.sink.answerAtOnce = null
+        assertEquals(FileReportOutcome.PendingSync, s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  "))
+        assertEquals(1, s.sink.sets.size)
+    }
+
+    @Test fun noRulebookAnswerWritesNothing() = runTest {
+        for (name in listOf("offlineAvailability", "fileReportStoragePath", "fileReportWriteFields", "fileReportCollectionPath", "syncWriteAllowed")) {
+            val s = setup(silent = setOf(name))
+            assertEquals(name, FileReportOutcome.RulesUnavailable, s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  "))
+            assertTrue(name, s.sink.written.isEmpty())
+        }
+    }
+}

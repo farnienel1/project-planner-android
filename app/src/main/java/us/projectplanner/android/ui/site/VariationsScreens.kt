@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,6 +79,14 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
 import javax.inject.Inject
 
 /** A job's variations, live (RULEBOOK §22, [VariationsData]). One per page (keyed by the page). */
@@ -290,13 +299,30 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
     var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_evidence_title)
     val noun = stringResource(R.string.viewer_noun_document)
-    VariationDetailContent(state.asPage(), variationId, session.timeZone, onBack = onBack, onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } })
+    // iOS `evidenceThumb`'s `.contextMenu { FileReportMenuButton(surface: "variation_evidence", …) }` (A24 / D1).
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        VariationDetailContent(
+            state.asPage(), variationId, session.timeZone, onBack = onBack,
+            onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } },
+            onReportFile = { reporting = it },
+        )
+    }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 /** One variation for one state (tests drive this). A variation that is gone (or removed) says "Variation not found". */
 @Composable
-internal fun VariationDetailContent(state: PageState<VariationsPage>, variationId: String, timeZone: String, onBack: () -> Unit, onOpenFile: (VariationFile) -> Unit) {
+internal fun VariationDetailContent(
+    state: PageState<VariationsPage>,
+    variationId: String,
+    timeZone: String,
+    onBack: () -> Unit,
+    onOpenFile: (VariationFile) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit = {},
+) {
     val variation = (state as? PageState.Ready)?.value?.variations?.firstOrNull { it.id == variationId }
     PPPage(
         title = variation?.voNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.variation_title),
@@ -366,7 +392,12 @@ internal fun VariationDetailContent(state: PageState<VariationsPage>, variationI
             } else {
                 item {
                     FlowRow(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        shown.evidence.forEach { file -> EvidenceTile(file) { onOpenFile(file) } }
+                        shown.evidence.forEach { file ->
+                            // iOS also leaves the menu off the person's own uploads; Android has no rulebook answer for
+                            // that yet, so it offers it on every stored file (known issue #66, proposal P80).
+                            val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
+                            EvidenceTile(file, report, onReportFile) { onOpenFile(file) }
+                        }
                     }
                 }
             }
@@ -464,19 +495,26 @@ private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint:
 }
 
 @Composable
-private fun EvidenceTile(file: VariationFile, onClick: () -> Unit) {
-    Column(
-        Modifier.width(100.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
-            .then(if (file.url != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(8.dp).testTag("variation.evidence.${file.id}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.BrandLight, PPInk.BlueTint, size = 36.dp)
-        Spacer(Modifier.height(6.dp))
-        Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, maxLines = 2)
+private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport: (FileReportTarget) -> Unit, onClick: () -> Unit) {
+    val menu = rememberFileReportMenu(report)
+    Box {
+        Column(
+            Modifier.width(100.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
+                .reportableClickable(menu, if (file.url != null) onClick else null)
+                .padding(8.dp).testTag("variation.evidence.${file.id}"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.BrandLight, PPInk.BlueTint, size = 36.dp)
+            Spacer(Modifier.height(6.dp))
+            Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, maxLines = 2)
+        }
+        FileReportMenu(menu, "variation.evidence.${file.id}", onReport)
     }
 }
+
+/** iOS `FileReportTarget(surface: "variation_evidence", …)`: the rulebook's `FILE_REPORT_SURFACES` code for evidence. */
+private const val VARIATION_EVIDENCE_SURFACE = "variation_evidence"
 
 @Composable
 private fun HistoryLine(text: String) {
