@@ -259,8 +259,13 @@ class StoredFileFetcherTest {
         val dir = File(temp.root, "viewer").apply { mkdirs() }
         val old = File(dir, "view-old").apply { writeText("x"); setLastModified(1_000_000L) }
         val fresh = File(dir, "view-new").apply { writeText("x"); setLastModified(1_000_000L + 3_000_000L) }
+        // A compliance zip's own folder goes with what is in it.
+        val zipFolder = File(dir, "compliance-z").apply { mkdirs() }
+        File(zipFolder, "a.zip").writeText("x")
+        zipFolder.setLastModified(1_000_000L)
         fetcher(engine(), FakeLinks(emptyMap()), FakeDownloader(emptyMap()), now = { 1_000_000L + 3_700_000L }).sweepStale()
         assertFalse(old.exists())
+        assertFalse(zipFolder.exists())
         assertTrue(fresh.exists())
     }
 

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -82,6 +83,8 @@ internal class FakeSink : WriteSink {
     val committed = mutableListOf<List<Pair<String, Map<String, Any?>?>>>()
     /** Each committed transaction's partial updates, in order: the path and its fields. */
     val committedUpdates = mutableListOf<Pair<String, Map<String, Any?>>>()
+    /** Each committed transaction's merge-sets, in order: the path and its fields. */
+    val committedMerges = mutableListOf<Pair<String, Map<String, Any?>>>()
     /** Server refusals for the next transactions, in order (null: it commits). */
     val transactionErrors = ArrayDeque<Throwable?>()
     var transactionRuns = 0
@@ -92,6 +95,7 @@ internal class FakeSink : WriteSink {
         beforeTransaction?.invoke(transactionRuns)
         val staged = mutableListOf<Pair<String, Map<String, Any?>?>>()
         val stagedUpdates = mutableListOf<Pair<String, Map<String, Any?>>>()
+        val stagedMerges = mutableListOf<Pair<String, Map<String, Any?>>>()
         var wrote = false
         val scope = object : TransactionScope {
             override fun read(path: String): JsonObject? {
@@ -100,6 +104,7 @@ internal class FakeSink : WriteSink {
             }
             override fun set(path: String, fields: Map<String, Any?>) { wrote = true; staged += path to fields }
             override fun update(path: String, fields: Map<String, Any?>) { wrote = true; stagedUpdates += path to fields }
+            override fun setMerge(path: String, fields: Map<String, Any?>) { wrote = true; stagedMerges += path to fields }
             override fun delete(path: String) { wrote = true; staged += path to null }
         }
         try {
@@ -131,8 +136,30 @@ internal class FakeSink : WriteSink {
             docs[path] = JsonObject(before + fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
         }
         committedUpdates += stagedUpdates.toList()
+        // A committed merge-set merges nested maps into the stored document (lists and values replaced), as Firestore.
+        for ((path, fields) in stagedMerges) {
+            docs[path] = mergeJson(docs[path] ?: JsonObject(emptyMap()), jsonOf(fields) as JsonObject)
+        }
+        committedMerges += stagedMerges.toList()
         onComplete(null)
     }
+
+    private fun jsonOf(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is String -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k.toString() to jsonOf(v) })
+        is List<*> -> JsonArray(value.map(::jsonOf))
+        else -> JsonPrimitive(value.toString())
+    }
+
+    private fun mergeJson(before: JsonObject, change: JsonObject): JsonObject = JsonObject(
+        before + change.mapValues { (key, value) ->
+            val old = before[key]
+            if (old is JsonObject && value is JsonObject) mergeJson(old, value) else value
+        },
+    )
 }
 
 internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
