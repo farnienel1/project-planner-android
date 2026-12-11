@@ -65,6 +65,17 @@ internal class FakeSink : WriteSink {
     }
     override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code
 
+    /** Each batch handed over, in order. Its sets and updates are also listed in [written]. */
+    val batches = mutableListOf<List<SinkOp>>()
+    override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) {
+        throwing?.let { throw it }
+        ops.forEach { onUpdate?.invoke(it.path) }
+        batches += ops
+        ops.forEach { op -> if (op is SinkOp.SetDoc) written += op.path to op.fields else if (op is SinkOp.UpdateDoc) written += op.path to op.fields }
+        finish = onComplete
+        answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
+    }
+
     /** The documents a transaction reads, as rulebook JSON. A committed set stores [JsonObject] of its text values. */
     val docs = mutableMapOf<String, JsonObject>()
     /** Each committed transaction's writes: `set` with its fields, or `delete` with null. */
@@ -112,8 +123,13 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "writeMetadataFields" to { a ->
         JsonObject(mapOf("updatedBy" to a[0], "updatedFrom" to a[1]))
     },
+    // As the rulebook: only an edit (`isCreate: false`) of a document that is gone is refused.
     "editOfMissingDocumentIsRefused" to { a ->
-        JsonPrimitive(a[0].jsonObject["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found")
+        val input = a[0].jsonObject
+        JsonPrimitive(
+            (input["isCreate"] as? JsonPrimitive)?.content == "false" &&
+                input["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found",
+        )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },
 )

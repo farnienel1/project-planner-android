@@ -2,6 +2,18 @@ package us.projectplanner.android.ui.warnings
 
 import java.util.UUID
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import us.projectplanner.android.data.NoticeRow
+import us.projectplanner.android.data.offline.ActionGate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,74 +64,154 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
     LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     val ui = if (shown == visit) latest else WarningsUi.Loading
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
-    WarningsContent(ui, onClose = onClose, onSort = viewModel::sort)
+    WarningsContent(
+        ui,
+        onClose = onClose,
+        onSort = viewModel::sort,
+        actions = WarningsContentActions(
+            onApprove = viewModel::approve,
+            onUnapprove = viewModel::unapprove,
+        ),
+        message = message,
+        onMessageShown = viewModel::messageShown,
+    )
 }
 
+/**
+ * The page's buttons: Approve and Un-approve, by the clash's key. No trash on a clash row yet (iOS's booking delete
+ * sends the overtime reopen notice: owner Q14, P72, known issue #55).
+ */
+internal data class WarningsContentActions(
+    val onApprove: (String) -> Unit = {},
+    val onUnapprove: (String) -> Unit = {},
+)
+
 @Composable
-internal fun WarningsContent(ui: WarningsUi, onClose: () -> Unit, onSort: (String) -> Unit) {
+internal fun WarningsContent(
+    ui: WarningsUi,
+    onClose: () -> Unit,
+    onSort: (String) -> Unit,
+    actions: WarningsContentActions = WarningsContentActions(),
+    message: WarningsMessage? = null,
+    onMessageShown: (Long) -> Unit = {},
+) {
     val state: PageState<WarningsUi.Ready> = when (ui) {
         is WarningsUi.Ready -> PageState.Ready(ui, ui.offline)
         WarningsUi.RulesUnavailable -> PageState.RulesUnavailable
         else -> PageState.Loading
     }
     val ready = ui as? WarningsUi.Ready
-    var filter by rememberSaveable { mutableStateOf("all") }
-    PPPage(
-        title = stringResource(R.string.warnings_title),
-        tag = "warnings",
-        onBack = onClose,
-        header = {
-            if (ready != null) {
-                Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HeroTile(
-                        ready.active.size.toString(),
-                        stringResource(R.string.warnings_active_issues),
-                        if (ready.active.isEmpty()) PPInk.Green else PPInk.Red,
-                        Modifier.weight(1f), tag = "warnings.hero",
-                    )
+    var filter by rememberSaveable { mutableStateOf(FILTER_ALL) }
+    Box(Modifier.fillMaxSize()) {
+        PPPage(
+            title = stringResource(R.string.warnings_title),
+            tag = "warnings",
+            onBack = onClose,
+            header = {
+                if (ready != null) {
+                    val clashes = ready.active.count { it is ClashCard }
+                    val qualifications = ready.active.count { it is NoticeRow && it.kind == NoticeRow.QUALIFICATION }
+                    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HeroTile(
+                            ready.active.size.toString(),
+                            stringResource(R.string.warnings_active_issues),
+                            if (ready.active.isEmpty()) PPInk.Green else PPInk.Red,
+                            Modifier.weight(1f), tag = "warnings.hero",
+                        )
+                    }
+                    // iOS's filters for the kinds built so far (unbooked, annual leave and materials wait: known issue #23).
+                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeaderChip(stringResource(R.string.warnings_filter_all, ready.active.size), selected = filter == FILTER_ALL, tag = "warnings.filter.all") { filter = FILTER_ALL }
+                        HeaderChip(stringResource(R.string.warnings_filter_clashes, clashes), selected = filter == FILTER_CLASHES, tag = "warnings.filter.clashes") { filter = FILTER_CLASHES }
+                        HeaderChip(stringResource(R.string.warnings_filter_qualifications, qualifications), selected = filter == FILTER_QUALIFICATIONS, tag = "warnings.filter.qualifications") { filter = FILTER_QUALIFICATIONS }
+                    }
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.warnings_sort_label), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
+                        HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest") { onSort("oldest") }
+                        HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest") { onSort("newest") }
+                    }
                 }
-                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Clashes are the only kind built yet, so both filters list the same cards.
-                    HeaderChip(stringResource(R.string.warnings_filter_all, ready.active.size), selected = filter == "all", tag = "warnings.filter.all") { filter = "all" }
-                    HeaderChip(stringResource(R.string.warnings_filter_clashes, ready.active.size), selected = filter == "clashes", tag = "warnings.filter.clashes") { filter = "clashes" }
-                }
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest") { onSort("oldest") }
-                    HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest") { onSort("newest") }
-                }
-            }
-        },
-    ) {
-        if (ui == WarningsUi.Loading) {
-            item {
-                Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
-            }
-        }
-        stateItems(state, "warnings") { r ->
-            r.fallbackNotice?.let { notice ->
-                item { Text(notice, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
-            }
-            if (r.active.isEmpty()) {
-                item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
-            }
-            for (card in r.active) item(key = "a-${card.key}") { ClashCardView(card) }
-            if (r.approved.isNotEmpty()) {
-                item { SectionTitle(stringResource(R.string.warnings_approved_section)) }
+            },
+        ) {
+            if (ui == WarningsUi.Loading) {
                 item {
-                    Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+                    Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
                 }
-                for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card) }
+            }
+            stateItems(state, "warnings") { r ->
+                r.fallbackNotice?.let { text ->
+                    item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
+                }
+                val rows = r.active.filter { row ->
+                    when (filter) {
+                        FILTER_CLASHES -> row is ClashCard
+                        FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind == NoticeRow.QUALIFICATION
+                        else -> true
+                    }
+                }
+                if (rows.isEmpty()) {
+                    item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
+                }
+                for (row in rows) {
+                    when (row) {
+                        is ClashCard -> item(key = "a-${row.key}") {
+                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) })
+                        }
+                        is NoticeRow -> item(key = "n-${row.key}") { NoticeRowView(row) }
+                    }
+                }
+                if (r.approved.isNotEmpty() && filter != FILTER_QUALIFICATIONS) {
+                    item { SectionTitle(stringResource(R.string.warnings_approved_section)) }
+                    item {
+                        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+                    }
+                    for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
+                }
             }
         }
+        WarningsMessageHost(message, onMessageShown, Modifier.align(Alignment.BottomCenter))
     }
 }
 
-/** iOS clash card, read only: title, lede, one line per booking (no approve or dismiss). */
+/** An approve or un-approve message: a snackbar with iOS's words. */
 @Composable
-private fun ClashCardView(card: ClashCard) {
+private fun WarningsMessageHost(message: WarningsMessage?, onShown: (Long) -> Unit, modifier: Modifier) {
+    val snackbar = remember { SnackbarHostState() }
+    val text = message?.let { m ->
+        when (m.kind) {
+            WarningsMessageKind.APPROVE_REFUSED -> stringResource(R.string.warnings_approve_refused)
+            WarningsMessageKind.APPROVE_FAILED -> stringResource(R.string.warnings_approve_failed)
+            WarningsMessageKind.UNAPPROVE_REFUSED -> stringResource(R.string.warnings_unapprove_refused)
+            WarningsMessageKind.UNAPPROVE_FAILED -> stringResource(R.string.warnings_unapprove_failed)
+            WarningsMessageKind.PENDING_SYNC -> stringResource(R.string.warnings_pending_sync)
+            WarningsMessageKind.ONLINE_ONLY -> m.text ?: stringResource(R.string.engine_failed)
+            WarningsMessageKind.RULES_UNAVAILABLE -> stringResource(R.string.engine_failed)
+        }
+    }
+    LaunchedEffect(message) {
+        if (message != null && text != null) {
+            snackbar.showSnackbar(text)
+            onShown(message.id)
+        }
+    }
+    SnackbarHost(snackbar, modifier.padding(16.dp).testTag("warnings.message"))
+}
+
+/** The rulebook's greyed-out reason under a control, when offline (`OFFLINE_ONLINE_ONLY_MESSAGE`). */
+@Composable
+private fun GateReason(gate: ActionGate, tag: String) {
+    if (gate is ActionGate.Disabled) {
+        Text(gate.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp).testTag(tag))
+    }
+}
+
+/** iOS clash card: title, lede, one line per booking, then Approve. */
+@Composable
+private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit) {
     StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,23 +228,78 @@ private fun ClashCardView(card: ClashCard) {
             )
             card.bookings.forEachIndexed { i, b ->
                 if (i > 0) RowDivider(start = 0.dp)
-                Column(Modifier.padding(vertical = 8.dp).testTag("warnings.clash.${card.key}.booking.${b.id}")) {
-                    Text(b.place, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    val (start, end) = b.start to b.end
-                    Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Row(Modifier.padding(vertical = 8.dp).testTag("warnings.clash.${card.key}.booking.${b.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(b.place, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        val (start, end) = b.start to b.end
+                        Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    }
                 }
+            }
+            if (r.approveGate !is ActionGate.RulesUnavailable) {
+                val busy = card.key in r.approving
+                TextButton(
+                    onClick = onApprove,
+                    enabled = r.approveGate == ActionGate.Enabled && !busy,
+                    modifier = Modifier.padding(top = 4.dp).testTag("warnings.clash.${card.key}.approve"),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(18.dp).testTag("warnings.clash.${card.key}.approve.busy"), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.warnings_approve), fontWeight = FontWeight.SemiBold)
+                }
+                GateReason(r.approveGate, "warnings.clash.${card.key}.approve.offline")
+            }
+        }
+    }
+}
+
+/** A qualification row: the rulebook's own title and message, and the day. No Dismiss yet (known issue #23). */
+@Composable
+private fun NoticeRowView(row: NoticeRow) {
+    StripeCard(PPInk.Amber, tag = "warnings.notice.${row.key}") {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Badge, Color.White, PPFamily.Alert.bottom)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                Text(row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.message"))
+                Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
             }
         }
     }
 }
 
 @Composable
-private fun ApprovedRow(card: ClashCard) {
+private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () -> Unit) {
     StripeCard(PPInk.Slate, tag = "warnings.approved.${card.key}") {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+                if (r.approveGate !is ActionGate.RulesUnavailable) {
+                    if (r.unapproving == card.key) {
+                        CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.key}.busy"), strokeWidth = 2.dp)
+                    } else {
+                        TextButton(
+                            onClick = onUnapprove,
+                            enabled = r.approveGate == ActionGate.Enabled && r.unapproving == null,
+                            modifier = Modifier.testTag("warnings.approved.${card.key}.unapprove"),
+                        ) {
+                            Text(stringResource(R.string.warnings_unapprove), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            GateReason(r.approveGate, "warnings.approved.${card.key}.offline")
         }
     }
 }
+
+private const val FILTER_ALL = "all"
+private const val FILTER_CLASHES = "clashes"
+private const val FILTER_QUALIFICATIONS = "qualifications"

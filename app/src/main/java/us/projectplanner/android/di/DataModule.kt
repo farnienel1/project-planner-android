@@ -14,6 +14,9 @@ import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.ClashApprovals
+import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
+import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
@@ -179,6 +182,18 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
     ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
+
+    /**
+     * Warnings' Approve for weekly report, Un-approve and the dismissal after a clash row's delete (wave 4 slice 2,
+     * parity A34): the rulebook's documents in one batch each, online only, staff only.
+     */
+    @Provides @Singleton
+    fun provideClashApprovals(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): ClashApprovals =
+        ClashApprovals(engine, writer, connectivity.isOnline)
+
+    /** Each person's Warnings sort on this phone (iOS `WarningsSortPreference`). */
+    @Provides @Singleton
+    fun provideWarningsSortStore(@ApplicationContext context: Context): WarningsSortStore = SharedPreferencesWarningsSortStore(context)
 
     /**
      * The booked person's timesheets for the signed-timesheet warning after a booking delete (known issue #57; iOS
