@@ -119,7 +119,7 @@ class WorksListData(
     /** How long the My list waits for the server before showing the pre-fill (iOS `serverWaitSeconds`). */
     picksWaitMs: Long = 5_000,
     /** The organisation's tasks as `parseTaskDocument` read them (a screen that already listens passes its own). */
-    taskSource: Flow<Live?> = organizationTasks(engine, listener, session),
+    taskSource: Flow<Live?> = organizationTasks(engine, listener, session, org.parity),
 ) {
     private val tasks: Flow<Live?> = taskSource.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 

@@ -33,6 +33,10 @@ import us.projectplanner.android.data.MembershipQueries
 import us.projectplanner.android.data.OrganizationMemberships
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.FirestorePlannedListener
+import us.projectplanner.android.data.DataParityLogStore
+import us.projectplanner.android.data.DataParityServer
+import us.projectplanner.android.data.FirestoreDataParityServer
+import us.projectplanner.android.ui.settings.SharedPreferencesDataParityLogStore
 import us.projectplanner.android.data.HttpNagerDateSource
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
@@ -283,6 +287,17 @@ object DataModule {
     /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
     @Provides @Singleton
     fun providePlannedListener(): PlannedListener = FirestorePlannedListener(Firebase.firestore)
+
+    /**
+     * The data check's server counts (parity A25, RULEBOOK §27; owner Q51): `count()` of the listeners' own queries,
+     * server only. Read only.
+     */
+    @Provides @Singleton
+    fun provideDataParityServer(): DataParityServer = FirestoreDataParityServer(Firebase.firestore)
+
+    /** The data check's log, on this phone only (iOS `UserDefaults`), never Firestore. */
+    @Provides @Singleton
+    fun provideDataParityLogStore(@ApplicationContext context: Context): DataParityLogStore = SharedPreferencesDataParityLogStore(context)
 
     /** Stored files' download links (read only), opened only after `safeExternalUrl` accepts them. */
     @Provides @Singleton
