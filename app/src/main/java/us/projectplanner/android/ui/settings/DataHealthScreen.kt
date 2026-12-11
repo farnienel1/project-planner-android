@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,11 +36,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.DataHealth
 import us.projectplanner.android.data.DataHealthData
+import us.projectplanner.android.data.DataParityMonitor
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -47,11 +50,15 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
-/** Settings › Data health (A25), read only. The answers are [DataHealthData]'s. */
+/**
+ * Settings › Data health (A25). The answers are [DataHealthData]'s; "Check now" runs the session's data check
+ * ([DataParityMonitor], iOS `DataParityMonitor.run(trigger: "manual")`). Read only: nothing is written to Firestore.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DataHealthViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<DataHealthData?>(null)
+    private var monitor: DataParityMonitor? = null
 
     val state: StateFlow<AccountLoad<DataHealth>> = data
         .flatMapLatest { it?.state ?: flowOf(AccountLoad.Loading) }
@@ -59,7 +66,17 @@ class DataHealthViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = DataHealthData(shared.engine, shared.listener, shared.platformConfigSnapshots, session)
+        val check = shared.dataCheck(session)
+        monitor = check
+        data.value = DataHealthData(
+            shared.engine, shared.listener, shared.platformConfigSnapshots, session,
+            latestEntry = check.log.map { it.lastOrNull() },
+            checking = check.isRunning,
+        )
+    }
+
+    fun checkNow() {
+        monitor?.checkNow()
     }
 }
 
@@ -67,16 +84,16 @@ class DataHealthViewModel @Inject constructor() : ViewModel() {
 fun DataHealthScreen(session: Session, shared: SessionDataViewModel, viewModel: DataHealthViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    DataHealthContent(state, onBack)
+    DataHealthContent(state, onBack, onCheckNow = viewModel::checkNow)
 }
 
 /**
  * iOS `DataHealthView`: the "Data check" panel while `dataCheckPanelVisible` is true, else nothing (no gap). The title
- * (red when the tone is `warning`) and lines are `dataParitySummary`'s. "Check now" runs iOS `DataParityMonitor`, which
- * Android does not have yet, so it is left out.
+ * (red when the tone is `warning`) and lines are `dataParitySummary`'s. "Check now" ("Checking…" and off while a check
+ * runs) runs the data check (iOS `DataParityPanel`, `dataCheck.checkNow`).
  */
 @Composable
-internal fun DataHealthContent(state: AccountLoad<DataHealth>, onBack: () -> Unit) {
+internal fun DataHealthContent(state: AccountLoad<DataHealth>, onBack: () -> Unit, onCheckNow: () -> Unit = {}) {
     PPPage(title = stringResource(R.string.data_health_title), tag = "dataHealth", onBack = onBack) {
         stateItems(state.asPageState(), "dataHealth") { health ->
             val summary = health.summary
@@ -91,6 +108,18 @@ internal fun DataHealthContent(state: AccountLoad<DataHealth>, onBack: () -> Uni
                             Icon(Icons.Rounded.Checklist, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.data_health_check), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = onCheckNow,
+                                enabled = !health.checking,
+                                modifier = Modifier.testTag("dataCheck.checkNow"),
+                            ) {
+                                Text(
+                                    stringResource(if (health.checking) R.string.data_health_checking else R.string.data_health_check_now),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                         Text(
                             summary.title,
