@@ -65,11 +65,16 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** The Settings tab (iOS `SettingsView`). Read only: the rows open pages; Sign out is the only action. */
+/**
+ * The Settings tab (iOS `SettingsView`). Read only: the rows open pages; Sign out is the only action. With [onBack] it is
+ * the Settings page pushed from the Home profile page's gear (iOS `SettingsView(popsNavigationOnBack: true)`): a back
+ * button returns to the profile.
+ */
 @Composable
 fun SettingsScreen(
     session: Session,
     onSignOut: () -> Unit,
+    onBack: (() -> Unit)? = null,
     shared: SessionDataViewModel = hiltViewModel(),
     viewModel: SettingsViewModel = hiltViewModel(),
     appLock: AppLockViewModel = hiltViewModel(),
@@ -90,6 +95,7 @@ fun SettingsScreen(
         onSignOut = onSignOut,
         appLock = lock,
         onAppLockChange = appLock::setEnabled,
+        onBack = onBack,
     )
 }
 
@@ -106,13 +112,15 @@ internal fun SettingsContent(
     onSignOut: () -> Unit,
     appLock: AppLockState? = null,
     onAppLockChange: (Boolean) -> Unit = {},
+    /** The pushed Settings page's back (the Home profile's gear); null on the tab, which has none. */
+    onBack: (() -> Unit)? = null,
 ) {
     val ready = (hub as? AccountLoad.Ready)?.value
     val fallbackName = stringResource(R.string.account_fallback_name)
     PPPage(
         title = stringResource(R.string.account_settings_title),
         tag = "settings",
-        onBack = null,
+        onBack = onBack,
         header = { ready?.let { ProfileHeader(it, fallbackName) } },
         inlineTitle = true,
     ) {

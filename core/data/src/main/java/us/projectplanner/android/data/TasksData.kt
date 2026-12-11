@@ -175,6 +175,12 @@ sealed interface TaskHubState {
 sealed interface JobTasksState {
     data object Loading : JobTasksState
     data object RulesUnavailable : JobTasksState
+
+    /**
+     * The job is not among the loaded jobs (deleted, or not this organisation's), so its tasks can't be listed: iOS shows
+     * "Project unavailable" for a job it can't find (`ProjectsView.projectDetailDestination`), never "no tasks".
+     */
+    data object NotFound : JobTasksState
     data class Ready(val board: TaskBoardState.Ready, val slice: TaskSlice, val mine: List<JsonObject>) : JobTasksState
 }
 
@@ -391,7 +397,7 @@ class TasksData(
             when (b) {
                 TaskBoardState.Loading -> JobTasksState.Loading
                 TaskBoardState.RulesUnavailable -> JobTasksState.RulesUnavailable
-                is TaskBoardState.Ready -> {
+                is TaskBoardState.Ready -> if (b.jobs[jobId] == null) JobTasksState.NotFound else {
                     val tasks = jobTasks(b, jobId)
                     val slice = tasks?.let { slice(b, it) }
                     // iOS "Assigned to me": the job's tasks under Active that are assigned to the viewer, Active order.

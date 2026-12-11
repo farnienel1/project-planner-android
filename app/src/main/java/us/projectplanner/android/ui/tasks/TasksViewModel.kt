@@ -145,6 +145,9 @@ class TasksHubViewModel @Inject constructor() : ViewModel() {
 sealed interface JobTasksUi {
     data object Loading : JobTasksUi
     data object RulesUnavailable : JobTasksUi
+
+    /** The job isn't among the loaded jobs: "Project unavailable", as the job's own page (known issue #19). */
+    data object NotFound : JobTasksUi
     data class Ready(
         /** `taskTabCounts` over the job's tasks, with `TASK_TABS` labels. */
         val counts: List<Triple<String, String, Int>>,
@@ -180,6 +183,7 @@ class JobTasksViewModel @Inject constructor() : ViewModel() {
         internal fun present(state: JobTasksState, pill: String): JobTasksUi = when (state) {
             JobTasksState.Loading -> JobTasksUi.Loading
             JobTasksState.RulesUnavailable -> JobTasksUi.RulesUnavailable
+            JobTasksState.NotFound -> JobTasksUi.NotFound
             is JobTasksState.Ready -> JobTasksUi.Ready(
                 counts = state.board.tabLabels.map { (key, label) -> Triple(key, label, state.slice.counts[key] ?: 0) },
                 pill = pill,

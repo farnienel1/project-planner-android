@@ -139,6 +139,8 @@ object Routes {
     const val DATA_HEALTH = "dataHealth"
     /** The Home avatar's profile page (iOS `HomeProfileCardSheet`): My Profile with a gear to Settings. */
     const val HOME_PROFILE = "homeProfile"
+    /** Settings pushed over the Home profile page by its gear (iOS `SettingsView(popsNavigationOnBack: true)`), with Back. */
+    const val SETTINGS = "settingsPage"
     /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
     const val HELP_TOPIC = "helpTopic"
     /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */

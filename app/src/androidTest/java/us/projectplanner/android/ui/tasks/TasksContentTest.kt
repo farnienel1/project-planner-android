@@ -73,6 +73,14 @@ class TasksContentTest {
         rule.onNodeWithText("No overdue tasks").assertIsDisplayed()
     }
 
+    /** Known issue #19: a job that isn't loaded shows "Project unavailable", as its own page, never "no tasks". */
+    @Test fun aMissingJob() {
+        rule.setContent { JobTasksContent(JobTasksUi.NotFound, {}, {}, {}) }
+        rule.onNodeWithTag("jobTasks.notFound").assertIsDisplayed()
+        rule.onNodeWithText("Project unavailable").assertIsDisplayed()
+        rule.onNodeWithText("Pull to refresh and try again.").assertIsDisplayed()
+    }
+
     @Test fun aTaskPage() {
         rule.setContent {
             TaskDetailContent(
