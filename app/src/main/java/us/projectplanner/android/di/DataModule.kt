@@ -20,6 +20,8 @@ import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.OrganisationSettingsEditor
@@ -340,6 +342,31 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
     ): PayeClaimEditor = PayeClaimEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * Insurance & accreditations writes (wave 6 slice 3, A47; iOS `FirebaseBackend+OrgCompliance.swift`): the shared
+     * upload helper, one transaction per save, online only (`compliance.save`).
+     */
+    @Provides @Singleton
+    fun provideComplianceEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): ComplianceEditor = ComplianceEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * Download zip of insurance & accreditations (iOS `orgComplianceZip`): parts in `cache/compliance-zip`, deleted at
+     * once; the zip in `cache/viewer` (the viewers' FileProvider, swept after an hour). Online only (`compliance.zip`).
+     */
+    @Provides @Singleton
+    fun provideComplianceZipper(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks, gate: OfflineGate, connectivity: Connectivity): ComplianceZipper =
+        ComplianceZipper(
+            engine, links, HttpDownloader(), gate, connectivity.isOnline,
+            workFolder = { File(context.cacheDir, "compliance-zip") }, shareFolder = { File(context.cacheDir, "viewer") },
+        )
 
     /** A sub contractor's Insurance and RAMS documents (parity A46, wave 6 slice 4a; iOS `FirebaseBackend+SubcontractorDocuments.swift`): online only. */
     @Provides @Singleton

@@ -69,6 +69,7 @@ class SubcontractorDocumentsControllerTest {
             val scope = object : TransactionScope {
                 override fun read(path: String): JsonObject? = JsonObject(mapOf("name" to JsonPrimitive("Acme")))
                 override fun set(path: String, fields: Map<String, Any?>) = Unit
+                override fun setMerge(path: String, fields: Map<String, Any?>) = Unit
                 override fun update(path: String, fields: Map<String, Any?>) { staged += path to fields }
                 override fun delete(path: String) = Unit
             }

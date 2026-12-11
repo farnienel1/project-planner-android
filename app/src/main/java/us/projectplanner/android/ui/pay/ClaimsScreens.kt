@@ -651,9 +651,9 @@ private fun DayField(label: String, dayKey: String, shown: String, tag: String, 
 }
 
 /** What the picker says of a picked file: its display name, its size when known, and its type. */
-private class PickedFacts(val name: String, val size: Long?, val type: String?)
+internal class PickedFacts(val name: String, val size: Long?, val type: String?)
 
-private fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
+internal fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
     val resolver = context.contentResolver
     var name: String? = null
     var size: Long? = null
@@ -672,7 +672,7 @@ private fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
  * Copies a picked document into the claim picks' folder. The cache file's name keeps at most the last 60 characters of
  * the display name (with its extension); the name the person sees is unchanged. Null when it cannot be read.
  */
-private fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File? = try {
+internal fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File? = try {
     val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
     val file = File(folder, "claim-${UUID.randomUUID()}-$safe")
     context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")

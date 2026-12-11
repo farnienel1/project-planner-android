@@ -144,11 +144,12 @@ class StoredFileFetcher(
 
     /**
      * Removes the viewer's temporary files older than an hour: a file someone shared (kept on close so the other app
-     * can still read it) or one left by a process that was killed. Runs at app start and before each download.
+     * can still read it) or one left by a process that was killed, and a compliance zip's own folder with what is in
+     * it. Runs at app start and before each download.
      */
     fun sweepStale() {
         val cutoff = now() - STALE_MS
-        folder().listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        folder().listFiles()?.forEach { if (it.lastModified() < cutoff) it.deleteRecursively() }
     }
 
     private suspend fun fromStorage(path: String): FetchOutcome {

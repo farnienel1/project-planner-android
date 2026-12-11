@@ -92,6 +92,7 @@ class SubcontractorDocumentEditorTest {
                 body(object : TransactionScope {
                     override fun read(path: String): JsonObject? = inner.docs[path]
                     override fun set(path: String, fields: Map<String, Any?>) = Unit
+                    override fun setMerge(path: String, fields: Map<String, Any?>) = Unit
                     override fun update(path: String, fields: Map<String, Any?>) = Unit
                     override fun delete(path: String) = Unit
                 })

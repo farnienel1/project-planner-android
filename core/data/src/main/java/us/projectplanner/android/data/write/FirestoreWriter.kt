@@ -126,6 +126,14 @@ interface TransactionScope {
      */
     fun update(path: String, fields: Map<String, Any?>)
 
+    /**
+     * A merge-`set` of [fields] at [path] (nested maps, never dotted keys): creates the document when it is missing and
+     * leaves its other fields as they are. For a list a rulebook builder rebuilds from the stored copy inside the same
+     * transaction (the organisation's insurance & accreditations section, iOS `transaction.setData(…, merge: true)` in
+     * `FirebaseBackend+OrgCompliance.swift`).
+     */
+    fun setMerge(path: String, fields: Map<String, Any?>)
+
     fun delete(path: String)
 }
 
@@ -706,6 +714,33 @@ class TransactionWriter internal constructor(
             out["updatedAt"] = sink.serverTimestamp
         }
         scope.update(path, out)
+    }
+
+    /**
+     * A merge-`set` of [fields] at [path] ([TransactionScope.setMerge]): a rulebook payload of nested maps (for example
+     * `orgComplianceMergePayload`'s `{ documents: { section: list } }`), so it works whether or not the document exists
+     * yet. [serverTimeFields] are written as the server time; with [withMetadata], `writeMetadataFields(uid, 'android')`
+     * and the server `updatedAt` are added. A dotted key ends the transaction with nothing written (a dotted key in a
+     * merge is a literal field name, RULEBOOK §1). An empty [fields] with no [serverTimeFields] writes nothing.
+     */
+    fun setMerge(
+        path: String,
+        fields: JsonObject,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+        tokens: Map<String, Any?> = emptyMap(),
+    ) {
+        // A merge creates the document when it is missing, so it passes the create guard as every set does.
+        if (!guard.allows(path) || (fields.keys + serverTimeFields).any { '.' in it }) stop(Stop.NOT_ALLOWED)
+        if (fields.isEmpty() && serverTimeFields.isEmpty()) return
+        val out = LinkedHashMap<String, Any?>()
+        fields.forEach { (key, value) -> out[key] = FirestoreValues.convert(value, tokens) }
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        if (withMetadata) {
+            metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        scope.setMerge(path, out)
     }
 
     fun delete(path: String) = scope.delete(path)

@@ -8,4 +8,22 @@
     <string name="compliance_stat_expired">Expired</string>
     <string name="compliance_cannot_open">This file cannot be opened.</string>
     <string name="compliance_no_connection">Couldn\'t get the file — check your connection</string>
+    <!-- Wave 6 slice 3 (A47 writes and zip). iOS InsuranceAccreditationsView / OrgComplianceDocumentForm wording
+         (Swift); the zip's errors are iOS's and web's (lib/compliance/complianceShareClient.ts). The share-link half of
+         iOS's tick line ("…or share them with a 7-day link") is left out until P110 (known issue #75). -->
+    <string name="compliance_tick_hint">Tick documents to download them as a zip.</string>
+    <string name="compliance_selected">%1$d selected</string>
+    <string name="compliance_download_zip">Download zip</string>
+    <string name="compliance_select">Select %1$s</string>
+    <string name="compliance_actions">Actions for %1$s</string>
+    <string name="compliance_add_to">Add to %1$s</string>
+    <string name="compliance_choose_file">Choose a file</string>
+    <string name="compliance_change_file">Change file</string>
+    <string name="compliance_optional">%1$s (optional)</string>
+    <string name="compliance_choose_file_first">Choose a file.</string>
+    <string name="compliance_not_saved">This document could not be saved. Try again.</string>
+    <string name="compliance_zip_too_many">Choose up to %1$d documents.</string>
+    <string name="compliance_zip_not_downloaded">%1$s could not be downloaded.</string>
+    <string name="compliance_zip_cannot_open">%1$s could not be opened.</string>
+    <string name="compliance_unreadable">This file could not be read. Try again.</string>
 </resources>

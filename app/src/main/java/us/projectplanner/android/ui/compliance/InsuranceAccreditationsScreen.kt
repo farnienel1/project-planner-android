@@ -1,5 +1,36 @@
 package us.projectplanner.android.ui.compliance
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceZipper
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.pay.copyPicked
+import us.projectplanner.android.ui.pay.pickedFacts
+import us.projectplanner.android.ui.viewer.shareViewerFile
+import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,8 +112,20 @@ enum class OpenProblem { CannotOpen, NoConnection, RulesUnavailable }
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class InsuranceAccreditationsViewModel @Inject constructor(private val files: FileLinks) : ViewModel() {
+class InsuranceAccreditationsViewModel @Inject constructor(
+    private val files: FileLinks,
+    private val editor: ComplianceEditor,
+    private val zipper: ComplianceZipper,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<ComplianceData?>(null)
+    private val _controller = MutableStateFlow<ComplianceController?>(null)
+
+    /** Upload, Edit details, Replace file, Remove and Download zip (wave 6 slice 3); null until [open]. */
+    val controller: StateFlow<ComplianceController?> = _controller.asStateFlow()
+
+    /** Picked files waiting for Save (`cache/compliance-picks`): their own folder, so no sweep removes a pick while its form is open. */
+    fun pickFolder(): File = File(context.cacheDir, "compliance-picks").apply { mkdirs() }
     private var engine: RulebookEngine? = null
     private val _link = MutableStateFlow<String?>(null)
     private val _problem = MutableStateFlow<OpenProblem?>(null)
@@ -101,6 +144,47 @@ class InsuranceAccreditationsViewModel @Inject constructor(private val files: Fi
         if (data.value != null) return
         engine = shared.engine
         data.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
+        val controller = ComplianceController(
+            shared.engine, editor, zipper, session, viewModelScope,
+            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+        )
+        _controller.value = controller
+        // Online only: the buttons follow the connection (`offlineAvailability`).
+        viewModelScope.launch { editor.online.collect { controller.refreshGate() } }
+        // Picks and zip work left by a page that was closed mid-way (or a crash): anything older than a day.
+        viewModelScope.launch(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - STALE_MS
+            listOf("compliance-picks", "compliance-zip").forEach { name ->
+                File(context.cacheDir, name).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+            }
+        }
+    }
+
+    /**
+     * A picked document (OpenDocument): the picker's size first (a file over the cap is refused before it is copied),
+     * then the copy into [pickFolder], then the controller's check and location step. Runs in [viewModelScope], so a
+     * rotation does not drop it.
+     */
+    fun pickFrom(uri: Uri, unreadable: String) {
+        val c = _controller.value ?: return
+        viewModelScope.launch {
+            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+            if (picked == null) {
+                c.pickFailed(ComplianceProblem.Words(unreadable))
+                return@launch
+            }
+            if (picked.size != null && !c.mayCopy(picked.name, picked.type, picked.size)) return@launch
+            val photo = picked.type?.startsWith("image/") == true
+            val copied = withContext(Dispatchers.IO) { copyPicked(context, uri, pickFolder(), picked.name) }
+            if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable))
+            else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name))
+        }
+    }
+
+    override fun onCleared() {
+        // viewModelScope is already cancelled here, so the pick is deleted now, not launched.
+        _controller.value?.release()
+        super.onCleared()
     }
 
     private var viewing: Job? = null
@@ -159,28 +243,111 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val state by viewModel.state.collectAsStateWithLifecycle()
     val link by viewModel.link.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val closed = remember { MutableStateFlow(ComplianceUi()) }
+    val ui by (controller?.ui ?: closed).collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(link) {
         link?.let { viewModel.linkHandled(openSafeLink(context, it)) }
     }
+    // A ready zip goes to the share sheet once (iOS `HSDocumentActivityView`).
+    LaunchedEffect(ui.zip) {
+        ui.zip?.let { file ->
+            shareViewerFile(context, file, "application/zip")
+            controller?.zipShared()
+        }
+    }
+    val unreadable = stringResource(R.string.compliance_unreadable)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.pickFrom(it, unreadable) }
+    }
+    val page = (state as? SiteState.Ready)?.value
     InsuranceAccreditationsContent(
         state.asPage(),
         message = when (problem) {
             OpenProblem.CannotOpen -> stringResource(R.string.compliance_cannot_open)
             OpenProblem.NoConnection -> stringResource(R.string.compliance_no_connection)
             OpenProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
-            null -> null
+            null -> ui.problem?.let { problemText(it) }
         },
         onBack = onBack,
         onView = viewModel::view,
+        ui = ui,
+        actions = ComplianceActionsUi(
+            onUpload = { section -> page?.let { controller?.openAdd(section, it.todayKey) } },
+            onEdit = { section, entry -> page?.let { controller?.openEdit(section, entry, it.todayKey) } },
+            onReplace = { section, entry -> page?.let { controller?.openReplace(section, entry, it.todayKey) } },
+            onRemove = { controller?.askRemove(it) },
+            onToggle = { controller?.toggle(it) },
+            isTicked = { entry -> controller?.key(entry)?.let { it in ui.selected } == true },
+            chosenCount = { p -> controller?.chosen(p)?.size ?: 0 },
+            onZip = { page?.let { controller?.downloadZip(it) } },
+        ),
     )
+    val labels = page?.labels.orEmpty()
+    ui.form?.let { form ->
+        ComplianceFormDialog(
+            form = form,
+            labels = labels,
+            saveOffline = ui.saveOffline,
+            onEdit = { change -> controller?.edit(change) },
+            onChooseFile = { picker.launch(PICK_TYPES) },
+            onSave = { controller?.save() },
+            onClose = { controller?.closeForm() },
+        )
+    }
+    ui.removing?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { controller?.cancelRemove() },
+            title = { Text(entry.title) },
+            text = { Text(labels["removeConfirm"].orEmpty()) },
+            confirmButton = {
+                TextButton(onClick = { controller?.confirmRemove() }, modifier = Modifier.testTag("orgCompliance.remove.confirm")) {
+                    Text(labels["remove"].orEmpty(), color = PPInk.Red, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { controller?.cancelRemove() }) { Text(labels["cancel"].orEmpty()) } },
+        )
+    }
 }
 
+/** Picks and zip work older than this are swept when the page opens. */
+private const val STALE_MS = 24L * 60 * 60 * 1000
+
+/** The file kinds the picker offers (iOS `allowedTypes`: PDF, JPEG, PNG, HEIC, HEIF, WebP); `uploadAllowed` decides. */
+private val PICK_TYPES = arrayOf("application/pdf", "image/jpeg", "image/png", "image/heic", "image/heif", "image/webp")
+
+/** A [ComplianceProblem] in words: the rulebook's own, else the iPhone's (and web's) around them. */
+@Composable
+internal fun problemText(problem: ComplianceProblem): String = when (problem) {
+    is ComplianceProblem.Words -> problem.text
+    ComplianceProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
+    ComplianceProblem.ChooseFile -> stringResource(R.string.compliance_choose_file_first)
+    is ComplianceProblem.SaveFailed -> problem.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.compliance_not_saved)
+    is ComplianceProblem.ZipTooMany -> stringResource(R.string.compliance_zip_too_many, problem.max)
+    is ComplianceProblem.ZipNotDownloaded -> stringResource(R.string.compliance_zip_not_downloaded, problem.title)
+    is ComplianceProblem.ZipCannotOpen -> stringResource(R.string.compliance_zip_cannot_open, problem.title)
+    // One shared wording with the claims form (known issue #71, P126).
+    ComplianceProblem.LocationNotRemoved -> stringResource(R.string.pay_claims_location_not_removed)
+}
+
+/** The page's change actions (wave 6 slice 3). The defaults do nothing (read-only tests). */
+class ComplianceActionsUi(
+    val onUpload: (ComplianceSectionView) -> Unit = {},
+    val onEdit: (ComplianceSectionView, ComplianceEntryView) -> Unit = { _, _ -> },
+    val onReplace: (ComplianceSectionView, ComplianceEntryView) -> Unit = { _, _ -> },
+    val onRemove: (ComplianceEntryView) -> Unit = {},
+    val onToggle: (ComplianceEntryView) -> Unit = {},
+    val isTicked: (ComplianceEntryView) -> Boolean = { false },
+    val chosenCount: (CompliancePage) -> Int = { 0 },
+    val onZip: () -> Unit = {},
+)
+
 /**
- * iOS `InsuranceAccreditationsView` for one state (tests): subtitle, the three stat chips, one block per section with
- * its rows (title, issuer · reference · cover, the status in its tone) and a View button. Left out (writes and server
- * calls, known issue #33): the tick boxes, Download zip, Create share link, Upload, Edit details, Replace file, Remove
- * and the active share links.
+ * iOS `InsuranceAccreditationsView` for one state (tests): subtitle, the three stat chips, the tick line and Download
+ * zip, one block per section with Upload and its rows (tick box, title, issuer · reference · cover, the status in its
+ * tone, and the actions menu: View, Edit details, Replace file, Remove). Left out until web P110 (owner Q41): Create
+ * share link and the active share links (known issue #75).
  */
 @Composable
 internal fun InsuranceAccreditationsContent(
@@ -188,6 +355,8 @@ internal fun InsuranceAccreditationsContent(
     message: String?,
     onBack: () -> Unit,
     onView: (ComplianceEntryView) -> Unit,
+    ui: ComplianceUi = ComplianceUi(),
+    actions: ComplianceActionsUi = ComplianceActionsUi(),
 ) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
@@ -209,10 +378,36 @@ internal fun InsuranceAccreditationsContent(
                     Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Red, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.message"))
                 }
             }
+            item { ZipBar(page, ui, actions) }
             page.sections.forEach { section ->
-                item(key = "section.${section.key}") { SectionHeader(section) }
-                item(key = "card.${section.key}") { SectionCard(section, page.viewLabel, onView) }
+                item(key = "section.${section.key}") { SectionHeader(section, page.labels["upload"].orEmpty(), ui.mayChange) { actions.onUpload(section) } }
+                item(key = "card.${section.key}") { SectionCard(section, page, ui, actions, onView) }
             }
+        }
+    }
+}
+
+/** iOS `shareAndZipBar` without its share-link half: the tick line, Download zip, and the greyed reason when offline. */
+@Composable
+private fun ZipBar(page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi) {
+    val count = actions.chosenCount(page)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp).testTag("orgCompliance.zipBar"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            if (count == 0) stringResource(R.string.compliance_tick_hint) else stringResource(R.string.compliance_selected, count),
+            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.selection"),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = actions.onZip, enabled = count > 0 && ui.mayZip, modifier = Modifier.testTag("orgCompliance.zip")) {
+                Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.compliance_download_zip), fontWeight = FontWeight.SemiBold)
+            }
+            if (ui.zipping) CircularProgressIndicator(Modifier.size(20.dp).testTag("orgCompliance.zipping"), strokeWidth = 2.dp)
+        }
+        when {
+            ui.gateUnavailable -> Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.offline"))
         }
     }
 }
@@ -235,15 +430,22 @@ private fun StatChip(value: String, label: String, colour: Color, tag: String, m
 }
 
 @Composable
-private fun SectionHeader(section: ComplianceSectionView) {
-    Column(Modifier.testTag("orgCompliance.section.${section.key}")) {
-        GroupTitle("${section.title} · ${section.entries.size}")
-        Text(section.helper, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 6.dp))
+private fun SectionHeader(section: ComplianceSectionView, uploadLabel: String, enabled: Boolean, onUpload: () -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag("orgCompliance.section.${section.key}"), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f)) {
+            GroupTitle("${section.title} · ${section.entries.size}")
+            Text(section.helper, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 6.dp))
+        }
+        TextButton(onClick = onUpload, enabled = enabled, modifier = Modifier.padding(end = 12.dp).testTag("orgCompliance.upload.${section.key}")) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(uploadLabel, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
 @Composable
-private fun SectionCard(section: ComplianceSectionView, viewLabel: String, onView: (ComplianceEntryView) -> Unit) {
+private fun SectionCard(section: ComplianceSectionView, page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi, onView: (ComplianceEntryView) -> Unit) {
     PPCard(tag = "orgCompliance.card.${section.key}") {
         if (section.entries.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(14.dp).testTag("orgCompliance.empty.${section.key}")) {
@@ -252,7 +454,7 @@ private fun SectionCard(section: ComplianceSectionView, viewLabel: String, onVie
             }
         } else {
             section.entries.forEachIndexed { index, entry ->
-                EntryRow(entry, viewLabel, onView)
+                EntryRow(section, entry, page, ui, actions, onView)
                 if (index < section.entries.lastIndex) RowDivider(start = 50.dp)
             }
         }
@@ -268,13 +470,21 @@ private fun toneColour(tone: String): Color = when (tone) {
 }
 
 @Composable
-private fun EntryRow(entry: ComplianceEntryView, viewLabel: String, onView: (ComplianceEntryView) -> Unit) {
+private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView, page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi, onView: (ComplianceEntryView) -> Unit) {
     // iOS joins the stored issuer, reference and the rulebook's cover text with " · " (display only).
     val detail = listOfNotNull(entry.issuer, entry.reference, entry.cover).filter { it.isNotEmpty() }.joinToString(" · ")
+    val ticked = actions.isTicked(entry)
+    val selectLabel = stringResource(R.string.compliance_select, entry.title)
+    var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 8.dp).testTag("orgCompliance.row.${entry.section}.${entry.id}"),
+        Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("orgCompliance.row.${entry.section}.${entry.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Checkbox(
+            checked = ticked,
+            onCheckedChange = { actions.onToggle(entry) },
+            modifier = Modifier.semantics { contentDescription = selectLabel }.testTag("orgCompliance.tick.${entry.section}.${entry.id}"),
+        )
         Icon(
             if (entry.isPdf) Icons.Rounded.Description else Icons.Rounded.Image,
             contentDescription = null,
@@ -287,9 +497,25 @@ private fun EntryRow(entry: ComplianceEntryView, viewLabel: String, onView: (Com
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(entry.statusLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = toneColour(entry.tone))
         }
-        Spacer(Modifier.width(8.dp))
-        TextButton(onClick = { onView(entry) }, modifier = Modifier.testTag("orgCompliance.view.${entry.section}.${entry.id}")) {
-            Text(viewLabel, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.testTag("orgCompliance.menu.${entry.section}.${entry.id}")) {
+                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.compliance_actions, entry.title), tint = PPColor.BrandLight)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(page.viewLabel) }, onClick = { menu = false; onView(entry) }, modifier = Modifier.testTag("orgCompliance.view.${entry.section}.${entry.id}"))
+                DropdownMenuItem(
+                    text = { Text(page.labels["edit"].orEmpty()) }, enabled = ui.mayChange,
+                    onClick = { menu = false; actions.onEdit(section, entry) }, modifier = Modifier.testTag("orgCompliance.edit.${entry.section}.${entry.id}"),
+                )
+                DropdownMenuItem(
+                    text = { Text(page.labels["replace"].orEmpty()) }, enabled = ui.mayChange,
+                    onClick = { menu = false; actions.onReplace(section, entry) }, modifier = Modifier.testTag("orgCompliance.replace.${entry.section}.${entry.id}"),
+                )
+                DropdownMenuItem(
+                    text = { Text(page.labels["remove"].orEmpty(), color = if (ui.mayChange) PPInk.Red else PPInk.Ink3) }, enabled = ui.mayChange,
+                    onClick = { menu = false; actions.onRemove(entry) }, modifier = Modifier.testTag("orgCompliance.remove.${entry.section}.${entry.id}"),
+                )
+            }
         }
     }
 }
