@@ -1,0 +1,114 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The rulebook half of iOS `ReleaseReadinessTests` (parity A82): the forced update (§18 `appUpdateRequired`,
+ * `PLATFORM_CONFIG_APP_PATH`) and the lapsed subscription (§19 `subscriptionAccess`, `SUBSCRIPTION_LAPSED_MESSAGE`).
+ *
+ * Until web adds `minimumAndroidBuild` (P1) the rulebook answers false for every Android config, so only the
+ * "never blocks" cases are here. The blocking cases (older blocked, equal and newer not, a string number) come with
+ * the P1 sync, in a follow-up PR (docs/HANDOVER.md, wave 8 slice 2).
+ */
+@RunWith(AndroidJUnit4::class)
+class ReleaseReadinessRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private fun obj(vararg pairs: Pair<String, Any>) = JsonObject(pairs.associate { (k, v) ->
+        k to when (v) {
+            is Boolean -> JsonPrimitive(v)
+            is Number -> JsonPrimitive(v)
+            is JsonObject -> v
+            else -> JsonPrimitive(v as String)
+        }
+    })
+
+    /** The configs iOS's case table uses, plus a missing document and the web minimum. */
+    private val configs: List<Pair<String, JsonObject?>> = listOf(
+        "a missing document" to null,
+        "an empty document" to obj(),
+        "the iOS minimum set high" to obj("minimumIosBuild" to 999_999),
+        "the iOS minimum as a string number" to obj("minimumIosBuild" to "999999"),
+        "the iOS minimum not a number" to obj("minimumIosBuild" to "soon"),
+        "the iOS minimum a bool" to obj("minimumIosBuild" to true),
+        "the web minimum" to obj("minimumWebVersion" to "99.0.0"),
+        "an unreadable Android minimum" to obj("minimumAndroidBuild" to "soon"),
+        "a bool Android minimum" to obj("minimumAndroidBuild" to true),
+    )
+
+    /** iOS `testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks`, the cases that hold for Android today. */
+    @Test fun noConfigBlocksAndroidToday() = runTest {
+        for ((name, config) in configs) {
+            for (build in listOf(1, 119, 120, 121, Int.MAX_VALUE)) {
+                assertFalse("$name, build $build", engine.appUpdateRequired(build, config))
+            }
+        }
+    }
+
+    /**
+     * The wrapper answers false when the engine has no answer too, so the false above could hide a broken call.
+     * Here the rulebook itself answers false (a value, not "no answer") for Android, with the same input the wrapper
+     * builds; and the same function blocks an older iPhone build, so the call itself works.
+     */
+    @Test fun theFalseIsTheRulebooksOwnAnswer() = runTest {
+        fun running(platform: String, build: Int) =
+            JsonObject(mapOf("platform" to JsonPrimitive(platform), "runningBuild" to JsonPrimitive(build)))
+        val config = obj("minimumIosBuild" to 120)
+        assertEquals(
+            RuleAnswer.Value(JsonPrimitive(false)),
+            engine.call("appUpdateRequired", JsonArray(listOf(running("android", 1), config))),
+        )
+        assertEquals(
+            RuleAnswer.Value(JsonPrimitive(false)),
+            engine.call("appUpdateRequired", JsonArray(listOf(running("android", 1), JsonNull))),
+        )
+        assertEquals(
+            RuleAnswer.Value(JsonPrimitive(true)),
+            engine.call("appUpdateRequired", JsonArray(listOf(running("ios", 119), config))),
+        )
+    }
+
+    /** iOS `ForcedUpdateGate.documentPath`. */
+    @Test fun theForcedUpdateDocumentIsPlatformConfigApp() = runTest {
+        assertEquals("platformConfig/app", engine.platformConfigAppPath())
+    }
+
+    /** iOS `testNoPriceRenewalOrWebLinkIsShown`: the lapsed words are the rulebook's, with no price or link. */
+    @Test fun theLapsedMessageHasNoPriceOrWebLink() = runTest {
+        val message = answered(engine.subscriptionLapsedMessage())
+        for (banned in listOf("http", "web")) {
+            assertFalse("\"$banned\" in: $message", message.lowercase().contains(banned))
+        }
+        assertFalse("£ in: $message", message.contains("£"))
+    }
+
+    /**
+     * `subscriptionAccess` (§19): a lapsed organisation closes for staff and for admins alike; Android shows both the
+     * same `SUBSCRIPTION_LAPSED_MESSAGE` and never the web-only admin billing note (iOS `SubscriptionLapsedCopy.detail`
+     * is nil for everyone). The platform owner and a live or missing subscription stay open.
+     */
+    @Test fun aLapsedSubscriptionClosesForStaffAndAdmins() = runTest {
+        val now = 1_765_000_000_000L
+        val lapsed = obj("status" to "canceled")
+        assertEquals("blocked", engine.subscriptionAccess(lapsed, viewerIsAdmin = false, viewerIsPlatformOwner = false, nowMs = now))
+        assertEquals("adminBillingOnly", engine.subscriptionAccess(lapsed, viewerIsAdmin = true, viewerIsPlatformOwner = false, nowMs = now))
+        assertEquals("open", engine.subscriptionAccess(lapsed, viewerIsAdmin = false, viewerIsPlatformOwner = true, nowMs = now))
+        assertEquals("open", engine.subscriptionAccess(obj("status" to "active"), viewerIsAdmin = false, viewerIsPlatformOwner = false, nowMs = now))
+        assertEquals("open", engine.subscriptionAccess(null, viewerIsAdmin = false, viewerIsPlatformOwner = false, nowMs = now))
+    }
+
+    private fun <T : Any> answered(value: T?): T {
+        assertNotNull("the rulebook gave no answer", value)
+        return value!!
+    }
+}
