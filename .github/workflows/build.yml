@@ -25,6 +25,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: No device time zone in app code
         run: bash scripts/check-no-device-zone.sh
+      - name: Firestore writes only in the write layer
+        # The self-test first proves each kind of write is still caught (and File.delete(), store.set(…) aren't).
+        run: |
+          bash scripts/check-write-path.sh --self-test
+          bash scripts/check-write-path.sh
       - name: Build, Lint and unit tests
         run: ./gradlew --console=plain assembleDebug lintDebug testDebugUnitTest
       - name: Compile the app's screen tests
