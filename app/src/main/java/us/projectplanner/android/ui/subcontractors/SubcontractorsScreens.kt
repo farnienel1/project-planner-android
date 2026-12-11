@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.subcontractors
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +45,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,13 +54,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueState
+import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.FirmDocuments
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.WorkCatalogueData
+import us.projectplanner.android.data.firmDocuments
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.subcontractorDocumentExpiryDateText
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
@@ -68,6 +79,10 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import java.io.File
 import javax.inject.Inject
 
 /** One firm operative (contact) as the reader gives it. Names only: no logins. */
@@ -105,12 +120,31 @@ internal fun firmUi(f: JsonObject) = FirmUi(
 internal fun firmInitials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().toString() }.ifEmpty { "SC" }
 
-/** Sub contractors and a firm's details: one session's [WorkCatalogueData], read only. */
+/** A firm's documents section: not shown, loading, no rulebook answer, or the documents. */
+sealed interface FirmDocumentsState {
+    /** Not shown: this person does not manage sub contractors (`canManageSubcontractors`), or the firm is not listed. */
+    data object Hidden : FirmDocumentsState
+    data object Loading : FirmDocumentsState
+    data object RulesUnavailable : FirmDocumentsState
+    data class Ready(val documents: FirmDocuments) : FirmDocumentsState
+}
+
+/**
+ * Sub contractors and a firm's details: one session's [WorkCatalogueData], read only, and the firm's Insurance and RAMS
+ * documents (wave 6 slice 4a): shown and changed only through the rulebook ([SubcontractorDocumentEditor],
+ * [firmDocuments]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SubcontractorsViewModel @Inject constructor() : ViewModel() {
+class SubcontractorsViewModel @Inject constructor(
+    editor: SubcontractorDocumentEditor,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val firmId = MutableStateFlow<String?>(null)
+    private var engine: RulebookEngine? = null
+    private var session: Session? = null
+    private val retry = MutableStateFlow(0)
 
     private val page = data.flatMapLatest { it?.subcontractors ?: flowOf(CatalogueState.Loading) }
 
@@ -124,11 +158,66 @@ class SubcontractorsViewModel @Inject constructor() : ViewModel() {
         .map { state -> state.toPage { it?.let(::firmUi) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
+    /**
+     * The firm's documents (iOS `SubcontractorDocumentsSection`), from its stored document: `parseSubcontractorDocuments`
+     * and each expiry's words on the organisation's day ([firmDocuments]). Hidden unless `canManageSubcontractors`.
+     */
+    val documents: StateFlow<FirmDocumentsState> = combine(data, firmId, retry) { d, id, _ -> d to id }
+        .flatMapLatest { (d, id) ->
+            d?.item(d.subcontractors) { p -> p.stored.firstOrNull { it.id == id }?.let { stored -> stored to p.canManage } } ?: flowOf(CatalogueState.Loading)
+        }
+        .mapLatest { state ->
+            when (state) {
+                CatalogueState.Loading -> FirmDocumentsState.Loading
+                CatalogueState.RulesUnavailable -> FirmDocumentsState.RulesUnavailable
+                is CatalogueState.Ready -> {
+                    val (stored, manage) = state.value ?: return@mapLatest FirmDocumentsState.Hidden
+                    if (!manage) return@mapLatest FirmDocumentsState.Hidden
+                    val s = session ?: return@mapLatest FirmDocumentsState.Loading
+                    engine?.firmDocuments(stored.id, stored.data, s.organizationId, System.currentTimeMillis(), s.timeZone)
+                        ?.let { FirmDocumentsState.Ready(it) } ?: FirmDocumentsState.RulesUnavailable
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FirmDocumentsState.Loading)
+
+    /** The documents section's sheets, messages and actions. */
+    val docs = SubcontractorDocumentsController(
+        editor, viewModelScope,
+        DocumentWords(
+            notUploadedPrefix = context.getString(R.string.subdocs_not_uploaded_prefix),
+            notSaved = context.getString(R.string.subdocs_not_saved),
+            documentGone = context.getString(R.string.subdocs_document_gone),
+            rulesUnavailable = context.getString(R.string.engine_failed),
+        ),
+    )
+
     fun open(session: Session, shared: SessionDataViewModel, firm: String? = null) {
         firmId.value = firm
+        this.session = session
+        engine = shared.engine
+        if (firm != null) docs.open(session, firm)
         if (data.value != null) return
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
     }
+
+    /** Try again after no rulebook answer: the documents and the gate are asked again. */
+    fun retryDocuments() {
+        retry.value++
+        docs.refreshGate()
+    }
+
+    /** Today on the organisation's calendar (`dayKeyInOrganizationZone`), the date pickers' first day. Null without an answer. */
+    suspend fun organisationToday(): String? {
+        val s = session ?: return null
+        return engine?.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), s.timeZone)
+    }
+
+    /** `subcontractorDocumentExpiryDateText(day)`: "3 Mar 2027". Null without an answer. */
+    suspend fun dayText(dayKey: String): String? = engine?.subcontractorDocumentExpiryDateText(dayKey)
+
+    /** Where picked files are copied before upload (deleted once uploaded or dropped). */
+    fun pickFolder(): File = File(context.cacheDir, "subcontractor-documents").apply { mkdirs() }
 
     private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
         CatalogueState.Loading -> PageState.Loading
@@ -262,12 +351,35 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
 fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.firm.collectAsStateWithLifecycle()
-    FirmContent(ui, onBack)
+    val documents by viewModel.documents.collectAsStateWithLifecycle()
+    val docState by viewModel.docs.state.collectAsStateWithLifecycle()
+    var viewing by rememberFileViewerRequest()
+    val pickFiles = rememberDocumentPicker(viewModel)
+    FirmContent(
+        ui, onBack,
+        DocumentsSectionUi(
+            documents = documents,
+            state = docState,
+            onUpload = { kind, label -> pickFiles(kind, label) },
+            onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
+            onEditExpiry = viewModel.docs::editExpiry,
+            onRemove = viewModel.docs::remove,
+            onRetry = viewModel::retryDocuments,
+        ),
+    )
+    val expiryLabel = (documents as? FirmDocumentsState.Ready)?.documents?.expiryLabel
+    docState.pending?.let { pending ->
+        if (expiryLabel != null) UploadDocumentsDialog(pending, docState.uploading, expiryLabel, viewModel, onCancel = viewModel.docs::cancelPending, onUpload = viewModel.docs::upload)
+    }
+    docState.editing?.let { edit ->
+        if (expiryLabel != null) EditExpiryDialog(edit, expiryLabel, viewModel, onCancel = viewModel.docs::cancelEdit, onSave = viewModel.docs::saveExpiry)
+    }
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /** A firm's details for one state, with no live data (tests). */
 @Composable
-internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
+internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: DocumentsSectionUi? = null) {
     val tag = "firm"
     val firm = (ui as? PageState.Ready)?.value
     PPPage(
@@ -320,6 +432,8 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
                     ContactRow(Icons.Rounded.LocationOn, stringResource(R.string.firm_address), value.address ?: stringResource(R.string.firm_not_set), "$tag.address")
                 }
             }
+            // RULEBOOK 1.80.0 §30: Insurance and RAMS documents (staff who manage sub contractors only), iOS `SubcontractorDocumentsSection`.
+            documents?.let { documentItems(it, tag) }
         }
     }
 }

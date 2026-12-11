@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageSubcontractors
 import us.projectplanner.android.rulebook.mergeJobTypeCatalogues
 import us.projectplanner.android.rulebook.parseClients
@@ -39,8 +40,11 @@ sealed interface CatalogueState<out T> {
 /** One client (`parseClientDocument`) and the jobs of theirs this person sees (`visibleJobs`). */
 data class ClientEntry(val client: JsonObject, val jobs: List<JsonObject>)
 
-/** The sub contractors page: the firms (`parseSubcontractorDocument`) and `canManageSubcontractors`. */
-data class SubcontractorsPage(val firms: List<JsonObject>, val canManage: Boolean)
+/**
+ * The sub contractors page: the firms (`parseSubcontractorDocument`) and `canManageSubcontractors`. [stored] are the
+ * firm documents as stored, for a firm's Insurance and RAMS documents (`parseSubcontractorDocuments`).
+ */
+data class SubcontractorsPage(val firms: List<JsonObject>, val canManage: Boolean, val stored: List<StoredDocument> = emptyList())
 
 /**
  * Clients, Job types and Sub contractors, read only. iOS: `ClientsView` / `ClientDetailsView` (`ProjectStore.clients`
@@ -157,7 +161,7 @@ class WorkCatalogueData(
             if (firms is Live.RulesUnavailable) return@mapLatest CatalogueState.RulesUnavailable
             firms as Live.Rows
             val manage = engine.canManageSubcontractors(session.userDocument) ?: return@mapLatest CatalogueState.RulesUnavailable
-            CatalogueState.Ready(SubcontractorsPage(firms.items, manage), firms.fromCache, firms.failedSources)
+            CatalogueState.Ready(SubcontractorsPage(firms.items, manage, firms.stored), firms.fromCache, firms.failedSources)
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
