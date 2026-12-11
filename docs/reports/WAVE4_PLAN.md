@@ -424,4 +424,4 @@ The cloud session cannot start the emulator. One module per Gradle call:
 - **Q20 — deadlines read only until P67.** Recommended: yes. A merge written in Kotlin would break hard rule 3, and a wrong one deletes a job's programme for everyone.
 - **Q10 (from wave 3) is still open:** the test job and operatives are also needed for slices 2, 4, 5 and 6.
 
-⏳ Waiting on Q13–Q20 (and Q10) · Next: slice 1 (viewers, Report this file, batch writer) once Q13 is yes · Your move: answer Q13–Q20, and paste `docs/reports/WEB_PROMPT_P62_P71.md` after the three earlier prompts (Q19).
+⏳ Q13–Q20 answered 11 Dec (Q10 and Q16's wholesaler name still open) · Next: slice 1 Report this file, slice 2, the catalogue half of slice 3 · Your move: paste `docs/reports/WEB_PROMPT_P62_P71.md` after the three earlier prompts (Q19).
