@@ -1,9 +1,14 @@
 package us.projectplanner.android.ui.site
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -24,6 +29,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The variations Excel export's controller (parity A52, iOS `VariationsListView.exportWorkbook` +
@@ -109,7 +115,9 @@ class VariationsExportControllerTest {
         writer: WorkbookFileWriter = Writer(),
         logos: WorkbookLogoLoader = Logos(WorkbookLogoLoad.Missing),
         logo: Answered<String>? = Answered("https://files.test/logo.png"),
-    ) = VariationsExportController(engine, scope, logos, writer, "Pacific/Auckland", words, { logo }, { now })
+        words: VariationWorkbookWords = this.words,
+        own: CoroutineScope = scope,
+    ) = VariationsExportController(engine, own, logos, writer, "Pacific/Auckland", words, { logo }, { now }, StandardTestDispatcher(scope.testScheduler))
 
     private fun text(bytes: ByteArray?) = String(bytes!!)
 
@@ -215,6 +223,50 @@ class VariationsExportControllerTest {
         assertEquals(VariationsExportNotice.Failed, c.ui.value.notice)
         assertNull(c.ui.value.share)
         assertFalse(c.ui.value.preparing)
+    }
+
+    /** Anything unexpected while the file is made ends in the Failed line; the button never stays on "Preparing". */
+    @Test fun anUnexpectedErrorSaysFailedAndFreesTheButton() = runTest {
+        val throwing = WorkbookFileWriter { _, _ -> throw IllegalStateException("disk gone") }
+        // A sheet name Excel refuses (a wrong app string) throws inside the workbook build.
+        val badWords = words.copy(title = "Variations: all")
+        for ((writer, w) in listOf(throwing to words, Writer() to badWords)) {
+            val c = controller(this, engine(), writer, words = w)
+            c.export(request)
+            assertTrue(c.ui.value.preparing)
+            advanceUntilIdle()
+            assertEquals(VariationsExportNotice.Failed, c.ui.value.notice)
+            assertNull(c.ui.value.share)
+            assertFalse(c.ui.value.preparing)
+        }
+    }
+
+    /** Leaving the page mid-build cancels the export: no Failed line, and the button is free again. */
+    @Test fun aCancelledExportFreesTheButtonWithoutFailed() = runTest {
+        val own = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val c = controller(this, engine(), WorkbookFileWriter { _, _ -> awaitCancellation() }, own = own)
+        c.export(request)
+        advanceUntilIdle()
+        assertTrue(c.ui.value.preparing)
+        own.cancel()
+        advanceUntilIdle()
+        assertFalse(c.ui.value.preparing)
+        assertNull(c.ui.value.notice)
+        assertNull(c.ui.value.share)
+    }
+
+    /** A cancellation that is not the scope's own (say a nested timeout) still frees the button. */
+    @Test fun aStrayCancellationFreesTheButton() = runTest {
+        val own = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val c = controller(this, engine(), WorkbookFileWriter { _, _ -> throw CancellationException("stray") }, own = own)
+        c.export(request)
+        advanceUntilIdle()
+        assertFalse(c.ui.value.preparing)
+        assertNull(c.ui.value.share)
+        // The button works again.
+        c.export(request)
+        assertTrue(c.ui.value.preparing)
+        own.cancel()
     }
 
     @Test fun aSecondTapWhilePreparingIsIgnored() = runTest {

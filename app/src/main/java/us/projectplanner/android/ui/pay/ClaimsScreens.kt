@@ -384,9 +384,11 @@ private fun EvidenceLine(name: String, tag: String, trailing: String? = null, on
         Modifier.fillMaxWidth().let { if (onOpen != null) it.clickable(onClick = onOpen) else it }.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Ink3)
+        // A file the picker gave no name shows no name line, as compliance does (the stored name comes from
+        // `payeClaimEvidenceWriteFields`); the icon then says "File" so the row is never silent.
+        Icon(Icons.Rounded.Description, contentDescription = if (name.isBlank()) stringResource(R.string.task_file) else null, tint = PPInk.Ink3)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(name, color = PPInk.Ink)
+            if (name.isNotBlank()) Text(name, color = PPInk.Ink)
             trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
         }
         onRemove?.let {
@@ -474,7 +476,7 @@ private fun ClaimFormDialog(
             if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
             // The form removes the copy's location once the rulebook has read its type (and refuses it if it can't).
             // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
-            val copied = copyPicked(context, uri, claimFolder(), "claim", picked.name)
+            val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
             if (copied == null) form.evidenceRefused(unreadable)
             else form.addEvidence(
                 PendingClaimEvidence(

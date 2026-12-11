@@ -204,7 +204,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             }
             // The picker's size first: a photo over the cap is refused before it is copied (never shrunk: P92, Q92).
             if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
-            val copied = copyPicked(context, uri, viewModel.folder(), "audit", picked.name)
+            val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
             if (copied == null) form.photoRefused(unreadable)
             else form.addPhoto(UploadSource(copied, picked.name, picked.type, photo = true))
         }

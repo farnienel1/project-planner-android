@@ -219,4 +219,19 @@ class VariationWorkbookTest {
         assertEquals("'It''s'", XlsxParts.quotedSheetName("It's"))
         assertEquals("a &amp; b &quot;c&quot;😀", XlsxParts.escape("a & b \"c\"\u0000￾😀"))
     }
+
+    /** Sheet names are fixed app strings: one Excel refuses is a programmer error, never a file Excel can't open. */
+    @Test fun aSheetNameExcelRefusesIsAProgrammerError() {
+        assertEquals("Line items", XlsxParts.sheetName("Line items"))
+        assertEquals("x".repeat(31), XlsxParts.sheetName("x".repeat(31)))
+        assertEquals("It's", XlsxParts.sheetName("It's"))
+        assertEquals("Histories", XlsxParts.sheetName("Histories"))
+        for (bad in listOf("", "x".repeat(32), "a[b", "a]b", "a:b", "a*b", "a?b", "a/b", "a\\b", "'Quoted", "Quoted'", "History", "history")) {
+            assertTrue(bad, runCatching { XlsxParts.sheetName(bad) }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(bad, runCatching { XlsxParts.quotedSheetName(bad) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        // An app string over the limit stops the workbook before any part is made.
+        val long = words.copy(lineItems = "Line items for this job and site, all of them")
+        assertTrue(runCatching { VariationWorkbook.entries(export(includeCost = true), header, long, "£", null) }.exceptionOrNull() is IllegalArgumentException)
+    }
 }
