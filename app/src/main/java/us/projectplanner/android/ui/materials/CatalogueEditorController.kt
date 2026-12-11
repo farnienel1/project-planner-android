@@ -13,6 +13,7 @@ import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.constantText
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialOrderUnits
 import us.projectplanner.android.rulebook.text
@@ -78,25 +79,39 @@ class CatalogueEditorController(
     /** A remove is on its way. */
     val removing: StateFlow<Boolean> = _removing
 
-    /** "Add item": an empty New material sheet (iOS `MaterialQuantityDraft.newLine`: Each, nothing in one). */
-    fun openNew() = open(null, CatalogueItemInput())
+    private val _removed = MutableStateFlow(false)
+    /**
+     * The item was removed: the detail page closes (iOS `selectedItem = nil`). A state, not a callback, so the
+     * controller (kept by the view model) never holds the screen.
+     */
+    val removed: StateFlow<Boolean> = _removed
 
-    /** Detail › "Edit": the sheet filled with the item as stored ([input] from [catalogueItemInput]). */
-    fun openEdit(id: String, input: CatalogueItemInput) = open(id, input)
+    /**
+     * "Add item": an empty New material sheet (iOS `MaterialQuantityDraft.newLine`: Each, nothing in one; iOS shows and
+     * saves the unit's first measure when none is picked, so the first measure is picked here).
+     */
+    fun openNew() = open(null, CatalogueItemInput(), fitNew = true)
 
-    private fun open(id: String?, input: CatalogueItemInput) {
+    /**
+     * Detail › "Edit": the sheet filled with the item exactly as stored ([input] from [catalogueItemInput]), never fitted
+     * to its unit (iOS `onAppear`: `quantityDraft = originalQuantity = item.effectiveQuantityModel`). A stored Drum
+     * holding "100 pcs" stays as stored on a rename; changing what is in one asks `materialContentError`.
+     */
+    fun openEdit(id: String, input: CatalogueItemInput) = open(id, input, fitNew = false)
+
+    private fun open(id: String?, input: CatalogueItemInput, fitNew: Boolean) {
         _editor.value = CatalogueEditorUi(id, input, opened = null, units = emptyList(), busy = true)
         scope.launch {
             val units = units()
-            val fitted = units?.let { fit(input, it) } ?: input
-            _editor.value = CatalogueEditorUi(id, fitted, opened = if (id != null) fitted else null, units = units)
+            val shown = if (fitNew && units != null) fit(input, units) else input
+            _editor.value = CatalogueEditorUi(id, shown, opened = if (id != null) input else null, units = units)
         }
     }
 
     /** Try again after the units did not load. */
     fun retryUnits() {
         val current = _editor.value ?: return
-        open(current.editingId, current.opened ?: current.input)
+        open(current.editingId, current.opened ?: current.input, fitNew = current.editingId == null)
     }
 
     /** A text field changed (name, category, brand, code, what's in one, size). */
@@ -130,7 +145,7 @@ class CatalogueEditorController(
                 is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
                 CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable(::save)
                 is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(result.message)
-                CatalogueSave.NotAllowed -> _alert.value = CatalogueAlert.SaveFailed("")
+                CatalogueSave.NotAllowed -> notAllowed(::save) { CatalogueAlert.SaveFailed(it) }
                 is CatalogueSave.Failed -> _alert.value = CatalogueAlert.SaveFailed(result.message)
             }
         }
@@ -145,8 +160,8 @@ class CatalogueEditorController(
         _confirmRemove.value = false
     }
 
-    /** "Remove": deletes the item; [onRemoved] closes the detail page (iOS `selectedItem = nil`). */
-    fun remove(id: String, onRemoved: () -> Unit) {
+    /** "Remove": deletes the item; once deleted, [removed] turns true and the detail page closes. */
+    fun remove(id: String) {
         _confirmRemove.value = false
         if (_removing.value) return
         _removing.value = true
@@ -154,11 +169,11 @@ class CatalogueEditorController(
             val result = editing.delete(session, id)
             _removing.value = false
             when (result) {
-                CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> onRemoved()
-                CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable { remove(id, onRemoved) }
+                CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _removed.value = true
+                CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable { remove(id) }
                 is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 is CatalogueSave.Invalid -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
-                CatalogueSave.NotAllowed -> _alert.value = CatalogueAlert.DeleteFailed("")
+                CatalogueSave.NotAllowed -> notAllowed({ remove(id) }) { CatalogueAlert.DeleteFailed(it) }
                 is CatalogueSave.Failed -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
             }
         }
@@ -173,6 +188,16 @@ class CatalogueEditorController(
         val alert = _alert.value as? CatalogueAlert.RulesUnavailable ?: return
         _alert.value = null
         alert.retry()
+    }
+
+    /**
+     * `canManageMaterialCatalogue` said no between opening and saving: the alert says why in the rulebook's words
+     * (`OFFLINE_SYNC_RESULT_DETAIL_PERMISSION`, "you no longer have permission"); without an answer, "Couldn't load the
+     * rules — try again" with Try again ([retry]).
+     */
+    private suspend fun notAllowed(retry: () -> Unit, alert: (String) -> CatalogueAlert) {
+        val words = engine.constantText(PERMISSION_MESSAGE)
+        _alert.value = if (words != null) alert(words) else CatalogueAlert.RulesUnavailable(retry)
     }
 
     private suspend fun units(): List<UnitOption>? {
@@ -190,6 +215,9 @@ class CatalogueEditorController(
     }
 
     companion object {
+        /** The rulebook's words for a change refused because the person may no longer make it. */
+        const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
+
         /**
          * The measure as iOS `MaterialQuantityDraft.fitMeasureToUnit` keeps it: nothing in one when the unit offers no
          * measure; the first offered measure when none is picked or the picked one is not offered.

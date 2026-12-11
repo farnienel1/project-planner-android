@@ -577,6 +577,9 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
     val alert by c.alert.collectAsState()
     val confirmRemove by c.confirmRemove.collectAsState()
     val removing by c.removing.collectAsState()
+    val removed by c.removed.collectAsState()
+    // Removed: the detail page closes (iOS `selectedItem = nil`).
+    LaunchedEffect(removed) { if (removed) onBack() }
     val open = editor
     if (open != null) {
         BackHandler(onBack = c::cancel)
@@ -591,7 +594,7 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
             onRetryManage = viewModel::retryManage,
         )
     }
-    if (confirmRemove && open == null) CatalogueRemoveConfirm(onRemove = { c.remove(id, onBack) }, onCancel = c::cancelRemove)
+    if (confirmRemove && open == null) CatalogueRemoveConfirm(onRemove = { c.remove(id) }, onCancel = c::cancelRemove)
     alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 

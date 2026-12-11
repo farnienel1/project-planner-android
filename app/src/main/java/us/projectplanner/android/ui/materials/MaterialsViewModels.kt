@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.materials
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -426,7 +428,10 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
 /** The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): download and the upload preview. Writes nothing. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class CatalogueCsvViewModel @Inject constructor(private val csv: MaterialCatalogueCsv) : ViewModel() {
+class CatalogueCsvViewModel @Inject constructor(
+    private val csv: MaterialCatalogueCsv,
+    @ApplicationContext app: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<MaterialCatalogueData?>(null)
 
     /** The catalogue as read now (`parseMaterialCatalogueDocument` rows); null while loading or without rules. */
@@ -436,7 +441,7 @@ class CatalogueCsvViewModel @Inject constructor(private val csv: MaterialCatalog
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** The page's state, once it is open. */
-    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO) { catalogue.value }
+    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app)) { catalogue.value }
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return

@@ -139,6 +139,35 @@
    "answer": true
   },
   {
+   "function": "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION",
+   "args": [],
+   "answer": "you no longer have permission"
+  },
+  {
+   "function": "rosterPersonName",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     }
+    }
+   ],
+   "answer": ""
+  },
+  {
+   "function": "rosterPersonName",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     },
+     "firstName": " Site ",
+     "surname": "Lead"
+    }
+   ],
+   "answer": "Site Lead"
+  },
+  {
    "function": "writeMetadataFields",
    "args": [
     "u1",

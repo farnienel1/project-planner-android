@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -187,20 +188,69 @@ class CatalogueEditorControllerTest {
     @Test fun removeAsksThenClosesTheDetailPage() = runTest {
         val editing = FakeEditing()
         val c = CatalogueEditorController(engine(), editing, this, session)
-        var closed = 0
         c.askRemove()
         assertTrue(c.confirmRemove.value)
         editing.answers += CatalogueSave.Failed("Missing or insufficient permissions.")
-        c.remove("id1") { closed++ }
+        c.remove("id1")
+        assertFalse(c.confirmRemove.value)
         advanceUntilIdle()
         assertEquals(CatalogueAlert.DeleteFailed("Missing or insufficient permissions."), c.alert.value)
-        assertEquals(0, closed)
+        assertFalse(c.removed.value)
         c.dismissAlert()
+        editing.answers += CatalogueSave.RulesUnavailable
         editing.answers += CatalogueSave.Saved
-        c.remove("id1") { closed++ }
+        c.remove("id1")
         advanceUntilIdle()
-        assertEquals(1, closed)
-        assertEquals(listOf("id1", "id1"), editing.deleted)
+        assertTrue(c.alert.value is CatalogueAlert.RulesUnavailable)
+        assertFalse(c.removed.value)
+        // Try again repeats the remove; the page closes through [removed], no callback is kept.
+        c.retryAlert()
+        advanceUntilIdle()
+        assertTrue(c.removed.value)
+        assertEquals(listOf("id1", "id1", "id1"), editing.deleted)
+    }
+
+    @Test fun anEditKeepsWhatIsInOneAsStored() = runTest {
+        // A stored Drum holding "100 pcs" (Drum offers only m): opened as stored, never fitted to "100 m".
+        val editing = FakeEditing()
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        val stored = CatalogueItemInput(name = "Cable", orderUnit = "Drum", contentAmount = "100", contentMeasure = "pcs")
+        c.openEdit("id1", stored)
+        advanceUntilIdle()
+        assertEquals(stored, c.editor.value!!.input)
+        assertEquals(stored, c.editor.value!!.opened)
+        c.change(c.editor.value!!.input.copy(name = "Cable 2"))
+        editing.answers += CatalogueSave.Saved
+        c.save()
+        advanceUntilIdle()
+        val (_, input, opened) = editing.updated.single()
+        assertEquals("pcs", input.contentMeasure)
+        assertEquals("100", input.contentAmount)
+        // Unit and what is in one unchanged, so `materialContentError` is not asked (MaterialCatalogueEditor) and nothing new is meant.
+        assertEquals(opened.quantity, input.quantity)
+    }
+
+    @Test fun aRefusedPermissionSaysSoInTheRulebooksWords() = runTest {
+        val editing = FakeEditing()
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        editing.answers += CatalogueSave.NotAllowed
+        c.save()
+        advanceUntilIdle()
+        assertEquals(CatalogueAlert.SaveFailed("you no longer have permission"), c.alert.value)
+        c.dismissAlert()
+        editing.answers += CatalogueSave.NotAllowed
+        c.remove("id1")
+        advanceUntilIdle()
+        assertEquals(CatalogueAlert.DeleteFailed("you no longer have permission"), c.alert.value)
+        // Without the rulebook's words: "Couldn't load the rules — try again", never a blank message.
+        val silent = CatalogueEditorController(engine(setOf(CatalogueEditorController.PERMISSION_MESSAGE)), editing, this, session)
+        editing.answers += CatalogueSave.NotAllowed
+        silent.remove("id1")
+        advanceUntilIdle()
+        assertTrue(silent.alert.value is CatalogueAlert.RulesUnavailable)
     }
 
     @Test fun theSheetIsFilledFromTheRulebooksReader() {

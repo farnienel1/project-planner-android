@@ -66,21 +66,28 @@ import java.io.File
 class CatalogueFileProvider : FileProvider(R.xml.catalogue_file_paths)
 
 /**
- * iOS `MaterialTemplateShareSheet`: [text] written as `cache/catalogue/[fileName]` (the one file there; an earlier
- * download is removed) and handed to the system share sheet read only. Throws when the file cannot be written.
+ * Writes a download as `cache/catalogue/{fileName}` (the one file there; an earlier download is removed) and returns its
+ * content link (`{applicationId}.cataloguefiles`). Holds only the application (the view model keeps it), never a screen.
+ * Runs off the main thread ([CatalogueCsvController] calls it on its IO dispatcher).
  */
-internal fun shareCatalogueCsv(context: Context, fileName: String, text: String) {
-    val dir = File(context.cacheDir, "catalogue").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val file = File(dir, fileName)
-    file.writeText(text, Charsets.UTF_8)
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.cataloguefiles", file)
+internal class CatalogueFiles(private val app: Context) : CsvFiles {
+    override fun write(fileName: String, text: String): String {
+        val dir = File(app.cacheDir, "catalogue").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, fileName)
+        file.writeText(text, Charsets.UTF_8)
+        return FileProvider.getUriForFile(app, "${app.packageName}.cataloguefiles", file).toString()
+    }
+}
+
+/** iOS `MaterialTemplateShareSheet`: the written file handed to the system share sheet, read only. */
+private fun openShareSheet(context: Context, shared: CsvShared) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/csv")
-        .putExtra(Intent.EXTRA_STREAM, uri)
+        .putExtra(Intent.EXTRA_STREAM, Uri.parse(shared.uri))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
-        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(send, null))
     } catch (_: ActivityNotFoundException) {
         // No app can take it: nothing happens, as iOS's share sheet with no targets.
     }
@@ -128,6 +135,8 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     val preview by c.preview.collectAsState()
     val busy by c.busy.collectAsState()
     val context = LocalContext.current
+    // Each finished download is shared by the screen showing now; the view model keeps no screen.
+    LaunchedEffect(c) { c.share.collect { openShareSheet(context, it) } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) c.picked(PickedCsv(context.applicationContext, uri))
     }
@@ -138,7 +147,7 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
         alert = alert,
         onBack = onBack,
         onDownload = c::askDownload,
-        onConfirmDownload = { kind -> c.download(kind) { name, text -> shareCatalogueCsv(context, name, text) } },
+        onConfirmDownload = c::download,
         onUpload = { picker.launch(CSV_TYPES) },
         onClosePreview = c::closePreview,
         onDismissAlert = c::dismissAlert,

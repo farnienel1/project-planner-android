@@ -18,7 +18,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -28,6 +27,7 @@ import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.valueOrNull
@@ -62,6 +62,8 @@ class MaterialCatalogueEmulatorTest {
         const val HOST = "10.0.2.2"
         const val PROJECT = "demo-pp-rules"
         const val APP = "materialCatalogueRules"
+        /** Firestore's code for a security rules refusal. */
+        const val DENIED = "permission-denied"
         val org = "org-catalogue-" + UUID.randomUUID().toString().take(8)
 
         fun reachable(port: Int): Boolean = runCatching {
@@ -178,8 +180,11 @@ class MaterialCatalogueEmulatorTest {
         assertEquals(CatalogueSave.Saved, e.delete(s, id))
         assertFalse(stored(db, id).exists())
 
-        // An edit after the remove is refused and never re-creates the item.
-        assertNotEquals(CatalogueSave.Saved, e.update(s, id, cable.copy(name = "Again"), opened = cable))
+        // An edit after the remove is refused with the rulebook's words and never re-creates the item.
+        assertEquals(
+            CatalogueSave.Failed("This was deleted on another device."),
+            e.update(s, id, cable.copy(name = "Again"), opened = cable),
+        )
         assertFalse(stored(db, id).exists())
     }
 
@@ -198,10 +203,14 @@ class MaterialCatalogueEmulatorTest {
         val w = writer(db)
         val fields = JsonObject(mapOf("name" to JsonPrimitive("X")))
         val base = "organizations/$org/materialCatalogue/"
-        val create = w.create(base + UUID.randomUUID(), fields, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
-        assertTrue("create: $create", create is WriteResult.Refused || create is WriteResult.Failed)
-        val update = w.update(base + id, RulebookWrite(fields), manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
-        assertTrue("update: $update", update is WriteResult.Refused || update is WriteResult.Failed)
-        assertEquals("Cable", stored(db, id).getString("name"))
+        val create = w.create(base + UUID.randomUUID(), fields, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        assertEquals("create: $create", DENIED, (create as? WriteResult.Failed)?.code)
+        val update = w.update(base + id, RulebookWrite(fields), manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        assertEquals("update: $update", DENIED, (update as? WriteResult.Failed)?.code)
+        val delete = w.transaction(manager.uid, SyncWriteTrigger.USER_ACTION) { delete(base + id) }
+        assertEquals("delete: $delete", DENIED, (delete as? TransactionResult.Failed)?.code)
+        val kept = stored(db, id)
+        assertTrue("the item is still there", kept.exists())
+        assertEquals("Cable", kept.getString("name"))
     }
 }

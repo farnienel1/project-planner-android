@@ -1,7 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -63,7 +66,8 @@ class MaterialCatalogueEditorTest {
 
     private class FakeReader(var answer: DocumentRead) : DocumentReader {
         val asked = mutableListOf<String>()
-        override suspend fun serverThenCache(path: String): DocumentRead { asked += path; return answer }
+        val cacheReads = mutableListOf<String>()
+        override suspend fun serverThenCache(path: String): DocumentRead { cacheReads += path; return answer }
         override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
     }
 
@@ -165,7 +169,8 @@ class MaterialCatalogueEditorTest {
         val reader = FakeReader(DocumentRead.Found(plain(stored) as Map<String, Any?>, fromCache = false))
         val result = editor(engine, sink, reader).update(session(), "id1", cable.copy(name = "Cable 2.5mm"), opened = cable)
         assertEquals(engine.missed.toString(), CatalogueSave.Saved, result)
-        assertEquals(listOf(path), reader.asked)
+        assertEquals("the server copy only", listOf(path), reader.asked)
+        assertTrue(reader.cacheReads.isEmpty())
         val (writtenPath, fields) = sink.written.single()
         assertEquals(path, writtenPath)
         assertTrue("a partial update, never a set", sink.sets.isEmpty())
@@ -207,7 +212,7 @@ class MaterialCatalogueEditorTest {
     }
 
     @Test fun withoutTheRulesNothingIsWritten() = runTest {
-        for (silent in listOf("taskViewerRole", "canManageMaterialCatalogue", "offlineAvailability", "materialCatalogueItemFields", "materialCatalogueItemWriteFields")) {
+        for (silent in listOf("taskViewerRole", "canManageMaterialCatalogue", "offlineAvailability", "rosterPersonName", "materialCatalogueItemFields", "materialCatalogueItemWriteFields")) {
             val sink = FakeSink()
             val e = editor(engine(setOf(silent)), sink)
             assertEquals(silent, CatalogueSave.RulesUnavailable, e.create(session(), cable))
@@ -218,9 +223,25 @@ class MaterialCatalogueEditorTest {
         assertTrue(sink.committed.isEmpty())
     }
 
-    @Test fun theCreatorIsTheNameThenTheEmailThenAdmin() {
-        val named = session().copy(user = JsonObject(mapOf("displayName" to JsonPrimitive(" Site Lead "))))
-        assertEquals("Site Lead", MaterialCatalogueEditor.creatorName(named))
-        assertEquals("Admin", MaterialCatalogueEditor.creatorName(session()))
+    @Test fun theCreatorIsTheRulebooksNameThenTheEmailThenAdmin() = runTest {
+        val e = editor(engine())
+        val named = Json.parseToJsonElement("""{"permissions":{"adminAccess":true},"firstName":" Site ","surname":"Lead"}""").jsonObject
+        assertEquals("Site Lead", e.creatorName(session(named)))
+        assertEquals("Admin", e.creatorName(session()))
+        // With no name, the sign-in email (a placeholder here).
+        assertEquals("lead-address", e.creatorName(session().copy(email = " lead-address ")))
+        assertNull(editor(engine(setOf("rosterPersonName"))).creatorName(session()))
+    }
+
+    @Test fun aSaveWaitsForTheServer() = runTest {
+        // iOS awaits setData / updateData: a server that has not answered yet is still waited for, never "Pending sync".
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val e = editor(engine(), sink)
+        val result = async { e.create(session(), cable) }
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(result.isCompleted)
+        sink.finish!!.invoke(null)
+        assertEquals(CatalogueSave.Saved, result.await())
     }
 }

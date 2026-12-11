@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,8 +19,8 @@ import us.projectplanner.android.rulebook.materialContentError
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.taskViewerRole
-import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.valueOrNull
 import java.util.UUID
 
 /**
@@ -116,10 +117,11 @@ interface CatalogueEditing {
  *   `onlineOnly` (its answer for an unknown id); proposal P71 asks web to list it. iOS does not gate the catalogue in
  *   Swift (its server read fails offline), so Android is online only, as the wave 4 plan says.
  * - **New item**: `materialCatalogueItemFields` (with `createdByUserId` / `createdByName`), then
- *   `materialCatalogueItemWriteFields(null, fields).set` written whole on a new id ([FirestoreWriter.create]) with
+ *   `materialCatalogueItemWriteFields(null, fields).set` written whole on a new id ([FirestoreWriter.create], waiting for
+ *   the server as iOS awaits `setData`) with
  *   `writeMetadataFields(uid, 'android')`, the server `updatedAt` and the server `createdAt` (iOS writes the phone's
  *   time: known issue #68; the rules ask nothing of it).
- * - **Edit**: the stored document read from the server, then `materialCatalogueItemWriteFields(stored, fields)`: only the
+ * - **Edit**: the stored document read from the server only ([DocumentReader.serverOnly]), then `materialCatalogueItemWriteFields(stored, fields)`: only the
  *   changed fields, a partial update with the write metadata. A missing document is refused with the rulebook's
  *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created (iOS `RecordWritePlan.refuseDeletedElsewhere`).
  * - **What's in one** is checked with `materialContentError` only when the unit or what is in one changed (iOS
@@ -160,7 +162,7 @@ class MaterialCatalogueEditor(
         gate(session)?.let { return it }
         invalid(input, opened = null)?.let { return it }
         val id = newId()
-        val creator = session.uid to creatorName(session)
+        val creator = session.uid to (creatorName(session) ?: return CatalogueSave.RulesUnavailable)
         val fields = engine.materialCatalogueItemFields(input.json(id, creator)) ?: return CatalogueSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(null, fields))
             ?: return CatalogueSave.RulesUnavailable
@@ -172,6 +174,8 @@ class MaterialCatalogueEditor(
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = true,
                 serverTimeFields = listOf(CREATED_AT),
+                // iOS awaits `setData`: the answer is the server's, never "Pending sync" (online only anyway).
+                wait = null,
             ),
         )
     }
@@ -184,9 +188,9 @@ class MaterialCatalogueEditor(
         gate(session)?.let { return it }
         invalid(input, opened)?.let { return it }
         val path = path(session, id)
-        val stored = when (val read = reader.serverThenCache(path)) {
+        // iOS reads the server copy only: a copy from this phone could be out of date, so no write is built on it.
+        val stored = when (val read = reader.serverOnly(path)) {
             is DocumentRead.Found -> {
-                // iOS reads the server copy only: a copy from this phone could be out of date, so no write is built on it.
                 if (read.fromCache) return CatalogueSave.Failed(RETRY_MESSAGE)
                 FirestoreJson.document(read.data)
             }
@@ -200,7 +204,8 @@ class MaterialCatalogueEditor(
         val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(stored, fields))
             ?: return CatalogueSave.RulesUnavailable
         return outcome(
-            writer.update(path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true),
+            // iOS awaits `updateData`: the answer is the server's, never "Pending sync".
+            writer.update(path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null),
         )
     }
 
@@ -256,8 +261,18 @@ class MaterialCatalogueEditor(
 
         fun path(session: Session, id: String) = "organizations/${session.organizationId}/materialCatalogue/$id"
 
-        /** iOS `userStore.currentUser?.fullName ?? email ?? "Admin"`, with the name as `parseUserDocument` reads it. */
-        internal fun creatorName(session: Session): String =
-            session.user.text("displayName")?.trim()?.ifEmpty { null } ?: session.email?.trim()?.ifEmpty { null } ?: "Admin"
+    }
+
+    /**
+     * Who made a new item (`createdByName`). iOS: `userStore.currentUser?.fullName ?? email ?? "Admin"`, where `fullName`
+     * is "first surname", or the email when both are blank (Swift, `AppUser.fullName`). Android asks the rulebook's
+     * `rosterPersonName(users/{uid})` ("first surname", else the stored `name` / `displayName`), then the email, then
+     * "Admin". They differ only for a person with no first name or surname but a stored `name` (known issue #68 (13),
+     * proposal P82 (c)). Null without a rulebook answer.
+     */
+    internal suspend fun creatorName(session: Session): String? {
+        val answer = engine.call("rosterPersonName", JsonArray(listOf(session.userDocument))).valueOrNull() ?: return null
+        val name = (answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+        return name?.ifEmpty { null } ?: session.email?.trim()?.ifEmpty { null } ?: "Admin"
     }
 }
