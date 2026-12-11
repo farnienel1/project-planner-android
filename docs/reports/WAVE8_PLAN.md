@@ -66,7 +66,7 @@ Not in this plan: Google Play Billing (owner decision: none, `docs/ANDROID_DECIS
 
 | D7 section | Done in earlier waves | Still open, and who owns it |
 |---|---|---|
-| §3 Writes | Write layer, metadata, partial writes, `syncWriteAllowed`, bounded waits (wave 1, PR #34); each feature's builders in its wave | A whole-app guard that no screen writes around `FirestoreWriter` (slice 3, this wave). [Likely] none does today: grep of `app/src/main` and `core/data/src/main` finds raw `.set(` / `.update(` only under `core/data/.../write/` |
+| §3 Writes | Write layer, metadata, partial writes, `syncWriteAllowed`, bounded waits (wave 1, PR #34); each feature's builders in its wave | (Note, slice 3: the whole-app guard is built: `scripts/check-write-path.sh` runs in `build-and-test`, with a self-test, and its allowlist is empty. [Certain] none writes around the write layer today: of the 9 app files that use the Firestore SDK, only `core/data/.../write/FirestoreWriteSink.kt` writes.) |
 | §4 Offline | Table from `OFFLINE_ACTIONS`, outbox, replay, Not synced, sign-out warning (waves 1 and 3) | Site-audit queue and drafts (wave 7 slice 4, P10); toolbox signature queue (wave 7 slice 7) |
 | §5 Notifications | Push taps, channel, permission prompt, inbox, mark as read, preferences | **Push token write (P41)**; FCM Android block (P5); badge (slice 6, pushes after P5); local reminders (A77, wave 4 slice 10, after P70) |
 | §6 Integrations | Account deletion, bank holidays, WhatsApp, PDFs, `.xlsx`, uploads, file reports | **Client errors (P8)**; calendar export (P147); geocoding (wave 7 slice 9); `sendEmail` with the App Check header (material request, wave 4); share links (P110) |
@@ -109,7 +109,7 @@ The iOS suite has five tests (`ReleaseReadinessTests.swift` :15–78). Android's
 ### Legal pack gate (D7 §1, A5)
 
 - [Certain] Built. The rule is `legalPackNeedsAcceptance`, the write is `legalPackAcceptanceWriteFields`. iOS wrappers: `CustomerLegalPack` / `LegalGate` (`CustomerLegalPack.swift`). The pack text is copied by a script, with the web commit stamped in the file.
-- Gap: no CI alarm when web changes the terms. If web publishes 1.2 and Android keeps 1.1, Android shows the old terms. People are also asked to accept again on the next sign-in, because the version is compared. Slice 3 adds the alarm (the same idea as `check-mirror-matches-web.mjs`).
+- Gap: no CI alarm when web changes the terms. If web publishes 1.2 and Android keeps 1.1, Android shows the old terms. People are also asked to accept again on the next sign-in, because the version is compared. Slice 3 adds the alarm (the same idea as `check-mirror-matches-web.mjs`). (Note, slice 3: built as `scripts/check-legal-pack-matches-web.mjs`, CI job `legal-pack-intact`; it passed against web `5ff59d8`.)
 - [Likely] iOS waits `cacheGraceSeconds = 5` for the server copy before trusting a cached "not accepted" (parity :4355; `CustomerLegalPack.swift` :316). Android reads the user document server-then-cache with an 8 s limit (`docs/ANDROID_FIREBASE_INTEGRATION.md`, the reads table). Both fail closed. Not changed here.
 
 ### App lock (D7 §1, A6)

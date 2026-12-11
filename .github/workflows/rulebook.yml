@@ -3,7 +3,7 @@ name: Rulebook
 # Android half of the one-rulebook check. docs/RULEBOOK.md, core/rulebook/src/main/assets/canonical/* and the
 # test fixtures are mirrors of project-planner-web (scripts/sync-rulebook-from-web.sh). This fails when the mirror
 # disagrees with itself or differs by one byte from what web published, when the parity tests fail on an emulator,
-# and (daily) when web has published a newer pack.
+# when the legal pack differs from web main's, and (daily) when web has published a newer pack.
 
 on:
   pull_request:
@@ -38,6 +38,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/check-mirror-matches-web.mjs
+
+  legal-pack-intact:
+    # The terms the app shows (app/src/main/assets/legal/customer-legal-pack.json) are web main's, rebuilt with the
+    # same transform as scripts/sync-legal-pack-from-web.mjs; only the stamped web commit is ignored. Red means
+    # "run sync-legal-pack-from-web.mjs in its own PR". Read only, like mirror-intact.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Legal pack is web's, word for word
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WEB_BRANCH: ${{ inputs.web_branch || 'main' }}
+        run: node scripts/check-legal-pack-matches-web.mjs
 
   rulebook-parity:
     # The real engine needs a real WebView, so these run on an emulator (KVM on the Linux runner).

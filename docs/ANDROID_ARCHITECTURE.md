@@ -199,6 +199,7 @@ project-planner-android/
   - `build-and-test`: assemble, Lint, detekt, JVM tests;
   - `rulebook-parity`: emulator instrumented tests on API 36 (see §16 for why not API 29);
   - `mirror-intact`: sha checks, and a byte-for-byte comparison with the web commit that published the pack;
+  - `legal-pack-intact`: the legal pack asset equals web main's terms, rebuilt with the sync script's transform;
   - `web-drift`: daily, "am I behind web?";
   - `gitleaks`;
   - `pr-body`: the checker copied from iOS, with an **Android** row in the factor table.
