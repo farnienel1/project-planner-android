@@ -80,17 +80,18 @@ internal class FakeSink : WriteSink {
     val docs = mutableMapOf<String, JsonObject>()
     /** Each committed transaction's writes: `set` with its fields, or `delete` with null. */
     val committed = mutableListOf<List<Pair<String, Map<String, Any?>?>>>()
+    /** Each committed transaction's partial updates, in order: the path and its fields. */
+    val committedUpdates = mutableListOf<Pair<String, Map<String, Any?>>>()
     /** Server refusals for the next transactions, in order (null: it commits). */
     val transactionErrors = ArrayDeque<Throwable?>()
     var transactionRuns = 0
-    /** The paths a transaction updated (partial updates; their fields are also in [committed]). */
-    val updated = mutableListOf<String>()
     /** Runs before each transaction with its number (1 for the first): another device's change in between. */
     var beforeTransaction: ((Int) -> Unit)? = null
     override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
         transactionRuns++
         beforeTransaction?.invoke(transactionRuns)
         val staged = mutableListOf<Pair<String, Map<String, Any?>?>>()
+        val stagedUpdates = mutableListOf<Pair<String, Map<String, Any?>>>()
         var wrote = false
         val scope = object : TransactionScope {
             override fun read(path: String): JsonObject? {
@@ -98,11 +99,7 @@ internal class FakeSink : WriteSink {
                 return docs[path]
             }
             override fun set(path: String, fields: Map<String, Any?>) { wrote = true; staged += path to fields }
-            override fun update(path: String, fields: Map<String, Any?>) {
-                wrote = true
-                staged += path to fields
-                updated += path
-            }
+            override fun update(path: String, fields: Map<String, Any?>) { wrote = true; stagedUpdates += path to fields }
             override fun delete(path: String) { wrote = true; staged += path to null }
         }
         try {
@@ -116,11 +113,24 @@ internal class FakeSink : WriteSink {
             onComplete(error)
             return
         }
+        // All or nothing, as Firestore: an update of a document that is missing (and not created by this transaction)
+        // refuses the whole transaction before anything is applied.
+        val creates = staged.filter { it.second != null }.map { it.first }.toSet()
+        if (stagedUpdates.any { (path, _) -> docs[path] == null && path !in creates }) {
+            onComplete(Refusal("not-found"))
+            return
+        }
         for ((path, fields) in staged) {
             if (fields == null) docs.remove(path)
             else docs[path] = JsonObject(fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
         }
         committed += staged.toList()
+        // A committed update merges its fields (as text, like a set) into the stored document.
+        for ((path, fields) in stagedUpdates) {
+            val before = docs.getValue(path)
+            docs[path] = JsonObject(before + fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
+        }
+        committedUpdates += stagedUpdates.toList()
         onComplete(null)
     }
 }
@@ -134,8 +144,10 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "editOfMissingDocumentIsRefused" to { a ->
         val input = a[0].jsonObject
         JsonPrimitive(
-            (input["isCreate"] as? JsonPrimitive)?.content == "false" &&
-                input["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found",
+            (input["isCreate"] as? JsonPrimitive)?.content == "false" && (
+                (input["exists"] as? JsonPrimitive)?.content == "false" ||
+                    input["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found"
+                ),
         )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },

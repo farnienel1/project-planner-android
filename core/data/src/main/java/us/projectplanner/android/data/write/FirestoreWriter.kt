@@ -120,11 +120,11 @@ interface TransactionScope {
     fun set(path: String, fields: Map<String, Any?>)
 
     /**
-     * A partial `update` of the existing document at [path] (Firestore refuses it when the document is gone). Only the
-     * overtime Return writes one in a transaction (iOS `transaction.updateData`); a scope that never runs one keeps this
-     * default, which ends the transaction with nothing written.
+     * A partial `update` of the existing document at [path] (dotted keys are field paths; Firestore refuses it when the
+     * document is gone). For a save that reads the stored copy first and writes only the builder's fields (the
+     * organisation's working hours and payment runs, iOS `transaction.updateData`).
      */
-    fun update(path: String, fields: Map<String, Any?>): Unit = throw UnsupportedOperationException("update in a transaction")
+    fun update(path: String, fields: Map<String, Any?>)
 
     fun delete(path: String)
 }
@@ -685,10 +685,11 @@ class TransactionWriter internal constructor(
     ) = create(path, fields, withMetadata, serverTimeFields)
 
     /**
-     * A partial `update` of the existing document at [path] with a rulebook [write] (`set` paths and `remove` paths as
-     * Firestore's delete value), [tokens] and [serverTimeFields] as in [FirestoreWriter.update] and, with [withMetadata],
-     * `writeMetadataFields(uid, 'android')` and the server `updatedAt`. An empty write with no server time is left out.
-     * iOS: `transaction.updateData` (the overtime Return's booking changes and its request).
+     * A partial update of the existing document at [path] with [write] (a rulebook builder's fields; dotted keys are field
+     * paths, `remove` paths are deleted). [serverTimeFields] are written as the server time, as [FirestoreWriter.update]
+     * does. With [withMetadata], `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. An empty
+     * [write] with no [serverTimeFields] writes nothing. iOS: `transaction.updateData(WriteMetadata.stamped(fields, …))`
+     * in `FirebaseBackend.runPayrollPolicyTransaction`.
      */
     fun update(
         path: String,

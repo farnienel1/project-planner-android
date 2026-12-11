@@ -293,8 +293,8 @@ class OvertimeWorkTest {
         assertEquals("SERVER_TIME", review["reviewedAt"])
         assertEquals("lee", review["reviewedBy"])
         assertEquals("r1", review["requestId"])
-        val request = tx.getValue("organizations/o1/overtimeRequests/r1")!!
-        assertTrue("organizations/o1/overtimeRequests/r1" in writes.sink.updated)
+        // The request is a partial update in the same commit.
+        val request = writes.sink.committedUpdates.last { it.first == "organizations/o1/overtimeRequests/r1" }.second
         assertEquals("approved", request["status"])
         assertEquals("lee", request["decidedBy"])
         assertEquals("SERVER_TIME", request["decidedAt"])
@@ -316,7 +316,7 @@ class OvertimeWorkTest {
         assertTrue(writes.actions.returnRequest(p, "r1", decisions) is OvertimeWriteResult.Saved)
         val tx = writes.sink.committed.last().toMap()
         assertFalse(tx.containsKey("organizations/o1/overtimeReviews/sam_b1"))
-        val dropped = tx.getValue("organizations/o1/overtimeRequests/r1")!!["droppedBookingIds"] as List<*>
+        val dropped = writes.sink.committedUpdates.last { it.first == "organizations/o1/overtimeRequests/r1" }.second["droppedBookingIds"] as List<*>
         assertEquals(listOf("b1"), dropped)
     }
 
