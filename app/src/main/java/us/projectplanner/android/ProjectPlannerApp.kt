@@ -30,7 +30,9 @@ class ProjectPlannerApp : Application() {
         // Changes made offline are sent when the phone is online with their account signed in (wave 1 slice 3).
         outboxSync.start(appScope)
         // ... and each time the app comes back to the foreground (iOS `willEnterForegroundNotification`, parity A81).
-        registerActivityLifecycleCallbacks(AppForegroundCallbacks(AppForegroundTracker(outboxSync::appForegrounded)))
+        registerActivityLifecycleCallbacks(
+            AppForegroundCallbacks(AppForegroundTracker(processStartedInForeground(), outboxSync::appForegrounded)),
+        )
         // The channel pushes arrive on (wave 1 slice 6); creating it again changes nothing.
         PushChannel.ensure(this)
         // The in-app viewers' temporary files left by a killed process or kept after Share, older than an hour (A24).

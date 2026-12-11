@@ -24,7 +24,6 @@ import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.Connectivity
-import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
 import us.projectplanner.android.ui.settings.accountData
@@ -38,8 +37,7 @@ import javax.inject.Inject
  * so it ends with the session. iOS: the shared stores (`ProjectStore`, `BookingStore`, …).
  *
  * While it lives it is also what the offline replay reads of the open session ([ReplaySessionContext]: iOS's replay
- * reads `JobAccessContext` and `UserStore` the same way), and the schedules show the queue's booking changes over the
- * server copies ([OrganizationData.scheduleBookings]).
+ * reads `JobAccessContext` and `UserStore` the same way).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -51,7 +49,6 @@ class SessionDataViewModel @Inject constructor(
     private val parityServer: DataParityServer,
     private val parityLog: DataParityLogStore,
     private val connectivity: Connectivity,
-    private val outbox: OutboxStore,
     private val replayContext: ReplaySessionContext,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
@@ -78,7 +75,7 @@ class SessionDataViewModel @Inject constructor(
         opened?.takeIf { it.first == key }?.let { return it.second }
         // Every screen's needed days together: the bookings download covers them all (`bookingLoadStart`).
         val neededDays = requests.map { all -> all.values.flatten().distinct().sorted() }.distinctUntilChanged()
-        val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope, queued = outbox.entries)
+        val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
         opened = key to org
         replayReads?.let(replayContext::closed)
         val reads = SessionListsReplayReads(

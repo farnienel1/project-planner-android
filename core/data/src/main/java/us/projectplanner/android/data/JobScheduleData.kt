@@ -139,8 +139,8 @@ class JobScheduleData(
 
     fun week(jobId: String, dayKey: String): Flow<JobScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
-            sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.scheduleBookings,
-            org.scheduleManagerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer,
+            sources.organizationDocument, org.users, org.operatives, org.managers, org.subcontractors, org.bookings,
+            org.managerBookings, org.subcontractorBookings, org.leave, org.jobs, sources.midnight, holidays, org.viewer,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, dayKey, values) }

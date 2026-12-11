@@ -12,15 +12,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.offline.OutboxEntry
-import us.projectplanner.android.data.offline.QueuedBookingOverlay
-import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -108,8 +104,6 @@ sealed interface DownloadStart {
  *   which the rulebook's switch functions answer for themselves).
  * @param neededDayKeys the days the screens need bookings for (`YYYY-MM-DD`, organisation days); `bookingLoadStart`
  *   decides where the booking download starts and whether it must restart earlier.
- * @param queued the phone's queue ([us.projectplanner.android.data.offline.OutboxStore.entries]), for the schedules'
- *   local overlay ([scheduleBookings], [scheduleManagerBookings]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrganizationData(
@@ -121,7 +115,6 @@ class OrganizationData(
     private val scope: CoroutineScope,
     /** The clock for "today" (tests pass a fixed one). */
     nowMs: () -> Long = System::currentTimeMillis,
-    private val queued: Flow<List<OutboxEntry>> = flowOf(emptyList()),
 ) {
     private val org = session.organizationId
     private val zone = session.timeZone
@@ -309,33 +302,6 @@ class OrganizationData(
     val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
     val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true) { engine.parseManagerSiteBookings(it, zone) }
     val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true) { engine.parseSubcontractorBookings(it, zone) }
-
-    /**
-     * [bookings] and [managerBookings] as the schedules show them (Daily Overview, My Schedule, job scheduling): with
-     * this phone's queued saves shown and its queued deletes hidden until the replay sends them (RULEBOOK §2; known
-     * issue #53; iOS `BookingStore.overlayingPendingOutbox`, `ManagerScheduleStore.withoutQueuedDeletes`). The merged
-     * documents go through the same rulebook reader. Other pages read the server lists as they are.
-     */
-    val scheduleBookings: Flow<Live?> = withQueue(bookings, BookingCollection.LABOUR) { engine.parseBookings(it, zone) }
-    val scheduleManagerBookings: Flow<Live?> =
-        withQueue(managerBookings, BookingCollection.MANAGER_SCHEDULE) { engine.parseManagerSiteBookings(it, zone) }
-
-    private fun withQueue(
-        source: Flow<Live?>,
-        collection: String,
-        parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
-    ): Flow<Live?> {
-        val overlay = queued.map { QueuedBookingOverlay.of(it, org, collection) }.distinctUntilChanged()
-        return combine(source, overlay) { live, queue -> live to queue }
-            .mapLatest { (live, queue) ->
-                if (live !is Live.Rows || queue.isEmpty) return@mapLatest live
-                val documents = queue.apply(live.stored)
-                val items = parse(documents) ?: return@mapLatest Live.RulesUnavailable
-                live.copy(items = items, stored = documents)
-            }
-            .distinctUntilChanged()
-            .shareIn(scope, sharing, 1)
-    }
 
     // MARK: Jobs (iOS ProjectStore)
 

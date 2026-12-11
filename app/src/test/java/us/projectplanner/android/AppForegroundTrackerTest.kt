@@ -40,4 +40,14 @@ class AppForegroundTrackerTest {
         tracker.activityStopped(changingConfigurations = false)
         assertEquals(0, count)
     }
+
+    /** Started in the background (a push): the person's first open is a foreground, as iOS `willEnterForeground`. */
+    @Test fun aProcessStartedInTheBackgroundCountsTheFirstOpen() {
+        val background = AppForegroundTracker(startedInForeground = false) { count++ }
+        background.activityStarted()
+        assertEquals(1, count)
+        background.activityStopped(changingConfigurations = true)
+        background.activityStarted()
+        assertEquals(1, count)
+    }
 }
