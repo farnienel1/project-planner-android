@@ -48,9 +48,9 @@ Not in this plan: creating and editing jobs and the job's map pin from Edit job 
 
 - [Certain] `siteAudits/{auditId}` (`firestore.rules` 2297–2300): **any member** may read, create and update; delete admins only. So the rules let an operative write any audit. Who may create, edit and set "Visible to operatives" is decided by the app (iOS Swift, P130).
 - [Certain] `personalSiteAudits/{auditId}` (1643–1662): only the owner (`payeClaimOwnerWriter(ownerUserId)`) reads and writes. Keys only `ownerUserId, jobNumber, jobName, type, customTitle, date, authorName, items, createdAt, updatedAt, updatedBy, updatedFrom`. `jobName` 1–200, `jobNumber` 0–60, `date` a day key, 1–100 items, valid write metadata.
-- [Certain] `variations/{variationId}` (2437–2457): read, create and update by admins or managers (`isOrgManagerOrAdmin`). A create needs `isDeleted == false` and a `parentId`; `parentId` never changes. A change to `voNumber` / `sequence` passes `variationNumberWrite()`: never on a submitted, closed or locked number, never while the tracker's `orderLocked` is on, and only by an admin or the job's manager (`callerManagesJobIn`).
+- [Certain] `variations/{variationId}` (2437–2457): read, create and update by admins or managers (`isOrgManagerOrAdmin`). A create needs `isDeleted == false` and a `parentId`; `parentId` never changes. A change to `voNumber` / `sequence` passes `variationNumberWrite()`: a change to `voNumber` itself is refused on a submitted, closed or locked variation (2441–2443; a `sequence`-only change is not), never while the tracker's `orderLocked` is on, and only by an admin or the job's manager (`callerManagesJobIn`).
 - [Certain] `variationTrackers/{parentId}` (2459–2464): read by managers and admins; write by admins, or a manager of that job.
-- [Certain] `settings/{settingId}` (1685–1818): `variation(s|Item)_…` documents (the variation copies iOS writes) are read and written by managers and admins only (1786, 1805) and never deleted (1813). `healthSafety_…` documents are read and written by **any member** (1805), as long as the stored `userId` does not change.
+- [Certain] `settings/{settingId}` (1685–1818): `variation(s|Item)_…` documents (the variation copies iOS writes) are read and written by managers and admins only (1786, 1805) and never deleted (1813). `healthSafety_…` documents are read and written by **any member** (1805), as long as the stored `userId` does not change, and any member may also **delete** one (1813: `healthSafety_` is in the delete branch's member list).
 - [Certain] `projects/{id}/healthSafety/{doc}` and `smallWorks/{id}/healthSafety/{doc}` (1171–1175, 1185–1189): the nested copy web also writes (`lib/healthSafety/healthSafetyPaths.ts` :1–13); any member may write. iOS writes only the `settings` copy (`FirebaseBackend.swift` :12392–12401). See Q98.
 - [Certain] `projects` / `smallWorks` update (`jobUpdateAllowed`, 1154–1162): a caller who sees every job, or a manager on the job whose write touches no manager-list key. That covers "Set pin" (`JOB_PIN_WRITE_GROUP`: `latitude`, `longitude`, `usesMapPinForLocation`).
 - [Certain] `notifications` create (1880–1886): only the listed keys, `isRead` false, the recipient a member. The words are the app's (P133).
@@ -59,7 +59,7 @@ Not in this plan: creating and editing jobs and the job's map pin from Edit job 
   - Site audit photos (286–291): any member; **photos only** (`isPhoto`), 10 MB.
   - H&S files (306–310): any member; photos or PDF, 10 MB; the variation folders excluded.
   - Personal site audit photos (351–357): the owner only; photos only, 10 MB. Delete only by the uploader within 15 minutes (`uploaderWithinUndoWindow`, 166–171).
-  - Every create is a new object or the uploader's retry within 15 minutes (`newOrOwnRetry`, 179–181). The object name starts with the uploader's uid.
+  - Every create is a new object or the uploader's retry within 15 minutes (`newOrOwnRetry`, 179–181). The object name starts with the uploader's uid by convention (`storedFileObjectName`); a new object's name is not checked on these paths. The prefix only matters for the uploader's retry, overwrite and undo-window delete (`uploaderWithinUndoWindow`, 166–171), and only the compliance create rule enforces it on create (281) [Certain].
 - [Certain] The rulebook reads every one of these paths: `uploadKindForStoragePath` / `storedFileKind` answer `variation_evidence`, `health_safety`, `site_audit_photo` and `personal_site_audit` for them (run against 1.122.2). The kinds' types and limits are in `UPLOAD_ALLOWED_TYPES`: `site_audit_photo` and `personal_site_audit` take photos only.
 
 ---
@@ -89,16 +89,19 @@ Detail: "Share PDF" (`PersonalSiteAuditPDF`). Offline: online only (D4 notes; no
 | Type tiles (Pre-Start, General, Variations, Snags) | ⛔ | — | `SiteAuditView.swift` :8–14, `SiteAuditDesignSystem.swift` → **P130** (b) |
 | "Taken d MMM yyyy, HH:mm" | ⛔ | — | :310 → **P28** item 51 |
 | "Uploading photo i of n", "Saving audit", "This audit cannot be saved." | ⛔ | — | :472, :483; `FirebaseBackend+PayeClaims.swift` :609 → **P130** (e) |
-| Photo resize and JPEG fit | ⛔ | — | `jpegDataFittingUploadLimit` (:426) → **P92** |
+| Photo resize and JPEG fit | ⛔ | — | `StorageUploadPolicy.jpegDataFittingUploadLimit` (`PersonalSiteAuditViews.swift` :425–431, quality from 0.85, shrinks until under the upload limit) → **P92** |
 
 **Writes:** Storage objects first, then one `setDocument` of `personalSiteAudits/{id}` with the builder's fields, `createdAt` as server time (`serverTimeFields`, as iOS :612 and the Q13 / Q28 convention) and metadata. The id is a new random id, used for the photo folder and the document. [Certain]
 **Interim (Q91, Q92):**
 - The type is left blank, so the builder stores "General" (`personalSiteAuditWriteFields`, `canonical-business.js` :29764). The type tiles come after P130.
-- Photos are uploaded as picked: location removed by `stripPhotoLocation`, a JPEG / PNG / WebP refused when it cannot be removed (P126 words). They are not shrunk (P92) and carry no date stamp (P131).
-- The "Taken" line shows the organisation-zone day from `taskDateText`, without the time (P28 item 51).
+- Photos are uploaded as picked: location removed by `stripPhotoLocation`, a JPEG / PNG / WebP refused when it cannot be removed (P126 words). [Certain] iOS does **not** stamp personal audit photos: `addPhoto` (`PersonalSiteAuditViews.swift` :418–434) only calls `photoPrepareRefusal` and `jpegDataFittingUploadLimit`; the stamp (`SiteAuditMediaProcessor.addTimestampWatermark`) is used for project audits only (`SiteAuditView.swift` :2138, `SiteAuditMediaProcessor.swift` :34). So Android matches iOS on the stamp.
+- Shrinking: iOS re-encodes every photo as JPEG and shrinks it until it fits the upload limit. Android cannot match that without choosing qualities and steps in Kotlin, which is P92's rule. Until P92, a photo over the limit is refused with the rulebook's words, not shrunk [Certain: no shrink export in rulebook 1.122.2].
+- HEIC / HEIF: storage.rules :128–131 accept them, but `stripPhotoLocation` cannot rewrite them (`NotRewritable`), so they would upload **with** their location. `photoPrepareRefusal` checks size and pixels only (`canonical-business.js` :27258–27268), and `UPLOAD_PHOTO_CONTENT_TYPES` allows HEIC (:26914), so the rulebook gives no way to refuse them without a Kotlin rule. This is a known risk (as known issue #71 for claims), opened at the next free number; the photos are private to their owner. A rulebook answer is asked in P131 (c).
+- Times: each item's `takenAtMs` (`canonical-business.js` :29756–29757) and the `createdAtMs` given to `siteAuditPhotoObjectPath` (:29706–29708) are UTC moments from the phone's clock, as iOS passes them (`takenAt: Date()`, :432). Listed in P142.
+- The "Taken" line: `dayKeyInOrganizationZone(takenAt ISO, zone)` (:3248), then `taskDateText(dayKey)` (:33747), so the day without the time until P28 item 51.
 - The progress words are Android's own until P130 (e).
 
-**Gaps:** P130 (b, e), P28 item 51, P92, P131. **Risks:** a photo with its location [Certain: handled fail-closed]; a half-saved audit (photos uploaded, document refused): the uploads are deleted within the 15-minute window, as iOS [Certain].
+**Gaps:** P130 (b, e), P28 item 51, P92, P131 (c), P142. **Risks:** a photo with its location [Certain: handled fail-closed for JPEG / PNG / WebP; HEIC / HEIF keep it, see above]; a half-saved audit (photos uploaded, document refused): the uploads are deleted within the 15-minute window, as iOS [Certain].
 
 ### A53 — Site audit report PDF (existing audits)
 
@@ -120,7 +123,7 @@ Detail: "Share PDF" (`PersonalSiteAuditPDF`). Offline: online only (D4 notes; no
 - `Views/SiteAuditView.swift` `SiteAuditCreateFlowView` (:882): details step, items step, preview, then "Submit & generate PDF".
 - `Core/SiteAuditDraftStore.swift`: drafts on the phone. `Core/SiteAuditOfflineStore.swift`: every submitted audit is queued on the phone, then uploaded.
 - `FirebaseBackend.swift` `uploadSiteAuditImage` (:3275, `siteAuditPhotoObjectPath`, resized to 1280 px).
-- `saveSiteAudit` (:10757–10808): `siteAuditWriteFields` against the server copy. The document is built in Swift by `siteAuditPayload` (:10810–10840): stored ids, `date` as a Timestamp of the picked `Date`, items with `createdAt` / `imageCapturedAt` from the phone, `mergeStoredRows`.
+- `saveSiteAudit` (:10757–10808): `siteAuditWriteFields` against the server copy. The document is built in Swift by `siteAuditPayload` (:10808–10840): stored ids, `date` as a Timestamp of the picked `Date`, items with `createdAt` / `imageCapturedAt` from the phone, `mergeStoredRows`.
 - `canEditSiteAudit` (`SiteAuditView.swift` :222–231) and `canManageSiteAuditOperativeVisibility` (`UserStore.swift` :2236–2240) are Swift.
 
 | Step | Rulebook export | Kotlin | iOS twin |
@@ -147,19 +150,20 @@ Detail: "Share PDF" (`PersonalSiteAuditPDF`). Offline: online only (D4 notes; no
 |---|---|---|---|
 | Rows, columns, totals | `variationExportRows`, `VARIATION_EXPORT_SUMMARY_COLUMNS`, `VARIATION_EXPORT_LINE_COLUMNS`, `VARIATION_EXPORT_COST_KEYS` | ➕ | `Rulebook+Variations.swift` |
 | File name | `variationExportFileName` | ➕ | same |
-| Cost columns | `canSeeVariationCosts` | ✅ | same |
-| Money format | `resolveOrganizationCurrency` | ✅ | same |
+| Cost columns | `canSeeVariationCosts` → `includeCost`; drop columns whose key is in `VARIATION_EXPORT_COST_KEYS` when `includeCost` is false | ✅ | `VariationWorkbookBuilder.swift` :99–100 |
+| Money format | `resolveOrganizationCurrency`, `currencySymbol` | ✅ | same |
 | Logo size | `imageDimensionsFromHeader`, `safeExternalUrl` | ✅ | same |
-| Header words, sheet names, "Totals (n)", generated text | ⛔ | — | **P140** |
+| Header words, sheet names, "Totals (n)" | ⛔ | — | **P140** |
+| "Generated" day and time | ⛔ (`variationDateText` gives the day only) | — | `VariationWorkbookBuilder.swift` :61–67 ("d MMM yyyy, HH:mm" in Swift) → **P28** item 51 |
 
-**Writes:** none (a file shared from the cache folder). **Interim (Q93):** the header words copied as app strings, with a known issue (the wave 6 slice 3 precedent, P118). The generated time uses the rulebook's `variationDateText` (organisation zone) [Likely: same text as the list's "Raised … · date"; checked at build]. **Gaps:** P140.
+**Writes:** none (a file shared from the cache folder). **Interim (Q93):** the header words copied as app strings, with a known issue (the wave 6 slice 3 precedent, P118). The "Generated" line shows the **day only**, from `variationDateText(nowMs, zone)` [Certain: it formats `dayShortMonthYear`, `canonical-business.js` :20734–20741]. iOS adds the time in Swift (`VariationWorkbookBuilder.swift` :61–67); Android never formats the time in Kotlin, so the time waits for P28 item 51 (known issue at the next free number). Cost columns: `variationExportRows` always returns the cost columns in `summaryColumns` / `lineColumns` (:20866–20868, with `includeCost` as a flag), so Android drops every column whose key is in `VARIATION_EXPORT_COST_KEYS` when `includeCost` is false, exactly as iOS (`VariationWorkbookBuilder.swift` :99–100). Money: `resolveOrganizationCurrency`, then `currencySymbol`. **Gaps:** P140, P28 item 51.
 
 ### A52 — Variations: editor, status, evidence
 
 **iPhone:**
 - `Views/Variations/VariationEditorSheet.swift`, `VariationDetailView.swift`; `Core/FirebaseBackend+Variations.swift`.
 - `saveVariation` (:230–328) builds the whole document in Swift (`Models/VariationModels.swift` `VariationCodec.firestoreMap` :434–545): ids, `createdAt` / `updatedAt` and `statusHistory[].at` from the phone's clock, `createdByName`, `isDeleted`, evidence entries.
-- It writes **three places**: the settings log `settings/variations_{parentId}` through `variationLogWriteFields`, with `updatedAt` = the phone's time (:356); the settings item `settings/variationItem_{id}`; and `variations/{id}` (:288–318), each through `variationWriteFields`.
+- It writes **three places**: the settings log `settings/variations_{parentId}` through `variationLogWriteFields`, with `updatedAt` = the phone's time (:359); the settings item `settings/variationItem_{id}`; and `variations/{id}` (:288–318), each through `variationWriteFields`.
 - Status: `variationStatusWriteFields` gives only `status` and `voNumberLocked` (`canonical-business.js` :20896–20899). The history entry and `submittedAt` / `closedAt` are Swift.
 - Evidence: two Storage paths built in Swift (:1063–1066), then a link transaction (`linkVariationEvidence` :1237, `variationEvidenceAddWriteFields`) and a removal (`recordVariationEvidenceRemoval` :398, `variationEvidenceRemovalWriteFields`).
 - New number: `newVariationNumberChoice` (`Core/VariationStore.swift` :114–121; "Enter a VO number." is Swift; the duplicate text is `variationNumberTakenMessage`).
@@ -281,24 +285,24 @@ Web has the same in app code: `lib/healthSafety/serializeHealthSafety.ts`, `hsPe
 ## Swift-only and web-app-only logic found (gaps → proposals P130–P142)
 
 - **P130 — Site audit record, types and gates.**
-  - (a) `siteAuditFields(input, stored)` → the whole `siteAudits/{id}` document as iOS `siteAuditPayload` builds it (`FirebaseBackend.swift` :10810–10840): stored ids, `projectId` as the job's stored id, items with `createdAt` / `imageCapturedAt`. `date` should be the **organisation's** day start of a `YYYY-MM-DD` (iOS stores the picked `Date`).
+  - (a) `siteAuditFields(input, stored)` → the whole `siteAudits/{id}` document as iOS `siteAuditPayload` builds it (`FirebaseBackend.swift` :10808–10840): stored ids, `projectId` as the job's stored id, items with `createdAt` / `imageCapturedAt`. `date` should be the **organisation's** day start of a `YYYY-MM-DD` (iOS stores the picked `Date`).
   - (b) `SITE_AUDIT_TYPES`: Pre-Start, General, Variations, Snags, each with its stored text, title and subtitle (`SiteAuditView.swift` :8–14, `storedTypeText` :68–71, `SiteAuditDesignSystem.swift`). The same list serves personal audits.
   - (c) `canEditSiteAudit(viewer, audit)` and `canManageSiteAuditVisibility(viewer)` (`SiteAuditView.swift` :222–231, `UserStore.swift` :2236–2240), with `canViewSiteAudit` from P28 item 46.
   - (d) The "Not sent" words (Retry, Discard, photo states) that §29 describes but does not export.
   - (e) The personal audit progress and refusal words: "Uploading photo i of n", "Saving audit", "This audit cannot be saved." (`PersonalSiteAuditViews.swift` :472, :483; `FirebaseBackend+PayeClaims.swift` :609).
   - (f) The report's photo notice: "The PDF was made, but {n of m photos} could not be loaded and {is / are} shown as grey boxes. Check the connection and try again." (`SiteAuditPDFBuilder.swift` :199–209).
-- **P131 — Site audit photo preparation.** Upload size 1280 px, display 1200, PDF 720 (`SiteAuditMediaProcessor.swift` :14–18); JPEG quality 0.82 for the copy kept on the phone (`SiteAuditDraftSupport.swift` :117, `SiteAuditOfflineStore.swift` :235) and 0.72 at upload (`FirebaseBackend.swift` :3285). The date stamp is "dd MMM yyyy HH:mm:ss", white bold on a 25 % black box (:62–72), formatted **in the phone's zone** (no zone is set on the formatter). Proposal: the stamp text in the organisation's zone and the sizes as rulebook data, with P92's single image rule. Owner question Q92.
+- **P131 — Site audit photo preparation.** Upload size 1280 px, display 1200, PDF 720 (`SiteAuditMediaProcessor.swift` :14–18); JPEG quality 0.82 for the copy kept on the phone (`SiteAuditDraftSupport.swift` :117, `SiteAuditOfflineStore.swift` :235) and 0.72 at upload (`FirebaseBackend.swift` :3285). The date stamp is "dd MMM yyyy HH:mm:ss", white bold on a 25 % black box (:62–72), formatted **in the phone's zone** (no zone is set on the formatter). Scope: **project** site audits only; iOS does not stamp personal audit photos (`PersonalSiteAuditViews.swift` :418–434). Proposal: (a) the stamp text in the organisation's zone; (b) the sizes and qualities as rulebook data, with P92's single image rule; (c) for all photo uploads with location stripping (personal audits too): whether HEIC / HEIF, which cannot be rewritten, should be refused by a rulebook answer (for example in `photoPrepareRefusal` or `uploadAllowed`).
 - **P132 — Variation record and save plan.**
   - (a) `variationFields(input)` → the whole document as `VariationCodec.firestoreMap` builds it (`Models/VariationModels.swift` :434–545), including the creator's name and `isDeleted`.
   - (b) `variationStatusChangeFields(stored, status, actor, atMs)` → the whole `VARIATION_STATUS_WRITE_GROUP` (`status`, `statusHistory` with the new entry, `voNumberLocked`, `submittedAt` / `closedAt`). `variationStatusWriteFields` gives only two of the five keys.
-  - (c) `variationSavePlan` → which documents a save writes (`variations/{id}`, `settings/variationItem_{id}`, `settings/variations_{parentId}`) and their times. iOS writes the log's `updatedAt` from the phone (`FirebaseBackend+Variations.swift` :356).
+  - (c) `variationSavePlan` → which documents a save writes (`variations/{id}`, `settings/variationItem_{id}`, `settings/variations_{parentId}`) and their times. iOS writes the log's `updatedAt` from the phone (`FirebaseBackend+Variations.swift` :359).
   - (d) The evidence entry (`id, fileName, contentType, sizeBytes, storagePath, downloadURL, uploadedByUid, uploadedAt`) and `variationEvidenceStoragePath`: iOS tries `healthSafety/{folderId}/variationEvidence/` then `variations/{id}/` (:1063–1066); web uses `lib/variations/variationStorage.ts`. One path for new uploads.
   - (e) The new-number check words: "Enter a VO number." (`VariationStore.swift` :116).
   - (f) The status confirmation and captions ("Submit to client?", "This variation has gone to the client and its number will be locked.", "An admin, or a manager assigned to this job, …") and the editor footer "Saves as Open on {parent} and notifies every admin".
 - **P133 — Site notices: words and recipients.**
   - "New variation added" / "New variation added to {parent}" (`NotificationService.swift` :796–797). Recipients are worked out in Swift by looping `receivesJobNotification` over the roster (:779–790).
   - "Variation numbers updated" / "Variation numbers updated on {name} by {actor}" (:847–848).
-  - "Toolbox talk issued" / "{by} issued {talk} on {place}." (:937–938).
+  - "Toolbox talk issued" / "{by} issued {talk} on {place}." (:941–942).
   - "Toolbox Talk Reminder" / "{title} is still awaiting your signature." (`ProjectHealthSafetyView.swift` :373–374).
 
   Web has its own copy (`lib/healthSafety/toolboxTalkNotices.ts`). Proposal: one `siteActivityNotice(kind, input)` → `{ type, title, message, relatedId, recipients }` (the P63 pattern), with the row id from P55.
@@ -309,7 +313,7 @@ Web has the same in app code: `lib/healthSafety/serializeHealthSafety.ts`, `hsPe
   - (d) Which documents a save writes. Web also writes `projects/{id}/healthSafety/data` (`lib/healthSafety/healthSafetyPaths.ts` :1–13); iOS writes only the `settings` copy. (Q98)
   - (e) The download-link failure words (`FirebaseBackend.swift` :3268, "The file uploaded but its link could not be created. …").
 - **P135 — H&S recipients.** Who may be issued a talk: active, and operative, manager, admin or super admin (`ProjectHealthSafetyView.swift` :2028–2036; web `lib/healthSafety/hsPeople.ts` :15). The "Live" set: manager site bookings plus labour bookings on the job that occupy the day, matched to accounts by email (:894–915). The recipient trade filters.
-- **P136 — Toolbox talk library as data.** The bundled talks (`Core/ToolboxTalkLibrary.swift`; web `lib/healthSafety/toolboxTalkSeed.json`, `toolboxLibrary.ts`), the platform library documents read in order (`FirebaseBackend.swift` `loadPlatformToolboxLibrary`), the category order and search (web `hsTalks.ts` :4, :64, :103). Also whether a job's empty list is **written** on open (iOS :60–65) or only shown (Q96).
+- **P136 — Toolbox talk library as data.** The bundled talks (`Core/ToolboxTalkLibrary.swift`; web `lib/healthSafety/toolboxTalkSeed.json`, `toolboxLibrary.ts`), the platform library documents read in order (`FirebaseBackend.swift` `loadPlatformToolboxLibrary`), the category order and search (web `hsTalks.ts` :4, :64, :103). Also whether a job's empty list is **written** on open (iOS :60–65) or only shown (Q96). Overlap: P28 item 48 already asks for "the bundled toolbox library titles as data" (`docs/reports/MORNING_PROMPT_P20_P35.md` :137). P136 adds the talk bodies, the platform library order, search and the seed-on-open question; web can answer both together.
 - **P137 — H&S PDFs as rulebook layouts.** The blank talk template, the signed talk PDF and the custom signed sheet (iOS `HSTalkPDFBuilder`, `HSSignedTalkPDFBuilder`, `HSHealthSafetyDocuments.swift` :392; web `lib/healthSafety/toolboxTalkPdf.ts`), as `siteAuditReportLayout` already is, so every app draws the same pages.
 - **P138 — Offline signatures and sign words.**
   - (a) The overlay: `PendingToolboxSignatureRules.overlay` (`PendingToolboxSignatureStore.swift` :48–89): when a queued signature counts as confirmed, still pending or lost.
@@ -319,13 +323,14 @@ Web has the same in app code: `lib/healthSafety/serializeHealthSafety.ts`, `hsPe
   - (a) The start region: the organisation's default pin with a 10-mile radius, then the office address, then the country's capital, then London (`OrgSitesMapView.swift` :566–600), with P111 (e).
   - (b) `siteMapJobDaySummary`: people, hours, the overtime text, on leave (:899–963; the hours are summed in Swift).
   - (c) The card and sheet words: "Tap a pin to view job info", "No bookings for this day.", "Ask an admin to set the pin", "That pin could not be used. Try again.", "Jobs without an address" and its footer (D3 "Site map").
-- **P140 — Variations workbook words.** Sheet names and header block ("Variations", "Company", "Job", "Generated … by …", "Totals (n)", "Line items") and the generated-time text (`VariationWorkbookBuilder.swift` :62–66, :102–108, :122, :158; web `lib/variations/variationWorkbook.ts`), as rulebook text next to `variationExportRows`.
-- **P141 — Offline ids for wave 7.** List as `onlineOnly` in `OFFLINE_ACTIONS` so every app uses the same ids: `personal_site_audits.save`, `variations.save`, `variations.status`, `variations.evidence`, `variations.renumber` (iOS already refuses it offline; D4 notes), `health_safety.issue`, `health_safety.upload`, `health_safety.remind`, `jobs.pin`. Plus the P10 answer for `site_audits.save` (queued or online only), which §29's "Not sent" list already half-decides.
+- **P140 — Variations workbook words.** Sheet names and header block ("Variations", "Company", "Job", "Generated … by …", "Totals (n)", "Line items") (`VariationWorkbookBuilder.swift` :102–108, :122, :158; web `lib/variations/variationWorkbook.ts`), as rulebook text next to `variationExportRows`. The generated day-and-time text is not repeated here: it is P28 item 51 (`VariationWorkbookBuilder.swift` :61–67).
+- **P141 — Offline ids for wave 7.** List as `onlineOnly` in `OFFLINE_ACTIONS` so every app uses the same ids: `personal_site_audits.save`, `variations.save`, `variations.status`, `variations.evidence`, `variations.renumber` (iOS already refuses it offline; D4 notes), `health_safety.issue`, `health_safety.upload`, `health_safety.remind`, `jobs.pin`. `site_audits.save` is not asked again: the owner already decided site audits are queued offline once web adds the id (decision 10, `docs/ANDROID_DECISIONS.md` :15, 8 Dec; `docs/ANDROID_ARCHITECTURE.md` :24, :128, :140–143), so it stays with P10.
 - **P142 — Times the builders leave to the app (wave 7).**
-  - Top-level times: the personal and project audit `createdAt` (iOS server time, `FirebaseBackend+PayeClaims.swift` :612) and the variation log `updatedAt` (phone, :356).
+  - Personal audit moments the app passes today: each item's `takenAtMs` and the `createdAtMs` for `siteAuditPhotoObjectPath` (phone clock, UTC; iOS `PersonalSiteAuditViews.swift` :432).
+  - Top-level times: the personal and project audit `createdAt` (iOS server time, `FirebaseBackend+PayeClaims.swift` :612) and the variation log `updatedAt` (phone, `FirebaseBackend+Variations.swift` :359).
   - **Times inside lists**, where the server's time cannot be used: `statusHistory[].at`, `numberHistory[].at`, `signatures[].signedAt` (the `arrayUnion` row).
 
-  Proposal: each builder lists its `serverTimestampFields` and takes the in-list moments as an ISO-8601 UTC input, so every app passes the same thing (the P114 pattern; Q97).
+  Proposal: each builder lists its `serverTimestampFields` and takes the in-list moments as an ISO-8601 UTC input, so every app passes the same thing. This extends **P90** (pay builders) and **P114** (server time not listed) to the wave 7 builders; it is not a new question (Q97 = wave 5 Q30).
 
 Already asked and still needed by wave 7 (not repeated here): **P28** items 46–51 (Morning prompt P20–P35; known issue #25), **P10**, **P49**, **P51** (date convention), **P55** (`notificationDocumentId`), **P63** pattern, **P78** (stored file links: H&S rows hold download URLs), **P80** (variation evidence report menu), **P92** (photo fitting), **P111** (e) (map centre), **P114** pattern, **P126** (location refusal words). [Certain: none of their exports is in rulebook 1.122.2; checked against `canonical-manifest.json` for `siteAuditsForViewer`, `canViewSiteAudit`, `siteAuditListStats`, `healthSafetyHubStats`, `siteMapPlacement`, `siteMapJobShown`, `variationParentIdForms`.]
 
@@ -344,10 +349,10 @@ Already asked and still needed by wave 7 (not repeated here): **P28** items 46�
 ## Risks
 
 - **Lost audits.** [Certain] §29 requires the phone to keep a submitted audit and its photos until the document is saved. The project-audit slice builds that store before anything else.
-- **H&S lists overwritten.** [Certain] Any member may write the job's H&S document (rules 1805). Every save goes through `healthSafetyDocumentWriteFields` against the server copy, with every stored row id passed (see A54).
+- **H&S lists overwritten or deleted.** [Certain] Any member may write the job's H&S document (rules 1805), and any member may delete a `healthSafety_…` settings document (rules 1813). Every save goes through `healthSafetyDocumentWriteFields` against the server copy, with every stored row id passed (see A54).
 - **Variation copies drifting.** [Certain] iOS writes three copies (:288–318). Android waits for P132's plan rather than write fewer.
 - **Variation numbers.** [Certain] The rules refuse number changes on submitted or locked variations, and while the order is locked. Emulator tests cover each one.
-- **Photo location.** [Certain] Removed before upload, refused when it cannot be removed (JPEG, PNG, WebP). A HEIC keeps its tags, as known issue #71 says for claims; personal audit photos are private to their owner.
+- **Photo location.** [Certain] Removed before upload, refused when it cannot be removed (JPEG, PNG, WebP). A HEIC / HEIF keeps its tags (storage.rules :128–131 accept them; `photoPrepareRefusal` does not refuse them), as known issue #71 says for claims; personal audit photos are private to their owner. Asked in P131 (c).
 - **The rules allow more than the app.** [Certain] Site audits and H&S are writable by any member, so the app's gates (P130 (c), P135) are the only check. Android waits for them instead of guessing.
 - **Public services.** [Likely] OSM tiles and postcodes.io are free public services with usage policies. iOS and web already use them; Android would add its users (Q94, Q95).
 
@@ -361,12 +366,14 @@ Each slice: independent review, fast tests (`./gradlew testDebugUnitTest`), the 
 - Form: job number, job name, title, author, date (organisation day), and photos (camera or library, location stripped fail-closed) with title, location and comments, each with counters.
 - Check, upload with progress, save, and clean up on failure.
 - "Share PDF" on the detail page (`AuditCopyPdf`).
-- Type saved as "General" until P130 (b). No date stamp until P131.
+- Type saved as "General" until P130 (b). No date stamp, as iOS (personal audits are not stamped on iOS either).
+- Times passed as UTC moments: `takenAtMs` per item and `createdAtMs` for `siteAuditPhotoObjectPath`; the "Taken" line through `dayKeyInOrganizationZone` then `taskDateText`.
+- Photos over the upload limit are refused, not shrunk (P92); HEIC / HEIF upload with their location (known risk, next free known issue).
 - Wrappers ➕: the A53 personal table rows.
 
 | Web | iOS | Android | Shared rule |
 |---|---|---|---|
-| No change (P130, P131 proposed) | No change | Create personal site audits | `personalSiteAuditWriteFields`, `personalSiteAuditValidationError`, `siteAuditPhotoObjectPath` |
+| No change (P130, P131, P142 proposed) | No change | Create personal site audits | `personalSiteAuditWriteFields`, `personalSiteAuditValidationError`, `siteAuditPhotoObjectPath`, `photoPrepareRefusal`, `dayKeyInOrganizationZone`, `taskDateText` |
 
 ### Slice 2 — Site audit report PDF for existing audits (A53) — **no web wait**
 
@@ -381,11 +388,12 @@ Each slice: independent review, fast tests (`./gradlew testDebugUnitTest`), the 
 
 - The share button "Export variations to Excel" on the Variations list.
 - The `.xlsx` written as XML parts (wave 5 Q32), with cost columns only for `canSeeVariationCosts`, and the logo.
-- Header words as app strings until P140.
+- Header words as app strings until P140. The "Generated" line shows the day only until P28 item 51 (known issue, next free).
+- Cost columns removed by `VARIATION_EXPORT_COST_KEYS` when `includeCost` is false, as iOS.
 
 | Web | iOS | Android | Shared rule |
 |---|---|---|---|
-| No change (P140 proposed) | No change | Export variations | `variationExportRows`, `variationExportFileName` |
+| No change (P140 proposed; time after P28 item 51) | No change | Export variations | `variationExportRows`, `variationExportFileName`, `VARIATION_EXPORT_COST_KEYS`, `variationDateText`, `resolveOrganizationCurrency`, `currencySymbol` |
 
 ### Slice 4 — Project site audits: create, edit, drafts, "Not sent" (A53) — **after P130, P131, P141 (with P10), P28 items 46–47**
 
@@ -459,12 +467,12 @@ The cloud session cannot start the emulator. Run one module per Gradle call:
 
 - **Q90 — Go-ahead without web.** May I build slices 1 (personal site audits), 2 (site audit PDF) and 3 (variations Excel) now? The rulebook has the rule for every step, none of them sends a notice, and web's rules accept them. Recommended: yes.
 - **Q91 — Personal audit type.** The four audit types (Pre-Start, General, Variations, Snags) are iPhone code. Until web adds them (P130), Android saves new personal audits as "General" and shows no type tiles. OK? Recommended: yes.
-- **Q92 — Photos on personal audits.** The iPhone shrinks each photo and stamps the date on it. The stamp uses the phone's own time zone. Until web adds the rule (P131, P92), Android uploads the photo as picked, with its location removed (refused if that fails), not shrunk, with no stamp. Photos over the rulebook's size limit are refused, not shrunk. OK? Recommended: yes.
-- **Q93 — Excel headings.** The Excel file's headings ("Variations", "Company", "Job", "Generated", "Totals (3)", "Line items") are iPhone and web code. Copy them as plain headings until web adds them (P140), as we did for the insurance zip words? Recommended: yes. Every number and column comes from the rulebook.
+- **Q92 — Photos on personal audits.** The iPhone shrinks each personal audit photo to fit the upload limit, and does **not** stamp the date on it (only project audit photos are stamped). Until web adds the shrink rule (P92), Android uploads the photo as picked, with its location removed (refused if that fails), not shrunk, with no stamp (the same as the iPhone). Photos over the rulebook's size limit are refused, not shrunk. One gap: HEIC / HEIF photos are allowed by the storage rules, but their location cannot be removed, so they would upload with it. The rulebook has no rule to refuse them, so Android cannot refuse them without its own rule; I have asked web (P131 (c)) and will log it as a known risk. The photos are private to their owner. OK? Recommended: yes.
+- **Q93 — Excel headings.** The Excel file's headings ("Variations", "Company", "Job", "Generated", "Totals (3)", "Line items") are iPhone and web code. Copy them as plain headings until web adds them (P140), as we did for the insurance zip words? Also: the "Generated" line will show the **day only** (for example "11 Dec 2026"), not the time the iPhone adds, because the rulebook has no day-and-time text yet (P28 item 51); I will log it as a known issue. Recommended: yes. Every number and column comes from the rulebook.
 - **Q94 — A map on Android.** Wave 6 Q47 left maps for later; the site map needs one now. The iPhone draws OpenStreetMap tiles. Android can do the same with the free osmdroid library: no key, and it looks closest to the iPhone. OpenStreetMap asks apps to name themselves and not to use its tiles heavily; a paid tile service can replace it later. The other choices are Google Maps (a key you create; I would give you the steps, and it never goes in chat or code) or no map (the list stays). Recommended: osmdroid with OpenStreetMap, built after P28 item 49. It also unlocks the job Location map (known issue #44).
 - **Q95 — Postcode lookups.** To place jobs that have no pin, the iPhone and web send each job's postcode (only the postcode) to postcodes.io, a free public service. May Android do the same once web puts the rule in the rulebook (P28 item 49)? Recommended: yes, the same as the other apps.
 - **Q96 — The toolbox talk library.** When someone opens a job's Health & Safety with no talks stored, the iPhone writes the whole bundled library into that job's record. Web keeps its own copy of the library. Should every app keep writing it, or should the library live in the rulebook as data, with only issued and uploaded talks stored (P136)? Recommended: the rulebook holds the library, and nothing is written just by opening a page.
-- **Q97 — Times inside lists.** A signature's time, a variation's status history and its number history are stored inside lists, where "the server's time" cannot be used. The iPhone uses the phone's clock. Should every app pass the phone's clock in UTC through the rulebook's builder (P142)? Recommended: yes. The rulebook names the field, and Android passes the time exactly as the iPhone does.
+- **Q97 — Times inside lists.** Same as wave 5 Q30, already answered (HANDOVER.md :49: match the iPhone; web decides in P90 / Q54). A signature's time, a variation's status and number history, and a personal audit photo's taken time use the phone's clock in UTC, as the iPhone. No new answer needed; P142 extends P90 / P114 to wave 7.
 - **Q98 — Health & Safety's second copy.** Web saves each job's H&S record twice (in the job and in settings). The iPhone saves only the settings copy, which the rulebook names. Should Android save only the rulebook's copy, and should web say whether the second copy is still needed (P134 (d))? Recommended: yes to both.
 - **Q99 — Notices.** As you answered for waves 4 and 6 (Q14, Q53): adding a variation, renumbering, issuing a toolbox talk and reminding people wait for their words from web (P133). Recommended: keep it that way.
 - **Q100 — Sending P130–P142 to web.** Write one web prompt (`docs/reports/WEB_PROMPT_P130_P142.md`): P28 first (it unblocks operatives on slice 2's pages and slices 4, 6, 7 and 9), then P130, P132, P133, P142, P141, then P134–P140 and P131. Then the iOS prompt. Send it after the earlier prompts. Recommended: yes.
