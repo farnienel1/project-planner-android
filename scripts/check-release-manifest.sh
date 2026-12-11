@@ -39,6 +39,13 @@ if [[ -z "$manifest" || ! -f "$manifest" ]]; then
   exit 1
 fi
 echo "Checking $manifest"
+# The manifest merger's report says which library added each line (written by the same release build).
+report="$(find app/build/outputs/logs -type f -name 'manifest-merger-release-report.txt' 2>/dev/null | head -n 1 || true)"
+# Prints the library that added a permission, from the merger report, when there is one.
+source_of() {
+  [[ -n "$report" ]] || return 0
+  grep -F -A2 "uses-permission#$1" "$report" | grep -E 'ADDED from|MERGED from' | sed 's/^/      /' | head -n 4 || true
+}
 
 # One line, so attributes split over several lines are still read together.
 flat="$(tr '\n\r\t' '   ' < "$manifest")"
@@ -53,6 +60,7 @@ while IFS= read -r perm; do
   [[ -z "$perm" ]] && continue
   if [[ "$perm" == "$FORBIDDEN_AD_ID" ]]; then
     echo "  $perm  <- forbidden"
+    source_of "$perm"
     fail "$perm is in the manifest. The Data safety answer says the app uses no advertising ID. Find the library that adds it and remove it (tools:node=\"remove\") or drop the library."
     continue
   fi
@@ -62,6 +70,7 @@ while IFS= read -r perm; do
     echo "  $perm"
   else
     echo "  $perm  <- not approved"
+    source_of "$perm"
     fail "$perm is not on the approved list in scripts/check-release-manifest.sh. Add it there (with its reason) only if the feature needs it, and update the release guide."
   fi
 done <<<"$permissions"

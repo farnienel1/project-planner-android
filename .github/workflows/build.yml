@@ -60,12 +60,15 @@ jobs:
         run: ls app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Release manifest has only approved permissions, no advertising ID, backups off
         run: bash scripts/check-release-manifest.sh
-      - name: Keep the release reports and R8 mapping
+      - name: Keep the release reports and the manifest merger report
         if: always()
+        # A GitHub artifact-storage outage must not fail the release checks on its own.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: release-reports
           path: |
-            **/build/reports/
-            app/build/outputs/mapping/
+            **/build/reports/lint-results-release.*
+            app/build/outputs/logs/
+            app/build/outputs/mapping/release/missing_rules.txt
           retention-days: 14
