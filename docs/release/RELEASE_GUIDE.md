@@ -173,13 +173,13 @@ From web's P1 brief step 4 (`docs/reports/WEB_BRIEFS_P1_P8_P10.md` :35) and web'
 
 - Gradle reads four values from your own `~/.gradle/gradle.properties` or from environment variables, never from a file in the repo: `PP_UPLOAD_STORE_FILE` (the full path of `upload.jks`), `PP_UPLOAD_STORE_PASSWORD`, `PP_UPLOAD_KEY_ALIAS`, `PP_UPLOAD_KEY_PASSWORD`.
 - **All four set:** `release` is signed with the upload key; `./gradlew :app:signingReport` shows it under "Variant: release".
-- **None set:** `release` comes out unsigned (`app-release-unsigned.apk`). This is what CI builds, so CI holds no signing secret.
+- **None set:** `release` comes out unsigned (`app-release-unsigned.apk`). This is what CI builds, so CI holds no signing secret. On your Mac, `assembleRelease` and `bundleRelease` then end with "WARNING: UNSIGNED — not uploadable to Play" (a warning; the build still succeeds).
 - **Some set:** every Gradle command stops with "The upload key setup is incomplete. Missing: …", naming the missing ones (never a value). A store file path that doesn't exist, or any of the four written into the repo's own `gradle.properties`, stops the build too.
 - `releaseCheck` is the release build (R8 on, Play Integrity App Check) signed with the **debug** key, only for your emulator check (Q116). It is never uploaded; Play refuses a debug-signed build.
 
 ## Release checks in CI (wave 8 slice 1)
 
-The `release-build` job in `.github/workflows/build.yml` runs on every PR, beside the debug build: `assembleRelease` (unsigned), `lintRelease`, `:app:assembleReleaseCheck`, then `scripts/check-release-manifest.sh`. The script reads the merged release manifest and fails on any permission not on this list (naming the library that added it), on `com.google.android.gms.permission.AD_ID` (the Advertising ID answer is "No", O1 step 5.6), on `allowBackup` not "false", and on `usesCleartextTraffic` or `debuggable` set to true. A new permission goes on the list in the PR that needs it, with its reason, and is checked against `PLAY_DATA_SAFETY.md`.
+The `release-build` job in `.github/workflows/build.yml` runs on every PR, beside the debug build (it is the slowest job, about 15 minutes): `assembleRelease` (unsigned), `lintRelease`, `:app:assembleReleaseCheck`, then `scripts/check-release-manifest.sh`. The script reads the merged release manifest and fails on any permission not on this list (naming the library that added it), on `com.google.android.gms.permission.AD_ID` (the Advertising ID answer is "No", O1 step 5.6), on `allowBackup` not "false", on a missing `dataExtractionRules` or a `fullBackupContent` that is not a rules file (so "nothing leaves through backup or device transfer" in `PLAY_DATA_SAFETY.md` stays true), and on `usesCleartextTraffic` or `debuggable` set to true. A new permission goes on the list in the PR that needs it, with its reason, and is checked against `PLAY_DATA_SAFETY.md`.
 
 | Permission | From | Why |
 |---|---|---|

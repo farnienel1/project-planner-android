@@ -19,7 +19,7 @@ repoPropertyFiles.filter { it.isFile }.forEach { file ->
     if (names.isNotEmpty()) {
         throw GradleException(
             "${names.joinToString()} must not be in ${file.relativeTo(rootDir)} (a file in the repo). " +
-                "Delete the line(s) and put them in ~/.gradle/gradle.properties instead (docs/ANDROID_RELEASE_GUIDE.md).",
+                "Delete the line(s) and put them in ~/.gradle/gradle.properties instead (docs/release/RELEASE_GUIDE.md, section \"Signing\").",
         )
     }
 }
@@ -57,7 +57,7 @@ android {
         minSdk = 29
         targetSdk = 36
         // versionCode is the build number web's minimumAndroidBuild compares with (rulebook §18). Set by hand (Q115):
-        // raise it by one, in its own PR, before every build uploaded to Play (docs/ANDROID_RELEASE_GUIDE.md).
+        // raise it by one, in its own PR, before every build uploaded to Play (docs/release/RELEASE_GUIDE.md, "Version numbers").
         versionCode = 1
         // Stays "0.x" while Android is behind the iPhone; takes the iPhone's marketing version at public launch (Q115).
         versionName = "0.1.0"
@@ -93,6 +93,7 @@ android {
     }
 
     // initWith copies only the build type's settings: releaseCheck also takes release's Play Integrity App Check.
+    // Only release's Kotlin is shared: src/release has no res or manifest, and releaseCheck gets none from it.
     sourceSets.getByName("releaseCheck").kotlin.directories.add("src/release/java")
 
     compileOptions {
@@ -103,6 +104,19 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+// A local release build with no upload key comes out unsigned: say so loudly, so it is never taken for an upload.
+// CI builds unsigned on purpose and gets no warning. A warning only: the build still succeeds.
+if (uploadKey.isEmpty() && System.getenv("CI") != "true") {
+    tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+        doLast {
+            logger.warn(
+                "WARNING: UNSIGNED — not uploadable to Play. No PP_UPLOAD_* values are set " +
+                    "(docs/release/RELEASE_GUIDE.md, section \"Signing\").",
+            )
+        }
     }
 }
 

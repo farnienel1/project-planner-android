@@ -4,10 +4,12 @@
 # Reads the app's merged release manifest (the app's own manifest plus every library's) and fails when:
 #   - it asks for a permission that is not on the approved list below,
 #   - it holds com.google.android.gms.permission.AD_ID (the Play Data safety answer is "no advertising ID", owner step O1),
-#   - android:allowBackup is not "false" (backups are off, docs/ANDROID_ARCHITECTURE.md),
+#   - android:allowBackup is not "false", android:dataExtractionRules is missing, or android:fullBackupContent is set
+#     to anything but an XML rules file (backups and device transfer are off: PLAY_DATA_SAFETY.md section 3),
 #   - android:usesCleartextTraffic="true" or android:debuggable="true" is set.
 #
-# A new permission is added to APPROVED only in the PR that needs it, with its reason, and to the release guide's list
+# A new permission is added to APPROVED only in the PR that needs it, with its reason, and to the list in
+# docs/release/RELEASE_GUIDE.md, section "Release checks in CI"
 # (it changes the Play Data safety answers).
 #
 # Usage: bash scripts/check-release-manifest.sh [path/to/merged/AndroidManifest.xml]
@@ -17,7 +19,7 @@ cd "$(dirname "$0")/.."
 
 APP_ID="us.projectplanner.android"
 
-# Permission → why it is there. Keep in step with docs/ANDROID_RELEASE_GUIDE.md "Approved permissions".
+# Permission → why it is there. Keep in step with docs/release/RELEASE_GUIDE.md, section "Release checks in CI".
 APPROVED=(
   "android.permission.POST_NOTIFICATIONS"   # app: showing pushes on Android 13+ (wave 1 slice 6)
   "android.permission.ACCESS_NETWORK_STATE" # core/data: the offline banner; also Firebase
@@ -84,6 +86,12 @@ if [[ -z "$application" ]]; then
   fail "no <application> element found."
 else
   grep -q 'android:allowBackup="false"' <<<"$application" || fail 'android:allowBackup must be "false".'
+  # Android 12+ ignores allowBackup for device transfer; these rules files exclude every domain from it.
+  grep -q 'android:dataExtractionRules="@xml/' <<<"$application" \
+    || fail "android:dataExtractionRules must name the rules file (res/xml/data_extraction_rules.xml) that excludes device transfer."
+  if grep -q 'android:fullBackupContent=' <<<"$application" && ! grep -q 'android:fullBackupContent="@xml/' <<<"$application"; then
+    fail "android:fullBackupContent must name a rules file (res/xml/backup_rules.xml), not true or false."
+  fi
   if grep -q 'android:usesCleartextTraffic="true"' <<<"$application"; then fail "android:usesCleartextTraffic is true."; fi
   if grep -q 'android:debuggable="true"' <<<"$application"; then fail "android:debuggable is true in a release build."; fi
 fi

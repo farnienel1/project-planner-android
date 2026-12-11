@@ -44,9 +44,9 @@ jobs:
   release-build:
     # Wave 8 slice 1: the shrunk (R8) release build, so a shrinking problem shows here and not on a tester's phone.
     # No signing secret: with no PP_UPLOAD_* set, app/build.gradle.kts builds release unsigned. Runs beside
-    # build-and-test, so it adds no wait.
+    # build-and-test; R8 twice makes it the slowest job (about 15 minutes).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
