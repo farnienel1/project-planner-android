@@ -1,0 +1,363 @@
+# Wave 8 — release preparation: plan (for the owner's go-ahead)
+
+**Written:** 11 Dec 2026. **Rulebook:** 1.122.2 (the mirror on Android `main`, `0e22b6b`).
+**Read for this plan:** iOS `project-planner-ios` main e08f711 (`ReleaseReadinessTests.swift`, `PrivacyInfo.xcprivacy`, the two `.entitlements` files, `ForcedUpdateGate.swift`, `ForcedUpdateView.swift`, `CustomerLegalPack.swift` / `LegalPackGateTests.swift`, `AppLockPolicyTests.swift`, `AccountDeletionClient.swift`, `SignOutConfirmation.swift`, `ScheduleCalendarExport.swift`) and web `project-planner-web` main d0cb6ea (`lib/canonical/platformConfig.ts`, `firestore.rules`, `app/api/account/delete/route.ts`, `lib/security/verifyAppCheckToken.ts`, `lib/legal/processors.ts`, `lib/legal/customerLegalPack.ts`, `lib/marketing/content.ts`, `functions/index.js`). Read only; nothing was written in either repo. The packed rulebook (`canonical-business.js`, `canonical-manifest.json`) was searched for every export named below.
+**Status:** plan only. No code is in this PR. **Nothing in this plan releases anything, uploads to Google Play, or changes Firebase settings** (AGENTS.md hard rules 4 and 5). The Play Console, keystore, Firebase and App Check steps are the owner's, written below as steps for when he chooses to do them.
+**Numbering:** new proposals are **P143–P149** (P150–P159 kept free). Owner questions are **Q113–Q126**. Known issues are named by their existing numbers only; each slice opens its own row at the **next free number** when it is built (today that is **#80**).
+
+## In plain English (for the owner)
+
+Wave 8 gets the Android app ready to be handed to testers through Google Play, and later to the public. It does not release anything. It has three kinds of work:
+
+1. **Work I can do now, with no change on web** [Certain]. Four slices:
+   1. **A release build that really works.** Today CI builds only the debug version (`.github/workflows/build.yml` :29). The release version is shrunk by R8 (`app/build.gradle.kts` :33–35), and nobody has ever built or run it. Slice 1 builds it in CI, adds a signing setup that reads your upload key from **outside** the repo, and adds a check of the app's permissions.
+   2. **Release-readiness tests**, the Android twin of the iPhone's `ReleaseReadinessTests`: the forced-update cases, the sign-out warning, the lapsed-subscription words and the permission list that the Data safety form must match.
+   3. **Two guards in CI**: no Firestore write outside the shared writer, and the customer terms on Android still match web's word for word.
+   4. **The Data safety answers, written down** in `docs/ANDROID_RELEASE_GUIDE.md`, from the iPhone's privacy list plus what only Android collects, so you can copy them into Play Console.
+2. **Work that waits on web** [Certain]. Three things you already approved on 8 Dec are still not in the rulebook, and the first two block a useful tester build:
+   1. **P1, forced update for Android.** The rulebook's `appUpdateRequired` only knows iPhone and web (`canonical-business.js` :23749–23762), so today you cannot force an old Android build off. Android's screen is already built and waiting.
+   2. **P41, saving the phone's push token.** Until it ships, **no push reaches an Android phone** (`docs/reports/WAVE1_WRITES_PLAN.md` :78).
+   3. **P8, crash and error reports from Android.** You chose no Crashlytics (`docs/ANDROID_DECISIONS.md` :10). Android's error reports need web to accept `platform: 'android'` (`firestore.rules` :2498, `canonical-business.js` :35884).
+   Plus new web items found while planning (P143–P149). The most important ones: web's Google Play link names the wrong app id (P143), and Play needs a public "delete my account" web page (P144).
+3. **Steps only you can do** (they need your Google account, your money or your secrets). Numbered steps are under "Owner steps": the Play Console app, the upload key, the Firebase fingerprints, App Check, the Data safety form and the internal testing track. You do them when you decide to, and not before slices 1–2 are merged.
+
+**My recommendation** [Likely]: build slices 1–4 now (Q114). Send P143–P149 to web together with a reminder of P1, P8 and P41 (Q124). Create the Play Console app and the upload key when you are ready (Q117, Q126), but **upload a first internal test build only after P1 is synced** (Q122). Without P1, a broken test build could never be forced off testers' phones.
+
+## Scope
+
+- [Certain] The parity checklist says only "Wave 8, release: the launch checklist's sections 3–6" (`docs/ANDROID_PARITY_CHECKLIST.md` :122). The launch checklist page itself can't be read from here.
+- [Guessing] I read "sections 3–6" as the four cross-cutting sections with those numbers in the parity checklist's own D7 list: **3 Writes** (:4460), **4 Offline** (:4496), **5 Notifications** (:4544) and **6 Integrations** (:4590). I also include the release-readiness items you asked for, which sit in D7 §1 (gate order, forced update, app lock, :4348–4377), §6 (account deletion, :4598–4604), §8 (Platform: privacy manifest, entitlements, :4638–4653) and §10 (tests: `ReleaseReadinessTests`, A82, :4672–4687). **Q113** asks you to confirm this reading.
+- Most of D7 §3–§4 was built feature by feature in waves 1–7, and D7 §5–§6 items that belong to a feature stay with that feature's wave. Wave 8 does only the release-wide part: checks that hold for the whole app, the release build, the store forms, and the cross-cutting items no wave owns (push token, client errors, calendar export, badge).
+
+Not in this plan: Google Play Billing (owner decision: none, `docs/ANDROID_DECISIONS.md` :12); web-only screens (:14); tablet layouts; the production track (hard rule 5).
+
+## What exists today
+
+| Item | Android today | Evidence |
+|---|---|---|
+| Application id, versions | `us.projectplanner.android`, `versionCode = 1`, `versionName = "0.1.0"`, minSdk 29, targetSdk 36 | [Certain] `app/build.gradle.kts` :20–27 |
+| Signing config | **None.** No `signingConfigs` block; release builds come out unsigned | [Certain] grep of `app/build.gradle.kts` |
+| Keystores kept out of git | `*.jks`, `*.keystore` ignored | [Certain] `.gitignore` :28–29 |
+| R8 / shrinking | On for release (`isMinifyEnabled`, `isShrinkResources`); `proguard-rules.pro` holds only two comment lines | [Certain] `app/build.gradle.kts` :32–36, `app/proguard-rules.pro` :1–2 |
+| Release build tested | **Never.** CI runs `assembleDebug lintDebug testDebugUnitTest` and `assembleDebugAndroidTest` only | [Certain] `.github/workflows/build.yml` :29, :33 |
+| Crash reporting | None. No Crashlytics (owner decision), and no `clientErrors` writer yet (`A78` ⬜) | [Certain] `docs/ANDROID_DECISIONS.md` :10; parity A78 (:105); grep of `app/src/main`, `core/data/src/main` for `clientError` finds nothing |
+| Debug logging in release | No `android.util.Log` call in main sources | [Certain] grep count 0 |
+| App Check | Debug provider in debug builds, Play Integrity in release builds, installed in `Application.onCreate` before any read; monitoring only | [Certain] `app/src/debug/.../AppCheckSetup.kt` :22–24, `app/src/release/.../AppCheckSetup.kt` :8–10, `ProjectPlannerApp.kt` :27; `docs/ANDROID_ARCHITECTURE.md` :99 |
+| Firebase Android app | Registered: `google-services.json` names project `project-planner-f986c` and package `us.projectplanner.android`; committed by owner decision | [Certain] `app/google-services.json`; `docs/ANDROID_DECISIONS.md` :11. [Guessing] SHA fingerprints: the file has no `oauth_client` entries, which is consistent with no fingerprint registered, but fingerprints don't always show there. P6 was "done by the owner 8 Dec" (`docs/ANDROID_PROGRESS.md`), before any upload key existed |
+| FCM | `firebase-messaging` on; default channel and icon in the manifest; push taps routed (`PushTaps.kt`, `PushTapResolver.kt`); Android 13+ permission asked once signed in | [Certain] `app/build.gradle.kts` :60; `AndroidManifest.xml` :8, :21–27 |
+| Push token saved | **No.** No `FirebaseMessagingService` / `onNewToken`; the write waits for P41 | [Certain] grep; `WAVE1_WRITES_PLAN.md` :78, :87. The rulebook's `pushTokenList`, `pushTokenOwnerWrites`, `pushTokenDedupePlan` (`canonical-business.js` :25189–25270) do not build the stored list (newest first, at most 8) that iOS `nextStoredPushTokens` builds |
+| Deep links | None registered: the only intent filter is MAIN / LAUNCHER, the same as iOS ("No URL schemes or universal links", parity :4586). Push data routes inside the app | [Certain] `AndroidManifest.xml` :33–36 |
+| Backups | Off: `allowBackup="false"`, every domain excluded from cloud backup and device transfer | [Certain] `AndroidManifest.xml` :12–14; `res/xml/data_extraction_rules.xml` |
+| Permissions | Only `POST_NOTIFICATIONS` of its own; `ACCESS_NETWORK_STATE` from core/data; `INTERNET` from Firebase. No camera, location or storage permission | [Certain] `AndroidManifest.xml` :4–8. [Likely] the merged manifest adds more from libraries (biometric adds `USE_BIOMETRIC`); slice 1 lists them |
+| Data safety equivalent | None written. iOS has `PrivacyInfo.xcprivacy` checked by a test | [Certain] grep; iOS `ReleaseReadinessTests.swift` :31–46 |
+| Forced update | Built: `platformConfig/app` live, `appUpdateRequired({platform:'android', runningBuild: versionCode})`, a full cover with "Open the Play Store" (market link, then web link). **Answers false until P1** | [Certain] `ui/session/ForcedUpdateViewModel.kt` :32–44; `core/rulebook/.../SessionRules.kt` :186–193; `ui/gates/GateScreens.kt` :109–131; `canonical-business.js` :23749–23762 |
+| Subscription lapsed | Built: `subscriptionAccess` gate, message only, no billing link (owner decision) | [Certain] `core/data/.../SessionRepository.kt` :265–266; `docs/ANDROID_DECISIONS.md` :12 |
+| Sign-out queue warning | Built with iOS's words ("You have %d change(s) waiting to sync. Signing out will discard it / them."), Sync now / Sign out anyway. Site-audit drafts are not counted (wave 7 slice 4) | [Certain] `res/values/strings.xml` :137–140; `ui/offline/OfflineSyncViewModel.kt` :193–215; iOS `SignOutConfirmation.swift` :15, :52–53 |
+| Account deletion (in app) | Built (A22, PR #60): Settings and gates, web's `/api/account/delete`, rulebook `accountDeletionPath` and messages. Differences: known issue #62 | [Certain] `ui/settings/DeleteMyAccountScreen.kt`, `core/data/.../AccountDeleter.kt`, `FirebaseAccountDeletionBackend.kt`, `core/rulebook/.../AccountDeletionRules.kt`; tests `AccountDeleterTest`, `AccountDeletionRunnerTest`, `AccountDeletionRulesTest`. Known issue #41 still reads "no in-app deletion": it is out of date (slice 3 corrects it) |
+| Account deletion (web link for Play) | **None public.** Web's delete is inside the signed-in Settings only | [Certain] web `components/settings/SettingsScreen.tsx` → `DeleteAccountDialog.tsx`; privacy policy says "contact info@…" (`lib/legal/customerLegalPack.ts` :409) |
+| Legal pack gate | Built: `legalPackNeedsAcceptance` gate and the terms page; the pack is copied from web by `scripts/sync-legal-pack-from-web.mjs` (version 1.1, same as web) | [Certain] `SessionRepository.kt` :278–283; `app/src/main/assets/legal/customer-legal-pack.json` :2; web `customerLegalPack.ts` :16. **No CI check** that the copy still matches web: [Certain] `.github/workflows/rulebook.yml` :36, :40 check the rulebook mirror only |
+| App lock | Built (A6, PR #62): device-only mirror of iOS `AppLockPolicy` / `AppLockService` (owner decision 9 Dec). Differences: known issue #63 | [Certain] `ui/applock/*`, `AppLockPolicyTest.kt`; `docs/ANDROID_DECISIONS.md` (9 Dec row) |
+| `ReleaseReadinessTests` twin | **None.** Pieces are covered elsewhere (`GateScreensTest`, `SessionRepositoryTest`, `OfflineSyncScreensTest`), but no forced-update case table and no privacy / permission check | [Certain] grep of test folders |
+| A82 tests mirrored from iOS | Rulebook parity, contract, data parity, time zones, and one rulebook test file per feature wave | [Certain] `core/rulebook/src/androidTest/.../` (38 files). See "Tests" below for the gaps |
+| Launcher icon | Placeholder (known issue #6) | [Certain] |
+| Real-phone checks | Not done: Android 10 (known issue #3) and a budget phone (known issue #5), both "before the first tester build" | [Certain] |
+
+### D7 §3–§6 at a glance (what is release-wide and still open)
+
+| D7 section | Done in earlier waves | Still open, and who owns it |
+|---|---|---|
+| §3 Writes | Write layer, metadata, partial writes, `syncWriteAllowed`, bounded waits (wave 1, PR #34); each feature's builders in its wave | A whole-app guard that no screen writes around `FirestoreWriter` (slice 3, this wave). [Likely] none does today: grep of `app/src/main` and `core/data/src/main` finds raw `.set(` / `.update(` only under `core/data/.../write/` |
+| §4 Offline | Table from `OFFLINE_ACTIONS`, outbox, replay, Not synced, sign-out warning (waves 1 and 3) | Site-audit queue and drafts (wave 7 slice 4, P10); toolbox signature queue (wave 7 slice 7) |
+| §5 Notifications | Push taps, channel, permission prompt, inbox, mark as read, preferences | **Push token write (P41)**; FCM Android block (P5, optional); badge (slice 6); local reminders (A77, wave 4 slice 10, after P70) |
+| §6 Integrations | Account deletion, bank holidays, WhatsApp, PDFs, `.xlsx`, uploads, file reports | **Client errors (P8)**; calendar export (P147); geocoding (wave 7 slice 9); `sendEmail` with the App Check header (material request, wave 4); share links (P110) |
+
+## Item by item
+
+### Release build, signing and shrinking
+
+- [Certain] No signing config exists, and R8 has never run in CI. A crash that only shows in the shrunk build (reflection in Firebase, Hilt or kotlinx.serialization) would first appear on a tester's phone.
+- [Likely] The R8 keep rules needed are few. Firebase, Hilt and kotlinx.serialization ship their own consumer rules, and the engine bridge uses no reflection (`proguard-rules.pro` :1). The first `assembleRelease` will show it.
+- Signing: Gradle reads the upload key's path and passwords from **outside the repo** (the owner's own `~/.gradle/gradle.properties`, or environment variables), never from the project's `gradle.properties` (which the brief forbids committing). With nothing set, the release build is unsigned, which is what CI builds.
+- **Play App Signing** holds the real app signing key; the owner keeps only the upload key (`docs/ANDROID_RELEASE_GUIDE.md`, "What is settled").
+- No rulebook function is involved (build plumbing). iOS twin: the Xcode Release configuration with its entitlements (`Project Planner.Release.entitlements`: `aps-environment` production, App Attest production).
+
+### Forced update (D7 §1, A4)
+
+- [Certain] Built and correct, but inert until **P1**: `appUpdateRequired` returns false for any platform except `ios` and `web` (`canonical-business.js` :23749–23762). Web's P1 draft (rulebook 1.118.0, `docs/ANDROID_PROGRESS.md` :27) was never merged; the mirror is past it at 1.122.2.
+- Rulebook function: `appUpdateRequired`, `PLATFORM_CONFIG_APP_PATH`. iOS wrapper: `CanonicalBusinessEngine.appUpdateRequired`, used by `ForcedUpdateGate`. Android wrapper: `RulebookEngine.appUpdateRequired` (`SessionRules.kt` :190).
+- [Certain] Differences from iOS: iOS re-checks on every foreground and uid change; Android keeps one live listener while the app is visible (`SharingStarted.WhileSubscribed(5_000)`, `ForcedUpdateViewModel.kt` :44), which re-reads on return. iOS shows no store button at all, because `appStoreId` is nil (`AppBranding.swift` :15–17). Android shows "Open the Play Store" built from its own application id.
+- The words ("Update required", the body, the button) are app strings on both phones (`ForcedUpdateView.swift` :19; Android `strings.xml` :38–40). Asked in P148.
+
+### Release-readiness tests (A82, iOS `ReleaseReadinessTests`)
+
+The iOS suite has five tests (`ReleaseReadinessTests.swift` :15–78). Android's twin, one by one:
+
+| iOS test | Android twin | Waits on |
+|---|---|---|
+| `testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks` (:15–27) | `ReleaseReadinessRulesTest` (core:rulebook, emulator): today every Android case answers false, including a config with only `minimumIosBuild`. After P1, the iOS case table with `minimumAndroidBuild` | P1 for the blocking cases |
+| `testThePrivacyManifestDeclaresTheRequiredReasonAPIs` (:31–46) | No privacy manifest on Android. Its twin is a CI check that the **merged release manifest's** permissions equal an approved list kept in the release guide (the list the Data safety form is answered from), plus `allowBackup="false"` and no cleartext traffic | none |
+| `testPayIsNotWorkedOutUntilTheHistoryAndOrganisationLoaded` (:50–59) | Already covered per page by the pay slices (wave 5: known issue #30's notice and the payrun tests). Not repeated | none |
+| `testSignOutWarningCountsTheQueuedChanges` (:63–66) | A Compose test that the dialog shows iOS's two sentences for 1 and 3 changes (extends `OfflineSyncScreensTest`) | none (words: P38) |
+| `testNoPriceRenewalOrWebLinkIsShown` (:70–78) | A rulebook test that `subscriptionLapsedMessage`'s answer has no "http", "web" or "£", and a Compose test that the lapsed gate shows no link | none |
+
+### Account deletion (D7 §6, Play requirement)
+
+- [Certain] In-app deletion is built (A22). Google Play also asks for a **web link** where a person can ask for deletion without the app. Web has none that works signed out (see the table above). Proposal **P144**.
+- [Certain] The Data safety form asks whether data is deleted on request and what is kept. Web's route anonymises roster rows (`rosterAnonymisePatch`, `lib/account/accountDelete.ts` :203) and may schedule an organisation deletion (`route.ts` :24). P144 asks web to write down what is deleted and what is kept, so the form and the page say the same thing.
+- [Certain] `/api/account/delete` calls `enforceAppCheckOnAuthGate` (`route.ts` :32), which is off today (`shouldRequireAppCheckOnAuthGate` returns false, `lib/security/verifyAppCheckToken.ts` :25–26). Neither iOS (`AccountDeletionClient.swift`) nor Android sends the `X-Firebase-AppCheck` header on this route. If web turns it on, deletion breaks on both phones. Proposal **P149**.
+
+### Legal pack gate (D7 §1, A5)
+
+- [Certain] Built. The rule is `legalPackNeedsAcceptance`, the write is `legalPackAcceptanceWriteFields`. iOS wrappers: `CustomerLegalPack` / `LegalGate` (`CustomerLegalPack.swift`). The pack text is copied by a script, with the web commit stamped in the file.
+- Gap: no CI alarm when web changes the terms. If web publishes 1.2 and Android keeps 1.1, Android shows the old terms. People are also asked to accept again on the next sign-in, because the version is compared. Slice 3 adds the alarm (the same idea as `check-mirror-matches-web.mjs`).
+- [Likely] iOS waits `cacheGraceSeconds = 5` for the server copy before trusting a cached "not accepted" (parity :4355; `CustomerLegalPack.swift` :316). Android reads the user document server-then-cache with an 8 s limit (`docs/ANDROID_FIREBASE_INTEGRATION.md`, the reads table). Both fail closed. Not changed here.
+
+### App lock (D7 §1, A6)
+
+- [Certain] Built and merged (PR #62), device-only by owner decision (9 Dec), `AppLockPolicyTest` mirrors iOS `AppLockPolicyTests`. Known issue #63 lists the differences. Nothing new in wave 8. The release check is only that the privacy cover hides content in the app switcher in the **release** build, which slice 1's on-screen check covers.
+
+### Push token (D7 §5)
+
+- [Certain] Blocked on **P41** (already approved and asked). Without it, testers get no pushes: an inbox row appears, but nothing arrives on the phone. Slice 5 builds `onNewToken`, the token write in a transaction and the sign-out removal (5 s bounded wait, P37) once P41 is synced.
+- [Certain] **P5** (an `android` block in the push function, `functions/index.js` :187 has only `apns`) is optional: Android shows pushes on the default channel set in the manifest. It stays a brief, not a blocker.
+
+### Client errors (D7 §6, A78)
+
+- [Certain] Blocked on **P8** and its Firestore rules deploy (owner step; `firestore.rules` :2498 accepts only `web` and `ios`). Slice 7 builds the uncaught-exception store and the send after the next launch or sign-in through `clientErrorCreateFields`, `clientErrorThrottle`, `clientErrorNextSlot`, `clientErrorDocId`, `clientErrorMessageKey` and `clientErrorRoute` (all in the manifest). iOS twin: `ClientErrorReporter.swift`.
+- [Certain] Until then, Google Play's **Android vitals** shows crashes from Play installs with no SDK in the app. The owner reads them in Play Console. That is not a second error system; it is the store's own report.
+
+### Calendar export (D7 §6)
+
+- [Certain] Not on Android (no `CalendarContract` use). iOS builds the events in Swift (`MyScheduleView.swift` :2168–2190, :3235–3250) and packs a week's title in Swift (`ScheduleCalendarExport.swift` :288–307). The manifest has no calendar export. Proposal **P147**. Q125 asks whether the first release can go without it.
+
+### Badge (D7 §5)
+
+- [Certain] The rulebook exports `unreadNotificationBadgeCount` and `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` (manifest). [Likely] Android launchers show a dot or a number only from the app's **posted notifications** (`NotificationCompat.setNumber` is honoured by some launchers only), so the iOS badge can't be copied exactly. Slice 6 sets the number on posted notifications from `unreadNotificationBadgeCount` and clears the app's notifications on sign-out. The difference from iOS goes in that slice's known-issue row.
+
+### Data safety (D7 §8, iOS privacy manifest)
+
+The iOS privacy manifest declares, all linked to the person, none for tracking, for app functionality only: Name, Email address, Phone number, Photos or videos, User ID, Other user content. Required-reason APIs: UserDefaults (CA92.1), file timestamps (C617.1). [Certain] `PrivacyInfo.xcprivacy`; `ReleaseReadinessTests.swift` :34–45.
+
+Draft Play Data safety answers (slice 4 writes them into `docs/ANDROID_RELEASE_GUIDE.md`; you answer the form):
+
+| Play data type | Collected | Why | Evidence |
+|---|---|---|---|
+| Personal info › Name | Yes, required | Account, rosters | iOS manifest; profile screens [Certain] |
+| Personal info › Email address | Yes, required | Sign-in | Firebase Auth [Certain] |
+| Personal info › Phone number | Yes, optional | Profile, WhatsApp message | `userProfileWriteFields` (wave 3 slice 1) [Certain] |
+| Personal info › User IDs | Yes, required | Account | iOS manifest [Certain] |
+| Financial info › Other financial info | **Yes, optional** (pay rates, VAT and UTR numbers, PAYE claims) | Pay and timesheets | `MyProfileScreen.kt` :149–207 (UTR / VAT), wave 5 pay pages [Likely: Play's category]. **Not declared in the iOS manifest** (P146) |
+| Photos and videos › Photos | Yes, optional | Site audits, evidence, profile photo; location removed before upload | wave 5 / 7 uploads, `stripPhotoLocation` [Certain] |
+| Files and docs | Yes, optional | Certificates, RAMS, PDFs | uploads (waves 5–7) [Likely: iOS counts them as "Other user content"] |
+| App activity › Other user-generated content | Yes | Bookings, timesheets, notes, audits | iOS "Other user content" [Certain] |
+| Device or other IDs | Yes (once P41 ships; the Firebase SDKs also create an installation id) | Push delivery, App Check | [Likely] Play counts the FCM token |
+| App info and performance › Crash logs / Diagnostics | Yes, once P8 ships (`clientErrors`: kind, code, route, build, a hash of the message, never the text) | Fixing errors | parity :4613–4616 [Certain]. **Not declared in the iOS manifest either**, although iOS sends the same reports (P146) |
+| Location | **No** | Photo location is stripped before upload, and the photo is refused if it can't be; a job's map pin is a business address, not the person's location | [Certain] no location permission (`AndroidManifest.xml` :4–8) |
+
+Also: shared with third parties: **No** (processors only, [Likely] per Play's definition); encrypted in transit: **Yes** (Firebase over HTTPS) [Certain]; people can ask for deletion: **Yes** (in app, and the P144 page) [Certain for in app]; no ads, no tracking [Certain: no ad or analytics SDK in `gradle/libs.versions.toml`].
+
+## Gaps → proposals P143–P149 (for web and iOS sessions; Android never patches them)
+
+- **P143 — The Google Play link names the wrong app.** Web `lib/marketing/content.ts` :5 has `PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=us.projectplanner'`; Android's id is `us.projectplanner.android` (`app/build.gradle.kts` :21; owner decision 8 Dec). The website's Google Play badge (`components/marketing/StoreBadge.tsx` :9; `Platforms.tsx` :34–36) would open a page that doesn't exist. Proposal: (a) fix the id; (b) optionally a rulebook constant for each platform's store id and link (Android `us.projectplanner.android`, iOS's App Store id once it exists, `AppBranding.swift` :15–17), used by web's badges and by the forced-update screens. [Certain]
+- **P144 — A public account-deletion page for Google Play, and a statement of what deletion keeps.** Play's Data safety form needs a web link where a person can request deletion without installing the app. Web's deletion is inside signed-in Settings only (`components/settings/SettingsScreen.tsx`, `DeleteAccountDialog.tsx`); the privacy policy says to email (`customerLegalPack.ts` :409). Proposal: (a) a signed-out page, for example `/account/delete`, that explains the in-app path (iPhone and Android), offers sign-in to the existing Settings row, and gives the email route; (b) a short statement, in the legal pack or the rulebook, of what is deleted and what is kept and for how long (roster rows are anonymised, `accountDelete.ts` :203; organisation records a company needs; `DELETION_RESTORE_DAYS` where an organisation is deleted). Both phones link to (a) from their store listings; Android's form answers from (b). [Certain about the gap; the page's shape is web's choice]
+- **P145 — The processors list and privacy policy don't name Android.** `lib/legal/processors.ts`: Firebase surfaces "Web and iOS" (:24), FCM "iOS only" (:38), App Check "Web" (:45, although iOS uses App Attest and Android uses Play Integrity), Google Maps / Geocoding "Web" (:52). Android's terms page shows this list (`scripts/sync-legal-pack-from-web.mjs` :6, the processors URL). Proposal: add Android to each row it uses, add Play Integrity under App Check, and, if wave 7 Q94 / Q95 are yes, OpenStreetMap tiles and postcodes.io (which iOS already uses). Wording only, but it is legal text: owner approval in the web session. [Certain]
+- **P146 — One data-collection list for both store forms.** The iOS privacy manifest leaves out two things the apps do: **diagnostics** (`ClientErrorReporter` sends `clientErrors`) and **financial info** (pay rates, VAT / UTR numbers). Proposal: web keeps one list of what the apps collect (a doc or a `lib/legal` constant), and the iOS manifest and Android's Data safety answers are both checked against it. iOS part: add the two types to `PrivacyInfo.xcprivacy` and its test. [Certain for what the manifest lists; Likely that Apple and Google count these types this way]
+- **P147 — Calendar export events in the rulebook.** iOS builds each event's title, start and end, and the packed week title, in Swift (`MyScheduleView.swift` :2168–2190, :3235–3250; `ScheduleCalendarExport.swift` :288–307). Proposal: `scheduleCalendarEvents(input)` → `[{ title, startIso, endIso, details }]` (moments as ISO-8601 UTC, days in the organisation's zone) and `scheduleCalendarPackedEvent(events)`. Android then writes them with `CalendarContract` or an `.ics` share. [Certain]
+- **P148 — Forced-update and unsupported-phone words.** "Update required", "This version of Project Planner is no longer supported…" and the store button are Swift text (`ForcedUpdateView.swift` :19) and Android strings (`strings.xml` :38–40). Proposal: rulebook constants next to `appUpdateRequired`, so a forced update reads the same on every app. Low priority. [Certain]
+- **P149 — App Check on web routes the phones call.** `/api/account/delete` already calls `enforceAppCheckOnAuthGate` (`route.ts` :32), switched off in code (`verifyAppCheckToken.ts` :25–26). iOS sends App Check only to `sendEmail` (`AppEmailClient.swift` :127), not to the deletion route, and Android sends it nowhere yet. Proposal: before web turns enforcement on for any route the phones call, it lists those routes and the header (`X-Firebase-AppCheck`), so both phones add it first. [Certain]
+
+**Already asked and still needed for release (not repeated):** **P1** (forced update), **P8** (client errors, plus a rules deploy), **P41** (push token write), **P37** (the 5 s token removal wait and other timings), **P38** (sign-out words), **P5** (FCM Android block, optional), **P2** / **P9** (Android hand-off and PR checkers on web and iOS), **P3** (Android write samples in the contract). [Certain: P1's `minimumAndroidBuild` is not in `canonical-business.js`; P8: `CLIENT_ERROR_PLATFORMS = ["web", "ios"]` at :35884; P41: no stored-list builder among the push exports.]
+
+## Dependencies on earlier waves
+
+- **Wave 1:** the write layer and outbox that slice 3's guard protects; the push channel and tap routing that slice 5 completes. [Certain]
+- **Wave 3:** Delete my account (A22) and the app lock (A6): already built; wave 8 only checks them in the release build. [Certain]
+- **Wave 4:** local reminders (A77, slice 10 after P70) post notifications, and slice 6's badge number should come after them, or be redone when they land. [Likely]
+- **Wave 7:** the site-audit drafts line in the sign-out warning (slice 4); the map decisions (Q94 / Q95) change P145's list. [Certain]
+- **Server-side:** P8 needs a Firestore rules deploy, done by the owner through web's workflow. Nothing else in wave 8 needs a deploy. [Certain]
+
+## Risks
+
+- **A broken build that can't be recalled.** [Certain] Without P1, an Android build in testers' hands can't be forced to update. Mitigation: no tester upload before P1 is synced (Q122).
+- **R8 crashes only in release.** [Likely] Mitigation: slice 1 builds release in CI and the owner runs the shrunk build on the emulator (Q116) before any upload.
+- **Losing the upload key.** [Certain] Play App Signing protects the app signing key, and Google can reset a lost upload key, but the reset takes days. Mitigation: password manager plus one offline backup (Q117).
+- **A wrong Data safety form.** [Likely] Play can remove an app whose form doesn't match what it collects. Mitigation: the slice 1 permission check, the slice 4 written answers, and P146 so iOS and Android say the same.
+- **Reviewers can't get past sign-in.** [Likely] Play's review needs a working login. Mitigation: a reviewer account in the test organisation (Q119), never the live one.
+- **App Check turned on too early.** [Certain] Enforcement before Play Integrity is registered with the Play signing key would refuse every Play-installed Android phone. Mitigation: owner steps keep "Monitoring" (Q123); P149 for web routes.
+- **Old phones.** [Certain] Android 10 and budget phones are still untested (known issues #3, #5). They are owner checks before the first tester build.
+- **Personal developer accounts must run a closed test first.** [Likely] Google requires new personal developer accounts to run a closed test (12 or more testers for 14 days) before production access. An organisation account does not. Q126.
+
+## The slices (one branch and PR each, in this order)
+
+Each slice: independent review, fast tests, the emulator tests listed, green CI, then merge. Each PR carries the 4-factor table and opens one known-issue row at the next free number where it differs from iOS.
+
+### Slice 1 — Release build, signing and permission check — **no web wait** (Q114, Q116, Q117)
+
+- `signingConfigs.upload` reading `PP_UPLOAD_STORE_FILE`, `PP_UPLOAD_STORE_PASSWORD`, `PP_UPLOAD_KEY_ALIAS`, `PP_UPLOAD_KEY_PASSWORD` from Gradle properties or the environment. With none set, the release build stays unsigned. Nothing secret is in the repo.
+- A `releaseCheck` build type (`initWith(release)`, shrunk, signed with the **debug** key) so the owner can install the shrunk app on the emulator. It is never uploaded (Q116).
+- CI: add `assembleRelease lintRelease` to `build.yml`, then `scripts/check-release-manifest.sh`, which reads the merged release manifest and fails on any permission not in the approved list, on `allowBackup` not false, or on `usesCleartextTraffic`.
+- R8 keep rules only where the release build needs them, each with its reason.
+- `versionCode` / `versionName` rule written in the release guide (Q115).
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| No change | No change | Release build and checks | none (build plumbing) |
+
+### Slice 2 — Release-readiness tests (A82, iOS `ReleaseReadinessTests`) — **no web wait**; the blocking cases **after P1**
+
+- `ReleaseReadinessRulesTest` (core:rulebook): `appUpdateRequired` for Android answers false for every config today (including `minimumIosBuild` set and a non-number); `platformConfigAppPath` is `platformConfig/app`; `subscriptionLapsedMessage` has no "http", "web" or "£".
+- Compose: the sign-out warning for 1 and 3 changes, word for word; the lapsed gate has no link; the forced-update cover blocks taps.
+- After P1 is synced (a follow-up PR): the iOS case table with `minimumAndroidBuild` (older blocked, equal and newer not, string number, bool, missing, unknown running build, the iOS minimum never blocks Android).
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| No change (P1 asked) | No change | Release-readiness tests | `appUpdateRequired`, `PLATFORM_CONFIG_APP_PATH`, `subscriptionAccess`, `subscriptionLapsedMessage` |
+
+### Slice 3 — Guards: writes and the legal pack — **no web wait**
+
+- `scripts/check-write-path.sh` in CI: Firestore `set` / `update` / `delete` / `batch` / `runTransaction` only under `core/data/.../write/`. iOS twin: `RulebookBypassGuardTests`.
+- `scripts/check-legal-pack-matches-web.mjs` in CI (read only, as `check-mirror-matches-web.mjs`): the asset's text equals web `lib/legal/customerLegalPack.ts` and `processors.ts` at web `main`. Red means "run `sync-legal-pack-from-web.mjs` in its own PR".
+- Known issues: mark #41 fixed (A22 merged, #62 holds the differences).
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| No change | No change | CI guards | `legalPackNeedsAcceptance` (unchanged) |
+
+### Slice 4 — Data safety answers and the release guide — **no web wait** (docs only; final after P8, P144, P146) (Q118)
+
+- `docs/ANDROID_RELEASE_GUIDE.md`: the Data safety table above, the approved permission list (checked by slice 1), the owner steps below, the version rule, and "before raising `minimumAndroidBuild`" (from web's P1 brief step 4).
+- Updated when P8 (diagnostics), P144 (deletion URL) and P146 (the shared list) land.
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| No change (P144, P146 asked) | No change (P146 asked) | Release guide | none |
+
+### Slice 5 — Push token write and removal — **after P41** (and P37 for the wait)
+
+- `FirebaseMessagingService.onNewToken`, then the write on sign-in, user load and organisation load in a transaction through P41's builder plus `writeMetadataFields(uid, 'android')`; skip a write that changes nothing; the bounded removal on sign-out before `auth.signOut()`. iOS twins: `LaunchStartupPolicy.nextStoredPushTokens`, `PushTokenDeviceMemory`, `FirebaseBackend.signOutRemovingPushToken`.
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| P41 | Switch the Swift copy when synced | Save the push token | P41, `pushTokenOwnerWrites`, `pushTokenList` |
+
+### Slice 6 — Notification number on the app icon — **no web wait** (best after wave 4 slice 10)
+
+- The posted notifications carry `unreadNotificationBadgeCount`; the app's notifications are cleared on sign-out. Known-issue row for the launcher difference.
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| No change | No change | Icon number | `unreadNotificationBadgeCount`, `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` |
+
+### Slice 7 — Client error reports (A78) — **after P8 and its rules deploy (owner step)**
+
+- An uncaught-exception store sent on the next launch or sign-in; caught errors where iOS reports them; at most `CLIENT_ERRORS_PER_DAY` per person per day; the same error once per session; never the message text. iOS twin: `ClientErrorReporter.swift`.
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| P8 (and rules deploy) | No change | Error reports | `clientErrorCreateFields`, `clientErrorThrottle`, `clientErrorNextSlot`, `clientErrorDocId`, `clientErrorMessageKey`, `clientErrorRoute`, `CLIENT_ERROR_PLATFORMS` |
+
+### Slice 8 — Calendar export — **after P147** (Q125)
+
+- My Schedule's "Add to calendar": the events from P147 written with `CalendarContract` (`WRITE_CALENDAR`, added to slice 1's list), or an `.ics` share with no permission.
+
+| Web | iOS | Android | Shared rule |
+|---|---|---|---|
+| P147 | Switch `ScheduleCalendarEvent` building when synced | Calendar export | P147 |
+
+### Owner steps (each one is **owner step**: done by you, in your accounts, when you choose)
+
+**O1 — Play Console app** (once; no upload yet)
+1. Open `https://play.google.com/console` and sign in with the Google account that will own the app. You should see the Play Console home, or "Create a developer account" if you have none (Q126 decides personal or organisation).
+2. Click **Create app**. Name: Project Planner; default language: English (United Kingdom); App; Free. Tick the two declarations; click **Create app**. You should see the app's dashboard.
+3. **Policy and programs › App content**, one form at a time:
+   1. Privacy policy: `https://www.projectplanner.us/privacy`.
+   2. Ads: No.
+   3. App access: "All or some functionality is restricted"; add the reviewer account from Q119. The password goes into this form only, never in chat.
+   4. Content rating: complete the questionnaire (a business app, no user-to-user public content).
+   5. Target audience: the age groups from Q120.
+   6. News app: No. Government app: No. Financial features: "My app doesn't provide any financial features". Health: none.
+   7. Data safety: see O5.
+4. Do not create any production or closed release.
+
+**O2 — Upload key** (on your Mac; never in the repo, chat, docs or commits)
+1. `mkdir -p ~/Keys/project-planner` creates a folder outside every repo. You see no output.
+2. `keytool -genkeypair -v -keystore ~/Keys/project-planner/upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000` creates the key. It asks for a password twice and your name and company. You should see "Storing …/upload.jks".
+3. Save the password in your password manager, under a name such as "Project Planner Android upload key".
+4. Copy `upload.jks` to your offline backup (an encrypted USB stick, or an attachment in the password manager).
+5. `keytool -list -v -keystore ~/Keys/project-planner/upload.jks -alias upload` shows the fingerprints. Note the `SHA1:` and `SHA256:` lines. They are not secret.
+6. `open -e ~/.gradle/gradle.properties` opens **your user** Gradle file (not the project's). Add four lines: `PP_UPLOAD_STORE_FILE=/Users/<you>/Keys/project-planner/upload.jks`, `PP_UPLOAD_KEY_ALIAS=upload`, `PP_UPLOAD_STORE_PASSWORD=…`, `PP_UPLOAD_KEY_PASSWORD=…`. Save. Slice 1 reads them.
+7. `./gradlew :app:signingReport` (in your Android checkout) shows the debug key's `SHA1` and `SHA-256` under "Variant: debug". Note them.
+
+**O3 — Firebase Android app fingerprints** (Firebase console; you change it, Claude never does)
+1. Open `https://console.firebase.google.com`, project **project-planner-f986c**, the gear › **Project settings** › **Your apps** › the Android app `us.projectplanner.android`.
+2. Click **Add fingerprint** and paste the debug SHA-256 from O2 step 7, unless it is already listed. Repeat for the upload key's SHA-1 and SHA-256 (O2 step 5).
+3. After the first internal upload (O6): in Play Console, **Test and release › App integrity › App signing**, copy the **App signing key certificate** SHA-1 and SHA-256, and add both here too. Installs from Play are signed with this key, not your upload key.
+4. If the page offers a new `google-services.json`, tell me. I compare it and change it in its own PR. You don't need to download it otherwise.
+5. Google Cloud console › **APIs & Services › Credentials** › the key named "Android key (auto created by Firebase)". Check that its first and last four characters match `current_key` in `app/google-services.json`. Under **Application restrictions** choose Android apps and add `us.projectplanner.android` with each SHA-1 from steps 2–3. Do not change the web or iOS keys. This is the restriction the 8 Dec decision promised (`docs/ANDROID_DECISIONS.md` :11).
+
+**O4 — App Check** (stays "Monitoring")
+1. Play Console › **Test and release › App integrity › Play Integrity API** › **Link a Cloud project** › choose `project-planner-f986c`. You should see "Linked".
+2. Firebase console › **App Check › Apps** › the Android app › **Play Integrity** › Register. You should see Play Integrity listed as the provider (it uses the SHA-256 fingerprints from O3).
+3. **Do not** click Enforce on Firestore, Storage or Authentication. Each should still say "Monitoring".
+4. Debug tokens: **App Check › Apps** › ⋮ on the Android app › **Manage debug tokens** › add the token Logcat prints on the emulator's first debug launch. The token is a secret: copy it from Logcat yourself.
+5. After testers have used the app for a week: **App Check › APIs › Cloud Firestore** shows verified and unverified requests. Send me the percentages (not tokens) before any enforcement decision (Q123).
+
+**O5 — Data safety form**
+1. Play Console › **Policy and programs › App content › Data safety** › **Start**.
+2. Answer "Yes, collects data", "Yes, encrypted in transit", account creation "Username and password" (and "Other" for invitations), and the deletion URL from P144 (until then the privacy policy link, which Play may refuse; Q122).
+3. Tick the data types in the table under "Data safety" (slice 4 keeps the final copy). Each one: collected, not shared, not processed ephemerally, required or optional as listed, purpose "App functionality" (plus "Analytics" for diagnostics only if you want it; I suggest "App functionality" only).
+4. **Save**, check the preview matches the table, then **Submit**.
+
+**O6 — Internal testing track** (only when you say so: hard rule 5)
+1. Play Console › **Testing › Internal testing › Testers** › **Create email list** with the testers' Google account emails (at most 100). Save.
+2. In your Android checkout on `main`, with slices 1–2 merged and P1 synced: `./gradlew :app:bundleRelease` builds the signed bundle. You should see `BUILD SUCCESSFUL` and `app/build/outputs/bundle/release/app-release.aab`.
+3. **Testing › Internal testing › Create new release**. Accept Play App Signing with a Google-generated key if asked (first time only). Upload `app-release.aab`, add short release notes, then **Next › Save › Start rollout to Internal testing**.
+4. **Testers** tab › copy the **opt-in link** and send it to the testers. They open it on their Android phone, accept, and install from Play.
+5. Do O3 step 3 now (the Play signing fingerprints), then check that a tester's phone signs in, then check O4 step 5 after a week.
+6. Each later build: I raise `versionCode` by one in a PR; you repeat steps 2–4.
+
+**O7 — Firebase-side steps that follow web PRs** (owner steps, after each web merge)
+1. After P8 merges on web: run web's "Firebase rules deploy" workflow, after its rules bar (`WEB_BRIEFS_P1_P8_P10.md`, P8 step 5).
+2. After P1 is synced and a fix must reach testers: Firebase console › Firestore › `platformConfig` › `app` › add or edit `minimumAndroidBuild` (a number = the lowest `versionCode` allowed). Testers below it see "Update required".
+
+### Before the first internal build (checklist)
+
+1. Slices 1 and 2 merged; the shrunk `releaseCheck` build run on the emulator (sign in, Home, a write, sign out, app lock, a push tap).
+2. P1 synced (Q122).
+3. Known issue #3: Android 10 on a real phone or a Play image. Known issue #5: one budget phone.
+4. Known issue #6: the real launcher icon from you (and a 512 px store icon).
+5. O1–O5 done; Q119's reviewer account exists in the test organisation.
+
+## Tests
+
+The cloud session cannot start the emulator. Run one module per Gradle call:
+
+1. `./gradlew testDebugUnitTest` — fast tests (all slices). You should see `BUILD SUCCESSFUL`.
+2. `./gradlew :core:rulebook:connectedDebugAndroidTest` — slice 2's `ReleaseReadinessRulesTest` against the real rulebook; slice 7's client-error wrappers.
+3. `./gradlew :core:data:connectedDebugAndroidTest` with the Firebase emulator running web's real rules (Q7):
+   - Slice 5: the owner's own token write is accepted; a write to another person's `users/{uid}` is refused; sign-out removes the token.
+   - Slice 7: an Android `clientErrors` create is accepted (after P8's rules); a report with the message text is refused; a 21st report in a day is not sent.
+4. `./gradlew :app:connectedDebugAndroidTest` — slice 2's Compose checks (sign-out warning, lapsed gate, forced-update cover).
+5. Slice 1, on the emulator: `./gradlew :app:installReleaseCheck`, then sign in to the test organisation, open Home, edit your own profile, lock and unlock, sign out. You should see the same screens as the debug build, with no crash.
+6. CI on every PR after slice 1: `assembleRelease`, `lintRelease`, `check-release-manifest.sh`, and after slice 3, `check-write-path.sh` and the legal-pack check.
+
+A82 gaps that remain after wave 8 [Certain, from parity :4672–4687]: snapshot tests (`FixedSampleScreenSnapshotTests`), the UI test tour (`ProjectPlannerUITests`), `OnePipelineWiringTests` and `RulebookSweepTests`, and the data-parity fixture run (known issue #4). They are listed for after the first internal build, not in this wave.
+
+## Questions for the owner
+
+- **Q113 — What "wave 8" covers.** The parity checklist says "the launch checklist's sections 3–6", and I can't read the launch checklist page from here. I planned D7 §3–§6 (Writes, Offline, Notifications, Integrations: only their release-wide leftovers) plus the release-readiness items (forced update, privacy / Data safety, sign-out warning, account deletion, legal pack, app lock, the iOS release tests). If your launch checklist's sections 3–6 are something else, tell me their titles. Recommended: confirm this reading.
+- **Q114 — Go-ahead without web.** May I build slices 1 (release build and checks), 2 (release-readiness tests), 3 (CI guards) and 4 (release guide) now? None changes a screen's behaviour, writes data or touches Firebase. Recommended: yes.
+- **Q115 — Version numbers.** `versionCode` goes up by one for every build uploaded to Play (P1 compares it). `versionName` stays "0.x" while Android is behind the iPhone, then takes the iPhone's marketing version (today 1.1) at public launch. Recommended: yes.
+- **Q116 — A shrunk test build on the emulator.** A `releaseCheck` build type, shrunk like release but signed with the debug key, only for your emulator check, never uploaded. Recommended: yes. It is the only way to see an R8 problem before a tester does.
+- **Q117 — Where the upload key lives.** In `~/Keys/project-planner/` on your Mac, its passwords in your password manager and in your **user** Gradle file (`~/.gradle/gradle.properties`, outside every repo), one offline backup. Play App Signing with a Google-generated app signing key. Recommended: yes. Never in the repo, chat or a commit.
+- **Q118 — Data safety answers.** Declare the iPhone's list (name, email, phone, user ids, photos, other user content), plus files and documents, **financial info** (pay rates, VAT and UTR numbers), **device ids** (push token), and **diagnostics** once P8 ships. None shared, none for ads or tracking. And ask the iPhone to add diagnostics and financial info to its privacy list (P146). Recommended: yes to both.
+- **Q119 — An account for Google's reviewers.** Play reviews need to sign in. Create one reviewer account in your **test organisation** with a manager role and made-up data, and type its password only into Play Console. Recommended: yes. Never an account on the live organisation.
+- **Q120 — Target age.** The terms say users must be 16 or over (web `customerLegalPack.ts` :60). Select "16–17" and "18 and over" in Play's target audience, nothing younger. Recommended: yes. It matches the terms, and the under-13 Families rules don't apply.
+- **Q121 — Who tests first.** Internal testing only (at most 100 people, by email list), starting with you and two or three people from the test organisation, each on their own Android phone. Recommended: yes. Closed and production tracks only when you say.
+- **Q122 — What must be in before the first internal build.** P1 synced (so a bad build can be forced off), slices 1–2 merged, known issues #3, #5 and #6 checked. P41 (push), P8 (errors) and P143–P149 are **not** required for internal testers, but are for any wider track. Testers will see no pushes until P41. Recommended: yes. If Play refuses the Data safety form without a deletion URL, we wait for P144.
+- **Q123 — App Check enforcement.** Keep "Monitoring" through internal testing. Decide on enforcement only after a week of Android traffic shows nearly all requests verified, and after P149 for web routes. Recommended: yes.
+- **Q124 — Sending P143–P149 to web and iOS.** One prompt, `docs/reports/WEB_PROMPT_P143_P149.md`: P143 first (a one-line fix), then P144, P145, P146 (with its iOS part), P149, P147, P148, and a reminder that P1, P8 and P41 are still waiting. Send it after the earlier prompts. Recommended: yes.
+- **Q125 — Calendar export in the first release?** The iPhone's "Add to calendar" builds its events in Swift. Android can only have it after web adds them (P147). Recommended: the first Android release goes without it, logged as a known issue; slice 8 follows P147.
+- **Q126 — Developer account type.** A **personal** Google Play developer account opened recently must run a closed test with at least 12 testers for 14 days before it can publish to production. An **organisation** account (it needs a D-U-N-S number for the company) does not, and shows the company as the developer. Recommended: an organisation account in the company's name, if the D-U-N-S number is easy to get. Either way, internal testing works at once.
+
+⏳ Waiting on your answers to Q113–Q126 · Next: slices 1–4 if Q114 is yes, and the web prompt for P143–P149 if Q124 is yes · Your move: answer Q113 and Q114 first (one word each is enough), then Q126 before you open the Play Console account.
