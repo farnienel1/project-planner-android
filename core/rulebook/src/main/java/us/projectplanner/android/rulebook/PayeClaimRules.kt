@@ -247,9 +247,7 @@ suspend fun RulebookEngine.payeClaimReportReady(items: List<JsonObject>): Boolea
 suspend fun RulebookEngine.payeClaimReportSnapshot(input: JsonObject): JsonObject? =
     call("payeClaimReportSnapshot", args(input)).valueOrNull() as? JsonObject
 
-/** `parsePayeClaimReportDocument(id, data)` for every document. iOS: `parsePayeClaimReportDocument(docId:data:)`. */
-suspend fun RulebookEngine.parsePayeClaimReports(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parsePayeClaimReportDocument", documents)
+// `parsePayeClaimReports` (the saved reports' reader) is in PayrunSnapshotRules.kt (wave 5 slice 1).
 
 /** `payeClaimReportsOfKind(reports, kind)`: one kind's saved reports, newest first. iOS: `payeClaimReportsOfKind`. */
 suspend fun RulebookEngine.payeClaimReportsOfKind(reports: List<JsonObject>, kind: String): List<JsonObject>? =
