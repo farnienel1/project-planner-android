@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +16,11 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
@@ -301,6 +307,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                 },
                 page = { page -> PageRegistry(page, session) },
                 always = {
+                    DataCheckHost(session)
                     PushTapRouting(session)
                     NotSyncedHost(sync)
                 },
@@ -309,5 +316,29 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             // Once per person on this phone, after a password sign-in (iOS's sheet on `ContentView`, parity A6).
             AppLockSignInOfferHost()
         }
+    }
+}
+
+/**
+ * Starts the session's silent data check (RULEBOOK §27, parity A25; iOS `DataParityMonitor.listenersAttached` and
+ * `appBecameActive`): the "open" check once the listeners have had time to load, the timer, and the "foreground" check
+ * when the app comes back (started again after it was stopped). Draws nothing.
+ */
+@Composable
+private fun DataCheckHost(session: Session) {
+    val shared: SessionDataViewModel = hiltViewModel()
+    val monitor = remember(session) { shared.dataCheck(session) }
+    LaunchedEffect(monitor) { monitor.start() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, monitor) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> monitor.foregroundChanged(true)
+                Lifecycle.Event.ON_STOP -> monitor.foregroundChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 }

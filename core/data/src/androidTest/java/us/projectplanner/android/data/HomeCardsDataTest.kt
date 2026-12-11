@@ -201,11 +201,16 @@ class HomeCardsDataTest {
         organization: Flow<PlannedRows>,
         uid: String = "ada",
         waitMs: Long = 5_000,
+        latestEntry: JsonObject? = null,
+        checking: Boolean = false,
     ): Pair<AccountLoad<DataHealth>, Long> = withContext(Dispatchers.Default) {
         val docs = stored()
         val session = session(uid, docs)
         val started = System.nanoTime()
-        val state = DataHealthData(engine, Listener(docs, organization), config, session, waitMs).state.first { it !is AccountLoad.Loading }
+        val state = DataHealthData(
+            engine, Listener(docs, organization), config, session, waitMs,
+            latestEntry = flowOf(latestEntry), checking = flowOf(checking),
+        ).state.first { it !is AccountLoad.Loading }
         state to (System.nanoTime() - started) / 1_000_000
     }
 
@@ -215,6 +220,22 @@ class HomeCardsDataTest {
         assertTrue(value.panelVisible)
         assertEquals("Data check has not run on this device yet.", value.summary?.title)
         assertEquals("none", value.summary?.tone)
+    }
+
+    /** The panel shows this phone's last check (the newest log entry) in the organisation's zone, and "Checking…". */
+    @Test fun dataHealthShowsTheLastCheck() = runTest(timeout = 120.seconds) {
+        val entry = JsonObject(mapOf(
+            "atMs" to JsonPrimitive(java.time.Instant.parse("2026-07-08T13:05:00Z").toEpochMilli()),
+            "trigger" to JsonPrimitive("manual"),
+            "ok" to JsonPrimitive(true),
+            "checked" to JsonArray(listOf(JsonPrimitive("projects"))),
+            "skipped" to JsonArray(emptyList()),
+            "mismatches" to JsonArray(emptyList()),
+        ))
+        val (state, _) = health(flowOf(server(panelOn)), flowOf(orgFromServer), latestEntry = entry, checking = true)
+        val value = (state as AccountLoad.Ready).value
+        assertEquals("Data check: all lists match (checked 14:05)", value.summary?.title)
+        assertTrue(value.checking)
     }
 
     @Test fun dataHealthIsEmptyWhenTheServerSaysThereIsNoConfig() = runTest(timeout = 120.seconds) {
