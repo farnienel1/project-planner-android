@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Folder
@@ -19,10 +21,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -42,6 +47,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
@@ -65,6 +71,13 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
@@ -245,11 +258,23 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    SiteAuditDetailContent(state.asPage(), auditId, onBack, onOpenPhoto = { openSafeLink(context, it) })
+    // iOS `SiteAuditView`: each item photo's `.fileReportContextMenu(photoReportTarget(url))` (A24 / D1).
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        SiteAuditDetailContent(state.asPage(), auditId, onBack, onOpenPhoto = { openSafeLink(context, it) }, onReportFile = { reporting = it })
+    }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 @Composable
-internal fun SiteAuditDetailContent(state: PageState<SiteAuditsPage>, auditId: String, onBack: () -> Unit, onOpenPhoto: (String) -> Unit) {
+internal fun SiteAuditDetailContent(
+    state: PageState<SiteAuditsPage>,
+    auditId: String,
+    onBack: () -> Unit,
+    onOpenPhoto: (String) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit = {},
+) {
     val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(
         title = audit?.jobNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.site_audit_detail_title),
@@ -277,13 +302,19 @@ internal fun SiteAuditDetailContent(state: PageState<SiteAuditsPage>, auditId: S
                 }
             }
             item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
-            itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item -> AuditItemCard(index + 1, item, onOpenPhoto) }
+            itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
+                // iOS `photoReportTarget(url)`: surface "site_audit", the audit's id, the photo's stored `imageURL` as written
+                // (SiteAuditView.swift passes the raw link; `fileReportStoragePath` decides whether it names a Storage file).
+                val report = item.photoUrl?.let { FileReportTarget(SITE_AUDIT_SURFACE, shown.id, item.photoRef.ifEmpty { it }) }
+                AuditItemCard(index + 1, item, onOpenPhoto, report, onReportFile)
+            }
         }
     }
 }
 
 @Composable
-private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (String) -> Unit) {
+private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (String) -> Unit, report: FileReportTarget?, onReportFile: (FileReportTarget) -> Unit) {
+    val menu = rememberFileReportMenu(report)
     PPCard(tag = "siteAuditDetail.item.${item.id}") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("$number. ${item.title.ifEmpty { stringResource(R.string.site_audit_untitled) }}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -296,8 +327,17 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
             }
             if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
             item.photoUrl?.let { url ->
-                TextButton(onClick = { onOpenPhoto(url) }, modifier = Modifier.testTag("siteAuditDetail.item.${item.id}.photo")) {
-                    Text(stringResource(R.string.site_audit_view_photo), color = PPColor.BrandLight, fontWeight = FontWeight.SemiBold)
+                // A text button that also takes a long press (Material's TextButton has none).
+                Box {
+                    Text(
+                        stringResource(R.string.site_audit_view_photo),
+                        color = PPColor.BrandLight,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).reportableClickable(menu) { onOpenPhoto(url) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("siteAuditDetail.item.${item.id}.photo"),
+                    )
+                    FileReportMenu(menu, "siteAuditDetail.item.${item.id}", onReportFile)
                 }
             }
         }
@@ -370,3 +410,6 @@ internal fun PersonalSiteAuditContent(state: PageState<PersonalAuditsPage>, audi
         }
     }
 }
+
+/** iOS `FileReportTarget(surface: "site_audit", …)`: the rulebook's `FILE_REPORT_SURFACES` code for audit photos. */
+private const val SITE_AUDIT_SURFACE = "site_audit"

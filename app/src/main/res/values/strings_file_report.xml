@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Report this file" (iOS FileReportSheet), parity A24 / D1. Screen words only: the link label, reasons, their
+         words, the details limit and the sent message come from the rulebook (FILE_REPORT_*, fileReportReasonCopy). -->
+    <string name="file_report_title">Report this file</string>
+    <string name="file_report_header">An admin in your company will review it.</string>
+    <string name="file_report_details">Details (optional)</string>
+    <string name="file_report_send">Send report</string>
+    <string name="file_report_sending">Sending…</string>
+    <string name="file_report_failed">The report could not be sent. Try again.</string>
+</resources>

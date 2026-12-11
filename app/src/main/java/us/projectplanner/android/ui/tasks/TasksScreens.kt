@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -63,6 +64,14 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.viewer.ViewerStyle
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
@@ -311,12 +320,27 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
     var viewing by rememberFileViewerRequest()
-    TaskDetailContent(ui, onBack, onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) })
+    // iOS `.fileReportContextMenu(FileReportTarget(surface: "task_attachment", …))` on each attachment row (A24 / D1).
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        TaskDetailContent(
+            ui, onBack,
+            onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
+            onReportFile = { reporting = it },
+        )
+    }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 @Composable
-internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit, onOpenAttachment: (url: String, title: String) -> Unit = { _, _ -> }) {
+internal fun TaskDetailContent(
+    ui: TaskDetailUi,
+    onBack: () -> Unit,
+    onOpenAttachment: (url: String, title: String) -> Unit = { _, _ -> },
+    onReportFile: (FileReportTarget) -> Unit = {},
+) {
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
         title = ready?.card?.title ?: stringResource(R.string.task_title),
@@ -384,11 +408,14 @@ internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit, onOpenAttac
                         (1..task.photos).forEach { number ->
                             val label = stringResource(R.string.task_photo, number)
                             val url = task.imageUrls.getOrNull(number - 1)
-                            AttachmentRow(url, label, "task.attachment.image.$number", onOpenAttachment) { InfoRow(label, null) }
+                            // iOS passes no file name for an attached image (`reportFileName: ""`).
+                            val report = url?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it) }
+                            AttachmentRow(url, label, "task.attachment.image.$number", onOpenAttachment, report, onReportFile) { InfoRow(label, null) }
                         }
                         if (task.hasFile) {
                             val title = task.fileName ?: stringResource(R.string.task_file)
-                            AttachmentRow(task.fileUrl, title, "task.attachment.file", onOpenAttachment) { InfoRow(stringResource(R.string.task_file), task.fileName) }
+                            val report = task.fileUrl?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it, task.fileName.orEmpty()) }
+                            AttachmentRow(task.fileUrl, title, "task.attachment.file", onOpenAttachment, report, onReportFile) { InfoRow(stringResource(R.string.task_file), task.fileName) }
                         }
                     }
                 }
@@ -406,9 +433,26 @@ internal fun TaskDetailContent(ui: TaskDetailUi, onBack: () -> Unit, onOpenAttac
     }
 }
 
-/** One attachment row: a tap opens the attachment viewer with the stored link (the viewer asks `safeExternalUrl`). */
+/**
+ * One attachment row: a tap opens the attachment viewer with the stored link (the viewer asks `safeExternalUrl`); a long
+ * press offers "Report a problem with this file" when the rulebook allows it for [report] (iOS `.fileReportContextMenu`).
+ */
 @Composable
-private fun AttachmentRow(url: String?, title: String, tag: String, onOpen: (String, String) -> Unit, content: @Composable () -> Unit) {
-    val modifier = if (url != null) Modifier.clickable(role = Role.Button) { onOpen(url, title) } else Modifier
-    Box(modifier.testTag(tag)) { content() }
+private fun AttachmentRow(
+    url: String?,
+    title: String,
+    tag: String,
+    onOpen: (String, String) -> Unit,
+    report: FileReportTarget?,
+    onReport: (FileReportTarget) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val menu = rememberFileReportMenu(report)
+    Box {
+        Box(Modifier.reportableClickable(menu, url?.let { { onOpen(it, title) } }).testTag(tag)) { content() }
+        FileReportMenu(menu, tag, onReport)
+    }
 }
+
+/** iOS `FileReportTarget(surface: "task_attachment", …)`: the rulebook's `FILE_REPORT_SURFACES` code for a task's files. */
+private const val TASK_ATTACHMENT_SURFACE = "task_attachment"

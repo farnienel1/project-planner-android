@@ -24,8 +24,20 @@ import us.projectplanner.android.rulebook.personalSiteAuditsFor
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 
-/** One item of a site audit. [photoUrl] is `safeExternalUrl` of the stored image link (null: none, or refused). */
-data class SiteAuditItemView(val id: String, val title: String, val location: String, val assignee: String, val comments: String, val photoUrl: String?)
+/**
+ * One item of a site audit. [photoUrl] is `safeExternalUrl` of the stored image link (null: none, or refused);
+ * [photoRef] is the stored `imageURL` as written, for "Report a problem with this file" (`fileReportStoragePath`
+ * decides, as iOS passes the raw `imageURL`).
+ */
+data class SiteAuditItemView(
+    val id: String,
+    val title: String,
+    val location: String,
+    val assignee: String,
+    val comments: String,
+    val photoUrl: String?,
+    val photoRef: String = "",
+)
 
 /** A submitted site audit (`parseSiteAuditDocument`). */
 data class SiteAuditView(
@@ -132,6 +144,7 @@ internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObj
                     assignee = item.text("assignee").orEmpty(),
                     comments = item.text("comments").orEmpty(),
                     photoUrl = urls[at++],
+                    photoRef = item.text("imageURL").orEmpty(),
                 )
             },
         )
