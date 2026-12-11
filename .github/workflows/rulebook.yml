@@ -45,7 +45,8 @@ jobs:
     # same transform as scripts/sync-legal-pack-from-web.mjs; only the stamped web commit is ignored. Red means
     # "run sync-legal-pack-from-web.mjs in its own PR". Read only.
     # Like web-drift, it runs on push to main, daily and by hand. On a pull request it runs only when the PR changes
-    # the pack, its scripts or this file (owner Q128, 11 Dec): a terms edit on web must not turn unrelated PRs red,
+    # the pack, its scripts or this file (Q128, built on the recommended answer;
+    # owner to confirm): a terms edit on web must not turn unrelated PRs red,
     # and a "Sync rulebook" PR that changes the pack's two rulebook sentences must be able to land first.
     runs-on: ubuntu-latest
     steps:

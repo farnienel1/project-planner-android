@@ -44,6 +44,10 @@
 #   bash scripts/check-write-path.sh --self-test  prove each kind of write is caught and each non-write passes
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if ! command -v perl >/dev/null 2>&1; then
+  echo "check-write-path: perl is not installed, so no file can be checked. Install perl and run it again." >&2
+  exit 2
+fi
 
 # The only place Firestore writes may live.
 WRITE_LAYER='^core/data/src/main/(java|kotlin)/(.+/)?write/'
@@ -136,7 +140,7 @@ scan() {
     case "$set" in test*|androidTest*|testFixtures*) continue ;; esac
     [[ "$rel" =~ $WRITE_LAYER ]] && continue
     [[ "$allowed" == *$'\n'"$rel"$'\n'* ]] && continue
-    found="$(writes_in "$root/$rel")"
+    found="$(writes_in "$root/$rel")" || { echo "$rel: couldn't check this file (perl failed); not passing it." >&2; failed=1; continue; }
     if [ -n "$found" ]; then
       failed=1
       sed "s|^|$rel:|" <<<"$found" >&2
@@ -235,6 +239,13 @@ fun f() = Unit"
       fails=1
     fi
   done
+  # A file the matcher can't check must fail the run, never pass it.
+  n=$((n + 1))
+  dir="$tmp/$n"; mkdir -p "$dir/app/$pkg"; printf 'package x\n' >"$dir/app/$pkg/Fine.kt"
+  if ( writes_in() { return 2; }; scan "$dir" ) 2>/dev/null; then
+    echo "self-test: a file perl couldn't check passed" >&2
+    fails=1
+  fi
   if [ "$fails" -ne 0 ]; then echo "check-write-path self-test failed." >&2; return 1; fi
   echo "check-write-path self-test: $n cases behave as expected."
 }
