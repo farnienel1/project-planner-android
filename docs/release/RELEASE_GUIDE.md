@@ -1,6 +1,6 @@
 # Release guide for the owner: Google Play, upload key, Firebase
 
-**Written:** 11 Dec 2026, wave 8 slice 4. These are the owner steps O1–O7 from `docs/reports/WAVE8_PLAN.md`, copied here in the order you do them, with the warnings beside the step they belong to. Nothing new was added: if a step here and the plan ever disagree, the plan wins. Tell me, and I fix this page.
+**Written:** 11 Dec 2026, wave 8 slice 4. These are the owner steps O1–O7 from `docs/reports/WAVE8_PLAN.md`, copied here in the order you do them, with the warnings beside the step they belong to. No O-step was added or changed in substance; each step also says what you should see. If an O-step here and the plan's O-step ever disagree, the plan wins. Tell me, and I fix this page. For the Data safety answers, the final copy is `docs/release/PLAY_DATA_SAFETY.md` (the plan's O5 step 3 says slice 4 keeps it), not the plan's draft table.
 
 **Who does what.** You do every step on this page, in your own accounts, when you choose to. Claude never opens Play Console, never changes Firebase or Google Cloud settings, and never uploads a build (AGENTS.md hard rules 4 and 5).
 
@@ -8,7 +8,7 @@
 
 ## Before you start: five safety rules
 
-1. **Secrets stay with you.** The upload key file, its password, the reviewer account's password and the App Check debug token never go into chat, the repo, a doc or a commit. You type them only where a step says to.
+1. **Secrets stay with you.** The upload key file, its password, the reviewer account's password and the App Check debug token never go into chat, the repo, a doc, a commit or GitHub Actions secrets. You type them only where a step says to.
 2. **No production or closed release.** Internal testing only, until you say otherwise (hard rule 5, Q121).
 3. **No tester upload before P1 is synced.** Without P1 you can't force a broken build off testers' phones. This is the plan's recommendation; you haven't answered Q122 yet.
 4. **The API-key restriction (O3 step 5) comes last.** Do it only when you have all three SHA-1 fingerprints. If one is missing, every build signed with that key stops signing in, including testers' phones. Step 5 says how to undo it.
@@ -33,13 +33,13 @@ You said "carry on working" on 11 Dec, so these are answered as the plan recomme
 | Before the first internal build | The checklist below |
 | First internal build | O6 steps 1–4, then O6 step 5 (which runs O3 step 3, O3 step 5 and, a week later, O4 step 5) |
 | Each later build | O6 step 6 |
-| After a web merge | O7 |
+| After a web merge | O7 (and "Before raising `minimumAndroidBuild`" before O7 step 2) |
 
 ## O1 — Play Console app (once; no upload yet)
 
 1. Open `https://play.google.com/console` and sign in with the Google account that will own the app. You should see the Play Console home, or "Create a developer account" if you have none (Q126 decides personal or organisation).
-2. Click **Create app**. [Likely]
-3. Fill in: Name **Project Planner**; default language **English (United Kingdom)**; **App**; **Free**.
+2. Click **Create app** [Likely]. You should see a form asking for the app's name, language, type and price.
+3. Fill in: Name **Project Planner**; default language **English (United Kingdom)**; **App**; **Free**. You should see each field filled in and the two declarations below them still unticked.
 4. Tick the two declarations, then click **Create app**. You should see the app's dashboard.
 5. Open **Policy and programs › App content** [Likely: menu names change]. Fill in one form at a time:
    1. **Privacy policy:** `https://www.projectplanner.us/privacy`.
@@ -47,7 +47,7 @@ You said "carry on working" on 11 Dec, so these are answered as the plan recomme
    3. **App access:** "All or some functionality is restricted". Add the reviewer account from Q119. The password goes into this form only, never in chat.
    4. **Content rating:** complete the questionnaire (a business app, no user-to-user public content).
    5. **Target audience:** "16–17" and "18 and over" (Q120).
-   6. **Advertising ID:** "No", the app does not use an advertising ID. Slice 1's manifest check confirms `com.google.android.gms.permission.AD_ID` is absent.
+   6. **Advertising ID:** answer this one **only after slice 1 is merged and its manifest check is green**, which confirms `com.google.android.gms.permission.AD_ID` is absent. Then answer "No", the app does not use an advertising ID. Until then, leave this form for later.
    7. **News app:** No. **Government app:** No. **Financial features:** "My app doesn't provide any financial features". **Health:** none.
    8. **Data safety:** see O5.
 6. Do not create any production or closed release.
@@ -73,7 +73,7 @@ You said "carry on working" on 11 Dec, so these are answered as the plan recomme
 ## O3 — Firebase Android app fingerprints (Firebase console; you change it, Claude never does)
 
 1. Open `https://console.firebase.google.com`, project **project-planner-f986c**, then the gear › **Project settings** › **Your apps** › the Android app `us.projectplanner.android` [Likely].
-2. Click **Add fingerprint** and paste the debug SHA-1 from O2 step 9, then the debug SHA-256, unless they are already listed. Repeat for the upload key's SHA-1 and SHA-256 (O2 step 5). Keep a list of every SHA-1 you add: step 5 needs all of them.
+2. Click **Add fingerprint** and paste the debug SHA-1 from O2 step 9, then the debug SHA-256, unless they are already listed. Repeat for the upload key's SHA-1 and SHA-256 (O2 step 5). Keep a list of every SHA-1 you add: step 5 needs all of them. You should see each fingerprint listed under the Android app after you save it.
 3. **Do this in O6 step 5, after the first internal upload.** In Play Console, **Test and release › App integrity › App signing** [Likely], copy the **App signing key certificate** SHA-1 and SHA-256, and add both here too. Installs from Play are signed with this key, not your upload key.
 4. If the page offers a new `google-services.json`, tell me. I compare it and change it in its own PR. You don't need to download it otherwise.
 5. **The API-key restriction. Do this in O6 step 5, after step 3 above, when you have all three SHA-1s (debug, upload, Play app signing).**
@@ -82,8 +82,8 @@ You said "carry on working" on 11 Dec, so these are answered as the plan recomme
 
    1. Open Google Cloud console › **APIs & Services › Credentials** [Likely] › the key named "Android key (auto created by Firebase)".
    2. Check that its first and last four characters match `current_key` in `app/google-services.json`. If they don't, stop and tell me.
-   3. Under **Application restrictions**, choose **Android apps**.
-   4. Add `us.projectplanner.android` with each of the three SHA-1s. Do not change the web or iOS keys.
+   3. Under **Application restrictions**, choose **Android apps**. You should see an **Add** button for a package name and fingerprint.
+   4. Add `us.projectplanner.android` with each of the three SHA-1s. Do not change the web or iOS keys. You should see three rows, each with `us.projectplanner.android` and one SHA-1.
    5. Click **Save**, then wait 5 minutes (a key restriction can take a few minutes to apply) [Likely].
    6. On the emulator, with a debug build, sign out and sign in again. You should see Home.
    7. Ask one tester to sign out of the Play build and sign in again. They should see Home too.
@@ -95,7 +95,7 @@ You said "carry on working" on 11 Dec, so these are answered as the plan recomme
 
 1. Play Console › **Test and release › App integrity › Play Integrity API** [Likely] › **Link a Cloud project** › choose `project-planner-f986c`. You should see "Linked".
 2. Firebase console › **App Check › Apps** [Likely] › the Android app › **Play Integrity** › **Register**. You should see Play Integrity listed as the provider (it uses the SHA-256 fingerprints from O3).
-3. **Do not** click Enforce on Firestore, Storage or Authentication. Each should still say "Monitoring".
+3. **Do not** click Enforce on Firestore, Storage or Authentication [Likely: where these show in the App Check page]. Each should still say "Monitoring".
 4. Debug tokens: **App Check › Apps** › ⋮ on the Android app › **Manage debug tokens** [Likely] › add the token Logcat prints on the emulator's first debug launch. The token is a secret: copy it from Logcat yourself.
 5. **Do this in O6 step 5, a week after testers start.** **App Check › APIs › Cloud Firestore** [Likely] shows verified and unverified requests. Send me the percentages (not tokens) before any enforcement decision (Q123).
 
@@ -103,13 +103,15 @@ You said "carry on working" on 11 Dec, so these are answered as the plan recomme
 
 The answers, with their evidence, are in `docs/release/PLAY_DATA_SAFETY.md`.
 
-1. Play Console › **Policy and programs › App content › Data safety** [Likely] › **Start**.
-2. Answer "Yes, collects data" and "Yes, encrypted in transit".
-3. Account creation: "Username and password" (and "Other" for invitations).
-4. Deletion URL: the page from P144. Until web builds it, use the privacy policy link. Play may refuse it; then we wait for P144 (Q122).
-5. Tick the data types in `PLAY_DATA_SAFETY.md` section 2. For each one: collected, not shared, not processed ephemerally, required or optional as listed, purpose "App functionality". (For diagnostics you may add "Analytics"; I suggest "App functionality" only.)
+**When to fill it in.** Fill this form in only once web's P144 deletion page is live, **if** Play lets you start internal testing without the form [Guessing: check Play Console's help page on the Data safety form first]. [Likely] Play's deletion URL must name the app, show the steps to ask for deletion, and say what data is kept and for how long. Our privacy page (`https://www.projectplanner.us/privacy`) only says to email, so it may not pass. If Play insists on the form before internal testing, use the privacy page and expect that it may be refused (Q122).
+
+1. Play Console › **Policy and programs › App content › Data safety** [Likely] › **Start**. You should see the first page, "Data collection and security".
+2. Answer "Yes, collects data" and "Yes, encrypted in transit". You should see the account questions appear below.
+3. Account creation: "Username and password" (and "Other" for invitations). **Check Play's wording first** [Guessing]: Android has no sign-up and no invite acceptance (it only signs in), so the right answer may be "My app does not allow users to create an account". That choice also decides whether Play asks for a deletion URL. See `PLAY_DATA_SAFETY.md` 1.3. You should see the deletion URL box if you chose an account method.
+4. Deletion URL: the page from P144 (see "When to fill it in" above). You should see Play accept the link without an error.
+5. Tick the data types in `PLAY_DATA_SAFETY.md` section 2. For each one: collected, not shared, not processed ephemerally, required or optional as listed, purpose "App functionality". (For diagnostics you may add "Analytics"; I suggest "App functionality" only.) You should see each ticked type listed with "Collected" and "App functionality".
 6. Click **Save**. Check the preview matches `PLAY_DATA_SAFETY.md`.
-7. Click **Submit**.
+7. Click **Submit**. You should see the Data safety form marked as submitted (or "In review") on the App content page.
 
 ## Before the first internal build (checklist)
 
@@ -123,7 +125,7 @@ The answers, with their evidence, are in `docs/release/PLAY_DATA_SAFETY.md`.
 
 The step numbers are the plan's, so "O6 step 5" means the same thing everywhere. Steps with more than one command are split into parts.
 
-1. Play Console › **Test and release › Testing › Internal testing** [Likely] › **Testers** › **Create email list** with the testers' Google account emails (at most 100, Q121). Click **Save**.
+1. Play Console › **Test and release › Testing › Internal testing** [Likely] › **Testers** › **Create email list** with the testers' Google account emails (at most 100, Q121). Click **Save**. You should see the list with the number of testers in it.
 2. Build the signed bundle, in Terminal, in your Android checkout on `main` (with slices 1–2 merged and P1 synced):
    1. `./gradlew :app:signingReport`. Under "Variant: release" you should see your upload store (`…/upload.jks`, alias `upload`). If it says no signing config, **stop**: O2 step 7 is incomplete (slice 1 makes a half-filled setup fail the build).
    2. `./gradlew :app:bundleRelease`. This builds the signed bundle. You should see `BUILD SUCCESSFUL` and `app/build/outputs/bundle/release/app-release.aab`.
@@ -131,7 +133,7 @@ The step numbers are the plan's, so "O6 step 5" means the same thing everywhere.
    1. Play Console › **Test and release › Testing › Internal testing › Create new release** [Likely]. Accept Play App Signing with a Google-generated key if asked (first time only).
    2. Upload `app-release.aab` and add short release notes.
    3. Click **Next › Save and publish** [Likely: older consoles say "Start rollout to Internal testing"].
-4. **Testers** tab › copy the **opt-in link** and send it to the testers. They open it on their Android phone, accept, and install from Play.
+4. **Testers** tab [Likely] › copy the **opt-in link** and send it to the testers. They open it on their Android phone, accept, and install from Play.
 5. Now, in this order:
    1. O3 step 3 (the Play signing fingerprints).
    2. O3 step 5 (the API-key restriction, with all three SHA-1s, and its sign-in checks).
@@ -141,5 +143,22 @@ The step numbers are the plan's, so "O6 step 5" means the same thing everywhere.
 
 ## O7 — Firebase-side steps that follow web PRs (after each web merge)
 
-1. After P8 merges on web: run web's "Firebase rules deploy" workflow, after its rules bar (`docs/reports/WEB_BRIEFS_P1_P8_P10.md`, P8 step 5).
-2. After P1 is synced and a fix must reach testers: Firebase console › **Firestore** › `platformConfig` › `app` [Likely] › add or edit `minimumAndroidBuild` (a number = the lowest `versionCode` allowed). Testers below it see "Update required".
+1. After P8 merges on web: run web's "Firebase rules deploy" workflow, after its rules bar (`docs/reports/WEB_BRIEFS_P1_P8_P10.md`, P8 step 5). You should see the workflow finish with a green tick in web's GitHub Actions.
+2. After P1 is synced and a fix must reach testers: Firebase console › **Firestore** › `platformConfig` › `app` [Likely] › add or edit `minimumAndroidBuild` (a number = the lowest `versionCode` allowed). Testers below it see "Update required". **First do every step of "Before raising `minimumAndroidBuild`" below.** You should see the field saved with the new number in the `app` document.
+
+## Before raising `minimumAndroidBuild`
+
+From web's P1 brief step 4 (`docs/reports/WEB_BRIEFS_P1_P8_P10.md` :35) and web's `docs/SECURITY_SWITCHES.md` §4–5, which do the same for `minimumIosBuild`: the new build must be in testers' hands **before** the minimum goes up.
+
+1. Release the fixed build to the internal testing track (O6 steps 2–4). You should see it listed as the track's current release.
+2. Note its `versionCode`: Play Console › **Test and release › App bundle explorer** [Likely] shows it next to the version. You should see the same number as `versionCode` in `app/build.gradle.kts` on `main`.
+3. Ask one tester to install or update it from Play. They should see the app open normally.
+4. Only then, do O7 step 2 with that number. Never set the minimum above a build that is live on Play: everyone on the track would see "Update required" with nothing to update to.
+
+## What is settled (moved here from `docs/ANDROID_RELEASE_GUIDE.md`)
+
+- **Version code** (`versionCode` in `app/build.gradle.kts`) is the build number. Web's `minimumAndroidBuild` (P1, rulebook §18) is compared with it to force an update. It goes up by one for every build sent to testers or Play.
+- **Play App Signing** holds the release key. The upload keystore and its passwords never go into git, chat or docs (`*.jks` and `*.keystore` are in `.gitignore`).
+- **Release builds** are shrunk with R8 (`isMinifyEnabled = true`); keep rules live in `app/proguard-rules.pro`, each with a reason.
+- **Tracks:** internal testing only, until the owner approves more.
+- **Approved permission list:** comes with slice 1 (`scripts/check-release-manifest.sh`); until then see `PLAY_DATA_SAFETY.md` section 3.
