@@ -36,7 +36,7 @@ import java.net.Socket
 import java.util.UUID
 
 /**
- * Warnings' Approve for weekly report, Un-approve and the dismissal after a clash row's delete (wave 4 slice 2) against
+ * Warnings' Approve for weekly report and Un-approve (wave 4 slice 2) against
  * **web's real security rules** on the Firebase emulator (owner answer Q7: web's `firestore.rules` read in place, never
  * copied). The writes go through the app's own [ClashApprovals], [FirestoreWriter] (one batch) and [FirestoreWriteSink]
  * with the real rulebook; only the server is the emulator.
@@ -191,16 +191,23 @@ class ClashApprovalsRulesEmulatorTest {
         }
     }
 
-    @Test fun theDismissalAfterARemoveIsAccepted() = runBlocking<Unit> {
+    /** A manager / admin clash: approved under its own `mgr-clash-…` key, and un-approved with both its documents. */
+    @Test fun aManagerClashIsApprovedAndUnapprovedUnderItsOwnKey() = runBlocking<Unit> {
         val db = manager()
-        val card = cluster()
-        assertEquals(ClashApprovalResult.Saved, approvals(db).dismissAfterRemove(session(managerUid, "manager"), card))
-        val keys = listOf(card.key) + card.pairs.mapNotNull { it.resolutionKey }
-        for (key in keys) {
-            val doc = db.document("organizations/$ORG/warningResolutions/$key").get().await()
-            assertEquals("dismissed", doc.getString("status"))
-            assertTrue(doc.get("resolvedAt") is Timestamp)
-        }
+        val who = session(managerUid, "manager")
+        val run = UUID.randomUUID().toString().take(8)
+        val ownKey = "mgr-clash-$managerUid-2026-12-14-$run"
+        val card = ClashCard(ownKey, "manager", "2026-12-14", "Mia Manager", emptyList(), pairs = listOf(ClashPair("m$run", "o$run", null)), ownKey = ownKey)
+        assertEquals(ClashApprovalResult.Saved, approvals(db).approve(who, card))
+        val resolution = db.document("organizations/$ORG/warningResolutions/$ownKey").get().await()
+        assertEquals("approved", resolution.getString("status"))
+        val acceptedIds = stored(db, "acceptedBookingClashes").map { it.id }.filter { run in it }
+        assertEquals(1, acceptedIds.size)
+        val accepted = stored(db, "acceptedBookingClashes").map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val decisions = DecisionsState.Ready(JsonObject(mapOf("acceptedClashes" to JsonArray(accepted))), stored(db, "warningResolutions"))
+        assertEquals(ClashApprovalResult.Saved, approvals(db).unapprove(who, card, decisions))
+        assertFalse(db.document("organizations/$ORG/warningResolutions/$ownKey").get().await().exists())
+        assertFalse(db.document("organizations/$ORG/acceptedBookingClashes/${acceptedIds.single()}").get().await().exists())
     }
 
     /** The server refuses an operative's approval (the app refuses it first: [ClashApprovals] says NotAllowed). */

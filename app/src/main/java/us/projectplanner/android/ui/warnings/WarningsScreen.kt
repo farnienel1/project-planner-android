@@ -7,20 +7,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
-import us.projectplanner.android.ui.booking.BookingEditNotice
-import us.projectplanner.android.ui.booking.BookingEditRouting
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
-import us.projectplanner.android.data.ClashBooking
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
@@ -73,7 +65,6 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
-    val notice by viewModel.notice.collectAsStateWithLifecycle()
     val ui = if (shown == visit) latest else WarningsUi.Loading
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
@@ -84,20 +75,19 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         actions = WarningsContentActions(
             onApprove = viewModel::approve,
             onUnapprove = viewModel::unapprove,
-            onRemove = viewModel::removeBooking,
         ),
         message = message,
         onMessageShown = viewModel::messageShown,
-        notice = notice,
-        onNoticeShown = viewModel::noticeShown,
     )
 }
 
-/** The page's buttons: Approve and Un-approve by the clash's key, the trash by the clash's key and the booking's id. */
+/**
+ * The page's buttons: Approve and Un-approve, by the clash's key. No trash on a clash row yet (iOS's booking delete
+ * sends the overtime reopen notice: owner Q14, P72, known issue #55).
+ */
 internal data class WarningsContentActions(
     val onApprove: (String) -> Unit = {},
     val onUnapprove: (String) -> Unit = {},
-    val onRemove: (String, String) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -108,8 +98,6 @@ internal fun WarningsContent(
     actions: WarningsContentActions = WarningsContentActions(),
     message: WarningsMessage? = null,
     onMessageShown: (Long) -> Unit = {},
-    notice: BookingEditRouting.Notice? = null,
-    onNoticeShown: (Long) -> Unit = {},
 ) {
     val state: PageState<WarningsUi.Ready> = when (ui) {
         is WarningsUi.Ready -> PageState.Ready(ui, ui.offline)
@@ -118,8 +106,6 @@ internal fun WarningsContent(
     }
     val ready = ui as? WarningsUi.Ready
     var filter by rememberSaveable { mutableStateOf(FILTER_ALL) }
-    // The booking whose trash was tapped: "Delete this booking?" (owner Q22 pattern; iOS deletes at once).
-    var removing by remember { mutableStateOf<Pair<String, ClashBooking>?>(null) }
     Box(Modifier.fillMaxSize()) {
         PPPage(
             title = stringResource(R.string.warnings_title),
@@ -173,7 +159,7 @@ internal fun WarningsContent(
                 for (row in rows) {
                     when (row) {
                         is ClashCard -> item(key = "a-${row.key}") {
-                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) }, onRemove = { b -> removing = row.key to b })
+                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) })
                         }
                         is NoticeRow -> item(key = "n-${row.key}") { NoticeRowView(row) }
                     }
@@ -188,29 +174,10 @@ internal fun WarningsContent(
             }
         }
         WarningsMessageHost(message, onMessageShown, Modifier.align(Alignment.BottomCenter))
-        BookingEditNotice(notice, onNoticeShown, tag = "warnings.notice", modifier = Modifier.align(Alignment.BottomCenter))
-    }
-    removing?.let { (cardKey, b) ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            modifier = Modifier.testTag("warnings.delete.sheet"),
-            title = { Text(stringResource(R.string.booking_delete_title)) },
-            text = { Text(stringResource(R.string.booking_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = { removing = null; actions.onRemove(cardKey, b.id) }, modifier = Modifier.testTag("warnings.delete.confirm")) {
-                    Text(stringResource(R.string.booking_delete_confirm), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { removing = null }, modifier = Modifier.testTag("warnings.delete.keep")) {
-                    Text(stringResource(R.string.booking_delete_keep))
-                }
-            },
-        )
     }
 }
 
-/** An approve, un-approve or dismissal message: a snackbar with iOS's words. */
+/** An approve or un-approve message: a snackbar with iOS's words. */
 @Composable
 private fun WarningsMessageHost(message: WarningsMessage?, onShown: (Long) -> Unit, modifier: Modifier) {
     val snackbar = remember { SnackbarHostState() }
@@ -220,7 +187,6 @@ private fun WarningsMessageHost(message: WarningsMessage?, onShown: (Long) -> Un
             WarningsMessageKind.APPROVE_FAILED -> stringResource(R.string.warnings_approve_failed)
             WarningsMessageKind.UNAPPROVE_REFUSED -> stringResource(R.string.warnings_unapprove_refused)
             WarningsMessageKind.UNAPPROVE_FAILED -> stringResource(R.string.warnings_unapprove_failed)
-            WarningsMessageKind.DISMISS_FAILED -> stringResource(R.string.warnings_dismiss_failed)
             WarningsMessageKind.PENDING_SYNC -> stringResource(R.string.warnings_pending_sync)
             WarningsMessageKind.ONLINE_ONLY -> m.text ?: stringResource(R.string.engine_failed)
             WarningsMessageKind.RULES_UNAVAILABLE -> stringResource(R.string.engine_failed)
@@ -243,9 +209,9 @@ private fun GateReason(gate: ActionGate, tag: String) {
     }
 }
 
-/** iOS clash card: title, lede, one line per booking (the trash where the person may delete it), then Approve. */
+/** iOS clash card: title, lede, one line per booking, then Approve. */
 @Composable
-private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onRemove: (ClashBooking) -> Unit) {
+private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit) {
     StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,26 +234,20 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                         val (start, end) = b.start to b.end
                         Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
                     }
-                    if (b.id in r.removable && r.trashGate !is ActionGate.RulesUnavailable) {
-                        val label = stringResource(R.string.booking_edit_delete_a11y)
-                        IconButton(
-                            onClick = { onRemove(b) },
-                            enabled = r.trashGate == ActionGate.Enabled,
-                            modifier = Modifier.semantics { contentDescription = label }.testTag("warnings.clash.${card.key}.booking.${b.id}.delete"),
-                        ) {
-                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = if (r.trashGate == ActionGate.Enabled) PPInk.Ink3 else PPInk.Line)
-                        }
-                    }
                 }
             }
-            if (card.bookings.any { it.id in r.removable }) GateReason(r.trashGate, "warnings.clash.${card.key}.delete.offline")
             if (r.approveGate !is ActionGate.RulesUnavailable) {
+                val busy = card.key in r.approving
                 TextButton(
                     onClick = onApprove,
-                    enabled = r.approveGate == ActionGate.Enabled,
+                    enabled = r.approveGate == ActionGate.Enabled && !busy,
                     modifier = Modifier.padding(top = 4.dp).testTag("warnings.clash.${card.key}.approve"),
                 ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(18.dp).testTag("warnings.clash.${card.key}.approve.busy"), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.warnings_approve), fontWeight = FontWeight.SemiBold)
                 }

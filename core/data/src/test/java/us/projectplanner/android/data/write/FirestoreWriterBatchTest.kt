@@ -131,4 +131,63 @@ class FirestoreWriterBatchTest {
         val gone = FakeSink().apply { answerAtOnce = Result.failure(Refusal("not-found")) }
         assertEquals(WriteResult.Failed("refused: not-found", "not-found"), writer(gone).batch(listOf(set), "u1", SyncWriteTrigger.USER_ACTION))
     }
+
+    @Test fun aBareDeleteOfABookingOrLeaveRequestStopsTheWholeBatch() = runTest {
+        for (collection in listOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")) {
+            val sink = FakeSink()
+            val result = writer(sink).batch(listOf(delete, BatchWrite.DeleteDocument("organizations/o1/$collection/b1")), "u1", SyncWriteTrigger.USER_ACTION)
+            assertEquals(collection, WriteResult.NotAllowed, result)
+            assertTrue(sink.batches.isEmpty())
+        }
+        // Even with the create guard off: the tombstone rule is the writer's own.
+        val sink = FakeSink()
+        assertEquals(WriteResult.NotAllowed, writer(sink, CreateGuard { true }).batch(listOf(BatchWrite.DeleteDocument("organizations/o1/bookings/b1")), "u1", SyncWriteTrigger.USER_ACTION))
+        assertTrue(sink.batches.isEmpty())
+    }
+
+    private fun sets(n: Int) = (1..n).map { BatchWrite.SetDocument("organizations/o1/materialCatalogue/c$it", fields, withMetadata = true) }
+
+    @Test fun manyOperationsGoInChunksOfFiveHundred() = runTest {
+        val sink = FakeSink()
+        val result = writer(sink).batchInChunks(sets(1_201), "u1", SyncWriteTrigger.USER_ACTION)
+        assertEquals(ChunkedWriteResult(1_201, 1_201, pendingSync = false, stoppedWith = null), result)
+        assertEquals(listOf(500, 500, 201), sink.batches.map { it.size })
+    }
+
+    @Test fun aChunkIsCutBeforeTenMebibytes() = runTest {
+        val sink = FakeSink()
+        // About 1 MiB of text per document: a chunk holds only a few.
+        val big = JsonObject(mapOf("notes" to JsonPrimitive("x".repeat(1_000_000))))
+        val ops = (1..10).map { BatchWrite.SetDocument("organizations/o1/materialCatalogue/c$it", big, withMetadata = false) }
+        val result = writer(sink).batchInChunks(ops, "u1", SyncWriteTrigger.USER_ACTION)
+        assertEquals(10, result.written)
+        assertTrue("${sink.batches.map { it.size }}", sink.batches.size > 1)
+        assertTrue(sink.batches.all { it.size <= 4 })
+        assertEquals(10, sink.batches.sumOf { it.size })
+    }
+
+    @Test fun theRunStopsAtTheFirstRefusedChunkAndCountsWhatWasWritten() = runTest {
+        val sink = FakeSink()
+        var commits = 0
+        sink.onUpdate = { _ -> }
+        val failing = object : WriteSink by sink {
+            override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) {
+                commits++
+                if (commits == 2) onComplete(Refusal("permission-denied")) else sink.commitBatch(ops, onComplete)
+            }
+        }
+        val result = FirestoreWriter(engine, failing, pending, waitMillis = 1_000).batchInChunks(sets(1_201), "u1", SyncWriteTrigger.USER_ACTION)
+        assertEquals(500, result.written)
+        assertEquals(1_201, result.total)
+        assertEquals("permission-denied", (result.stoppedWith as WriteResult.Failed).code)
+        // The third chunk was never sent.
+        assertEquals(2, commits)
+    }
+
+    @Test fun aChunkHeldAsPendingSyncCountsAsWrittenAndTheRunGoesOn() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val result = writer(sink).batchInChunks(sets(600), "u1", SyncWriteTrigger.USER_ACTION)
+        assertEquals(ChunkedWriteResult(600, 600, pendingSync = true, stoppedWith = null), result)
+        assertEquals(listOf(500, 100), sink.batches.map { it.size })
+    }
 }

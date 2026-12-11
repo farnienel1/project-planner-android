@@ -17,7 +17,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
@@ -209,7 +208,6 @@ class ScheduleDataTest {
         assertEquals(1, card.pairs.size)
         assertEquals(setOf("b1", "b2"), setOf(card.pairs.single().bookingAId, card.pairs.single().bookingBId))
         assertEquals(null, card.ownKey)
-        assertTrue(card.bookings.all { it.stored != null && it.collection == BookingCollection.LABOUR })
     }
 
     @Test fun theReportRangesAreTheOrganisationsWeeks() = runTest(timeout = 120.seconds) {

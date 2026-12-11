@@ -67,8 +67,6 @@
     <string name="warnings_approve_failed">Could not approve this clash. Check your connection, or ask an admin.</string>
     <string name="warnings_unapprove_refused">Only admins and managers can un-approve clashes.</string>
     <string name="warnings_unapprove_failed">Could not un-approve this clash. Check your connection, or ask an admin.</string>
-    <!-- Android only: iOS says nothing when the dismissal after a clash row's delete fails. -->
-    <string name="warnings_dismiss_failed">The booking was deleted, but the clash could not be marked as dismissed. Check your connection.</string>
     <string name="warnings_pending_sync">Saved on this phone. Pending sync — it will sync when the connection recovers.</string>
 
     <!-- Weekly report launch (iOS WeeklyReportView) -->

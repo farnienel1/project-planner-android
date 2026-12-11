@@ -12,13 +12,11 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.clashApprovalWrites
 import us.projectplanner.android.rulebook.clashDocumentsToRemove
-import us.projectplanner.android.rulebook.clashResolutionKey
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.parseWarningResolutionDocument
 import us.projectplanner.android.rulebook.taskViewerRole
-import us.projectplanner.android.rulebook.warningResolutionWriteFields
 
-/** What one approve, un-approve or dismissal came to. The screen words each one (iOS's messages). */
+/** What one approve or un-approve came to. The screen words each one (iOS's messages). */
 sealed interface ClashApprovalResult {
     /** The server confirmed it. */
     data object Saved : ClashApprovalResult
@@ -41,7 +39,7 @@ sealed interface ClashApprovalResult {
 
 /**
  * Warnings' clash writes (wave 4 slice 2, parity A34; RULEBOOK §10). The twin of iOS `WarningResolutionStore`'s
- * `approve(_:)` / `commitClashApproval`, `unapprove(_:completion:)` and `dismiss(_:completion:)`, each written as ONE
+ * `approve(_:)` / `commitClashApproval` and `unapprove(_:completion:)`, each written as ONE
  * batch ([FirestoreWriter.batch]). Every document, id and field is the rulebook's:
  *
  * - **Approve for weekly report**: for every pair of the card ([ClashCard.pairs]: each overlapping pair of an operative
@@ -56,15 +54,14 @@ sealed interface ClashApprovalResult {
  * - **Un-approve**: `clashDocumentsToRemove` for every pair (and, for an operative cluster, the card's own key, as iOS
  *   deletes it too) over the stored `acceptedBookingClashes` rows and `warningResolutions` rows
  *   (`parseWarningResolutionDocument`): every id in both collections deleted.
- * - **The permanent dismissal after a clash row's booking was removed** (owner Q15: as iOS `removeOperativeBooking` →
- *   `dismissWarning`): `warningResolutionWriteFields({ status: 'dismissed' })` for the card's key and, for an operative
- *   cluster, each pair's `clashResolutionKey` (iOS `dismissResolutionKeys`, web #380), each
- *   `warningResolutions/{documentId}` with write metadata and server `resolvedAt`. No notice is sent: iOS sends
- *   "Warning dismissed by …" only from the Dismiss sheet (`confirmRemoveWarning`), not from this path.
  *
- * All three are staff only (`taskViewerRole` → `canViewStaffWarnings`, as iOS `canWrite`) and online only
- * (`offlineAvailability('approvals.clash')`, iOS `smartCache.isOnline` guard; a dismissal has no id of its own: the
- * rulebook answers `onlineOnly` for `warnings.dismiss`, proposal P71). No notice is sent by any of them.
+ * Both are staff only (`taskViewerRole` → `canViewStaffWarnings`, as iOS `canWrite`) and online only
+ * (`offlineAvailability('approvals.clash')`, iOS `smartCache.isOnline` guard). Neither sends a notice (iOS
+ * `WarningsService.approveWarning` / `unapproveWarning` send none).
+ *
+ * Not here: the trash on a clash row (delete the booking, then the permanent dismissal, owner Q15). iOS's booking delete
+ * sends the overtime reopen notice (`OvertimeReopenNotice` → `notifyOvertimeLineReopened`), so under owner answer Q14
+ * it waits for that notice's words (proposal P72, known issue #55).
  */
 class ClashApprovals(
     private val engine: RulebookEngine,
@@ -128,33 +125,6 @@ class ClashApprovals(
         return outcome(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION))
     }
 
-    /**
-     * The permanent dismissal written after a booking of the clash [card] was removed from its row (owner Q15; iOS
-     * `removeOperativeBooking` / `removeManagerBooking` → `WarningsService.dismissWarning`). No notice.
-     */
-    suspend fun dismissAfterRemove(session: Session, card: ClashCard): ClashApprovalResult {
-        mayWrite(session, DISMISS_ACTION)?.let { return it }
-        val keys = ArrayList<String>()
-        keys += card.key
-        if (card.kind == OPERATIVE) {
-            for (pair in card.pairs) {
-                val key = pair.resolutionKey ?: engine.clashResolutionKey(pair.bookingAId, pair.bookingBId)
-                    ?: return ClashApprovalResult.RulesUnavailable
-                if (key.isNotEmpty()) keys += key
-            }
-        }
-        val ops = LinkedHashMap<String, BatchWrite>()
-        for (key in keys) {
-            val write = engine.warningResolutionWriteFields(key, DISMISSED, session.uid) ?: return ClashApprovalResult.RulesUnavailable
-            val w = write.value ?: continue
-            val path = path(session, RESOLUTIONS, w.documentId)
-            // Each document once (iOS `documentIds.insert`).
-            ops.putIfAbsent(path, BatchWrite.SetDocument(path, w.fields, withMetadata = true, serverTimeFields = listOf(RESOLVED_AT)))
-        }
-        if (ops.isEmpty()) return ClashApprovalResult.NotAllowed
-        return outcome(writer.batch(ops.values.toList(), session.uid, SyncWriteTrigger.USER_ACTION))
-    }
-
     /** Staff only, then online only: null when the write may go ahead. */
     private suspend fun mayWrite(session: Session, actionId: String): ClashApprovalResult? {
         val role = engine.taskViewerRole(session.userDocument) ?: return ClashApprovalResult.RulesUnavailable
@@ -180,14 +150,10 @@ class ClashApprovals(
         /** `OFFLINE_ACTIONS` id of clash approval (online only). iOS `OfflinePolicy` `approvals.clash`. */
         const val APPROVE_ACTION = "approvals.clash"
 
-        /** Not in `OFFLINE_ACTIONS` yet (proposal P71); the rulebook answers an unknown id as online only. */
-        const val DISMISS_ACTION = "warnings.dismiss"
-
         const val ACCEPTED_CLASHES = "acceptedBookingClashes"
         const val RESOLUTIONS = "warningResolutions"
         const val RESOLVED_AT = "resolvedAt"
         const val ACCEPTED_AT = "acceptedAt"
-        const val DISMISSED = "dismissed"
         private const val OPERATIVE = "operative"
     }
 }

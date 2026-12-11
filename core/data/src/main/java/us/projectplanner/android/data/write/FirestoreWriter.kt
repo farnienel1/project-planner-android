@@ -73,6 +73,13 @@ sealed interface SinkOp {
  * [SetDocument] ([FirestoreWriter.create] / [FirestoreWriter.setDocument] / [FirestoreWriter.setMerge]), [UpdateDocument]
  * ([FirestoreWriter.update]) and [DeleteDocument].
  */
+/**
+ * What [FirestoreWriter.batchInChunks] came to: [written] of [total] operations are in Firestore (confirmed, or held as
+ * Pending sync when [pendingSync]); [stoppedWith] is the result of the chunk that stopped the run, null when every chunk
+ * went.
+ */
+data class ChunkedWriteResult(val written: Int, val total: Int, val pendingSync: Boolean, val stoppedWith: WriteResult?)
+
 sealed interface BatchWrite {
     val path: String
 
@@ -364,6 +371,9 @@ class FirestoreWriter(
      * ([PendingWrites]) until Firestore sends it, and [onSettledAfterTimeout] hears the late outcome. A refusal is read by
      * the rulebook (`editOfMissingDocumentIsRefused`): a batch with an update reads "deleted on another device" as
      * [update] does; a batch of sets and deletes only is read as a create.
+     *
+     * A delete of a booking or leave request ([DELETED_WITH_TOMBSTONE]) is refused ([WriteResult.NotAllowed], nothing
+     * written): those go through the booking editor with their tombstone.
      */
     suspend fun batch(
         ops: List<BatchWrite>,
@@ -374,6 +384,9 @@ class FirestoreWriter(
     ): WriteResult {
         if (ops.size > MAX_BATCH_OPERATIONS) return WriteResult.NotAllowed
         for (op in ops) {
+            // A booking or leave request is deleted with its tombstone (RULEBOOK §2, [us.projectplanner.android.data.BookingEditor.delete]),
+            // never as a bare delete in a batch, which would let another phone's queue bring it back.
+            if (op is BatchWrite.DeleteDocument && CreateGuard.organizationCollection(op.path) in DELETED_WITH_TOMBSTONE) return WriteResult.NotAllowed
             if (op !is BatchWrite.SetDocument) continue
             if (!createGuard.allows(op.path)) return WriteResult.NotAllowed
             // RULEBOOK §1: a dotted key is only used with a partial update, never with a set. A programming mistake.
@@ -420,6 +433,60 @@ class FirestoreWriter(
             sink.commitBatch(sinkOps, done)
         }
     }
+
+    /**
+     * Writes many operations (more than one batch holds, for example the catalogue's spreadsheet) as consecutive
+     * [batch]es: at most [MAX_BATCH_OPERATIONS] operations and about [MAX_BATCH_BYTES] of field data per chunk (Firestore
+     * refuses a request over 10 MiB; the size is estimated from each operation's path and fields as text, so a chunk
+     * stays well under it). Every chunk passes [batch]'s own checks.
+     *
+     * Semantics: **each chunk is atomic, the run is not.** Chunks are sent in order, each after the previous one was
+     * confirmed or held as Pending sync; the run stops at the first chunk that is not ([ChunkedWriteResult.stoppedWith]),
+     * and [ChunkedWriteResult.written] counts the operations of the chunks before it, which stay written. A caller that
+     * needs all-or-nothing over more than one batch must not use this. An operation larger than [MAX_BATCH_BYTES] on its
+     * own is sent alone (Firestore then judges it).
+     */
+    suspend fun batchInChunks(
+        ops: List<BatchWrite>,
+        uid: String,
+        trigger: String,
+        wait: Long? = waitMillis,
+    ): ChunkedWriteResult {
+        var written = 0
+        var pending = false
+        for (chunk in chunks(ops)) {
+            when (val result = batch(chunk, uid, trigger, wait)) {
+                WriteResult.Saved, WriteResult.NothingToWrite -> written += chunk.size
+                WriteResult.PendingSync -> { written += chunk.size; pending = true }
+                else -> return ChunkedWriteResult(written, ops.size, pending, result)
+            }
+        }
+        return ChunkedWriteResult(written, ops.size, pending, null)
+    }
+
+    private fun chunks(ops: List<BatchWrite>): List<List<BatchWrite>> {
+        val out = mutableListOf<List<BatchWrite>>()
+        var current = mutableListOf<BatchWrite>()
+        var bytes = 0L
+        for (op in ops) {
+            val size = estimatedBytes(op)
+            if (current.isNotEmpty() && (current.size == MAX_BATCH_OPERATIONS || bytes + size > MAX_BATCH_BYTES)) {
+                out += current
+                current = mutableListOf()
+                bytes = 0
+            }
+            current += op
+            bytes += size
+        }
+        if (current.isNotEmpty()) out += current
+        return out
+    }
+
+    private fun estimatedBytes(op: BatchWrite): Long = when (op) {
+        is BatchWrite.SetDocument -> op.path.length + op.fields.toString().length + 64L * (op.serverTimeFields.size + 3)
+        is BatchWrite.UpdateDocument -> op.path.length + op.write.toString().length + 64L * (op.serverTimeFields.size + 3)
+        is BatchWrite.DeleteDocument -> op.path.length.toLong()
+    } * 2
 
     private suspend fun writeSet(
         path: String,
@@ -525,6 +592,18 @@ class FirestoreWriter(
 
         /** Firestore's limit on the writes of one batch (`WriteBatch`: 500). Not a business rule. */
         const val MAX_BATCH_OPERATIONS = 500
+
+        /**
+         * The estimated field data one chunk of [batchInChunks] may carry: well under Firestore's 10 MiB request limit,
+         * leaving room for the request's own overhead. Not a business rule.
+         */
+        const val MAX_BATCH_BYTES = 8L * 1024 * 1024
+
+        /**
+         * Collections whose documents are deleted only with their tombstone (RULEBOOK §2, the booking editor): a bare
+         * delete of one in [batch] is refused.
+         */
+        val DELETED_WITH_TOMBSTONE: Set<String> = setOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")
     }
 }
 

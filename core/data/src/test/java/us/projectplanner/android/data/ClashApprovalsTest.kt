@@ -23,12 +23,11 @@ import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.StoredDocument
 
 /*
- * Approve, un-approve and the dismissal after a clash row's booking was removed (wave 4 slice 2), with a stand-in
+ * Approve and un-approve (wave 4 slice 2), with a stand-in
  * engine and a fake sink. Every canned answer below is what the packed canonical-business.js answered for the same
  * input, run with node (scratch harness): `taskViewerRole` / `canViewStaffWarnings` per role, `offlineAvailability`,
- * `clashApprovalWrites`, `clashResolutionKey`, `clashDocumentsToRemove`, `parseWarningResolutionDocument` and
- * `warningResolutionWriteFields`. The real rulebook answers each wrapper on the emulator (core/rulebook
- * WarningActionRulesTest), and web's rules judge the writes on the Firestore emulator (core/data ClashApprovalsRulesTest).
+ * `clashApprovalWrites`, `clashDocumentsToRemove` and `parseWarningResolutionDocument`. The real rulebook answers each wrapper on the emulator (core/rulebook
+ * WarningActionRulesTest), and web's rules judge the writes on the Firestore emulator (core/data ClashApprovalsRulesEmulatorTest).
  */
 
 private fun json(text: String): JsonElement = Json.parseToJsonElement(text)
@@ -59,24 +58,20 @@ private val nodeAnswers: Map<String, (JsonArray) -> JsonElement> = mapOf(
             else -> json("""{"acceptedClash":null,"resolution":{"documentId":"b1|b1","fields":{"resolutionKey":"b1|b1","status":"approved","resolvedByUserId":"u1"}}}""")
         }
     },
-    "clashResolutionKey" to { _ -> JsonPrimitive("b1|b2") },
     "clashDocumentsToRemove" to { a ->
         val c = a[0].jsonObject
         when (Triple(c["bookingAId"].txt(), c["bookingBId"].txt(), c["resolutionKey"].txt())) {
             Triple("b1", "b2", null) -> json("""{"acceptedClash":["b1|b2"],"resolution":["b1|b2"]}""")
             Triple("b2", "b3", null) -> json("""{"acceptedClash":["b2|b3"],"resolution":["b2|b3"]}""")
             Triple("b1", "b2", "b1|b3") -> json("""{"acceptedClash":["b1|b2"],"resolution":["b1|b3"]}""")
+            // A manager clash with a stored key in another case (node, resolutions [MGR-CLASH-u9-2026-12-14-0]).
+            Triple("m1", "o2", "mgr-clash-u9-2026-12-14-0") -> json("""{"acceptedClash":["m1|o2"],"resolution":["mgr-clash-u9-2026-12-14-0","MGR-CLASH-u9-2026-12-14-0"]}""")
             else -> JsonNull
         }
     },
     "parseWarningResolutionDocument" to { a ->
         val id = a[0].jsonPrimitive.content
         json("""{"id":"$id","resolutionKey":"$id","storedKey":"$id","isLegacyKey":false,"status":"approved","resolvedByUserId":"u1","resolvedAtMs":null}""")
-    },
-    // Valid statuses echo the key as the document id (node: `{ documentId: 'b1|b3', fields: {…} }`).
-    "warningResolutionWriteFields" to { a ->
-        val i = a[0].jsonObject
-        JsonObject(mapOf("documentId" to i["resolutionKey"]!!, "fields" to i))
     },
 )
 
@@ -133,7 +128,6 @@ class ClashApprovalsTest {
     @Test fun anOperativeMayNotApproveAndNothingIsWritten() = runTest {
         assertEquals(ClashApprovalResult.NotAllowed, approvals().approve(session("operative"), cluster))
         assertEquals(ClashApprovalResult.NotAllowed, approvals().unapprove(session("operative"), cluster, DecisionsState.Ready(JsonObject(emptyMap()))))
-        assertEquals(ClashApprovalResult.NotAllowed, approvals().dismissAfterRemove(session("operative"), cluster))
         assertTrue(sink.batches.isEmpty())
     }
 
@@ -141,7 +135,6 @@ class ClashApprovalsTest {
         online.value = false
         assertEquals(ClashApprovalResult.OnlineOnly, approvals().approve(session("admin"), cluster))
         assertEquals(ClashApprovalResult.OnlineOnly, approvals().unapprove(session("admin"), cluster, DecisionsState.Ready(JsonObject(emptyMap()))))
-        assertEquals(ClashApprovalResult.OnlineOnly, approvals().dismissAfterRemove(session("admin"), cluster))
         assertTrue(sink.batches.isEmpty())
     }
 
@@ -179,20 +172,18 @@ class ClashApprovalsTest {
         ), sink.batches.single())
     }
 
-    @Test fun theDismissalAfterARemoveWritesTheCardAndEveryPair() = runTest {
-        assertEquals(ClashApprovalResult.Saved, approvals().dismissAfterRemove(session("admin"), cluster))
-        val batch = sink.batches.single()
-        assertEquals(
-            listOf("$org/warningResolutions/b1|b3", "$org/warningResolutions/b1|b2", "$org/warningResolutions/b2|b3"),
-            batch.map { it.path },
-        )
-        val first = batch.first() as SinkOp.SetDoc
-        assertEquals(mapOf("resolutionKey" to "b1|b3", "status" to "dismissed", "resolvedByUserId" to "u1") + metadata + ("resolvedAt" to "SERVER_TIME"), first.fields)
-        assertEquals(false, first.merge)
-    }
 
-    @Test fun aManagerClashIsDismissedUnderItsOwnKeyOnly() = runTest {
-        approvals().dismissAfterRemove(session("admin"), managerClash)
-        assertEquals(listOf("$org/warningResolutions/mgr-clash-u9-2026-12-14-0"), sink.batches.single().map { it.path })
+
+    @Test fun aManagerClashIsUnapprovedUnderItsOwnKeyOnly() = runTest {
+        val decisions = DecisionsState.Ready(
+            JsonObject(emptyMap()),
+            listOf(StoredDocument("MGR-CLASH-u9-2026-12-14-0", JsonObject(mapOf("resolutionKey" to JsonPrimitive("MGR-CLASH-u9-2026-12-14-0"))))),
+        )
+        assertEquals(ClashApprovalResult.Saved, approvals().unapprove(session("admin"), managerClash, decisions))
+        assertEquals(listOf(
+            SinkOp.DeleteDoc("$org/acceptedBookingClashes/m1|o2"),
+            SinkOp.DeleteDoc("$org/warningResolutions/mgr-clash-u9-2026-12-14-0"),
+            SinkOp.DeleteDoc("$org/warningResolutions/MGR-CLASH-u9-2026-12-14-0"),
+        ), sink.batches.single())
     }
 }

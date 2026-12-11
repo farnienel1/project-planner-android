@@ -14,13 +14,9 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.ui.booking.BookingEditRouting
-import us.projectplanner.android.ui.booking.BookingEditRouting.MessageKind
-import us.projectplanner.android.ui.booking.BookingEditRouting.Outcome
 
 /**
- * Warnings' words after Approve / Un-approve / the trash, the trash's order (the dismissal only after a delete that went
- * ahead), and each person's sort. `parseWarningsSortDirection` is canned as the packed canonical-business.js answered it
+ * Warnings' words after Approve / Un-approve, and each person's sort. `parseWarningsSortDirection` is canned as the packed canonical-business.js answered it
  * with node: null → `oldest`, `newest` → `newest`, `NEWEST` → `oldest`, `oldest` → `oldest`.
  */
 class WarningsActionsTest {
@@ -42,35 +38,7 @@ class WarningsActionsTest {
         assertEquals(WarningsMessageKind.ONLINE_ONLY, WarningsActions.unapproveMessage(ClashApprovalResult.OnlineOnly))
     }
 
-    @Test fun aSavedOrQueuedDismissalIsSilent() {
-        assertNull(WarningsActions.dismissMessage(ClashApprovalResult.Saved))
-        assertNull(WarningsActions.dismissMessage(ClashApprovalResult.PendingSync))
-        assertEquals(WarningsMessageKind.DISMISS_FAILED, WarningsActions.dismissMessage(ClashApprovalResult.Failed("x", null)))
-        assertEquals(WarningsMessageKind.DISMISS_FAILED, WarningsActions.dismissMessage(ClashApprovalResult.OnlineOnly))
-        assertEquals(WarningsMessageKind.RULES_UNAVAILABLE, WarningsActions.dismissMessage(ClashApprovalResult.RulesUnavailable))
-    }
 
-    @Test fun theClashIsDismissedOnlyAfterTheDeleteWentAhead() = runTest {
-        for (wentAhead in listOf(Outcome.Message(MessageKind.DELETED), Outcome.Message(MessageKind.PENDING_SYNC), Outcome.DeletedWithWarning("signed"))) {
-            var dismissed = 0
-            val (outcome, dismissal) = WarningsActions.removeThenDismiss({ wentAhead }, { dismissed++; ClashApprovalResult.Saved })
-            assertEquals(wentAhead, outcome)
-            assertEquals(ClashApprovalResult.Saved, dismissal)
-            assertEquals(1, dismissed)
-        }
-        for (stopped in listOf<BookingEditRouting.Outcome>(
-            Outcome.NotDeleted("refused"),
-            Outcome.Message(MessageKind.NOT_ALLOWED),
-            Outcome.Message(MessageKind.RULES_UNAVAILABLE),
-            Outcome.Message(MessageKind.TEXT, "refused"),
-        )) {
-            var dismissed = 0
-            val (outcome, dismissal) = WarningsActions.removeThenDismiss({ stopped }, { dismissed++; ClashApprovalResult.Saved })
-            assertEquals(stopped, outcome)
-            assertNull(dismissal)
-            assertEquals(0, dismissed)
-        }
-    }
 
     private class Canned(private val answers: Boolean = true) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)

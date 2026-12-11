@@ -33,11 +33,9 @@ class WarningsContentTest {
     private val sorts = mutableListOf<String>()
     private val approved = mutableListOf<String>()
     private val unapproved = mutableListOf<String>()
-    private val removed = mutableListOf<Pair<String, String>>()
     private val actions = WarningsContentActions(
         onApprove = { approved += it },
         onUnapprove = { unapproved += it },
-        onRemove = { card, booking -> removed += card to booking },
     )
     private fun show(ui: WarningsUi, message: WarningsMessage? = null) =
         rule.setContent { WarningsContent(ui, onClose = {}, onSort = { sorts += it }, actions = actions, message = message) }
@@ -118,25 +116,20 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.approved.b7|b8.unapprove").assertIsNotEnabled()
     }
 
-    @Test fun theTrashConfirmsThenAsksWithTheClashAndTheBooking() {
-        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, removable = setOf("b2")))
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.booking.b2"))
-        // Only the booking the person may delete has the trash.
-        assertEquals(0, rule.onAllNodes(hasTestTag("warnings.clash.b1|b2.booking.b1.delete")).fetchSemanticsNodes().size)
-        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2.delete").performClick()
-        rule.onNodeWithText("Delete this booking?").assertIsDisplayed()
-        rule.onNodeWithTag("warnings.delete.keep").performClick()
-        assertEquals(emptyList<Pair<String, String>>(), removed)
-        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2.delete").performClick()
-        rule.onNodeWithTag("warnings.delete.confirm").performClick()
-        assertEquals(listOf("b1|b2" to "b2"), removed)
+
+
+    @Test fun anApproveRunningSpinsAndWaits() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, approving = setOf("b1|b2")))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve"))
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertIsNotEnabled()
+        rule.onNodeWithTag("warnings.clash.b1|b2.approve.busy", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    @Test fun offlineTheTrashIsGreyed() {
-        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, trashGate = offline, removable = setOf("b2")))
+    /** No trash on a clash row (owner Q14: iOS's booking delete sends the overtime reopen notice, P72). */
+    @Test fun aClashRowHasNoTrash() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.booking.b2"))
-        rule.onNodeWithTag("warnings.clash.b1|b2.booking.b2.delete").assertIsNotEnabled()
-        rule.onNodeWithTag("warnings.clash.b1|b2.delete.offline").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodes(hasTestTag("warnings.clash.b1|b2.booking.b2.delete")).fetchSemanticsNodes().size)
     }
 
     @Test fun aQualificationRowShowsTheRulebooksWordsAndItsFilter() {

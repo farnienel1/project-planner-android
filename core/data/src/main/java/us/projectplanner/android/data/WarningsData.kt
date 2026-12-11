@@ -9,7 +9,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.qualificationExpiryRows
@@ -32,20 +31,13 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
 import us.projectplanner.android.rulebook.warningScopeFor
 
-/**
- * One booking in a clash card. [start] and [end] are null when the rulebook gives the slot no times that day.
- * [collection] (`bookings` or `managerSiteBookings`), [stored] (the document as stored, null when not loaded) and [job]
- * (the stored job it names, if loaded) are what the row's trash needs ([BookingEditor.removeAction], `delete`).
- */
+/** One booking in a clash card. [start] and [end] are null when the rulebook gives the slot no times that day. */
 data class ClashBooking(
     val id: String,
     val place: String,
     val start: String?,
     val end: String?,
     val hoursLabel: String,
-    val collection: String = BookingCollection.LABOUR,
-    val stored: JsonObject? = null,
-    val job: JsonObject? = null,
 )
 
 /** One overlapping pair of a clash: what an approval writes and an un-approve deletes. */
@@ -98,15 +90,6 @@ data class NoticeRow(
     }
 }
 
-/** Who is asking, for a clash row's trash ([BookingEditor]) and the signed-timesheet warning after a delete. */
-data class ClashAccess(
-    /** The read plans' `JobAccessViewer` ([ReadViewer.viewer]). */
-    val viewer: JsonObject,
-    val managers: List<JsonObject>,
-    val users: List<JsonObject>,
-    val operatives: List<JsonObject>,
-)
-
 sealed interface WarningsState {
     data object Loading : WarningsState
     data object RulesUnavailable : WarningsState
@@ -119,8 +102,6 @@ sealed interface WarningsState {
         val fallbackNotice: String?,
         val fromCache: Boolean,
         val failedSources: Int,
-        /** Who is asking (the trash); null while the people are not loaded. */
-        val access: ClashAccess? = null,
         /** The stored approval documents, for an un-approve ([ClashApprovals.unapprove]). */
         val decisions: DecisionsState.Ready? = null,
     ) : WarningsState
@@ -227,14 +208,13 @@ class WarningsData(
         val people = sources.people(users.items, operatives.items, managers.items) ?: return unavailable
         val scope = engine.warningScopeFor(scopeInputFor(read, users.items, people, jobs.items, managers.items)) ?: return unavailable
         val all = decisions.decisions
-        val access = ClashAccess(read.viewer, managers.items, users.items, operatives.items)
         // iOS reads the dismissals once per scan and treats a failed read as none (a refused read hides nothing).
         val dismissedKeys = if (dismissed.failedSources > 0) emptyList() else dismissed.documents.map { it.id }
         val qualifications = qualificationRows(operatives.items, scope, dismissedKeys, all, now) ?: return unavailable
 
         if (detection.flag("detectClashes") == false) {
             val rows = sorted(qualifications.map { it to it }, direction) ?: return unavailable
-            return WarningsState.Ready(rows, emptyList(), notice, fromCache, failed, access, decisions)
+            return WarningsState.Ready(rows, emptyList(), notice, fromCache, failed, decisions)
         }
 
         val settings = sources.settings(orgData, listOf(today) + scanDays.toList(), now) ?: return unavailable
@@ -264,7 +244,6 @@ class WarningsData(
         val hiding = JsonObject(mapOf("resolvedKeys" to (all["resolvedKeys"] ?: JsonArray(emptyList())), "acceptedClashes" to (all["acceptedClashes"] ?: JsonArray(emptyList()))))
         val labourById = labourRows.associateBy { it.text("id") }
         val scheduleById = scheduleRows.associateBy { it.text("id") }
-        val stored = StoredBookings(labour.stored.associate { it.id to it.data }, schedule.stored.associate { it.id to it.data })
 
         val active = ArrayList<Pair<WarningRow, WarningRow>>()
         val approved = ArrayList<Pair<ClashCard, ClashCard>>()
@@ -282,7 +261,7 @@ class WarningsData(
                 val b = pair.text("bookingBId") ?: return@mapNotNull null
                 ClashPair(a, b, pair.text("clashResolutionKey")?.takeIf { it.isNotEmpty() })
             }.orEmpty()
-            val card = card(group, "operative", dayKey, group.text("operativeId").orEmpty(), bookings, "bookings", people, users.items, operatives.items, managers.items, jobs.items, stored, ::policyOn)
+            val card = card(group, "operative", dayKey, group.text("operativeId").orEmpty(), bookings, "bookings", people, users.items, operatives.items, managers.items, jobs.items, ::policyOn)
                 ?.copy(pairs = pairs)
                 ?: return unavailable
             val isApproved = engine.isClashGroupApproved(group, all) ?: return unavailable
@@ -312,7 +291,7 @@ class WarningsData(
             val own = group.text("resolutionKey")
             val pair = listOfNotNull(group.text("bookingAId"), group.text("bookingBId"))
                 .takeIf { it.size == 2 }?.let { (a, b) -> ClashPair(a, b, null) }
-            val card = card(group, "manager", dayKey, userId, bookings, null, people, users.items, operatives.items, managers.items, jobs.items, stored, ::policyOn)
+            val card = card(group, "manager", dayKey, userId, bookings, null, people, users.items, operatives.items, managers.items, jobs.items, ::policyOn)
                 ?.copy(pairs = listOfNotNull(pair), ownKey = own)
                 ?: return unavailable
             val isApproved = engine.isClashApproved(group, all) ?: return unavailable
@@ -324,7 +303,7 @@ class WarningsData(
         }
         val sortedActive = sorted(active, direction) ?: return unavailable
         val sortedApproved = sorted(approved, direction) ?: return unavailable
-        return WarningsState.Ready(sortedActive, sortedApproved, notice, fromCache, failed, access, decisions)
+        return WarningsState.Ready(sortedActive, sortedApproved, notice, fromCache, failed, decisions)
     }
 
     /**
@@ -374,9 +353,6 @@ class WarningsData(
         return order.map { rows[(it["index"] as JsonPrimitive).content.toInt()].second }
     }
 
-    /** The stored booking documents by id: labour (`bookings`) and manager schedule (`managerSiteBookings`). */
-    private class StoredBookings(val labour: Map<String, JsonObject>, val schedule: Map<String, JsonObject>)
-
     private suspend fun card(
         group: JsonObject,
         kind: String,
@@ -389,7 +365,6 @@ class WarningsData(
         operatives: List<JsonObject>,
         managers: List<JsonObject>,
         jobs: List<JsonObject>,
-        stored: StoredBookings,
         policyOn: (String) -> kotlinx.serialization.json.JsonElement,
     ): ClashCard? {
         val person = engine.scheduleRowPerson(personId, people) ?: return null
@@ -406,13 +381,7 @@ class WarningsData(
             val jobId = (sources.jobIdOf(b, coll) ?: return null).value
             val job = jobId?.let { id -> jobs.firstOrNull { sources.sameId(it.text("id"), id) ?: return null } }
             val place = job?.let(MyScheduleData::jobLabel) ?: if (isSchedule) MyScheduleData.locationLabel(b) else MyScheduleData.PROJECT_BOOKING
-            val id = b.text("id").orEmpty()
-            ClashBooking(
-                id, place, priced.start, priced.end, priced.hoursLabel,
-                collection = if (isSchedule) BookingCollection.MANAGER_SCHEDULE else BookingCollection.LABOUR,
-                stored = if (isSchedule) stored.schedule[id] else stored.labour[id],
-                job = job,
-            )
+            ClashBooking(b.text("id").orEmpty(), place, priced.start, priced.end, priced.hoursLabel)
         }
         return ClashCard(group.text("resolutionKey").orEmpty(), kind, dayKey, name, rows)
     }
