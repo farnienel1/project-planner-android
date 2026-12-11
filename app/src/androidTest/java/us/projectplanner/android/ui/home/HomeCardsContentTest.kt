@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.home
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -126,6 +128,23 @@ class HomeCardsContentTest {
         rule.onNodeWithTag("dataHealth.page").performScrollToNode(hasTestTag("dataHealth.dataCheck"))
         rule.onNodeWithTag("dataHealth.dataCheck.title").assertTextEquals(summary.title)
         rule.onNodeWithTag("dataHealth.dataCheck.line.0").assertTextEquals(summary.lines.single())
+    }
+
+    @Test fun checkNowRunsTheCheckAndSaysCheckingWhileItRuns() {
+        val summary = DataParitySummary("none", "Data check has not run on this device yet.", emptyList())
+        var presses = 0
+        rule.setContent { DataHealthContent(AccountLoad.Ready(DataHealth(true, summary)), onBack = {}, onCheckNow = { presses++ }) }
+        rule.onNodeWithTag("dataHealth.page").performScrollToNode(hasTestTag("dataHealth.dataCheck"))
+        rule.onNodeWithText("Check now").assertIsEnabled().performClick()
+        assertEquals(1, presses)
+    }
+
+    @Test fun checkNowIsOffWhileACheckRuns() {
+        val summary = DataParitySummary("ok", "Data check: all lists match (checked 14:05)", emptyList())
+        rule.setContent { DataHealthContent(AccountLoad.Ready(DataHealth(true, summary, checking = true)), onBack = {}) }
+        rule.onNodeWithTag("dataHealth.page").performScrollToNode(hasTestTag("dataHealth.dataCheck"))
+        rule.onNodeWithTag("dataCheck.checkNow").assertIsNotEnabled()
+        rule.onNodeWithText("Checking…").assertIsDisplayed()
     }
 
     @Test fun dataHealthIsEmptyWhileThePanelIsOff() {
