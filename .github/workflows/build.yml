@@ -40,3 +40,32 @@ jobs:
             **/build/reports/
             **/build/test-results/
           retention-days: 14
+
+  release-build:
+    # Wave 8 slice 1: the shrunk (R8) release build, so a shrinking problem shows here and not on a tester's phone.
+    # No signing secret: with no PP_UPLOAD_* set, app/build.gradle.kts builds release unsigned. Runs beside
+    # build-and-test, so it adds no wait.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Release build (unsigned), its lint, and the shrunk emulator build (releaseCheck)
+        run: ./gradlew --console=plain assembleRelease lintRelease :app:assembleReleaseCheck
+      - name: The release build is unsigned (CI holds no signing key)
+        run: ls app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Release manifest has only approved permissions, no advertising ID, backups off
+        run: bash scripts/check-release-manifest.sh
+      - name: Keep the release reports and R8 mapping
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-reports
+          path: |
+            **/build/reports/
+            app/build/outputs/mapping/
+          retention-days: 14
