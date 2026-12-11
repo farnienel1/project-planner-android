@@ -3,7 +3,7 @@
 **Written:** 11 Dec 2026. **Rulebook:** 1.122.2 (the mirror on Android `main`).
 **Read for this plan:** iOS `project-planner-ios` main e08f711 and web `project-planner-web` main d0cb6ea, including web's `firestore.rules`, `storage.rules`, `functions/index.js` and the `app/api` routes (read only; nothing written there).
 **Status:** plan only. No code is in this PR. Nothing below is built until the owner says yes (questions at the end).
-**Numbering:** the wave 5 plan is being written at the same time and uses proposals **P84–P94** (with P95–P99 reserved) and owner questions **Q28–Q39**. This plan skips past that range **on purpose**: its proposals are **P100–P115** (P116–P129 kept free) and its owner questions **Q40–Q53** (Q54–Q59 kept free). Known issues are named by their existing numbers only; this plan opens none.
+**Numbering:** the wave 5 plan is being written at the same time and uses proposals **P84–P94** (with P95–P99 reserved) and owner questions **Q28–Q39**. This plan skips past that range **on purpose**: its proposals are **P100–P115** (P116–P129 kept free) and its owner questions **Q40–Q53** (Q54–Q69 are used by `WEB_PROMPT_P84_P94.md`, and Q70–Q89 by the P100–P115 prompt). Known issues are named by their existing numbers only; this plan opens none.
 
 ## In plain English (for the owner)
 
