@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -109,7 +110,8 @@ class VariationsExportControllerTest {
         writer: WorkbookFileWriter = Writer(),
         logos: WorkbookLogoLoader = Logos(WorkbookLogoLoad.Missing),
         logo: Answered<String>? = Answered("https://files.test/logo.png"),
-    ) = VariationsExportController(engine, scope, logos, writer, "Pacific/Auckland", words, { logo }, { now })
+        words: VariationWorkbookWords = this.words,
+    ) = VariationsExportController(engine, scope, logos, writer, "Pacific/Auckland", words, { logo }, { now }, StandardTestDispatcher(scope.testScheduler))
 
     private fun text(bytes: ByteArray?) = String(bytes!!)
 
@@ -215,6 +217,22 @@ class VariationsExportControllerTest {
         assertEquals(VariationsExportNotice.Failed, c.ui.value.notice)
         assertNull(c.ui.value.share)
         assertFalse(c.ui.value.preparing)
+    }
+
+    /** Anything unexpected while the file is made ends in the Failed line; the button never stays on "Preparing". */
+    @Test fun anUnexpectedErrorSaysFailedAndFreesTheButton() = runTest {
+        val throwing = WorkbookFileWriter { _, _ -> throw IllegalStateException("disk gone") }
+        // A sheet name Excel refuses (a wrong app string) throws inside the workbook build.
+        val badWords = words.copy(title = "Variations: all")
+        for ((writer, w) in listOf(throwing to words, Writer() to badWords)) {
+            val c = controller(this, engine(), writer, words = w)
+            c.export(request)
+            assertTrue(c.ui.value.preparing)
+            advanceUntilIdle()
+            assertEquals(VariationsExportNotice.Failed, c.ui.value.notice)
+            assertNull(c.ui.value.share)
+            assertFalse(c.ui.value.preparing)
+        }
     }
 
     @Test fun aSecondTapWhilePreparingIsIgnored() = runTest {

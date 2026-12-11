@@ -233,7 +233,10 @@ class SubcontractorsViewModel @Inject constructor(
     suspend fun dayText(dayKey: String): String? = engine?.subcontractorDocumentExpiryDateText(dayKey)
 
     /** Where picked files are copied before upload (deleted once uploaded or dropped). */
-    fun pickFolder(): File = File(context.cacheDir, "subcontractor-documents").apply { mkdirs() }
+    private val pickDir: File get() = File(context.cacheDir, "subcontractor-documents")
+
+    /** The picked copies' folder, made if missing. Call it off the main thread ([copyPicked] does). */
+    fun pickFolder(): File = pickDir.apply { mkdirs() }
 
     /**
      * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and removes its
@@ -254,7 +257,7 @@ class SubcontractorsViewModel @Inject constructor(
                 }
                 // A file that cannot be read gives a copy that is not there: `uploadAllowed` then refuses it with the
                 // rulebook's words ([SubcontractorDocumentsController.picked]).
-                val copy = copyPicked(context, uri, pickFolder(), "subdoc", name) ?: File(pickFolder(), "subdoc-${UUID.randomUUID()}")
+                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name) ?: File(pickDir, "subdoc-${UUID.randomUUID()}")
                 files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
             }
             docs.picked(kind, label, files, refusals)

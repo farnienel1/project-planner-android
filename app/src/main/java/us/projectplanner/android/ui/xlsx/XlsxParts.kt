@@ -100,8 +100,26 @@ object XlsxParts {
             "</worksheet>"
     }
 
+    /** The characters Excel refuses in a sheet name. */
+    const val SHEET_NAME_FORBIDDEN = "[]:*?/\\"
+
+    /** The longest sheet name Excel opens. */
+    const val SHEET_NAME_MAX = 31
+
+    /**
+     * [name] when Excel accepts it as a sheet name: not empty, at most [SHEET_NAME_MAX] characters, none of
+     * [SHEET_NAME_FORBIDDEN]. Sheet names are fixed app strings, so a failure is a programmer error (a wrong app string),
+     * not a business rule: it throws instead of writing a file Excel refuses to open.
+     */
+    fun sheetName(name: String): String {
+        require(name.isNotEmpty() && name.length <= SHEET_NAME_MAX && name.none { it in SHEET_NAME_FORBIDDEN }) {
+            "Not a sheet name Excel accepts: \"$name\""
+        }
+        return name
+    }
+
     /** A sheet name inside a formula reference: quoted, with `'` doubled ('Line items'). */
-    fun quotedSheetName(name: String): String = "'" + name.replace("'", "''") + "'"
+    fun quotedSheetName(name: String): String = "'" + sheetName(name).replace("'", "''") + "'"
 
     /**
      * Writes [entries] (path → bytes) as a zip, in the given order (`[Content_Types].xml` first by convention). The

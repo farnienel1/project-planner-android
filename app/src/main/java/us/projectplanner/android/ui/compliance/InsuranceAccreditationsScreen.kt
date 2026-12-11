@@ -176,7 +176,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
             if (picked.size != null && !c.mayCopy(picked.name, picked.type, picked.size)) return@launch
             val photo = picked.type?.startsWith("image/") == true
             // A file the picker gives no name keeps an empty name: `orgComplianceFileName` then names it from its stored path.
-            val copied = copyPicked(context, uri, pickFolder(), "compliance", picked.name)
+            val copied = copyPicked(context, uri, ::pickFolder, "compliance", picked.name)
             if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable))
             else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name))
         }

@@ -43,12 +43,12 @@ internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = wit
 
 /**
  * Copies [uri] into [folder] off the main thread, as `{prefix}-{random}-{name}` (`{prefix}-{random}` for an empty
- * [name]). The cache file keeps at most the last 60 characters of the display name (with its extension); the name the
+ * [name]). [folder] is resolved on the IO thread too, so a caller's `mkdirs()` never runs on the main thread. The cache file keeps at most the last 60 characters of the display name (with its extension); the name the
  * person sees is unchanged. Null, with no part-written copy left behind, when the file cannot be read.
  */
-internal suspend fun copyPicked(context: Context, uri: Uri, folder: File, prefix: String, name: String): File? = withContext(Dispatchers.IO) {
+internal suspend fun copyPicked(context: Context, uri: Uri, folder: () -> File, prefix: String, name: String): File? = withContext(Dispatchers.IO) {
     val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
-    val file = File(folder, if (safe.isEmpty()) "$prefix-${UUID.randomUUID()}" else "$prefix-${UUID.randomUUID()}-$safe")
+    val file = File(folder(), if (safe.isEmpty()) "$prefix-${UUID.randomUUID()}" else "$prefix-${UUID.randomUUID()}-$safe")
     try {
         context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
         file

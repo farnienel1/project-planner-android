@@ -13,6 +13,7 @@ import us.projectplanner.android.ui.xlsx.XlsxParts.XML_HEAD
 import us.projectplanner.android.ui.xlsx.XlsxParts.columnName
 import us.projectplanner.android.ui.xlsx.XlsxParts.escape
 import us.projectplanner.android.ui.xlsx.XlsxParts.quotedSheetName
+import us.projectplanner.android.ui.xlsx.XlsxParts.sheetName
 import us.projectplanner.android.ui.xlsx.XlsxParts.sheetXml
 import java.io.File
 import java.util.UUID
@@ -186,7 +187,7 @@ object VariationWorkbook {
             "<Relationship Id=\"rId1\" Type=\"$OFFICE_REL/officeDocument\" Target=\"xl/workbook.xml\"/>" +
             "</Relationships>").toByteArray()
         entries["xl/workbook.xml"] = (XML_HEAD + "<workbook xmlns=\"$MAIN_NS\" xmlns:r=\"$OFFICE_REL\">" +
-            "<sheets><sheet name=\"${escape(words.title)}\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"${escape(words.lineItems)}\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+            "<sheets><sheet name=\"${escape(sheetName(words.title))}\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"${escape(sheetName(words.lineItems))}\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
             definedNames +
             "</workbook>").toByteArray()
         entries["xl/_rels/workbook.xml.rels"] = (XML_HEAD + "<Relationships xmlns=\"$REL_NS\">" +
