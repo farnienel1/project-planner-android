@@ -22,6 +22,8 @@ import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FileReporter
+import us.projectplanner.android.data.OrganisationSettingsEditor
+import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.HttpDownloader
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
@@ -316,6 +318,11 @@ object DataModule {
     @Provides @Singleton
     fun provideFileReporter(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): FileReporter =
         FileReporter(engine, writer, gate, connectivity.isOnline)
+
+    /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
+    @Provides @Singleton
+    fun provideOrgSettingsSaves(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): OrgSettingsSaves =
+        OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline)
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
