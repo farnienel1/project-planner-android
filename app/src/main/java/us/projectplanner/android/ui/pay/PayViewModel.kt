@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import us.projectplanner.android.R
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.PayeClaimEditor
@@ -27,6 +29,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimReportPdf
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.io.File
@@ -95,7 +98,11 @@ class PayViewModel @Inject constructor(
      */
     fun claimForm(key: String, kind: String, claims: PayeClaims): ClaimFormController =
         claimForms.getOrPut(key) {
-            ClaimFormController(engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), viewModelScope, kind, claims)
+            ClaimFormController(
+                engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), viewModelScope, kind, claims,
+                stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+                locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+            )
         }.also { it.claims = claims }
 
     /** The rulebook's claim words for [kind]; null when the engine had no answer. */

@@ -84,7 +84,6 @@ import us.projectplanner.android.ui.pay.claims.ClaimNotice
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
 import us.projectplanner.android.ui.pay.claims.ClaimsUi
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
@@ -452,11 +451,10 @@ private fun ClaimFormDialog(
             return@rememberLauncherForActivityResult
         }
         scope.launch {
-            // Out of the viewer's swept folder into the claim picks' own, with its location tags removed.
+            // Out of the viewer's swept folder into the claim picks' own (the form removes its location once checked).
             val file = withContext(Dispatchers.IO) {
                 if (shot.length() <= 0) null
                 else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
-                    ?.also { stripPhotoLocation(it) }
             }
             // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
             if (file == null) form.evidenceRefused(unreadable)
@@ -473,11 +471,8 @@ private fun ClaimFormDialog(
             }
             // The picker's size first: a file over the cap is refused before it is copied.
             if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
-            val copied = withContext(Dispatchers.IO) {
-                copyPicked(context, uri, claimFolder(), picked.name)?.also { file ->
-                    if (photo || picked.type?.startsWith("image/") == true) stripPhotoLocation(file)
-                }
-            }
+            // The form removes the copy's location once the rulebook has read its type (and refuses it if it can't).
+            val copied = withContext(Dispatchers.IO) { copyPicked(context, uri, claimFolder(), picked.name) }
             if (copied == null) form.evidenceRefused(unreadable)
             else form.addEvidence(
                 PendingClaimEvidence(

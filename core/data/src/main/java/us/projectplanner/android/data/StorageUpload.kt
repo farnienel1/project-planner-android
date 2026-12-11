@@ -146,8 +146,18 @@ class StorageUploader(
     /**
      * Checks [source] ([check]) and uploads it to the path [pathFor] gives for its extension. [pathFor] null is "no
      * path" (the rulebook gave none): [UploadOutcome.RulesUnavailable]. Cancelling the caller cancels the upload.
+     *
+     * [onStarting] hears the path just before the bytes are sent, so a caller that cleans up after a failed or
+     * cancelled save always tries that path too: an upload that completes at the moment Cancel lands can lose its
+     * success answer (iOS `putPayeClaimData` has the same race), yet the object is in Storage. Deleting a path that was
+     * never written fails and is ignored ([deleteEach]).
      */
-    suspend fun upload(kind: String, source: UploadSource, pathFor: suspend (extension: String) -> String?): UploadOutcome {
+    suspend fun upload(
+        kind: String,
+        source: UploadSource,
+        onStarting: (path: String) -> Unit = {},
+        pathFor: suspend (extension: String) -> String?,
+    ): UploadOutcome {
         val type = when (val checked = check(kind, source)) {
             is UploadCheckResult.Allowed -> checked.contentType
             is UploadCheckResult.Refused -> return UploadOutcome.Refused(checked.message)
@@ -155,6 +165,7 @@ class StorageUploader(
         }
         val extension = engine.uploadFileExtension(source.fileName) ?: return UploadOutcome.RulesUnavailable
         val path = pathFor(extension) ?: return UploadOutcome.RulesUnavailable
+        onStarting(path)
         return try {
             store.put(path, source.file, type)
             UploadOutcome.Uploaded(path, type)
