@@ -215,7 +215,7 @@ suspend fun RulebookEngine.paymentRunHistoryAfterChange(previous: JsonObject, ne
 suspend fun RulebookEngine.lineManagerReminderDaysOptions(): List<Int>? =
     (constant("LINE_MANAGER_REMINDER_DAYS_OPTIONS").valueOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull ?: return null }
 
-/** `lineManagerReminderDaysValidationError(days)`: the sentence, or null. */
+/** `lineManagerReminderDaysValidationError(days)`: the sentence, or null. Not wrapped on iOS (its picker offers only the options). */
 suspend fun RulebookEngine.lineManagerReminderDaysValidationError(days: Int): Answered<String>? =
     message("lineManagerReminderDaysValidationError", JsonPrimitive(days))
 
