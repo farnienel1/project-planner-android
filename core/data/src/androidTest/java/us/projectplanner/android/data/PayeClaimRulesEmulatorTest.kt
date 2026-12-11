@@ -230,27 +230,27 @@ class PayeClaimRulesEmulatorTest {
 
     // MARK: - Firestore
 
-    @Test fun aValidExpenseIsAcceptedAndOneWithNoEvidenceRefused() = runBlocking {
+    @Test fun aValidExpenseIsAcceptedAndOneWithNoEvidenceRefused(): Unit = runBlocking {
         val (rig, me, _) = setup()
         signIn(rig.auth, me)
         assertEquals(WriteResult.Saved, create(rig.db, me, "expenseItems", expense(me, listOf(evidence(me.uid)))).second)
         assertEquals(DENIED, code(create(rig.db, me, "expenseItems", expense(me, emptyList())).second))
     }
 
-    @Test fun priceWorkApprovedByYourselfIsRefused() = runBlocking {
+    @Test fun priceWorkApprovedByYourselfIsRefused(): Unit = runBlocking {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         assertEquals(WriteResult.Saved, create(rig.db, me, "priceWorkItems", priceWork(me, manager)).second)
         assertEquals(DENIED, code(create(rig.db, me, "priceWorkItems", priceWork(me, manager, approver = me.uid)).second))
     }
 
-    @Test fun evidenceInSomeoneElsesFolderIsRefused() = runBlocking {
+    @Test fun evidenceInSomeoneElsesFolderIsRefused(): Unit = runBlocking {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         assertEquals(DENIED, code(create(rig.db, me, "priceWorkItems", priceWork(me, manager, ev = evidence(manager.uid))).second))
     }
 
-    @Test fun reviewsAreTheLineManagersNotTheirOwn() = runBlocking {
+    @Test fun reviewsAreTheLineManagersNotTheirOwn(): Unit = runBlocking {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         val fields = priceWork(me, manager)
@@ -274,7 +274,7 @@ class PayeClaimRulesEmulatorTest {
         assertEquals(WriteResult.Saved, review(manager))
     }
 
-    @Test fun aSavedReportCannotBeChanged() = runBlocking {
+    @Test fun aSavedReportCannotBeChanged(): Unit = runBlocking {
         val (rig, me, _) = setup()
         signIn(rig.auth, me)
         val snapshot = engine.payeClaimReportSnapshot(
@@ -311,7 +311,7 @@ class PayeClaimRulesEmulatorTest {
         rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await()
     }.isSuccess
 
-    @Test fun storageTakesOnlyPhotosAndPdfsUpTo10MbInYourOwnFolder() = runBlocking {
+    @Test fun storageTakesOnlyPhotosAndPdfsUpTo10MbInYourOwnFolder(): Unit = runBlocking {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         val own = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}"
@@ -324,7 +324,7 @@ class PayeClaimRulesEmulatorTest {
         assertTrue(!putRaw(rig, "organizations/$org/payeClaims/${manager.uid}/${me.uid}_1.jpg", jpeg, "image/jpeg"))
     }
 
-    @Test fun theUploaderMayDeleteWithinTheUndoWindowAndAnAdminAnyTime() = runBlocking {
+    @Test fun theUploaderMayDeleteWithinTheUndoWindowAndAnAdminAnyTime(): Unit = runBlocking {
         val (rig, me, _) = setup()
         val admin = person("admin")
         signIn(rig.auth, me)
@@ -337,7 +337,7 @@ class PayeClaimRulesEmulatorTest {
         rig.storage.reference.child(second).delete().await()
     }
 
-    @Test fun theUploaderMayNotDeleteAfterTheUndoWindow() = runBlocking {
+    @Test fun theUploaderMayNotDeleteAfterTheUndoWindow(): Unit = runBlocking {
         val wait = InstrumentationRegistry.getArguments().getString("payeClaimsUndoWindow") == "wait"
         assumeTrue("Waits 15½ minutes: run with -Pandroid.testInstrumentationRunnerArguments.payeClaimsUndoWindow=wait", wait)
         val (rig, me, _) = setup()
