@@ -119,7 +119,7 @@ The answers, with their evidence, are in `docs/release/PLAY_DATA_SAFETY.md`.
 2. P1 synced (Q122).
 3. Known issue #3: Android 10 on a real phone or a Play image. Known issue #5: one budget phone.
 4. Known issue #6: the real launcher icon from you (and a 512 px store icon).
-5. O1–O5 done, except O3 steps 3 and 5 (done in O6 step 5). Q119's reviewer account exists in the test organisation.
+5. O1–O5 done, except O3 steps 3 and 5 (done in O6 step 5), and O5 may be deferred as its "When to fill it in" note allows. Q119's reviewer account exists in the test organisation.
 
 ## O6 — Internal testing track (only when you say so: hard rule 5)
 

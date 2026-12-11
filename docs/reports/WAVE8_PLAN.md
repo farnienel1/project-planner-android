@@ -78,7 +78,7 @@ Not in this plan: Google Play Billing (owner decision: none, `docs/ANDROID_DECIS
 - [Certain] No signing config exists, and R8 has never run in CI. A crash that only shows in the shrunk build (reflection in Firebase, Hilt or kotlinx.serialization) would first appear on a tester's phone.
 - [Likely] The R8 keep rules needed are few. Firebase, Hilt and kotlinx.serialization ship their own consumer rules, and the engine bridge uses no reflection (`proguard-rules.pro` :1). The first `assembleRelease` will show it.
 - Signing: Gradle reads the upload key's path and passwords from **outside the repo** (the owner's own `~/.gradle/gradle.properties`, or environment variables), never from the project's `gradle.properties` (which the brief forbids committing). With nothing set, the release build is unsigned, which is what CI builds.
-- **Play App Signing** holds the real app signing key; the owner keeps only the upload key (`docs/ANDROID_RELEASE_GUIDE.md`, "What is settled").
+- **Play App Signing** holds the real app signing key; the owner keeps only the upload key (`docs/release/RELEASE_GUIDE.md`, "What is settled").
 - No rulebook function is involved (build plumbing). iOS twin: the Xcode Release configuration with its entitlements (`Project Planner.Release.entitlements`: `aps-environment` production, App Attest production).
 
 ### Forced update (D7 §1, A4)

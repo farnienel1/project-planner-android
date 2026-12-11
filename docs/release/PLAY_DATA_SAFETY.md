@@ -107,7 +107,7 @@ Each row also says whether it matches the iPhone's privacy manifest. The iPhone 
 | App interactions | **Not collected** | Android has no analytics. Web records product usage events in the browser only, with consent (web `lib/analytics/trackEvent.ts`), and Android has no equivalent (grep for `productEvents`, `logEvent`: none). Web's own list says no analytics SDK is used (`processors.ts`, `PROCESSORS_NOT_USED`) | [Certain] | Yes |
 | In-app search history | **Not collected** | Search filters lists on the phone and nothing is sent | [Likely] | Yes |
 | Installed apps | **Not collected** | None | [Certain] | Yes |
-| Other user-generated content | **Collected, required** | Bookings, timesheets, overtime, leave, claims, site audits, notes and notices to colleagues, all written to Firestore through `FirestoreWriter` (wave 1 onwards). Using the app at all means writing some of it | [Certain] | Yes ("Other user content", :73) |
+| Other user-generated content | **Collected, required** | Bookings, timesheets, overtime, leave, claims, site audits, the material catalogue, notes and notices to colleagues, all written to Firestore through `FirestoreWriter` (wave 1 onwards). Using the app at all means writing some of it | [Certain] | Yes ("Other user content", :73) |
 | Other actions | **Not collected** | None | [Likely] | Yes |
 
 ### Web browsing
