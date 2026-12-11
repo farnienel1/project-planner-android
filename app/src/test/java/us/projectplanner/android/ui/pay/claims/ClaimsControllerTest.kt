@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.pay.claims
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -11,6 +12,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -94,7 +96,8 @@ class ClaimsControllerTest {
         "PAYE_CLAIM_REVIEWS_COLLECTION" to { _ -> s("payeClaimReviews") },
         "PAYE_CLAIM_REPORTS_COLLECTION" to { _ -> s("payeClaimReports") },
         "payeClaimReviewWrites" to { a ->
-            val decisions = a[0].jsonObject["decisions"]!!.jsonObject
+            val ids = a[0].jsonObject["items"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+            val decisions = JsonObject(a[0].jsonObject["decisions"]!!.jsonObject.filterKeys { it in ids })
             obj(
                 "writes" to JsonArray(decisions.map { (id, d) -> obj("docId" to s("priceWork_$id"), "fields" to obj("itemId" to s(id), "decision" to d)) }),
                 "outcomes" to JsonObject(decisions.mapValues { s("applied") }),
@@ -114,17 +117,17 @@ class ClaimsControllerTest {
         "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: s("") },
     ) + extra
 
-    private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store()) = PayeClaimEditor(
+    private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true) = PayeClaimEditor(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
         object : DocumentReader {
             override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
             override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Found(mapOf("generatedBy" to "u1"), false)
         },
-        StorageUploader(engine, store), OfflineGate(engine), MutableStateFlow(true), nowMs = { 1L }, newId = { "r1" },
+        StorageUploader(engine, store, Dispatchers.Unconfined), OfflineGate(engine), MutableStateFlow(online), nowMs = { 1L }, newId = { "r1" },
     )
 
-    private fun TestScope.claimsController(engine: Engine, sink: Sink, pdf: ClaimPdfMaker = ClaimPdfMaker { _, _, _ -> null }) =
-        ClaimsController(engine, editor(engine, sink), session, this, pdf)
+    private fun TestScope.claimsController(engine: Engine, sink: Sink, pdf: ClaimPdfMaker = ClaimPdfMaker { _, _, _ -> null }, online: Boolean = true) =
+        ClaimsController(engine, editor(engine, sink, online = online), session, this, pdf)
 
     @Test
     fun tickingPlansTheReviewAndApproveSavesItWithTheRulebooksMessage() = runTest {
@@ -202,4 +205,44 @@ class ClaimsControllerTest {
         "Photos and PDFs up to 10MB.", "Take photo", "Choose photo", "Add site audit", "Add file", "A frozen copy", "Receipt noted",
         "No evidence", "Up to 20 pieces of evidence.", "Not drawn", "Unreadable", mapOf("admin" to "Admin", "manager" to "Manager"),
     )
+
+    @Test
+    fun offlineEveryClaimActionIsBlockedWithTheRulebooksMessage() = runTest {
+        val c = claimsController(Engine(answers()), Sink(), online = false)
+        c.refreshGates()
+        advanceUntilIdle()
+        val message = "Connect to the internet to change this"
+        assertEquals(mapOf("paye_claims.save" to message, "paye_claims.review" to message, "paye_claims.report" to message), c.ui.value.blocked)
+        assertEquals(message, c.ui.value.offlineMessage)
+        c.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        assertTrue("Approve stays greyed out offline", !c.ui.value.canApprove)
+    }
+
+    @Test
+    fun approveMakesThePlanAgainFromTheLatestClaims() = runTest {
+        val sink = Sink()
+        val c = claimsController(Engine(answers()), sink)
+        c.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        assertTrue(c.ui.value.canApprove)
+        // The item was deleted meanwhile: the fresh plan has nothing to write, so nothing is saved.
+        val gone = claims.copy(items = emptyList())
+        c.claimsChanged(gone)
+        advanceUntilIdle()
+        assertTrue(!c.ui.value.canApprove)
+        c.approve(gone)
+        advanceUntilIdle()
+        assertTrue(sink.batches.isEmpty())
+    }
+
+    @Test
+    fun aPickedFileOverTheCapIsRefusedBeforeItIsCopied() = runTest {
+        val engine = Engine(answers())
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims)
+        form.open(null)
+        advanceUntilIdle()
+        assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))
+        assertEquals("Use a photo or a PDF.", form.ui.value!!.evidenceError)
+    }
 }

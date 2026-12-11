@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.pay.claims
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
+import androidx.exifinterface.media.ExifInterface
 import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
@@ -132,40 +134,66 @@ internal class PdfPages(private val footer: String) {
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .build()
 
-        /** Decodes an image no larger than [maxSide] on its longer side (sampled), or null. */
+        /**
+         * Decodes an image no larger than [maxSide] on its longer side (sampled), turned upright by its EXIF orientation
+         * (as iOS draws a `UIImage`), or null.
+         */
         fun decode(file: File, maxSide: Int = 1600): Bitmap? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-            return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            return upright(file, bitmap)
         }
 
-        /** Each page of the PDF [file] as a bitmap (about 150 dpi), or null when it cannot be read. */
-        fun pdfPages(file: File): List<Bitmap>? = try {
-            val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = PdfRenderer(descriptor)
-            try {
-                (0 until renderer.pageCount).map { index ->
-                    val page = renderer.openPage(index)
-                    try {
-                        val scale = 150f / 72f
-                        val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        bitmap
-                    } finally {
-                        page.close()
+        /** [bitmap] turned and mirrored as [file]'s EXIF orientation says; the same bitmap when it needs nothing. */
+        fun upright(file: File, bitmap: Bitmap): Bitmap {
+            val exif = runCatching { ExifInterface(file.path) }.getOrNull() ?: return bitmap
+            val degrees = exif.rotationDegrees
+            val flipped = exif.isFlipped
+            if (degrees == 0 && !flipped) return bitmap
+            val matrix = Matrix().apply {
+                if (flipped) postScale(-1f, 1f)
+                postRotate(degrees.toFloat())
+            }
+            val turned = runCatching { Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true) }.getOrNull() ?: return bitmap
+            if (turned !== bitmap) bitmap.recycle()
+            return turned
+        }
+
+        /**
+         * Renders the pages of the PDF [file] one at a time (about 150 dpi, at most [MAX_PDF_PAGE_PX] on the longer
+         * side, as the in-app viewer caps them) and hands each to [draw], recycling it after: only one page bitmap is
+         * held at once. False when the file cannot be read or has no pages.
+         */
+        fun eachPdfPage(file: File, draw: (Bitmap) -> Unit): Boolean = try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    if (renderer.pageCount == 0) return false
+                    for (index in 0 until renderer.pageCount) {
+                        renderer.openPage(index).use { page ->
+                            val scale = min(150f / 72f, MAX_PDF_PAGE_PX.toFloat() / maxOf(page.width, page.height, 1))
+                            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                draw(bitmap)
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
                     }
-                }.takeIf { it.isNotEmpty() }
-            } finally {
-                renderer.close()
-                descriptor.close()
+                    true
+                }
             }
         } catch (e: Exception) {
-            null
+            false
         }
+
+        /** The in-app viewer's cap on a rendered PDF page (`FileViewer`'s `MAX_PDF_PAGE_PX`). */
+        const val MAX_PDF_PAGE_PX = 1440
     }
 }
 
@@ -312,17 +340,12 @@ class ClaimReportPdf(
                 else bitmap.also { pdf.image(it) }.recycle()
             }
             "pdf" -> {
-                val bitmaps = file?.let { PdfPages.pdfPages(it) }
-                if (bitmaps == null) {
-                    note(pdf, words.unreadableNote)
-                } else {
-                    // The file's pages follow, one per page (iOS appends them; its caption line is P94 and not drawn).
-                    for (bitmap in bitmaps) {
-                        pdf.newPage()
-                        pdf.image(bitmap)
-                        bitmap.recycle()
-                    }
+                // The file's pages follow, one per page (iOS appends them; its caption line is P94 and not drawn).
+                val drawn = file != null && PdfPages.eachPdfPage(file) { bitmap ->
+                    pdf.newPage()
+                    pdf.image(bitmap)
                 }
+                if (!drawn) note(pdf, words.unreadableNote)
             }
             else -> note(pdf, words.notDrawnNote)
         }

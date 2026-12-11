@@ -24,6 +24,8 @@ datastore = "1.3.0"
 # App lock (parity A6): BiometricPrompt needs a FragmentActivity; fragment is pinned so the biometric library does not
 # pull its old 1.2 fragment in.
 biometric = "1.1.0"
+# Claim evidence (parity A69): photo orientation, and removing location tags before upload (iOS redraws photos).
+exifinterface = "1.4.1"
 fragment = "1.8.5"
 
 [libraries]
@@ -61,6 +63,7 @@ firebase-appcheck-playintegrity = { module = "com.google.firebase:firebase-appch
 firebase-appcheck-debug = { module = "com.google.firebase:firebase-appcheck-debug" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
+androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
 androidx-fragment-ktx = { module = "androidx.fragment:fragment-ktx", version.ref = "fragment" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }

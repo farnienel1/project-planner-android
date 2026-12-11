@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     // App lock (parity A6, iOS `AppLockService`): BiometricPrompt with the screen lock as fallback.
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

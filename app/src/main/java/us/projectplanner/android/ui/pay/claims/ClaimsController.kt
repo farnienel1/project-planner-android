@@ -9,7 +9,9 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClaimReportOutcome
 import us.projectplanner.android.data.ClaimReportRow
+import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -123,9 +125,17 @@ data class ClaimsUi(
     val share: SharedFile? = null,
     /** The item whose Delete is being confirmed. */
     val confirmDelete: String? = null,
+    /**
+     * Action id ([PayeClaimActions]) → `OFFLINE_ONLINE_ONLY_MESSAGE` for each action `offlineAvailability` blocks now
+     * (all of them while offline: P91). Their buttons are greyed out and the message shown.
+     */
+    val blocked: Map<String, String> = emptyMap(),
 ) {
+    /** The offline message to show, when any action is blocked. */
+    val offlineMessage: String? get() = blocked.values.firstOrNull()
+
     /** Approve may be pressed: the plan writes something. */
-    val canApprove: Boolean get() = !busy && ((plan?.get("writes") as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true)
+    val canApprove: Boolean get() = !busy && PayeClaimActions.REVIEW !in blocked && ((plan?.get("writes") as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true)
 }
 
 /**
@@ -143,19 +153,50 @@ class ClaimsController(
     private val _ui = MutableStateFlow(ClaimsUi())
     val ui: StateFlow<ClaimsUi> = _ui
 
+    /** Whether the phone is online (the screen asks [refreshGates] again when it changes). */
+    val online: StateFlow<Boolean> get() = editor.online
+
+    /** The claims the plan was last made from. */
+    private var latest: PayeClaims? = null
+
+    /** Asks `offlineAvailability` for each claim action again (call when [online] changes). */
+    fun refreshGates() {
+        scope.launch {
+            val blocked = buildMap {
+                for (action in listOf(PayeClaimActions.SAVE, PayeClaimActions.REVIEW, PayeClaimActions.REPORT)) {
+                    (editor.gate(action) as? ActionGate.Disabled)?.let { put(action, it.message) }
+                }
+            }
+            _ui.update { it.copy(blocked = blocked) }
+        }
+    }
+
+    /**
+     * The claims changed (a listener update): the review plan is made again from them, as iOS makes it on every draw
+     * (`PayeClaimsRangeView.claimList`, PayeClaimsViews.swift:405), so Approve never saves a stale plan.
+     */
+    fun claimsChanged(claims: PayeClaims) {
+        if (latest == claims) return
+        latest = claims
+        val decisions = _ui.value.decisions
+        if (decisions.isNotEmpty()) scope.launch { replan(claims, decisions) }
+    }
+
     /** A ✓ or ✕ on [itemId]; the plan is asked again. */
     fun decide(claims: PayeClaims, itemId: String, decision: String) {
+        latest = claims
         val decisions = _ui.value.decisions + (itemId to decision)
         _ui.update { it.copy(decisions = decisions) }
         scope.launch { replan(claims, decisions) }
     }
 
-    private suspend fun replan(claims: PayeClaims, decisions: Map<String, String>) {
+    /** `payeClaimReviewWrites` for [decisions] over [claims]; null when the engine had no answer (the notice says so). */
+    private suspend fun replan(claims: PayeClaims, decisions: Map<String, String>): JsonObject? {
         val subjectId = claims.subject.text("id").orEmpty()
         val plan = engine.payeClaimReviewWrites(claims.items, decisions, claims.reviews, subjectId, claims.personIds, session.uid)
         if (plan == null) {
             _ui.update { it.copy(plan = null, notice = ClaimNotice.RulesUnavailable { scope.launch { replan(claims, decisions) } }) }
-            return
+            return null
         }
         val outcomes = plan["outcomes"] as? JsonObject
         val labels = buildMap {
@@ -165,14 +206,22 @@ class ClaimsController(
             }
         }
         _ui.update { if (it.decisions == decisions) it.copy(plan = plan, outcomeLabels = labels) else it }
+        return plan
     }
 
-    /** Approve: the plan's writes in one batch, then its message ("Approved 1 of 2."). */
+    /** Approve: the plan made again from the latest claims, its writes in one batch, then its message ("Approved 1 of 2."). */
     fun approve(claims: PayeClaims) {
-        val plan = _ui.value.plan ?: return
-        if (_ui.value.busy) return
+        if (_ui.value.busy || _ui.value.plan == null) return
+        val decisions = _ui.value.decisions
         _ui.update { it.copy(busy = true, notice = null) }
         scope.launch {
+            latest = claims
+            val plan = replan(claims, decisions)
+            // No answer (the notice says so), or nothing left to write once the claims changed: nothing is saved.
+            if (plan == null || (plan["writes"] as? kotlinx.serialization.json.JsonArray).isNullOrEmpty()) {
+                _ui.update { it.copy(busy = false) }
+                return@launch
+            }
             val outcome = editor.approve(session, plan)
             _ui.update {
                 when (outcome) {

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -61,6 +62,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ClaimReportRow
 import us.projectplanner.android.data.ClaimRow
+import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PendingClaimEvidence
 import us.projectplanner.android.data.PersonalAuditView
@@ -82,6 +84,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimNotice
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsController
 import us.projectplanner.android.ui.pay.claims.ClaimsUi
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
@@ -129,7 +132,15 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     val claims = (state as? PageState.Ready)?.value
     val ready = (words as? PageState.Ready)?.value
     var openId by rememberSaveable(key) { mutableStateOf<String?>(null) }
-    var form by remember(key) { mutableStateOf<ClaimFormController?>(null) }
+    // The form lives in the view model (by page), so it and a save in progress survive rotation and the camera.
+    val form = claims?.let { vm.claimForm(key, kind, it) }
+    val online by controller.online.collectAsStateWithLifecycle()
+    LaunchedEffect(online) {
+        controller.refreshGates()
+        form?.refreshGate()
+    }
+    // The review plan is made again whenever the claims change (iOS makes it on every draw).
+    LaunchedEffect(claims) { claims?.let(controller::claimsChanged) }
 
     PayeClaimsContent(
         state, kind, onBack, words, ui,
@@ -137,7 +148,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
             onOpen = { openId = it },
             onDecide = { id, decision -> claims?.let { controller.decide(it, id, decision) } },
             onApprove = { claims?.let(controller::approve) },
-            onAdd = { if (claims != null) form = vm.claimForm(kind, claims).also { it.open(null) } },
+            onAdd = { form?.open(null) },
             onGenerate = { if (claims != null && ready != null) controller.generate(claims, kind, start, end, ready) },
             onRetryWords = retryWords,
         ),
@@ -150,7 +161,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
             row, item, ready, ui,
             onEdit = {
                 openId = null
-                form = vm.claimForm(kind, claims).also { it.open(item) }
+                form?.open(item)
             },
             onAskDelete = { controller.askDelete(row.id) },
             onCancelDelete = controller::cancelDelete,
@@ -158,9 +169,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
             onClose = { openId = null },
         )
     }
-    form?.let { f ->
-        if (ready != null) ClaimFormRoute(vm, f, kind, ready, onClose = { f.close(); form = null })
-    }
+    if (form != null && ready != null) ClaimFormRoute(vm, form, kind, ready, onClose = form::close)
 }
 
 @Composable
@@ -213,16 +222,17 @@ internal fun PayeClaimsContent(
                     }
                     if (ready != null && claims.writable) {
                         item {
-                            OutlinedButton(onClick = actions.onAdd, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.add")) {
+                            OutlinedButton(onClick = actions.onAdd, enabled = !ui.busy && PayeClaimActions.SAVE !in ui.blocked, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.add")) {
                                 Text(ready.addLabel)
                             }
                         }
                         item {
-                            Button(onClick = actions.onGenerate, enabled = claims.reportReady && !ui.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.generate")) {
+                            Button(onClick = actions.onGenerate, enabled = claims.reportReady && !ui.busy && PayeClaimActions.REPORT !in ui.blocked, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.generate")) {
                                 Text(if (ui.busy) stringResource(R.string.pay_claims_making_report) else ready.generateLabel)
                             }
                         }
                     }
+                    ui.offlineMessage?.takeIf { claims.writable || claims.reviewer }?.let { item { ClaimNote(it, "pay.claims.offline", PPInk.Ink3) } }
                     ui.notice?.let { notice -> item { NoticeRow(notice, "pay.claims.notice") } }
                 }
             }
@@ -345,13 +355,15 @@ private fun ClaimDetailDialog(
             if (row.editable) {
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onEdit, enabled = !ui.busy, modifier = Modifier.weight(1f).testTag("pay.claims.detail.edit")) { Text(words.editLabel) }
-                        OutlinedButton(onClick = onAskDelete, enabled = !ui.busy, modifier = Modifier.weight(1f).testTag("pay.claims.detail.delete")) {
+                        val offline = PayeClaimActions.SAVE in ui.blocked
+                        OutlinedButton(onClick = onEdit, enabled = !ui.busy && !offline, modifier = Modifier.weight(1f).testTag("pay.claims.detail.edit")) { Text(words.editLabel) }
+                        OutlinedButton(onClick = onAskDelete, enabled = !ui.busy && !offline, modifier = Modifier.weight(1f).testTag("pay.claims.detail.delete")) {
                             Text(if (ui.busy) stringResource(R.string.pay_claims_deleting) else words.deleteLabel, color = PPInk.Red)
                         }
                     }
                 }
             }
+            if (row.editable) ui.blocked[PayeClaimActions.SAVE]?.let { item { ClaimNote(it, "pay.claims.detail.offline", PPInk.Ink3) } }
             ui.notice?.let { notice -> item { NoticeRow(notice, "pay.claims.detail.notice") } }
         }
     }
@@ -394,7 +406,7 @@ private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: St
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     val scope = rememberCoroutineScope()
     val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)
-    ClaimFormDialog(current, kind, words, form, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it })
+    ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it })
     if (pickingAudit) {
         AuditPickerDialog(vm, words, onClose = { pickingAudit = false }) { audit ->
             pickingAudit = false
@@ -416,6 +428,7 @@ private fun ClaimFormDialog(
     kind: String,
     words: ClaimWords,
     form: ClaimFormController,
+    claimFolder: () -> File,
     onClose: () -> Unit,
     onPickAudit: () -> Unit,
     onOpen: (FileViewerRequest) -> Unit,
@@ -424,28 +437,52 @@ private fun ClaimFormDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
-    var cameraFile by remember { mutableStateOf<File?>(null) }
-    var picking by remember { mutableStateOf<String?>(null) }
+    val noCamera = stringResource(R.string.pay_claims_no_camera)
+    // The camera's file is kept across the activity being recreated while the camera is open.
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val photoNumber = ui.evidenceCount + 1
     val photoName = stringResource(R.string.pay_claims_photo_name, photoNumber)
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val file = cameraFile
-        cameraFile = null
-        if (taken && file != null && file.length() > 0) {
+        val shot = cameraPath?.let(::File)
+        cameraPath = null
+        if (shot == null) return@rememberLauncherForActivityResult
+        if (!taken) {
+            shot.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            // Out of the viewer's swept folder into the claim picks' own, with its location tags removed.
+            val file = withContext(Dispatchers.IO) {
+                if (shot.length() <= 0) null
+                else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+                    ?.also { stripPhotoLocation(it) }
+            }
             // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
-            form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
+            if (file == null) form.evidenceRefused(unreadable)
+            else form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
         }
     }
     fun adopt(uri: Uri?, photo: Boolean) {
         uri ?: return
         scope.launch {
-            val copied = withContext(Dispatchers.IO) { copyToViewer(context, uri) }
+            val picked = withContext(Dispatchers.IO) { pickedFacts(context, uri) }
+            if (picked == null) {
+                form.evidenceRefused(unreadable)
+                return@launch
+            }
+            // The picker's size first: a file over the cap is refused before it is copied.
+            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
+            val copied = withContext(Dispatchers.IO) {
+                copyPicked(context, uri, claimFolder(), picked.name)?.also { file ->
+                    if (photo || picked.type?.startsWith("image/") == true) stripPhotoLocation(file)
+                }
+            }
             if (copied == null) form.evidenceRefused(unreadable)
             else form.addEvidence(
                 PendingClaimEvidence(
-                    UploadSource(copied.first, copied.second, copied.third, photo),
-                    if (photo) photoName else copied.second,
+                    UploadSource(copied, picked.name, picked.type, photo),
+                    if (photo) photoName else picked.name,
                     if (photo) "photo" else "file",
                 ),
             )
@@ -458,9 +495,10 @@ private fun ClaimFormDialog(
         ui.editing != null -> stringResource(if (priceWork) R.string.pay_claims_edit_price_work else R.string.pay_claims_edit_expense)
         else -> words.addLabel
     }
-    Dialog(onDismissRequest = { if (ui.saving == null) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Back and Cancel always close the form; during a save that cancels the upload (the editor deletes what it uploaded).
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
-            PPPage(title = title, tag = "pay.claims.form", onBack = { if (ui.saving == null) onClose() }) {
+            PPPage(title = title, tag = "pay.claims.form", onBack = onClose) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
                     item { RulesUnavailableRow("pay.claims.form", onClose) }
                     return@PPPage
@@ -525,9 +563,15 @@ private fun ClaimFormDialog(
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
+                                // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
                                 val file = File(File(context.cacheDir, "viewer").apply { mkdirs() }, "claim-photo-${UUID.randomUUID()}.jpg")
-                                cameraFile = file
-                                camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
+                                cameraPath = file.path
+                                try {
+                                    camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
+                                } catch (e: ActivityNotFoundException) {
+                                    cameraPath = null
+                                    form.evidenceRefused(noCamera)
+                                }
                             }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.takePhoto")) { Text(words.takePhoto) }
                             OutlinedButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.choosePhoto")) { Text(words.choosePhoto) }
                         }
@@ -541,10 +585,11 @@ private fun ClaimFormDialog(
                 if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink3) }
                 ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }
                 if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check") { form.edit { it } } }
+                ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink3) } }
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onClose, enabled = ui.saving == null, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
+                        OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
                             Text(stringResource(R.string.pay_claims_cancel))
                         }
                         Button(onClick = form::save, enabled = ui.canSave, modifier = Modifier.weight(1f).testTag("pay.claims.form.save")) {
@@ -610,16 +655,33 @@ private fun DayField(label: String, dayKey: String, shown: String, tag: String, 
     }
 }
 
-/** Copies a picked document into the viewer folder: (file, display name, the picker's type). Null when it cannot be read. */
-private fun copyToViewer(context: Context, uri: Uri): Triple<File, String, String?>? = try {
+/** What the picker says of a picked file: its display name, its size when known, and its type. */
+private class PickedFacts(val name: String, val size: Long?, val type: String?)
+
+private fun pickedFacts(context: Context, uri: Uri): PickedFacts? = try {
     val resolver = context.contentResolver
-    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    }?.takeIf(String::isNotBlank) ?: "file"
-    val dir = File(context.cacheDir, "viewer").apply { mkdirs() }
-    val file = File(dir, "claim-${UUID.randomUUID()}-${name.replace('/', '-')}")
-    resolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
-    Triple(file, name, resolver.getType(uri))
+    var name: String? = null
+    var size: Long? = null
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
+            size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
+        }
+    }
+    PickedFacts(name?.takeIf(String::isNotBlank) ?: "file", size?.takeIf { it >= 0 }, resolver.getType(uri))
+} catch (e: Exception) {
+    null
+}
+
+/**
+ * Copies a picked document into the claim picks' folder. The cache file's name keeps at most the last 60 characters of
+ * the display name (with its extension); the name the person sees is unchanged. Null when it cannot be read.
+ */
+private fun copyPicked(context: Context, uri: Uri, folder: File, name: String): File? = try {
+    val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
+    val file = File(folder, "claim-${UUID.randomUUID()}-$safe")
+    context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } ?: error("unreadable")
+    file
 } catch (e: Exception) {
     null
 }

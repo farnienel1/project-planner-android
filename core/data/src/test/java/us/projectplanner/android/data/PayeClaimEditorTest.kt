@@ -1,6 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,7 +39,20 @@ class PayeClaimEditorTest {
     private class FakeStore : ObjectStore {
         val puts = mutableListOf<String>()
         val deletes = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** The 1-based put that fails (Storage refused it). */
+        var failPut: Int? = null
+        /** Held puts wait here (a slow upload). */
+        var hold: CompletableDeferred<Unit>? = null
+        /** Completed when a put is waiting on [hold]. */
+        val holding = CompletableDeferred<Unit>()
+        override suspend fun put(path: String, file: File, contentType: String) {
+            if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
+            hold?.takeIf { puts.isNotEmpty() }?.let {
+                holding.complete(Unit)
+                it.await()
+            }
+            puts += path
+        }
         override suspend fun delete(path: String) { deletes += path }
     }
 
@@ -69,7 +87,10 @@ class PayeClaimEditorTest {
         // Upload checks: everything allowed as JPEG.
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "detectUploadContentType" to { _ -> JsonPrimitive("image/jpeg") },
-        "uploadAllowed" to { _ -> obj("allowed" to true, "contentType" to "image/jpeg") },
+        "uploadAllowed" to { a ->
+            if (a[0].jsonObject["sizeBytes"]?.jsonPrimitive?.content == "0") obj("allowed" to false, "reason" to "empty", "message" to "This file is empty.")
+            else obj("allowed" to true, "contentType" to "image/jpeg")
+        },
         "uploadFileExtension" to { _ -> JsonPrimitive("jpg") },
         "payeClaimEvidencePath" to { a -> JsonPrimitive("organizations/org1/payeClaims/u1/u1_${++pathCounter}.jpg") },
         "payeClaimEvidenceWriteFields" to { a -> a[0] },
@@ -215,5 +236,42 @@ class PayeClaimEditorTest {
         val outcome = r.editor.saveReport(session, "priceWork", obj("id" to "u1", "name" to "Pat Paye"), "GBP", "2026-11-25", "2026-12-24", emptyList())
         assertEquals(ClaimReportOutcome.SavedNotReadBack, outcome)
         assertEquals("Pat Paye", r.sink.sets.single().second["userName"])
+    }
+
+    @Test
+    fun anUploadThatFailsPartwayDeletesTheFilesAlreadyUploadedAndWritesNothing() = runTest {
+        val r = rig()
+        r.store.failPut = 2
+        val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo(), photo()), obj(), emptyList(), "GBP")
+        assertEquals(ClaimOutcome.Failed("Storage refused"), outcome)
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
+        assertEquals(r.store.puts, r.store.deletes)
+        assertTrue(r.sink.written.isEmpty())
+    }
+
+    @Test
+    fun cancellingASaveMidUploadDeletesWhatItUploadedAndWritesNothing() = runTest {
+        val r = rig()
+        r.store.hold = CompletableDeferred()
+        val save = async { r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo()), obj(), emptyList(), "GBP") }
+        // The checks read the files on Dispatchers.IO: wait (in real time) for the second upload to be under way.
+        withContext(Dispatchers.Default) { withTimeout(5_000) { r.store.holding.await() } }
+        // The first photo is in Storage; the second is still uploading when the person presses Cancel.
+        assertEquals(1, r.store.puts.size)
+        save.cancel()
+        save.join()
+        assertEquals(r.store.puts, r.store.deletes)
+        assertTrue(r.sink.written.isEmpty())
+    }
+
+    @Test
+    fun aPickedFileThatIsGoneIsRefusedNotUploaded() = runTest {
+        val r = rig()
+        val gone = photo().let { it.copy(source = it.source.copy(file = File(it.source.file.path + ".gone"))) }
+        val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(gone), obj(), emptyList(), "GBP")
+        // `uploadAllowed`'s own words for a file with no bytes.
+        assertEquals(ClaimOutcome.Refused("This file is empty."), outcome)
+        assertTrue(r.store.puts.isEmpty())
+        assertTrue(r.sink.written.isEmpty())
     }
 }

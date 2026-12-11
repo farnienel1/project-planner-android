@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.pay.claims
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +11,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.PayeClaimKinds
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PendingClaimEvidence
@@ -60,10 +63,12 @@ data class ClaimFormUi(
     /** `formatPayePayrunDay` of the From and To days ("Tue 1 Dec"). */
     val fromText: String = "",
     val toText: String = "",
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("paye_claims.save")` blocks Add / Save. */
+    val offlineMessage: String? = null,
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (fields.title.isEmpty() && fields.amount.isEmpty()) null else draftError
-    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null
+    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null
     val evidenceCount: Int get() = kept.size + pending.size
     val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax && saving == null
 }
@@ -79,8 +84,14 @@ class ClaimFormController(
     private val session: Session,
     private val scope: CoroutineScope,
     private val kind: String,
-    private val claims: PayeClaims,
+    claims: PayeClaims,
 ) {
+    /**
+     * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
+     * save in progress outlive a rotation or the camera recreating the activity; the screen passes each update.
+     */
+    var claims: PayeClaims = claims
+
     private val _ui = MutableStateFlow<ClaimFormUi?>(null)
     /** Null while the form is closed (or still loading the rulebook's answers). */
     val ui: StateFlow<ClaimFormUi?> = _ui
@@ -122,12 +133,33 @@ class ClaimFormController(
             }
             _ui.value = ClaimFormUi(editing, fields, kept, emptyList(), approvers, max)
             recheck()
+            refreshGate()
         }
     }
 
+    /**
+     * Closes the form. A save still uploading is cancelled with it (the editor deletes what it uploaded); once the
+     * document write is sent it may still land, as Firestore keeps it.
+     */
     fun close() {
         saving?.cancel()
+        saving = null
+        _ui.value?.pending?.let(::deletePicks)
         _ui.value = null
+    }
+
+    /** The picked files are the form's own temporary copies (camera, picker, audit copy): gone once not needed. */
+    private fun deletePicks(pieces: List<PendingClaimEvidence>) {
+        if (pieces.isEmpty()) return
+        scope.launch(Dispatchers.IO) { pieces.forEach { it.source.file.delete() } }
+    }
+
+    /** Asks `offlineAvailability("paye_claims.save")` again (call when the connection changes). */
+    fun refreshGate() {
+        scope.launch {
+            val message = (editor.gate(PayeClaimActions.SAVE) as? ActionGate.Disabled)?.message
+            _ui.update { it?.copy(offlineMessage = message) }
+        }
     }
 
     fun edit(change: (ClaimFields) -> ClaimFields) {
@@ -140,12 +172,32 @@ class ClaimFormController(
         scope.launch {
             when (val checked = editor.checkEvidence(piece.source)) {
                 is UploadCheckResult.Allowed -> _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
-                is UploadCheckResult.Refused -> _ui.update { it?.copy(evidenceError = checked.message) }
+                is UploadCheckResult.Refused -> {
+                    deletePicks(listOf(piece))
+                    _ui.update { it?.copy(evidenceError = checked.message) }
+                }
                 UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { addEvidence(piece) }) }
             }
             recheck()
         }
     }
+
+    /**
+     * Before copying a picked file whose size the picker gave: false (with the rulebook's refusal shown) when
+     * `uploadAllowed` already refuses it, e.g. over 10 MB.
+     */
+    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+        when (val checked = editor.checkEvidenceBeforeCopy(fileName, declaredType, sizeBytes)) {
+            null, is UploadCheckResult.Allowed -> true
+            is UploadCheckResult.Refused -> {
+                _ui.update { it?.copy(evidenceError = checked.message) }
+                false
+            }
+            UploadCheckResult.RulesUnavailable -> {
+                _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { dismissNotice() }) }
+                false
+            }
+        }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
     fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
@@ -157,6 +209,7 @@ class ClaimFormController(
 
     fun removePending(piece: PendingClaimEvidence) {
         _ui.update { it?.copy(pending = it.pending - piece) }
+        deletePicks(listOf(piece))
         recheck()
     }
 
@@ -198,10 +251,17 @@ class ClaimFormController(
         if (!ui.canSave) return
         val currency = claims.currency ?: return
         _ui.update { it?.copy(saving = 0 to ui.pending.size, notice = null) }
+        val claims = claims
         saving = scope.launch {
-            val outcome = editor.save(
-                session, kind, ui.editing, draft(ui.fields), ui.kept, ui.pending, claims.subject, claims.approverRoster, currency,
-            ) { done, total -> _ui.update { it?.copy(saving = done to total) } }
+            val outcome = try {
+                editor.save(
+                    session, kind, ui.editing, draft(ui.fields), ui.kept, ui.pending, claims.subject, claims.approverRoster, currency,
+                ) { done, total -> _ui.update { it?.copy(saving = done to total) } }
+            } finally {
+                // A cancelled or failed save never leaves the form stuck on "Uploading…".
+                _ui.update { it?.copy(saving = null) }
+            }
+            if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
             _ui.update {
                 it?.copy(
                     saving = null,

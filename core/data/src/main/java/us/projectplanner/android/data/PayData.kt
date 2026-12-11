@@ -900,9 +900,9 @@ class PayData(
         fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
         val subject = approverRow(person)
         val approverRoster = b.users.map(::approverRow)
-        val mine = personId.equals(session.uid, ignoreCase = true)
-        val writable = if (mine) engine.canWritePayeClaim(session.uid, personId) else false
-        val reviewer = if (mine) false else engine.canReviewPayeClaims(session.user, person, b.users)
+        // Both answers are the rulebook's: `canWritePayeClaim` (own claims only) and `canReviewPayeClaims` (never your own).
+        val writable = engine.canWritePayeClaim(session.uid, personId)
+        val reviewer = engine.canReviewPayeClaims(session.user, person, b.users)
         if (writable == null || reviewer == null) return@then flowOf(PayLoad.RulesUnavailable)
         val other = ids.first() != session.uid
         fun queries(target: String) = live(target, "userId", ids) + if (other) live(target, "personUserId", listOf(ids.first())) else emptyList()
@@ -946,6 +946,9 @@ class PayData(
                         reviewer = reviewer,
                         reportReady = ready,
                         currency = currency,
+                        // No rulebook export picks the form's first day. iOS `AddPayeClaimSheet.load` (PayeClaimsViews.swift
+                        // :1118-1119) takes the organisation's today when the range holds it, else the range's first day; the
+                        // same here, a Swift-only default listed in known issue #71 until web exports it.
                         defaultDay = if (b.today in start..end) b.today else start,
                     ),
                     offline = b.offline || offline,
@@ -975,7 +978,7 @@ class PayData(
                 PayLoad.Ready(
                     ofKind.map { report ->
                         val by = report.text("generatedBy")?.let { id -> b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
-                        val generatorName = by?.let { engine.rosterPersonName(it) ?: return@settled unavailable }?.ifBlank { null }
+                        val generatorName = by?.let { engine.claimPersonName(it) ?: return@settled unavailable }?.ifBlank { null }
                         val words = engine.payeClaimReportRows(report, zone, generatorName) ?: return@settled unavailable
                         ClaimReportRow(
                             id = report.text("id").orEmpty(),

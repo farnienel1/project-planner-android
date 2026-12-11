@@ -1,6 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.UploadCheck
 import us.projectplanner.android.rulebook.detectUploadContentType
 import us.projectplanner.android.rulebook.imageDimensionsFromHeader
 import us.projectplanner.android.rulebook.photoPrepareRefusal
@@ -10,6 +14,7 @@ import us.projectplanner.android.rulebook.uploadFileExtension
 import us.projectplanner.android.rulebook.uploadHeadBytes
 import us.projectplanner.android.rulebook.uploadRefusalMessage
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -74,9 +79,38 @@ sealed interface UploadOutcome {
 class StorageUploader(
     private val engine: RulebookEngine,
     private val store: ObjectStore,
+    /** Where the file's first bytes are read ([Dispatchers.IO]; tests may run it in place). */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    /** The pick-time check of [source] for upload [kind] (`STORED_FILE_KINDS`). Reads only the file's first bytes. */
-    suspend fun check(kind: String, source: UploadSource): UploadCheckResult {
+    /**
+     * The pick-time check of [source] for upload [kind] (`STORED_FILE_KINDS`). Reads only the file's first bytes, on
+     * [Dispatchers.IO]. A file that is gone or cannot be read (e.g. swept from a cache) is checked as an empty file, so
+     * the refusal is `uploadAllowed`'s own "This file is empty." words; it never throws for I/O.
+     */
+    suspend fun check(kind: String, source: UploadSource): UploadCheckResult = withContext(io) {
+        try {
+            checkReadable(kind, source)
+        } catch (e: IOException) {
+            unreadable(kind, source)
+        } catch (e: SecurityException) {
+            unreadable(kind, source)
+        }
+    }
+
+    /**
+     * A check before the bytes are copied, when only the picker's [sizeBytes] and [declaredType] are known (no head
+     * bytes): `uploadAllowed` without `headBytes`. Returns its refusal (e.g. "This file is too large."), or null to go on
+     * and copy the file, then [check] it in full.
+     */
+    suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? {
+        val decision = engine.uploadAllowed(kind, fileName, declaredType?.takeIf { it.isNotBlank() }, sizeBytes, null)
+            ?: return UploadCheckResult.RulesUnavailable
+        if (decision.allowed) return null
+        return refusal(kind, decision)
+    }
+
+    private suspend fun checkReadable(kind: String, source: UploadSource): UploadCheckResult {
+        if (!source.file.isFile) return unreadable(kind, source)
         val size = source.file.length()
         if (source.photo) {
             val dimensionHead = engine.uploadDimensionHeadBytes() ?: return UploadCheckResult.RulesUnavailable
@@ -92,6 +126,17 @@ class StorageUploader(
         val decision = engine.uploadAllowed(kind, source.fileName, declared, size, head) ?: return UploadCheckResult.RulesUnavailable
         val type = decision.contentType
         if (decision.allowed) return if (type.isNullOrBlank()) UploadCheckResult.RulesUnavailable else UploadCheckResult.Allowed(type)
+        return refusal(kind, decision)
+    }
+
+    /** A gone or unreadable file, as the rulebook words an empty one (`uploadAllowed` with no bytes). */
+    private suspend fun unreadable(kind: String, source: UploadSource): UploadCheckResult {
+        val decision = engine.uploadAllowed(kind, source.fileName, source.declaredType?.takeIf { it.isNotBlank() }, 0, ByteArray(0))
+            ?: return UploadCheckResult.RulesUnavailable
+        return if (decision.allowed) UploadCheckResult.RulesUnavailable else refusal(kind, decision)
+    }
+
+    private suspend fun refusal(kind: String, decision: UploadCheck): UploadCheckResult {
         val message = decision.message
             ?: decision.reason?.let { engine.uploadRefusalMessage(kind, it) }
             ?: return UploadCheckResult.RulesUnavailable

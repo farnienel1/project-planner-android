@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -23,7 +24,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +34,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.expenseUpdateWriteFields
 import us.projectplanner.android.rulebook.expenseWriteFields
 import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -230,27 +231,27 @@ class PayeClaimRulesEmulatorTest {
 
     // MARK: - Firestore
 
-    @Test fun aValidExpenseIsAcceptedAndOneWithNoEvidenceRefused(): Unit = runBlocking {
+    @Test fun aValidExpenseIsAcceptedAndOneWithNoEvidenceRefused() = runBlocking<Unit> {
         val (rig, me, _) = setup()
         signIn(rig.auth, me)
         assertEquals(WriteResult.Saved, create(rig.db, me, "expenseItems", expense(me, listOf(evidence(me.uid)))).second)
         assertEquals(DENIED, code(create(rig.db, me, "expenseItems", expense(me, emptyList())).second))
     }
 
-    @Test fun priceWorkApprovedByYourselfIsRefused(): Unit = runBlocking {
+    @Test fun priceWorkApprovedByYourselfIsRefused() = runBlocking<Unit> {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         assertEquals(WriteResult.Saved, create(rig.db, me, "priceWorkItems", priceWork(me, manager)).second)
         assertEquals(DENIED, code(create(rig.db, me, "priceWorkItems", priceWork(me, manager, approver = me.uid)).second))
     }
 
-    @Test fun evidenceInSomeoneElsesFolderIsRefused(): Unit = runBlocking {
+    @Test fun evidenceInSomeoneElsesFolderIsRefused() = runBlocking<Unit> {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         assertEquals(DENIED, code(create(rig.db, me, "priceWorkItems", priceWork(me, manager, ev = evidence(manager.uid))).second))
     }
 
-    @Test fun reviewsAreTheLineManagersNotTheirOwn(): Unit = runBlocking {
+    @Test fun reviewsAreTheLineManagersNotTheirOwn() = runBlocking<Unit> {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         val fields = priceWork(me, manager)
@@ -274,7 +275,7 @@ class PayeClaimRulesEmulatorTest {
         assertEquals(WriteResult.Saved, review(manager))
     }
 
-    @Test fun aSavedReportCannotBeChanged(): Unit = runBlocking {
+    @Test fun aSavedReportCannotBeChanged() = runBlocking<Unit> {
         val (rig, me, _) = setup()
         signIn(rig.auth, me)
         val snapshot = engine.payeClaimReportSnapshot(
@@ -289,7 +290,38 @@ class PayeClaimRulesEmulatorTest {
         assertEquals(DENIED, code(update))
     }
 
+    @Test fun onlyThePersonEditsOrDeletesTheirItem() = runBlocking<Unit> {
+        val (rig, me, _) = setup()
+        val other = person("operative")
+        signIn(rig.auth, me)
+        val fields = expense(me, listOf(evidence(me.uid)))
+        val (path, saved) = create(rig.db, me, "expenseItems", fields)
+        assertEquals(WriteResult.Saved, saved)
+        val item = engine.parsePayeClaims("expense", listOf(StoredDocument(path.substringAfterLast('/'), fields)), "Europe/London", org)!!.single()
+        val draft = obj("title" to "Train home", "details" to "", "jobNumber" to "", "date" to "2026-12-01", "amount" to "14", "evidence" to listOf(evidence(me.uid)))
+        val change = RulebookWrite.fromAnswer(engine.expenseUpdateWriteFields(item, me.uid, draft, org)!!.value!!)!!
+        // Someone else in the organisation: their edit and their delete are refused.
+        signIn(rig.auth, other)
+        assertEquals(DENIED, code(writer(rig.db).update(path, change, other.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)))
+        assertEquals(DENIED, runCatching { rig.db.document(path).delete().await() }.exceptionOrNull().deniedCode())
+        // The person: their partial update and their delete are accepted.
+        signIn(rig.auth, me)
+        assertEquals(WriteResult.Saved, writer(rig.db).update(path, change, me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null))
+        rig.db.document(path).delete().await()
+    }
+
+    private fun Throwable?.deniedCode(): String? =
+        (this as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.takeIf { it == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED }?.let { DENIED }
+
     // MARK: - Storage
+
+    /** True when Storage refused [block] as not allowed (`storage.rules`), not for any other failure. */
+    private suspend fun refused(block: suspend () -> Unit): Boolean = try {
+        block()
+        false
+    } catch (e: StorageException) {
+        e.errorCode == StorageException.ERROR_NOT_AUTHORIZED
+    }
 
     private class EmulatorStore(private val storage: FirebaseStorage) : ObjectStore {
         override suspend fun put(path: String, file: java.io.File, contentType: String) {
@@ -311,7 +343,7 @@ class PayeClaimRulesEmulatorTest {
         rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await()
     }.isSuccess
 
-    @Test fun storageTakesOnlyPhotosAndPdfsUpTo10MbInYourOwnFolder(): Unit = runBlocking {
+    @Test fun storageTakesOnlyPhotosAndPdfsUpTo10MbInYourOwnFolder() = runBlocking<Unit> {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         val own = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}"
@@ -324,7 +356,7 @@ class PayeClaimRulesEmulatorTest {
         assertTrue(!putRaw(rig, "organizations/$org/payeClaims/${manager.uid}/${me.uid}_1.jpg", jpeg, "image/jpeg"))
     }
 
-    @Test fun theUploaderMayDeleteWithinTheUndoWindowAndAnAdminAnyTime(): Unit = runBlocking {
+    @Test fun theUploaderMayDeleteWithinTheUndoWindowAndAnAdminAnyTime() = runBlocking<Unit> {
         val (rig, me, _) = setup()
         val admin = person("admin")
         signIn(rig.auth, me)
@@ -337,7 +369,27 @@ class PayeClaimRulesEmulatorTest {
         rig.storage.reference.child(second).delete().await()
     }
 
-    @Test fun theUploaderMayNotDeleteAfterTheUndoWindow(): Unit = runBlocking {
+    @Test fun anotherMemberMayNotDeleteEvenWithinTheUndoWindow() = runBlocking<Unit> {
+        val (rig, me, _) = setup()
+        val other = person("operative")
+        signIn(rig.auth, me)
+        val path = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}.jpg"
+        assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
+        signIn(rig.auth, other)
+        assertTrue("another member's delete must be refused", refused { rig.storage.reference.child(path).delete().await() })
+    }
+
+    @Test fun theLineManagerMayReadTheEvidence() = runBlocking<Unit> {
+        val (rig, me, manager) = setup()
+        signIn(rig.auth, me)
+        val path = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}.jpg"
+        assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
+        signIn(rig.auth, manager)
+        val bytes = rig.storage.reference.child(path).getBytes(1024).await()
+        assertEquals(jpeg.size, bytes.size)
+    }
+
+    @Test fun theUploaderMayNotDeleteAfterTheUndoWindow() = runBlocking<Unit> {
         val wait = InstrumentationRegistry.getArguments().getString("payeClaimsUndoWindow") == "wait"
         assumeTrue("Waits 15½ minutes: run with -Pandroid.testInstrumentationRunnerArguments.payeClaimsUndoWindow=wait", wait)
         val (rig, me, _) = setup()
@@ -346,11 +398,7 @@ class PayeClaimRulesEmulatorTest {
         assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
         Thread.sleep(15L * 60_000 + 30_000)
         signIn(rig.auth, me)
-        try {
-            rig.storage.reference.child(path).delete().await()
-            fail("the uploader deleted after the undo window")
-        } catch (expected: Exception) {
-            // Refused by storage.rules `uploaderWithinUndoWindow`.
-        }
+        // Refused by storage.rules `uploaderWithinUndoWindow`: permission denied, not any other failure.
+        assertTrue("the uploader's delete after the undo window must be refused", refused { rig.storage.reference.child(path).delete().await() })
     }
 }

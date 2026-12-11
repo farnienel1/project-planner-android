@@ -142,4 +142,32 @@ class StorageUploaderTest {
         val deleted = StorageUploader(CannedEngine(answers()), store).deleteEach(listOf("a", "b", "c"))
         assertEquals(listOf("a", "c"), deleted)
     }
+
+    @Test
+    fun aFileThatIsGoneIsRefusedWithTheRulebooksEmptyWordsNotThrown() = runTest {
+        val empty = "This file is empty. Use a photo (JPEG, PNG, HEIC or WebP) or a PDF, up to 10 MB."
+        val engine = CannedEngine(
+            answers(
+                mapOf(
+                    "uploadAllowed" to { a ->
+                        val input = a[0].jsonObject
+                        assertEquals(0L, input["sizeBytes"]!!.jsonPrimitive.long)
+                        JsonObject(mapOf("allowed" to JsonPrimitive(false), "reason" to JsonPrimitive("empty"), "message" to JsonPrimitive(empty)))
+                    },
+                ),
+            ),
+        )
+        val gone = File(file(*jpeg).path + ".gone")
+        val result = StorageUploader(engine, FakeStore()).check("paye_claim_evidence", UploadSource(gone, "photo.jpg", null, photo = true))
+        assertEquals(UploadCheckResult.Refused(empty), result)
+    }
+
+    @Test
+    fun beforeCopyingTheSizeAloneIsCheckedWithUploadAllowed() = runTest {
+        val engine = CannedEngine(answers())
+        val uploader = StorageUploader(engine, FakeStore())
+        assertEquals(UploadCheckResult.Refused(tooLarge), uploader.checkBeforeCopy("paye_claim_evidence", "big.pdf", "application/pdf", 11))
+        assertEquals(null, uploader.checkBeforeCopy("paye_claim_evidence", "small.pdf", "application/pdf", 5))
+        assertTrue("detectUploadContentType" !in engine.calls)
+    }
 }

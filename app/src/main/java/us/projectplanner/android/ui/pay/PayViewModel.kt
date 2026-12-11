@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.PayeClaimEditor
@@ -47,6 +49,15 @@ class PayViewModel @Inject constructor(
     private var session: Session? = null
     private var audits: PersonalSiteAuditData? = null
     private val claimControllers = HashMap<String, ClaimsController>()
+    private val claimForms = HashMap<String, ClaimFormController>()
+
+    init {
+        // Claim picks left by a process that was killed mid-form (a day old or more).
+        viewModelScope.launch(Dispatchers.IO) {
+            val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            claimFolder().listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
+        }
+    }
 
     fun open(session: Session, shared: SessionDataViewModel) {
         val key = "${session.uid}/${session.organizationId}"
@@ -54,6 +65,8 @@ class PayViewModel @Inject constructor(
         opened = key
         states.clear()
         claimControllers.clear()
+        claimForms.values.forEach { it.close() }
+        claimForms.clear()
         this.engine = shared.engine
         this.session = session
         data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
@@ -63,6 +76,12 @@ class PayViewModel @Inject constructor(
     /** The viewer's temporary folder (`cache/viewer`, shared through `ViewerFileProvider`; swept hourly). */
     fun viewerFolder(): File = File(context.cacheDir, "viewer")
 
+    /**
+     * Claim evidence picked but not uploaded yet (`cache/claims`): its own folder, so the viewer's one-hour sweep of
+     * `cache/viewer` never removes a pick while its form is open. The form deletes its picks when it closes.
+     */
+    fun claimFolder(): File = File(context.cacheDir, "claims").apply { mkdirs() }
+
     /** The claim list's controller for [key] (a page and its arguments), kept while the pay pages are open. */
     fun claims(key: String): ClaimsController = claimControllers.getOrPut(key) {
         val session = session ?: error("PayViewModel.open first")
@@ -70,9 +89,14 @@ class PayViewModel @Inject constructor(
         ClaimsController(engine, editor, session, viewModelScope, ClaimReportPdf(engine, fetcher, session.timeZone, ::viewerFolder))
     }
 
-    /** A new Add / Edit form for [claims]. */
-    fun claimForm(kind: String, claims: PayeClaims): ClaimFormController =
-        ClaimFormController(engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), viewModelScope, kind, claims)
+    /**
+     * The Add / Edit form of the page [key], kept here (as [claims]) so it and a save in progress outlive a rotation or
+     * the camera recreating the activity. [claims] is the page's latest state.
+     */
+    fun claimForm(key: String, kind: String, claims: PayeClaims): ClaimFormController =
+        claimForms.getOrPut(key) {
+            ClaimFormController(engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), viewModelScope, kind, claims)
+        }.also { it.claims = claims }
 
     /** The rulebook's claim words for [kind]; null when the engine had no answer. */
     suspend fun claimWords(kind: String): ClaimWords? = engine?.let { ClaimWords.load(it, kind) }
@@ -83,7 +107,7 @@ class PayViewModel @Inject constructor(
     /** Makes the frozen PDF copy of a personal site audit. */
     fun auditCopy(): AuditCopyPdf {
         val session = session ?: error("PayViewModel.open first")
-        return AuditCopyPdf(engine ?: error("PayViewModel.open first"), fetcher, session.timeZone, ::viewerFolder)
+        return AuditCopyPdf(engine ?: error("PayViewModel.open first"), fetcher, session.timeZone, ::claimFolder)
     }
 
     /** The live state of one page, made once per [key] (a page and its arguments). */

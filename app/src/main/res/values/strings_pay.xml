@@ -141,5 +141,7 @@
     <string name="pay_claims_no_audits">No personal site audits yet.</string>
     <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
     <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
+    <!-- Android only: no app can take a photo (as job_maps_unavailable; known issue #71). -->
+    <string name="pay_claims_no_camera">No app on this phone can take photos.</string>
     <string name="pay_claims_ok">OK</string>
 </resources>

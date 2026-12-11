@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -118,6 +120,13 @@ class PayeClaimEditor(
     suspend fun checkEvidence(source: UploadSource): UploadCheckResult = uploader.check(PAYE_CLAIM_EVIDENCE_KIND, source)
 
     /**
+     * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a file over the
+     * 10 MB cap is refused before it is copied. Null: go on and copy it.
+     */
+    suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
+        uploader.checkBeforeCopy(PAYE_CLAIM_EVIDENCE_KIND, fileName, declaredType, sizeBytes)
+
+    /**
      * The rulebook's shape check before upload, as iOS `AddPayeClaimSheet.draftError`: price work without evidence;
      * an expense with one placeholder per piece of evidence ([evidenceCount]), so "add evidence" is judged before upload.
      */
@@ -149,30 +158,43 @@ class PayeClaimEditor(
         val org = session.organizationId
         val uid = session.uid
         val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
-        val uploaded = mutableListOf<JsonObject>()
-        for ((i, piece) in pending.withIndex()) {
-            onUpload(i, pending.size)
-            val entry = when (val step = upload(org, uid, piece)) {
-                is Step.Done -> step.entry
-                is Step.Stop -> {
-                    discard(session, uploaded)
-                    return step.outcome
+        // Every object this save put in Storage, recorded as soon as Storage has it.
+        val stored = mutableListOf<String>()
+        // Once the document write is sent it may land even if this coroutine is cancelled: then the files are kept.
+        var sent = false
+        var keep = false
+        try {
+            val uploaded = mutableListOf<JsonObject>()
+            for ((i, piece) in pending.withIndex()) {
+                onUpload(i, pending.size)
+                when (val step = upload(org, uid, piece, stored)) {
+                    is Step.Done -> uploaded += step.entry
+                    is Step.Stop -> return step.outcome
                 }
             }
-            uploaded += entry
+            val after = kept + uploaded
+            val full = JsonObject(draft + ("evidence" to JsonArray(after)))
+            sent = true
+            val result = write(session, kind, collection, editing, full, person, roster, currency)
+            if (result !is ClaimOutcome.Saved) {
+                sent = false
+                return result
+            }
+            keep = true
+            if (editing != null) {
+                val before = (editing["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                engine.claimEvidenceRemoved(before, after)?.let { discard(session, it) }
+            }
+            return ClaimOutcome.Saved
+        } finally {
+            // A refused, failed or cancelled save deletes what it uploaded (best effort, `payeClaimEvidenceToDelete`),
+            // also when the person pressed Cancel mid-upload.
+            if (!keep && !sent && stored.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    discard(session, stored.map { JsonObject(mapOf("path" to JsonPrimitive(it))) })
+                }
+            }
         }
-        val after = kept + uploaded
-        val full = JsonObject(draft + ("evidence" to JsonArray(after)))
-        val result = write(session, kind, collection, editing, full, person, roster, currency)
-        if (result !is ClaimOutcome.Saved) {
-            discard(session, uploaded)
-            return result
-        }
-        if (editing != null) {
-            val before = (editing["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-            engine.claimEvidenceRemoved(before, after)?.let { discard(session, it) }
-        }
-        return ClaimOutcome.Saved
     }
 
     /** Delete: the person's own item (`canWritePayeClaim`); its evidence goes too while Storage allows it (best effort). */
@@ -264,10 +286,7 @@ class PayeClaimEditor(
     }
 
     /** `rosterPersonName(person)`, else the person's email (P79(a)). Null when the engine had no answer. */
-    suspend fun personName(person: JsonObject): String? {
-        val name = engine.rosterPersonName(person) ?: return null
-        return name.trim().ifEmpty { null } ?: person.text("email")?.trim().orEmpty()
-    }
+    suspend fun personName(person: JsonObject): String? = engine.claimPersonName(person)
 
     // MARK: - Plumbing
 
@@ -276,13 +295,17 @@ class PayeClaimEditor(
         data class Stop(val outcome: ClaimOutcome) : Step
     }
 
-    private suspend fun upload(org: String, uid: String, piece: PendingClaimEvidence): Step {
+    /** Uploads one piece; its path is added to [stored] as soon as Storage has it (for the clean-up of a failed save). */
+    private suspend fun upload(org: String, uid: String, piece: PendingClaimEvidence, stored: MutableList<String>): Step {
         val unavailable = Step.Stop(ClaimOutcome.RulesUnavailable)
         val outcome = uploader.upload(PAYE_CLAIM_EVIDENCE_KIND, piece.source) { extension ->
             engine.payeClaimEvidencePath(org, uid, nowMs(), extension)?.value
         }
         val (path, type) = when (outcome) {
-            is UploadOutcome.Uploaded -> outcome.path to outcome.contentType
+            is UploadOutcome.Uploaded -> {
+                stored += outcome.path
+                outcome.path to outcome.contentType
+            }
             is UploadOutcome.Refused -> return Step.Stop(ClaimOutcome.Refused(outcome.message))
             UploadOutcome.RulesUnavailable -> return unavailable
             is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(outcome.message))
@@ -299,10 +322,7 @@ class PayeClaimEditor(
                 ),
             )
         }
-        if (entry == null) {
-            uploader.deleteEach(listOf(path))
-            return unavailable
-        }
+        if (entry == null) return unavailable
         return Step.Done(entry)
     }
 
@@ -369,4 +389,13 @@ class PayeClaimEditor(
         WriteResult.NotAllowed -> ClaimOutcome.Failed(null)
         is WriteResult.Failed -> ClaimOutcome.Failed(result.message)
     }
+}
+
+/**
+ * A claim's person name: `rosterPersonName(person)`, else the person's email, until P79 (a) (as `MaterialCatalogueEditor`).
+ * Used for the stored `userName`, the report's generator and the saved-report rows. Null when the engine had no answer.
+ */
+suspend fun RulebookEngine.claimPersonName(person: JsonObject): String? {
+    val name = rosterPersonName(person) ?: return null
+    return name.trim().ifEmpty { null } ?: person.text("email")?.trim().orEmpty()
 }
