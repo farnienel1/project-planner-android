@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overtime lines (parity A68): the screen words iOS writes in Swift (OvertimeViews.swift OvertimeLinesView and
+     OvertimeCogSheet). Every rule outcome, label and figure on the page is the rulebook's; these are chrome only.
+     Known issue #72, proposal P97. -->
+<resources>
+    <string name="ot_sent">Sent for approval.</string>
+    <string name="ot_report_saved">Report saved. Send it to payroll yourself.</string>
+    <string name="ot_pending_sync">Saved on this phone. Pending sync — it will sync when the connection recovers.</string>
+    <string name="ot_nothing_outside">Nothing on this booking is outside the working day.</string>
+    <string name="ot_not_sent">%1$s (not sent)</string>
+    <string name="ot_withdraw">Withdraw request (%1$s)</string>
+    <string name="ot_request_title">Overtime request · %1$s</string>
+    <string name="ot_waiting_decider">Waiting for their line manager or an admin.</string>
+    <string name="ot_saved_reports">SAVED REPORTS FOR THIS RANGE</string>
+    <string name="ot_share_pdf">Share PDF</string>
+    <string name="ot_cross_mine">I didn\'t work these overtime hours</string>
+    <string name="ot_tick_mine">Confirm this line</string>
+    <string name="ot_cog">Change start, finish or rate</string>
+    <string name="ot_cross_decider">Decline this line</string>
+    <string name="ot_tick_decider">Approve this line</string>
+    <string name="ot_cog_title">Change hours or overtime rate</string>
+    <string name="ot_cog_hours_and_rate">Hours and rate</string>
+    <string name="ot_cog_start">Start</string>
+    <string name="ot_cog_finish">Finish</string>
+    <string name="ot_cog_rate">Overtime rate</string>
+    <string name="ot_cog_custom">Custom ×%1$s</string>
+    <string name="ot_cog_hours">Overtime hours</string>
+    <string name="ot_cog_before">Before</string>
+    <string name="ot_cog_now">Now</string>
+    <string name="ot_cog_after">After</string>
+    <string name="ot_cancel">Cancel</string>
+    <string name="ot_save">Save</string>
+</resources>

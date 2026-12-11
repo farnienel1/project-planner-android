@@ -1,0 +1,308 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+// PAYE overtime writes (wave 5 slice 3, parity A68; RULEBOOK §4.5, §25, §13). Web `lib/canonical/payeOvertime.ts`,
+// `overtimeChoices.ts`, `reportHeader.ts`. iOS twins: the `CanonicalBusinessEngine` wrappers of the same names in
+// `Core/Rulebook+PayeOvertime.swift` (named on each function below). The read-only wrappers (`payeOvertimeLines`,
+// `overtimeHubAccess`, the readers) are in PayRules.kt. Kotlin only passes inputs and returns answers: every choice,
+// figure, write, word and recipient here is the rulebook's.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
+
+private fun JsonElement?.textOf(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.boolOf(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.texts(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+
+/** One answer per call, in one engine trip. Null when any call had no answer. */
+private suspend fun RulebookEngine.answers(function: String, rows: List<JsonArray>): List<JsonElement>? {
+    if (rows.isEmpty()) return emptyList()
+    return batch(rows.map { RuleCall(function, it) }).map { (it as? RuleAnswer.Value)?.json ?: return null }
+}
+
+/** An answer that may be JSON null (“none”): [Answered.value] null then. Null when there was no answer. */
+private fun JsonElement?.orNone(): Answered<JsonObject>? = when (this) {
+    null -> null
+    JsonNull -> Answered(null)
+    is JsonObject -> Answered(this)
+    else -> null
+}
+
+/** The `OFFLINE_ACTIONS` ids of overtime (proposal P91; unlisted ids answer `onlineOnly`, `canonical-business.js` :20375). */
+object OvertimeOfflineAction {
+    const val SEND = "overtime.send"
+    const val WITHDRAW = "overtime.withdraw"
+    const val DECIDE = "overtime.decide"
+    const val REPORT = "overtime.report"
+
+    /** Every overtime action that is online only. */
+    val ALL = listOf(SEND, WITHDRAW, DECIDE, REPORT)
+}
+
+// MARK: - Who
+
+/**
+ * `canEditOwnBookingOvertime({ viewer, isPaye, booking, job, managers, todayKey, editableUntilKey, person, roster })`:
+ * `direct`, `request` or `none` for one of the person's own lines. iOS: `CanonicalBusinessEngine.canEditOwnBookingOvertime`.
+ */
+suspend fun RulebookEngine.canEditOwnBookingOvertime(input: JsonObject): String? =
+    call("canEditOwnBookingOvertime", args(input)).valueOrNull().textOf()
+
+/** `canDecideOvertimeRequest(viewer, requester, roster)`. iOS: `CanonicalBusinessEngine.canDecideOvertimeRequest`. */
+suspend fun RulebookEngine.canDecideOvertimeRequest(viewer: JsonObject, requester: JsonObject, roster: List<JsonObject>): Boolean? =
+    call("canDecideOvertimeRequest", args(viewer, requester, JsonArray(roster))).valueOrNull().boolOf()
+
+/** `overtimeEditableUntil(organization, todayKey)`. iOS: `CanonicalBusinessEngine.overtimeEditableUntil`. */
+suspend fun RulebookEngine.overtimeEditableUntil(organization: JsonObject, todayKey: String): String? =
+    call("overtimeEditableUntil", args(organization, JsonPrimitive(todayKey))).valueOrNull().textOf()
+
+/** `hasActiveLineManager(person, roster)`. iOS: `CanonicalBusinessEngine.overtimeHasActiveLineManager`. */
+suspend fun RulebookEngine.hasActiveLineManager(person: JsonObject, roster: List<JsonObject>): Boolean? =
+    call("hasActiveLineManager", args(person, JsonArray(roster))).valueOrNull().boolOf()
+
+// MARK: - ✓ ✕ ⚙ choices
+
+/**
+ * `overtimeLineChoice(line, choices)` for every line, in one trip: JSON null for a line that cannot be marked (deleted,
+ * cancelled). iOS: `CanonicalBusinessEngine.overtimeLineChoice`.
+ */
+suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices: JsonObject): List<JsonElement>? =
+    answers("overtimeLineChoice", lines.map { args(it, choices) })
+
+/**
+ * `overtimeLineBaselineChoice(line)` for every line: the choice a line starts from (a waiting line's is the one it was
+ * sent with). JSON null for deleted and cancelled lines. No iOS wrapper: iOS reaches it through `overtimeLineChoice`.
+ */
+suspend fun RulebookEngine.overtimeLineBaselineChoices(lines: List<JsonObject>): List<JsonElement>? =
+    answers("overtimeLineBaselineChoice", lines.map { args(it) })
+
+/**
+ * `overtimeChoiceAfter(choice, event)`: the one ✓ ✕ ⚙ state machine, [event] `{ kind: tick | cross | reset }` or
+ * `{ kind: 'cog', start, end, multiplier }`. iOS: `CanonicalBusinessEngine.overtimeChoiceAfter`.
+ */
+suspend fun RulebookEngine.overtimeChoiceAfter(choice: JsonElement?, event: JsonObject): JsonObject? =
+    call("overtimeChoiceAfter", args(choice ?: JsonNull, event)).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeChoiceView({ choice, booking, organization, timeZone, role })` for every input, in one trip: what a line's
+ * ✓ ✕ ⚙ and figure look like (`tick`, `cross`, `cog`, `figureStruck`, `oldFigure`, `newFigure`, `label`, `complete`).
+ * iOS: `CanonicalBusinessEngine.overtimeChoiceView`.
+ */
+suspend fun RulebookEngine.overtimeChoiceViews(inputs: List<JsonObject>): List<JsonObject>? =
+    answers("overtimeChoiceView", inputs.map { args(it) })?.map { it as? JsonObject ?: return null }
+
+/**
+ * `overtimeChoiceDecision(choice)`: ✓ → approve, ⚙ + ✓ → edit, ✕ → strike; [Answered.value] null while unmarked.
+ * iOS: `CanonicalBusinessEngine.overtimeChoiceDecision`.
+ */
+suspend fun RulebookEngine.overtimeChoiceDecision(choice: JsonElement?): Answered<JsonObject>? =
+    call("overtimeChoiceDecision", args(choice ?: JsonNull)).valueOrNull().orNone()
+
+/** `overtimeLineIsStale(storedFingerprint, booking)` for every pair. iOS: `CanonicalBusinessEngine.overtimeLineIsStale`. */
+suspend fun RulebookEngine.overtimeLinesStale(pairs: List<Pair<String, JsonObject?>>): List<Boolean>? =
+    answers("overtimeLineIsStale", pairs.map { (print, booking) -> args(JsonPrimitive(print), booking ?: JsonNull) })
+        ?.map { it.boolOf() ?: return null }
+
+/** `overtimeBookingIsTheirs(booking, personIds)` for every booking. iOS: `CanonicalBusinessEngine.overtimeBookingIsTheirs`. */
+suspend fun RulebookEngine.overtimeBookingsAreTheirs(bookings: List<JsonObject>, personIds: List<String>): List<Boolean>? {
+    val ids = JsonArray(personIds.map(::JsonPrimitive))
+    return answers("overtimeBookingIsTheirs", bookings.map { args(it, ids) })?.map { it.boolOf() ?: return null }
+}
+
+/**
+ * `overtimeLineOutcomeLabel(outcome)`: "Changed since they sent it — …" and the other left-out reasons; [Answered.value]
+ * null for none. iOS: `CanonicalBusinessEngine.overtimeLineOutcomeLabel`.
+ */
+suspend fun RulebookEngine.overtimeLineOutcomeLabel(outcome: String): Answered<String>? =
+    when (val v = call("overtimeLineOutcomeLabel", args(JsonPrimitive(outcome)), memo = true).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.textOf()?.let { Answered(it) }
+    }
+
+// MARK: - Send and withdraw
+
+/**
+ * `overtimeSubmitReady({ lines, choices })`: `{ ready, undecidedCount, bookingIds, message }` for Send for approval.
+ * iOS: `CanonicalBusinessEngine.overtimeSubmitReady`.
+ */
+suspend fun RulebookEngine.overtimeSubmitReady(lines: List<JsonObject>, choices: JsonObject): JsonObject? =
+    call("overtimeSubmitReady", args(obj("lines" to JsonArray(lines), "choices" to choices))).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeSubmitLines({ lines, choices, bookings, organization, timeZone, personIds })`: `{ lines, refused }`, the
+ * request lines as stored. iOS: `CanonicalBusinessEngine.overtimeSubmitLines`.
+ */
+suspend fun RulebookEngine.overtimeSubmitLines(input: JsonObject): JsonObject? =
+    call("overtimeSubmitLines", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeRequestWriteFields({ userId, rangeStart, rangeEnd, lines, personIds, bookings })`: the new
+ * `overtimeRequests/{id}` fields; [Answered.value] null when there is nothing to send. No `createdAt` (P90: the app adds
+ * the server time). iOS: `CanonicalBusinessEngine.overtimeRequestWriteFields`.
+ */
+suspend fun RulebookEngine.overtimeRequestWriteFields(input: JsonObject): Answered<JsonObject>? =
+    call("overtimeRequestWriteFields", args(input)).valueOrNull().orNone()
+
+/**
+ * `overtimeRequestsSuperseded(requests, userId, bookingIds)`: the person's pending requests a new Send withdraws.
+ * iOS: `CanonicalBusinessEngine.overtimeRequestsSuperseded`.
+ */
+suspend fun RulebookEngine.overtimeRequestsSuperseded(requests: List<JsonObject>, userId: String, bookingIds: List<String>): List<String>? =
+    call("overtimeRequestsSuperseded", args(JsonArray(requests), JsonPrimitive(userId), JsonArray(bookingIds.map(::JsonPrimitive))))
+        .valueOrNull().texts()
+
+/**
+ * `overtimeRequestWithdrawWriteFields(request)`: `{ status: 'withdrawn' }` for a pending request, [Answered.value] null
+ * otherwise. No `withdrawnAt` (P90). iOS: `CanonicalBusinessEngine.overtimeRequestWithdrawWriteFields`.
+ */
+suspend fun RulebookEngine.overtimeRequestWithdrawWriteFields(request: JsonObject): Answered<JsonObject>? =
+    call("overtimeRequestWithdrawWriteFields", args(request)).valueOrNull().orNone()
+
+// MARK: - Return
+
+/**
+ * `overtimeReturnReady({ request, decisions, skipBookingIds })`: `{ ready, undecidedCount, message }` for Return overtime.
+ * iOS: `CanonicalBusinessEngine.overtimeReturnReady`.
+ */
+suspend fun RulebookEngine.overtimeReturnReady(request: JsonObject, decisions: JsonObject, skipBookingIds: List<String>): JsonObject? =
+    call(
+        "overtimeReturnReady",
+        args(obj("request" to request, "decisions" to decisions, "skipBookingIds" to JsonArray(skipBookingIds.map(::JsonPrimitive)))),
+    ).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeReturnWrites({ request, decisions, bookings, organization, timeZone, deciderId, requesterIds,
+ * unreadableBookingIds, platform: 'android' })`: everything one Return transaction writes (booking changes, deletes with
+ * their tombstones, reviews, the request), or `{ ok: false, message }`. No `reviewedAt`, `decidedAt` or tombstone
+ * `deletedAt` (P90). iOS: `CanonicalBusinessEngine.overtimeReturnWrites` (`platform: "ios"`).
+ */
+suspend fun RulebookEngine.overtimeReturnWrites(input: JsonObject): JsonObject? =
+    call("overtimeReturnWrites", args(JsonObject(input + ("platform" to JsonPrimitive("android"))))).valueOrNull() as? JsonObject
+
+// MARK: - The red ✕ and the cog
+
+/**
+ * `overtimeStrikeOutcome({ booking, organization, timeZone })`: `none`, `trim`, `delete` (with the
+ * `OVERTIME_DELETE_WARNING` words and the booking's summary) or `notAllowed` (with its message).
+ * iOS: `CanonicalBusinessEngine.overtimeStrikeOutcome`.
+ */
+suspend fun RulebookEngine.overtimeStrikeOutcome(input: JsonObject): JsonObject? =
+    call("overtimeStrikeOutcome", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeCogPreview({ booking, organization, timeZone, start, end, multiplier })`: `{ beforeText, afterText, changed,
+ * error }`. iOS: `CanonicalBusinessEngine.overtimeCogPreview`.
+ */
+suspend fun RulebookEngine.overtimeCogPreview(input: JsonObject): JsonObject? =
+    call("overtimeCogPreview", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeRateControl({ booking, organization, timeZone })`: the rate picker's `organizationLabel` ("Organisation
+ * (×1.5)") and `steps` (`OVERTIME_MULTIPLIER_STEPS`). iOS: `CanonicalBusinessEngine.overtimeRateControl` (the cog sheet
+ * reads `organizationOvertimeMultiplier` and `overtimeMultiplierSteps` and words the organisation row in Swift).
+ */
+suspend fun RulebookEngine.overtimeRateControl(input: JsonObject): JsonObject? =
+    call("overtimeRateControl", args(input)).valueOrNull() as? JsonObject
+
+/** `OVERTIME_MULTIPLIER_STEPS`: 1, 1.25 … 3. iOS: `CanonicalBusinessEngine.overtimeMultiplierSteps`. */
+suspend fun RulebookEngine.overtimeMultiplierSteps(): List<Double>? =
+    (constant("OVERTIME_MULTIPLIER_STEPS").valueOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: return null }
+
+// MARK: - Report
+
+/**
+ * `overtimeGenerateReady({ lines, hasLineManager, choices, reports })`: `{ ready, message }` for Generate overtime
+ * report ([reports]: the saved reports of exactly this range). iOS: `CanonicalBusinessEngine.overtimeGenerateReady`.
+ */
+suspend fun RulebookEngine.overtimeGenerateReady(lines: List<JsonObject>, hasLineManager: Boolean, choices: JsonObject, reports: List<JsonObject>): JsonObject? =
+    call(
+        "overtimeGenerateReady",
+        args(obj("lines" to JsonArray(lines), "hasLineManager" to JsonPrimitive(hasLineManager), "choices" to choices, "reports" to JsonArray(reports))),
+    ).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeReportSnapshot({ userId, userName, companyName, rangeStart, rangeEnd, lines, generatedBy })`: the saved
+ * copy's fields. No `generatedAt` (P90). iOS: `CanonicalBusinessEngine.overtimeReportSnapshot`.
+ */
+suspend fun RulebookEngine.overtimeReportSnapshot(input: JsonObject): JsonObject? =
+    call("overtimeReportSnapshot", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeReportOutOfDate({ report, lines })` for every report, in one trip. iOS:
+ * `CanonicalBusinessEngine.overtimeReportOutOfDate`.
+ */
+suspend fun RulebookEngine.overtimeReportsOutOfDate(reports: List<JsonObject>, lines: List<JsonObject>): List<Boolean>? {
+    val all = JsonArray(lines)
+    return answers("overtimeReportOutOfDate", reports.map { args(obj("report" to it, "lines" to all)) })?.map { it.boolOf() ?: return null }
+}
+
+/**
+ * `parseOvertimeReportDocument(id, data)` for every saved report. iOS: `CanonicalBusinessEngine.parseOvertimeReportDocument`.
+ * (Named apart from the Payrun snapshot's reader so both slices can land.)
+ */
+suspend fun RulebookEngine.parseSavedOvertimeReports(documents: List<StoredDocument>): List<JsonObject>? =
+    readEach("parseOvertimeReportDocument", documents)
+
+/**
+ * `overtimeReportRows(snapshot, { timeZone, generatedByName, nowMs })`: every text of the report PDF (header, generated
+ * by / at, columns, table, total, footer, out-of-date note). iOS: `CanonicalBusinessEngine.overtimeReportRows`.
+ */
+suspend fun RulebookEngine.overtimeReportRows(snapshot: JsonObject, timeZone: String, generatedByName: String?, nowMs: Long): JsonObject? =
+    call(
+        "overtimeReportRows",
+        args(snapshot, obj("timeZone" to JsonPrimitive(timeZone), "generatedByName" to str(generatedByName), "nowMs" to JsonPrimitive(nowMs))),
+    ).valueOrNull() as? JsonObject
+
+// MARK: - Notices (§13)
+
+/** `overtimeRequestRecipients(requester, roster)`. iOS: `CanonicalBusinessEngine.overtimeRequestRecipients`. */
+suspend fun RulebookEngine.overtimeRequestRecipients(requester: JsonObject, roster: List<JsonObject>): List<String>? =
+    call("overtimeRequestRecipients", args(requester, JsonArray(roster))).valueOrNull().texts()
+
+/**
+ * `overtimeRequestSubmittedMessage({ requesterName, rangeStart, rangeEnd })`: `{ title, message }`.
+ * iOS: `CanonicalBusinessEngine.overtimeRequestSubmittedMessage`.
+ */
+suspend fun RulebookEngine.overtimeRequestSubmittedMessage(requesterName: String?, rangeStart: String, rangeEnd: String): JsonObject? =
+    call(
+        "overtimeRequestSubmittedMessage",
+        args(obj("requesterName" to str(requesterName), "rangeStart" to JsonPrimitive(rangeStart), "rangeEnd" to JsonPrimitive(rangeEnd))),
+    ).valueOrNull() as? JsonObject
+
+/**
+ * `overtimeReturnedRecipients(requester, decider, roster)`: the requester, unless they decided.
+ * iOS: `CanonicalBusinessEngine.overtimeReturnedRecipients`.
+ */
+suspend fun RulebookEngine.overtimeReturnedRecipients(requesterId: String, decider: JsonObject, roster: List<JsonObject>): List<String>? =
+    call("overtimeReturnedRecipients", args(JsonPrimitive(requesterId), decider, JsonArray(roster))).valueOrNull().texts()
+
+/** `overtimeDeciderIsLineManager(decider, requester, roster)`. iOS: `CanonicalBusinessEngine.overtimeDeciderIsLineManager`. */
+suspend fun RulebookEngine.overtimeDeciderIsLineManager(decider: JsonObject, requester: JsonObject, roster: List<JsonObject>): Boolean? =
+    call("overtimeDeciderIsLineManager", args(decider, requester, JsonArray(roster))).valueOrNull().boolOf()
+
+/**
+ * `overtimeReturnedMessage({ deciderName, deciderIsLineManager })`: `{ title, message }`.
+ * iOS: `CanonicalBusinessEngine.overtimeReturnedMessage`.
+ */
+suspend fun RulebookEngine.overtimeReturnedMessage(deciderName: String?, deciderIsLineManager: Boolean): JsonObject? =
+    call(
+        "overtimeReturnedMessage",
+        args(obj("deciderName" to str(deciderName), "deciderIsLineManager" to JsonPrimitive(deciderIsLineManager))),
+    ).valueOrNull() as? JsonObject
+
+/** `OVERTIME_REQUEST_SUBMITTED_TYPE` / `OVERTIME_REQUEST_REVIEWED_TYPE`: the inbox row types. iOS: `AppNotificationType`. */
+suspend fun RulebookEngine.overtimeNoticeType(name: String): String? = constant(name).valueOrNull().textOf()

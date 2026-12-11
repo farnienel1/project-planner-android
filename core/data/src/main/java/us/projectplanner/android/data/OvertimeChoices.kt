@@ -1,0 +1,344 @@
+package us.projectplanner.android.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.constantStrings
+import us.projectplanner.android.rulebook.formatPayePayrunDay
+import us.projectplanner.android.rulebook.overtimeChoiceAfter
+import us.projectplanner.android.rulebook.overtimeChoiceDecision
+import us.projectplanner.android.rulebook.overtimeChoiceViews
+import us.projectplanner.android.rulebook.overtimeCogPreview
+import us.projectplanner.android.rulebook.overtimeGenerateReady
+import us.projectplanner.android.rulebook.overtimeLineBaselineChoices
+import us.projectplanner.android.rulebook.overtimeLineChoices
+import us.projectplanner.android.rulebook.overtimeLineOutcomeLabel
+import us.projectplanner.android.rulebook.overtimeRateControl
+import us.projectplanner.android.rulebook.overtimeReturnReady
+import us.projectplanner.android.rulebook.overtimeStrikeOutcome
+import us.projectplanner.android.rulebook.overtimeSubmitReady
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+
+/** `overtimeChoiceView`: how a line's ✓ ✕ ⚙ and figure are drawn (`filled`, `grey` or `idle`). */
+data class OvertimeChoiceLook(
+    val tick: String,
+    val cross: String,
+    val cog: String,
+    val figureStruck: Boolean,
+    val oldFigure: String,
+    val newFigure: String?,
+    val label: String,
+    val complete: Boolean,
+)
+
+/** One of the person's lines as drawn (iOS `lineCard`). */
+data class OvertimeLineView(
+    val item: OvertimeLineItem,
+    /** The person's ✓ ✕ ⚙ look; null when the line cannot be marked here (not `request`, or no booking). */
+    val look: OvertimeChoiceLook?,
+    /** Waiting for the line manager: locked (withdraw to change it). */
+    val locked: Boolean,
+    /** Deleted or cancelled. */
+    val gone: Boolean,
+    /** The figure is struck through (gone, declined, ✕ or a cog edit). */
+    val struck: Boolean,
+    /** The figure as the line gives it ([OvertimeLineItem.line] `figures.text`); "" without figures. */
+    val figure: String,
+    /** The new figure under the struck one (`overtimeChoiceView` `newFigure`). */
+    val replacement: String?,
+    /** The look's label is a mark not sent yet ("Confirmed (not sent)"). */
+    val unsent: Boolean,
+)
+
+/** One line of a pending request as the decider sees it (iOS `requestReviewCard`'s rows). */
+data class OvertimeDeciderLineView(
+    val item: OvertimeRequestLineItem,
+    /** `formatPayePayrunDay(line.dayKey)`. */
+    val dayLabel: String,
+    /** What the person sent, drawn as the person's choice on the live booking (`overtimeLineBaselineChoice`). */
+    val sent: OvertimeChoiceLook?,
+    /** The decider's ✓ ✕ ⚙; null without a readable booking that is theirs. */
+    val look: OvertimeChoiceLook?,
+    /** `OVERTIME_BOOKING_UNREADABLE_MESSAGE` or `OVERTIME_NOT_THEIR_BOOKING_MESSAGE` for a line left out. */
+    val note: String?,
+    /** `overtimeLineOutcomeLabel('stale')` for a line changed since it was sent. */
+    val staleLabel: String?,
+)
+
+data class OvertimeCardView(
+    val card: OvertimeRequestCard,
+    val lines: List<OvertimeDeciderLineView>,
+    /** `overtimeReturnReady`. */
+    val ready: Boolean,
+    val message: String?,
+    /** The decider's finished choices as decisions (`overtimeChoiceDecision`), keyed by booking id. */
+    val decisions: JsonObject,
+)
+
+/** A button's readiness: `overtimeSubmitReady` / `overtimeGenerateReady`. */
+data class OvertimeReadiness(val ready: Boolean, val message: String?, val bookingIds: List<String> = emptyList())
+
+/** The whole page as drawn for the current choices. */
+data class OvertimeView(
+    val lines: List<OvertimeLineView>,
+    /** Send for approval: only on the person's own page when a line is theirs to request (iOS `requestLines`). */
+    val submit: OvertimeReadiness?,
+    /** Generate overtime report: only on the person's own page. */
+    val generate: OvertimeReadiness?,
+    val cards: List<OvertimeCardView>,
+)
+
+/** What one ✓ ✕ ⚙ on a person's line came to. */
+sealed interface OvertimeChoiceStep {
+    /** The new choices. */
+    data class Updated(val choices: JsonObject) : OvertimeChoiceStep
+
+    /** A red ✕ on an all-overtime day: `OVERTIME_DELETE_WARNING` first, then [choices] on "Remove booking". */
+    data class Confirm(val warning: JsonObject, val choices: JsonObject) : OvertimeChoiceStep
+
+    /** The ✕ is not allowed on this booking: the rulebook's [message]. */
+    data class Message(val message: String) : OvertimeChoiceStep
+
+    /** Nothing on this booking is outside the working day (`overtimeStrikeOutcome` `none`). */
+    data object NothingOutside : OvertimeChoiceStep
+
+    data object RulesUnavailable : OvertimeChoiceStep
+}
+
+/** The cog sheet's rate rows (`overtimeRateControl`) and its starting values. */
+data class OvertimeCogStart(
+    val start: String,
+    val end: String,
+    val multiplier: Double?,
+    val organizationLabel: String,
+    val steps: List<Double>,
+)
+
+/**
+ * The ✓ ✕ ⚙ choices of the overtime page (RULEBOOK §25 "Choices are kept on the screen only until they are sent or
+ * returned"): the person's before Send for approval and the decider's before Return overtime. Every step is the
+ * rulebook's one state machine (`overtimeChoiceAfter`), every look `overtimeChoiceView`, every button
+ * `overtimeSubmitReady` / `overtimeGenerateReady` / `overtimeReturnReady`. iOS: the same calls in `OvertimeLinesView`
+ * (`choose`, `decide`, `onCross`, `strike`, `lineCard`, `requestReviewCard`, `deciderDecisions`, `OvertimeCogSheet`).
+ */
+class OvertimeChoices(private val engine: RulebookEngine) {
+
+    /** The page as drawn with the person's [choices] and the decider's [deciderChoices]. Null without a rulebook answer. */
+    suspend fun view(page: OvertimePage, choices: JsonObject, deciderChoices: JsonObject): OvertimeView? {
+        val markable = page.lines.filter { it.mode == OvertimeWork.REQUEST && it.booking != null }
+        val current = engine.overtimeLineChoices(markable.map { it.line }, choices) ?: return null
+        val lookInputs = markable.mapIndexedNotNull { i, item ->
+            if (current[i] == JsonNull) null else item.key to lookInput(page, current[i], item.booking!!, PERSON)
+        }
+        val looks = engine.overtimeChoiceViews(lookInputs.map { it.second })?.map(::look) ?: return null
+        val lookByKey = lookInputs.mapIndexed { i, (key, _) -> key to looks[i] }.toMap()
+
+        var submit: OvertimeReadiness? = null
+        var generate: OvertimeReadiness? = null
+        if (page.mine) {
+            val requestLines = page.lines.filter { it.mode == OvertimeWork.REQUEST }.map { it.line }
+            if (requestLines.isNotEmpty()) submit = readiness(engine.overtimeSubmitReady(requestLines, choices) ?: return null)
+            generate = readiness(
+                engine.overtimeGenerateReady(page.lines.map { it.line }, page.hasLineManager, choices, page.reports.map { it.report }) ?: return null,
+            )
+        }
+        val pendingSend = submit?.bookingIds.orEmpty().map { it.lowercase() }.toSet()
+        val returnedStates = engine.constantStrings("OVERTIME_RETURNED_LINE_STATES")?.toSet() ?: return null
+        val lines = page.lines.map { item ->
+            val state = item.line.text("state")
+            val look = lookByKey[item.key]
+            val locked = state == "waiting"
+            val gone = state == "cancelled" || state == "deleted"
+            val returned = state in returnedStates
+            val figures = item.line["figures"] as? JsonObject
+            OvertimeLineView(
+                item = item,
+                look = look,
+                locked = locked,
+                gone = gone,
+                struck = gone || state == "returnedDeclined" || look?.figureStruck == true || figures == null,
+                figure = figures?.text("text").orEmpty(),
+                replacement = look?.newFigure,
+                unsent = look != null && look.label.isNotEmpty() && !locked && (!returned || item.bookingId.lowercase() in pendingSend),
+            )
+        }
+        val cards = page.pending.map { card(page, it, deciderChoices) ?: return null }
+        return OvertimeView(lines, submit, generate, cards)
+    }
+
+    private suspend fun card(page: OvertimePage, card: OvertimeRequestCard, deciderChoices: JsonObject): OvertimeCardView? {
+        val baselines = engine.overtimeLineBaselineChoices(card.lines.map { line ->
+            JsonObject(mapOf("state" to JsonPrimitive("waiting"), "requestLine" to line.line))
+        }) ?: return null
+        val withBooking = card.lines.withIndex().filter { it.value.booking != null }
+        val sentLooks = engine.overtimeChoiceViews(withBooking.map { (i, line) -> lookInput(page, baselines[i], line.booking!!, PERSON) })
+            ?.map(::look) ?: return null
+        val deciding = withBooking.filter { it.value.theirs }
+        val deciderLooks = engine.overtimeChoiceViews(deciding.map { (_, line) -> lookInput(page, choiceOf(deciderChoices, line.bookingId), line.booking!!, DECIDER) })
+            ?.map(::look) ?: return null
+        val unreadable = engine.textConstant("OVERTIME_BOOKING_UNREADABLE_MESSAGE") ?: return null
+        val notTheirs = engine.textConstant("OVERTIME_NOT_THEIR_BOOKING_MESSAGE") ?: return null
+        val stale = engine.overtimeLineOutcomeLabel("stale") ?: return null
+        val lines = card.lines.mapIndexed { i, line ->
+            val w = withBooking.indexOfFirst { it.index == i }
+            val d = deciding.indexOfFirst { it.index == i }
+            OvertimeDeciderLineView(
+                item = line,
+                dayLabel = engine.formatPayePayrunDay(line.line.text("dayKey").orEmpty()) ?: return null,
+                sent = if (w >= 0) sentLooks[w] else null,
+                look = if (d >= 0) deciderLooks[d] else null,
+                note = when {
+                    line.booking == null -> unreadable
+                    !line.theirs -> notTheirs
+                    else -> null
+                },
+                staleLabel = if (line.stale && line.theirs) stale.value else null,
+            )
+        }
+        // iOS `deciderDecisions`: every line of the request with a finished choice.
+        val decisions = LinkedHashMap<String, JsonElement>()
+        for (line in (card.request["lines"] as? JsonArray).orEmpty()) {
+            val id = (line as? JsonObject)?.text("bookingId") ?: continue
+            val decision = engine.overtimeChoiceDecision(choiceOf(deciderChoices, id)) ?: return null
+            decision.value?.let { decisions[id] = it }
+        }
+        val decided = JsonObject(decisions)
+        val ready = engine.overtimeReturnReady(card.request, decided, card.skipBookingIds) ?: return null
+        return OvertimeCardView(card, lines, ready.bool("ready"), ready.text("message"), decided)
+    }
+
+    // MARK: - Steps
+
+    /** ✓ on the person's line (iOS `choose(line, .tick)`). */
+    suspend fun tick(item: OvertimeLineItem, choices: JsonObject): OvertimeChoiceStep =
+        step(item, choices, TICK)
+
+    /** ⚙ saved on the person's line: new start, finish and rate (iOS `choose(line, .cog(...))`). */
+    suspend fun cog(item: OvertimeLineItem, choices: JsonObject, start: String, end: String, multiplier: Double?): OvertimeChoiceStep =
+        step(item, choices, cogEvent(start, end, multiplier))
+
+    /**
+     * ✕ on the person's line (iOS `onCross` / `strike`): clearing a ✕ needs nothing; setting one asks
+     * `overtimeStrikeOutcome` first — a trim goes ahead, a delete asks for `OVERTIME_DELETE_WARNING`, `notAllowed` says
+     * why, `none` says nothing is outside the working day.
+     */
+    suspend fun cross(page: OvertimePage, item: OvertimeLineItem, choices: JsonObject): OvertimeChoiceStep {
+        val booking = item.booking ?: return OvertimeChoiceStep.RulesUnavailable
+        val current = engine.overtimeLineChoices(listOf(item.line), choices)?.firstOrNull() ?: return OvertimeChoiceStep.RulesUnavailable
+        if ((current as? JsonObject)?.text("mark") == "cross") return step(item, choices, CROSS)
+        val outcome = engine.overtimeStrikeOutcome(bookingInput(page, booking)) ?: return OvertimeChoiceStep.RulesUnavailable
+        return when (outcome.text("kind")) {
+            "notAllowed" -> OvertimeChoiceStep.Message(outcome.text("message") ?: return OvertimeChoiceStep.RulesUnavailable)
+            "none" -> OvertimeChoiceStep.NothingOutside
+            "delete" -> {
+                val warning = outcome["warning"] as? JsonObject ?: return OvertimeChoiceStep.RulesUnavailable
+                when (val next = step(item, choices, CROSS)) {
+                    is OvertimeChoiceStep.Updated -> OvertimeChoiceStep.Confirm(warning, next.choices)
+                    else -> next
+                }
+            }
+            else -> step(item, choices, CROSS)
+        }
+    }
+
+    private suspend fun step(item: OvertimeLineItem, choices: JsonObject, event: JsonObject): OvertimeChoiceStep {
+        val current = engine.overtimeLineChoices(listOf(item.line), choices)?.firstOrNull() ?: return OvertimeChoiceStep.RulesUnavailable
+        val next = engine.overtimeChoiceAfter(current, event) ?: return OvertimeChoiceStep.RulesUnavailable
+        return OvertimeChoiceStep.Updated(JsonObject(choices + (item.bookingId to next)))
+    }
+
+    /** One ✓ ✕ on a decider's line (iOS `decide`). Null without a rulebook answer. */
+    suspend fun decide(deciderChoices: JsonObject, bookingId: String, kind: String): JsonObject? =
+        decideWith(deciderChoices, bookingId, JsonObject(mapOf("kind" to JsonPrimitive(kind))))
+
+    /** ⚙ saved on a decider's line. Null without a rulebook answer. */
+    suspend fun decideCog(deciderChoices: JsonObject, bookingId: String, start: String, end: String, multiplier: Double?): JsonObject? =
+        decideWith(deciderChoices, bookingId, cogEvent(start, end, multiplier))
+
+    private suspend fun decideWith(deciderChoices: JsonObject, bookingId: String, event: JsonObject): JsonObject? {
+        val next = engine.overtimeChoiceAfter(choiceOf(deciderChoices, bookingId), event) ?: return null
+        return JsonObject(deciderChoices + (bookingId to next))
+    }
+
+    // MARK: - The cog
+
+    /**
+     * The cog sheet's start (iOS `OvertimeCogSheet.init`): the booking's start and finish, else 07:30 and 16:00 as iOS;
+     * its rate; the rate rows from `overtimeRateControl`. Null without a rulebook answer.
+     */
+    suspend fun cogStart(page: OvertimePage, booking: JsonObject): OvertimeCogStart? {
+        val control = engine.overtimeRateControl(bookingInput(page, booking)) ?: return null
+        val steps = (control["steps"] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: return null } ?: return null
+        return OvertimeCogStart(
+            start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START,
+            end = booking.text("workEndTime")?.takeIf(String::isNotBlank) ?: DEFAULT_END,
+            multiplier = (booking["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull,
+            organizationLabel = control.text("organizationLabel") ?: return null,
+            steps = steps,
+        )
+    }
+
+    /** `overtimeCogPreview`: `{ beforeText, afterText, changed, error }` for the values on the sheet. */
+    suspend fun cogPreview(page: OvertimePage, booking: JsonObject, start: String, end: String, multiplier: Double?): JsonObject? =
+        engine.overtimeCogPreview(JsonObject(bookingInput(page, booking) + mapOf(
+            "start" to JsonPrimitive(start),
+            "end" to JsonPrimitive(end),
+            "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
+        )))
+
+    // MARK: - Helpers
+
+    private fun bookingInput(page: OvertimePage, booking: JsonObject) = JsonObject(mapOf(
+        "booking" to booking,
+        "organization" to page.organization,
+        "timeZone" to JsonPrimitive(page.timeZone),
+    ))
+
+    private fun lookInput(page: OvertimePage, choice: JsonElement?, booking: JsonObject, role: String) =
+        JsonObject(bookingInput(page, booking) + mapOf("choice" to (choice ?: JsonNull), "role" to JsonPrimitive(role)))
+
+    private fun look(row: JsonObject) = OvertimeChoiceLook(
+        tick = row.text("tick").orEmpty(),
+        cross = row.text("cross").orEmpty(),
+        cog = row.text("cog").orEmpty(),
+        figureStruck = row.bool("figureStruck"),
+        oldFigure = row.text("oldFigure").orEmpty(),
+        newFigure = row.text("newFigure"),
+        label = row.text("label").orEmpty(),
+        complete = row.bool("complete"),
+    )
+
+    private fun readiness(row: JsonObject) = OvertimeReadiness(
+        ready = row.bool("ready"),
+        message = row.text("message"),
+        bookingIds = (row["bookingIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+    )
+
+    private fun JsonObject.bool(name: String) = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+
+    private fun choiceOf(choices: JsonObject, bookingId: String): JsonElement? =
+        choices.entries.firstOrNull { it.key.equals(bookingId, ignoreCase = true) }?.value
+
+    private fun cogEvent(start: String, end: String, multiplier: Double?) = JsonObject(mapOf(
+        "kind" to JsonPrimitive("cog"),
+        "start" to JsonPrimitive(start),
+        "end" to JsonPrimitive(end),
+        "multiplier" to (multiplier?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+
+    companion object {
+        private const val PERSON = "person"
+        private const val DECIDER = "decider"
+        private val TICK = JsonObject(mapOf("kind" to JsonPrimitive("tick")))
+        private val CROSS = JsonObject(mapOf("kind" to JsonPrimitive("cross")))
+        /** iOS `OvertimeCogSheet` starts a booking with no times at 07:30–16:00 (Swift; known issue #72). */
+        private const val DEFAULT_START = "07:30"
+        private const val DEFAULT_END = "16:00"
+    }
+}

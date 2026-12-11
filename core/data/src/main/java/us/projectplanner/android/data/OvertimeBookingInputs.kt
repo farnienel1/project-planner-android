@@ -50,3 +50,8 @@ internal suspend fun overtimeBookingInputs(
         ))
     }
 }
+
+/** The `jobs` rows `payeOvertimeLines` names deleted lines from (`{ id, jobNumber, jobName }`, iOS `jobRows`). */
+internal fun overtimeJobRows(jobs: List<JsonObject>): List<JsonObject> = jobs.map { j ->
+    JsonObject(mapOf("id" to (j["id"] ?: JsonNull), "jobNumber" to (j["jobNumber"] ?: JsonNull), "jobName" to (j["siteName"] ?: JsonNull)))
+}

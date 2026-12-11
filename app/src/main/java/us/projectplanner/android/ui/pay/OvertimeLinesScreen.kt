@@ -1,0 +1,501 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.R
+import us.projectplanner.android.data.OvertimeCardView
+import us.projectplanner.android.data.OvertimeChoiceLook
+import us.projectplanner.android.data.OvertimeLineView
+import us.projectplanner.android.data.OvertimePage
+import us.projectplanner.android.data.PayLoad
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import java.util.Locale
+
+/**
+ * Overtime lines (wave 5 slice 3, parity A68): the twin of iOS `OvertimeLinesView` (`Views/Overtime/OvertimeViews.swift`).
+ * The person marks ✓ ✕ ⚙ and sends for approval, withdraws, generates the report; a line manager or admin returns a
+ * request. Every label, figure, state and button readiness is the rulebook's ([OvertimeController]). Not here: a PAYE
+ * admin's or manager's own direct ✓ ✕ ⚙ (P87, owner Q38): a `direct` line is read only.
+ */
+@Composable
+fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: String, start: String, end: String, onBack: () -> Unit) {
+    val vm: OvertimeViewModel = hiltViewModel(key = "overtime|$person|$start|$end")
+    val controller = remember(session.uid, session.organizationId, person, start, end) { vm.open(session, shared, person, start, end) }
+    val ui by controller.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
+    LaunchedEffect(ui.share) {
+        val rows = ui.share ?: return@LaunchedEffect
+        val content = OvertimeReportContent.from(rows) ?: return@LaunchedEffect controller.shareFailed()
+        val name = "overtime-report-${System.currentTimeMillis()}.pdf"
+        val file = withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.write(context, content, name) }.getOrNull() }
+            ?: return@LaunchedEffect controller.shareFailed()
+        OvertimeReportPdf.share(context, file)
+        controller.shared()
+    }
+    OvertimeWorkContent(ui, controller, onBack)
+}
+
+@Composable
+internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimeController, onBack: () -> Unit) {
+    val ready = (ui.page as? PayLoad.Ready)?.value
+    PPPage(
+        title = stringResource(R.string.pay_overtime),
+        tag = "overtime.lines",
+        onBack = onBack,
+        subtitle = ready?.let { "${it.personName} · ${it.rangeTitle}" },
+    ) {
+        when (val page = ui.page) {
+            PayLoad.Loading -> item { LoadingRow("overtime.lines") }
+            PayLoad.RulesUnavailable -> rulesMissing(c)
+            is PayLoad.Ready -> body(page.value, ui, c)
+        }
+    }
+    ui.confirm?.let { confirm ->
+        val w = confirm.warning
+        AlertDialog(
+            onDismissRequest = c::dismissConfirm,
+            title = { Text(w.text("title").orEmpty()) },
+            text = { Text(listOfNotNull(w.text("summary"), w.text("body"), w.text("footnote")).filter(String::isNotBlank).joinToString("\n\n")) },
+            dismissButton = { TextButton(onClick = c::dismissConfirm, modifier = Modifier.testTag("overtime.delete.back")) { Text(w.text("back").orEmpty()) } },
+            confirmButton = {
+                TextButton(onClick = c::confirmDelete, modifier = Modifier.testTag("overtime.delete.confirm")) { Text(w.text("confirm").orEmpty(), color = PPInk.Red) }
+            },
+        )
+    }
+    ui.cog?.let { target -> OvertimeCogSheet(target, c) }
+}
+
+private fun LazyListScope.rulesMissing(c: OvertimeController) {
+    item {
+        Column(Modifier.padding(24.dp).testTag("overtime.lines.rulesUnavailable")) {
+            Text(stringResource(R.string.engine_failed))
+            TextButton(onClick = c::retry, modifier = Modifier.testTag("overtime.lines.retry")) { Text(stringResource(R.string.try_again)) }
+        }
+    }
+}
+
+private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimeController) {
+    if (page.visible && (ui.rulesMissing || ui.view == null || ui.labels == null)) {
+        if (ui.rulesMissing) rulesMissing(c) else item { LoadingRow("overtime.lines") }
+        return
+    }
+    if (!page.visible) {
+        item { Note(stringResource(R.string.pay_person_not_visible), "overtime.lines.notVisible") }
+        return
+    }
+    val view = ui.view ?: return
+    val labels = ui.labels ?: return
+    ui.offlineMessage?.let { item { Note(it, "overtime.lines.offline", PPInk.Ink3) } }
+    if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
+    items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
+    if (page.lines.isNotEmpty()) {
+        item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, PayFormat.hours(page.total)), "overtime.lines.total", PPInk.Ink) }
+    }
+    if (!page.mine) {
+        items(view.cards.size) { i -> RequestCard(view.cards[i], page, ui, c, labels) }
+    } else {
+        view.submit?.let { submit ->
+            item {
+                Primary(labels.send, submit.ready && ui.enabled(OvertimeOfflineAction.SEND), "overtime.sendForApproval", c::send)
+                if (!submit.ready && page.lines.isNotEmpty()) submit.message?.let { Note(it, "overtime.sendForApproval.note", PPInk.Ink3) }
+            }
+        }
+        view.generate?.let { generate ->
+            item {
+                Primary(labels.generate, generate.ready && ui.enabled(OvertimeOfflineAction.REPORT), "overtime.generateReport", c::generate)
+                if (!generate.ready && page.lines.isNotEmpty()) generate.message?.let { Note(it, "overtime.generateReport.note", PPInk.Ink3) }
+            }
+        }
+        items(page.pending.size) { i ->
+            val card = page.pending[i]
+            OutlinedButton(
+                onClick = { c.withdraw(card.id) },
+                enabled = ui.enabled(OvertimeOfflineAction.WITHDRAW),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("overtime.withdraw.${card.id}"),
+            ) { Text(stringResource(R.string.ot_withdraw, card.rangeTitle)) }
+        }
+    }
+    ui.message?.let { message -> item { MessageText(message, c) } }
+    if (page.reports.isNotEmpty()) {
+        item { GroupTitle(stringResource(R.string.ot_saved_reports)) }
+        items(page.reports.size) { i ->
+            val report = page.reports[i]
+            PPCard(tag = "overtime.report.${report.id}", onClick = { c.share(report.rows) }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, tint = PPInk.Blue)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(report.rows.text("total").orEmpty(), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(
+                            listOf(report.rows.text("generated").orEmpty(), stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PPInk.Ink3,
+                        )
+                        if (report.outOfDate) StatusPill(labels.outOfDate, PPInk.Amber, PPInk.AmberTint, Modifier.testTag("overtime.report.outOfDate"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageText(message: OvertimeMessage, c: OvertimeController) {
+    when (message) {
+        is OvertimeMessage.Text -> Note(message.text, "overtime.message", PPInk.Ink)
+        OvertimeMessage.Kind.Sent -> Note(stringResource(R.string.ot_sent), "overtime.message", PPInk.Ink)
+        OvertimeMessage.Kind.ReportSaved -> Note(stringResource(R.string.ot_report_saved), "overtime.message", PPInk.Ink)
+        OvertimeMessage.Kind.PendingSync -> Note(stringResource(R.string.ot_pending_sync), "overtime.message", PPInk.Ink)
+        OvertimeMessage.Kind.NothingOutside -> Note(stringResource(R.string.ot_nothing_outside), "overtime.message", PPInk.Ink)
+        OvertimeMessage.Kind.RulesUnavailable -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("overtime.message.rulesUnavailable")) {
+            Text(stringResource(R.string.engine_failed), color = PPInk.Red)
+            TextButton(onClick = c::retry) { Text(stringResource(R.string.try_again)) }
+        }
+    }
+}
+
+// MARK: - The person's line
+
+@Composable
+private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimeController) {
+    val item = line.item
+    val l = item.line
+    PPCard(tag = "overtime.line.${item.bookingId}") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        l.text("title").orEmpty(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPInk.Ink,
+                        textDecoration = if (line.gone) TextDecoration.LineThrough else null,
+                    )
+                    Text(lineDetail(l), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                }
+                Spacer(Modifier.width(8.dp))
+                FigureStack(line.figure.ifEmpty { "0h" }, line.struck, line.replacement, "overtime.line.${item.bookingId}.figure")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val state = l.text("state").orEmpty()
+                    val (colour, tint) = stateColours(state)
+                    StatusPill(l.text("stateLabel").orEmpty(), colour, tint, Modifier.testTag("overtime.line.${item.bookingId}.state"))
+                    val sentLook = line.look
+                    if (line.unsent && sentLook != null) {
+                        Text(stringResource(R.string.ot_not_sent, sentLook.label), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                    }
+                }
+                val look = line.look
+                if (item.booking != null && look != null) {
+                    DecisionButtons(
+                        look = look,
+                        enabled = !line.locked && ui.enabled(OvertimeOfflineAction.SEND),
+                        cross = stringResource(R.string.ot_cross_mine),
+                        tick = stringResource(R.string.ot_tick_mine),
+                        tag = "overtime.line.${item.bookingId}",
+                        onCross = { c.cross(item) },
+                        onTick = { c.tick(item) },
+                        onCog = { c.openCog(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** iOS `lineDetail` without its Swift-worded "(asked …)" and "day …" parts (known issue #72, P97). */
+private fun lineDetail(line: JsonObject): String {
+    val start = line.text("start").orEmpty()
+    val end = line.text("end").orEmpty()
+    val time = if (start.isEmpty() || end.isEmpty()) line.text("timeSlot").orEmpty() else "$start–$end"
+    return listOf(line.text("dayLabel").orEmpty(), time).filter(String::isNotBlank).joinToString(" · ")
+}
+
+/** The pill colour of a line state (as iOS / web `stateHue`): look only. */
+private fun stateColours(state: String): Pair<Color, Color> = when (state) {
+    "returnedApproved", "returnedChanged", "confirmed" -> PPInk.Green to PPInk.GreenTint
+    "returnedDeclined", "deleted", "cancelled" -> PPInk.Red to PPInk.RedTint
+    "needsReview", "reopened", "changedSinceRequest" -> PPInk.Amber to PPInk.AmberTint
+    else -> PPInk.Blue to PPInk.BlueTint
+}
+
+@Composable
+private fun FigureStack(current: String, struck: Boolean, replacement: String?, tag: String) {
+    Column(horizontalAlignment = Alignment.End, modifier = Modifier.testTag(tag)) {
+        Text(
+            current,
+            fontWeight = if (struck) FontWeight.Normal else FontWeight.Bold,
+            color = if (struck) PPInk.Ink3 else PPInk.Ink,
+            textDecoration = if (struck) TextDecoration.LineThrough else null,
+        )
+        replacement?.let { Text(it, fontWeight = FontWeight.Bold, color = PPInk.Ink) }
+    }
+}
+
+/** ✓ ✕ ⚙ as the rulebook's look draws them (`overtimeChoiceView`: each "filled" or not). iOS `OvertimeLineDecisionButtons`. */
+@Composable
+private fun DecisionButtons(
+    look: OvertimeChoiceLook,
+    enabled: Boolean,
+    cross: String,
+    tick: String,
+    tag: String,
+    onCross: () -> Unit,
+    onTick: () -> Unit,
+    onCog: () -> Unit,
+) {
+    Row {
+        Mark(Icons.Rounded.Close, look.cross == FILLED, PPInk.Red, cross, enabled, "$tag.cross", onCross)
+        Mark(Icons.Rounded.Check, look.tick == FILLED, PPInk.Green, tick, enabled, "$tag.tick", onTick)
+        Mark(Icons.Rounded.Settings, look.cog == FILLED, PPInk.Blue, stringResource(R.string.ot_cog), enabled, "$tag.cog", onCog)
+    }
+}
+
+private const val FILLED = "filled"
+
+@Composable
+private fun Mark(icon: androidx.compose.ui.graphics.vector.ImageVector, filled: Boolean, colour: Color, label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).semantics { contentDescription = label }) {
+        Icon(icon, contentDescription = null, tint = if (filled) colour else PPInk.Ink3.copy(alpha = if (enabled) 1f else 0.4f))
+    }
+}
+
+// MARK: - A request to return
+
+@Composable
+private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: OvertimeUi, c: OvertimeController, labels: OvertimeLabels) {
+    PPCard(tag = "overtime.request.${card.card.id}") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.ot_request_title, card.card.rangeTitle), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            card.lines.forEach { line ->
+                val id = line.item.bookingId
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("overtime.review.$id")) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text(line.dayLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            line.sent?.let { sent ->
+                                Text(
+                                    listOfNotNull(sent.label.ifBlank { null }, sent.newFigure ?: sent.oldFigure).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PPInk.Ink2,
+                                )
+                            }
+                            line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                        }
+                        val look = line.look
+                        if (look != null && look.cog == FILLED && look.newFigure != null) {
+                            FigureStack(look.oldFigure, true, look.newFigure, "overtime.review.$id.figure")
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        line.look?.takeIf { it.label.isNotEmpty() }?.let { look ->
+                            val (colour, tint) = when {
+                                look.cross == FILLED -> PPInk.Red to PPInk.RedTint
+                                look.tick == FILLED -> PPInk.Green to PPInk.GreenTint
+                                else -> PPInk.Amber to PPInk.AmberTint
+                            }
+                            StatusPill(look.label, colour, tint)
+                        }
+                        line.staleLabel?.let { StatusPill(it, PPInk.Amber, PPInk.AmberTint, Modifier.testTag("overtime.lineOutcome")) }
+                        Spacer(Modifier.weight(1f))
+                        val look = line.look
+                        val booking = line.item.booking
+                        if (page.canDecide && booking != null && line.item.theirs && look != null) {
+                            DecisionButtons(
+                                look = look,
+                                enabled = ui.enabled(OvertimeOfflineAction.DECIDE),
+                                cross = stringResource(R.string.ot_cross_decider),
+                                tick = stringResource(R.string.ot_tick_decider),
+                                tag = "overtime.review.$id",
+                                onCross = { c.decide(id, "cross") },
+                                onTick = { c.decide(id, "tick") },
+                                onCog = { c.openDeciderCog(booking, id) },
+                            )
+                        }
+                    }
+                }
+            }
+            if (page.canDecide) {
+                if (!card.ready) card.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                Button(
+                    onClick = { c.returnRequest(card.card.id) },
+                    enabled = card.ready && ui.enabled(OvertimeOfflineAction.DECIDE),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("overtime.returnRequest"),
+                ) { Text(labels.returnLabel, fontWeight = FontWeight.Bold) }
+            } else {
+                Text(stringResource(R.string.ot_waiting_decider), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            }
+        }
+    }
+}
+
+// MARK: - The ⚙ sheet
+
+/** iOS `OvertimeCogSheet`: start and finish in quarter hours, the rate, and the rulebook's before / after. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimeController) {
+    var start by rememberSaveable(target.bookingId) { mutableStateOf(target.start.start) }
+    var end by rememberSaveable(target.bookingId) { mutableStateOf(target.start.end) }
+    var multiplier by rememberSaveable(target.bookingId) { mutableStateOf(target.start.multiplier) }
+    var preview by remember(target) { mutableStateOf<JsonObject?>(null) }
+    LaunchedEffect(target, start, end, multiplier) { preview = c.preview(target, start, end, multiplier) }
+    val error = preview?.text("error")
+    val changed = preview?.get("changed")?.toString() == "true"
+    val rates = remember(target) {
+        val steps = target.start.steps
+        val stored = target.start.multiplier
+        if (stored != null && steps.none { kotlin.math.abs(it - stored) < 0.0001 }) steps + stored else steps
+    }
+    ModalBottomSheet(onDismissRequest = c::cancelCog, modifier = Modifier.testTag("overtime.cog")) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = c::cancelCog, modifier = Modifier.testTag("overtime.cog.cancel")) { Text(stringResource(R.string.ot_cancel)) }
+                Text(stringResource(R.string.ot_cog_title), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = { c.saveCog(start, end, multiplier) },
+                    enabled = preview != null && error == null && changed,
+                    modifier = Modifier.testTag("overtime.cog.save"),
+                ) { Text(stringResource(R.string.ot_save), fontWeight = FontWeight.Bold) }
+            }
+            Text(stringResource(R.string.ot_cog_hours_and_rate).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+            Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start") { start = it }
+            Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end), { it }, "overtime.cog.finish") { end = it }
+            val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
+            Picker(
+                stringResource(R.string.ot_cog_rate),
+                multiplier,
+                listOf<Double?>(null) + rates,
+                { rate -> if (rate == null) target.start.organizationLabel else customLabels[rate].orEmpty() },
+                "overtime.cog.rate",
+            ) { multiplier = it }
+            Text(stringResource(R.string.ot_cog_hours).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+            error?.let { Text(it, color = PPInk.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error")) }
+            Text(stringResource(if (changed) R.string.ot_cog_before else R.string.ot_cog_now), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(
+                preview?.text("beforeText").orEmpty(),
+                textDecoration = if (changed) TextDecoration.LineThrough else null,
+                color = if (changed) PPInk.Ink3 else PPInk.Ink,
+                modifier = Modifier.testTag("overtime.cog.before"),
+            )
+            if (changed) {
+                HorizontalDivider()
+                Text(stringResource(R.string.ot_cog_after), style = MaterialTheme.typography.labelSmall, color = PPInk.Blue)
+                Text(preview?.text("afterText").orEmpty(), fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("overtime.cog.after"))
+            }
+        }
+    }
+}
+
+/** Quarter hours 00:00–23:45, with the booking's own time first when it is not one (iOS `clockChoices`). */
+private val QUARTER_HOURS: List<String> = (0 until 96).map { String.format(Locale.UK, "%02d:%02d", it / 4, (it % 4) * 15) }
+
+private fun clockChoices(including: String): List<String> = if (including in QUARTER_HOURS) QUARTER_HOURS else listOf(including) + QUARTER_HOURS
+
+/** A rate step as iOS `ScheduleCoverageFormat.hours` writes it: up to two decimals, no trailing zeros. */
+private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", rate).trimEnd('0').trimEnd('.')
+
+@Composable
+private fun <T> Picker(title: String, value: T, options: List<T>, label: (T) -> String, tag: String, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Column {
+            Text(
+                label(value),
+                color = PPInk.Blue,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { open = true }.padding(8.dp).testTag(tag),
+            )
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { option ->
+                    DropdownMenuItem(text = { Text(label(option)) }, onClick = {
+                        open = false
+                        onPick(option)
+                    })
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Bits
+
+@Composable
+private fun Primary(label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+    ) { Text(label, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun Note(text: String, tag: String, colour: Color = PPInk.Ink2) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = colour, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
+}
