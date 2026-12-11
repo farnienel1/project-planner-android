@@ -118,7 +118,7 @@ class SiteAuditContentTest {
             "Personal", "Only you can see your personal site audits.",
             listOf(PersonalAuditView("pa1", "Audit", "General", "J-1", "Shop", "", "2026-12-08", "8 Dec 2026", "Bo", listOf(item, item.copy(title = "Window")))),
         )
-        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personal), "pa1", "Europe/London", onBack = {}) }
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personal), "pa1", onBack = {}) }
         rule.onNodeWithText("2. Window").assertExists()
     }
 
@@ -152,5 +152,57 @@ class SiteAuditContentTest {
     @Test fun aPdfThatCouldNotBeWrittenSaysSo() {
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed)) }
         rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
+    }
+
+    private val personalPage = PersonalAuditsPage(
+        "Personal", "Only you can see your personal site audits.",
+        listOf(PersonalAuditView("pa1", "Site audit (General) · J-1 Shop · Fri 11 Dec", "General", "J-1", "Shop", "", "2026-12-11", "11 Dec 2026", "Bo",
+            listOf(PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", 1796000000000, takenText = "11 Dec 2026")),
+            audit = JsonObject(mapOf("id" to JsonPrimitive("pa1"))))),
+        createLabel = "Create Personal Site Audit",
+    )
+
+    /** iOS `PersonalSiteAuditsView`: the rulebook's create label opens the create page. */
+    @Test fun personalAuditsOfferTheRulebooksCreateLabel() {
+        var created = 0
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}, onCreate = { created++ }) }
+        rule.onNodeWithText("Create Personal Site Audit").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudits.create").performClick()
+        assertEquals(1, created)
+    }
+
+    @Test fun noCreateButtonWithoutAHandler() {
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("personalAudits.create").assertDoesNotExist()
+    }
+
+    /** iOS `PersonalSiteAuditDetailView`: "Share PDF" hands the parsed audit over; the Taken line is the organisation's day. */
+    @Test fun personalDetailSharesThePdfAndShowsTheTakenDay() {
+        val shared = mutableListOf<JsonObject>()
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, onShare = { shared += it }) }
+        rule.onNodeWithText("Share PDF").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.item.it1.taken").assertExists()
+        rule.onNodeWithText("Taken 11 Dec 2026").assertExists()
+        rule.onNodeWithTag("personalAudit.share").performClick()
+        assertEquals(listOf(personalPage.audits.first().audit), shared)
+    }
+
+    @Test fun makingThePdfDisablesShare() {
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, share = PersonalAuditShareUi(busy = true)) }
+        rule.onNodeWithText("Making PDF…").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.share").assertIsNotEnabled()
+    }
+
+    @Test fun noRulesForThePdfSaysSoWithTryAgain() {
+        var retried = 0
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, share = PersonalAuditShareUi(rulesUnavailable = true), onRetryShare = { retried++ }) }
+        rule.onNodeWithTag("personalAudit.share.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.share.retry").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test fun aPersonalPdfThatCouldNotBeMadeSaysSo() {
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, share = PersonalAuditShareUi(failed = true)) }
+        rule.onNodeWithTag("personalAudit.share.failed").assertIsDisplayed()
     }
 }

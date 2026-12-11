@@ -111,6 +111,16 @@ class PayViewModel @Inject constructor(
     /** The signed-in person's personal site audits (for "Add site audit": only audits that already exist, owner Q36). */
     fun personalAudits(): Flow<SiteState<PersonalAuditsPage>> = audits?.page ?: error("PayViewModel.open first")
 
+    /**
+     * The session and engine "Create Personal Site Audit" opens with from a claim's "Add site audit" list (wave 5 Q36,
+     * wave 7 slice 1). Null before [open].
+     */
+    fun auditCreateContext(): Pair<Session, RulebookEngine>? {
+        val session = session ?: return null
+        val engine = engine ?: return null
+        return session to engine
+    }
+
     /** Makes the frozen PDF copy of a personal site audit. */
     fun auditCopy(): AuditCopyPdf {
         val session = session ?: error("PayViewModel.open first")

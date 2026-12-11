@@ -60,6 +60,7 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.offline.AtomicOutboxFile
@@ -342,6 +343,19 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
     ): PayeClaimEditor = PayeClaimEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
+     * the shared upload helper, one new document with server `createdAt`, online only (`personal_site_audits.save`), no notices.
+     */
+    @Provides @Singleton
+    fun providePersonalSiteAuditEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(engine, writer, uploader, gate, connectivity.isOnline)
 
     /**
      * Insurance & accreditations writes (wave 6 slice 3, A47; iOS `FirebaseBackend+OrgCompliance.swift`): the shared

@@ -76,6 +76,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
@@ -656,6 +657,7 @@ private fun DayField(label: String, dayKey: String, shown: String, tag: String, 
 @Composable
 private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -> Unit, onPick: (PersonalAuditView) -> Unit) {
     val state by remember { vm.personalAudits() }.collectAsStateWithLifecycle(SiteState.Loading)
+    var creating by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink3) }
@@ -663,6 +665,13 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
                 SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink3) }
                 SiteState.RulesUnavailable -> item { ClaimNote(stringResource(R.string.engine_failed), "pay.claims.audits.rulesUnavailable", PPInk.Ink2) }
                 is SiteState.Ready -> {
+                    // Wave 7 slice 1 (Q36): "Create Personal Site Audit" here too; once saved it is in this list to pick.
+                    if (s.value.createLabel.isNotBlank() && vm.auditCreateContext() != null) item {
+                        Button(
+                            onClick = { creating = true },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.claims.audits.create"),
+                        ) { Text(s.value.createLabel) }
+                    }
                     if (s.value.audits.isEmpty()) item { EmptyCard(stringResource(R.string.pay_claims_no_audits), "pay.claims.audits.empty") }
                     s.value.audits.forEach { audit ->
                         item {
@@ -675,6 +684,11 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
                         }
                     }
                 }
+            }
+        }
+        if (creating) {
+            vm.auditCreateContext()?.let { (session, engine) ->
+                PersonalSiteAuditCreateDialog(session, engine, onClose = { creating = false })
             }
         }
     }

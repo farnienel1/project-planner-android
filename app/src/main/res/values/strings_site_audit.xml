@@ -28,4 +28,25 @@
     <!-- The report PDF's button (iOS SiteAuditDetailView). -->
     <string name="site_audit_share">Share</string>
     <string name="site_audit_preparing">Preparing…</string>
+    <!-- Create Personal Site Audit and Share PDF (wave 7 slice 1; iOS PersonalSiteAuditViews.swift). The title, the
+         privacy note and the field labels are the rulebook's; these are iOS's Swift words (P130 (e), known issue #78). -->
+    <string name="personal_audit_not_linked">Not linked to any job.</string>
+    <string name="personal_audit_details">Details</string>
+    <string name="personal_audit_photos">Photos</string>
+    <string name="personal_audit_photos_count">Photos · %1$d</string>
+    <string name="personal_audit_job_number_hint">e.g. J-1042</string>
+    <string name="personal_audit_job_name_hint">e.g. Station Road</string>
+    <string name="personal_audit_title_hint">e.g. Plant room snags</string>
+    <string name="personal_audit_take_photo">Take photo</string>
+    <string name="personal_audit_photo_library">Photo library</string>
+    <string name="personal_audit_remove">Remove</string>
+    <string name="personal_audit_save">Save audit</string>
+    <string name="personal_audit_cancel">Cancel</string>
+    <string name="personal_audit_uploading">Uploading photo %1$d of %2$d</string>
+    <string name="personal_audit_saving">Saving audit</string>
+    <string name="personal_audit_cannot_save">This audit cannot be saved.</string>
+    <string name="personal_audit_failed">This audit could not be saved. Check the connection and try again.</string>
+    <string name="personal_audit_share_pdf">Share PDF</string>
+    <string name="personal_audit_making_pdf">Making PDF…</string>
+    <string name="personal_audit_pdf_failed">The PDF could not be made.</string>
 </resources>

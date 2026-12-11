@@ -1,0 +1,362 @@
+package us.projectplanner.android.ui.site
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.PersonalAuditProgress
+import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
+
+/**
+ * Create Personal Site Audit's controller (parity A53, wave 7 slice 1) against hand-canned rulebook answers: the form
+ * opens on the organisation's today with the person's name and the rulebook's title, note and labels; the counters are
+ * `siteAuditFieldCounter`'s; a photo the rulebook refuses, or whose location could not be removed, is not added; a
+ * photo's "Taken" day is the rulebook's; Save shows "Uploading photo i of n" then closes once saved; a refusal is
+ * shown in the rulebook's words; no rulebook answer is "Couldn't load the rules — try again". The real answers:
+ * `PersonalSiteAuditRulesTest` (emulator).
+ */
+private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PersonalAuditFormControllerTest {
+    private class Engine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+        val asked = mutableListOf<Pair<String, JsonArray>>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            asked += function to args
+            return answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    private class Sink : WriteSink {
+        val sets = mutableListOf<Pair<String, Map<String, Any?>>>()
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; onComplete(null) }
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private class Store : ObjectStore {
+        val puts = mutableListOf<String>()
+        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        override suspend fun delete(path: String) = Unit
+    }
+
+    private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+    private fun s(v: String) = JsonPrimitive(v)
+
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to s("u1"), "name" to s("Pat Paye")), obj())
+    private var allowed = true
+    private var uploadRules = true
+    private var saveRefusal: String? = null
+
+    private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
+        "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+        "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
+        "offlineAvailability" to { _ -> s("onlineOnly") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> s("Connect to the internet to change this") },
+        "PERSONAL_SITE_AUDIT_CREATE_LABEL" to { _ -> s("Create Personal Site Audit") },
+        "PERSONAL_SITE_AUDIT_PRIVATE_NOTE" to { _ -> s("Only you can see your personal site audits.") },
+        "PERSONAL_SITE_AUDITS_COLLECTION" to { _ -> s("personalSiteAudits") },
+        "SITE_AUDIT_FIELD_LABELS" to { _ -> obj("jobNumber" to s("Job number"), "jobName" to s("Job name"), "customTitle" to s("Title (optional)"), "title" to s("Title"), "location" to s("Location"), "comments" to s("Comments")) },
+        "siteAuditFieldCounter" to { a -> val n = a[1].jsonPrimitive.content.length; obj("label" to s("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10)) },
+        "dayKeyInOrganizationZone" to { _ -> s("2026-12-11") },
+        "taskDateText" to { a -> s("text " + a[0].jsonPrimitive.content) },
+        "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: s("") },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "imageDimensionsFromHeader" to { _ -> JsonNull },
+        "photoPrepareRefusal" to { _ -> JsonNull },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "detectUploadContentType" to { _ -> s("image/jpeg") },
+        "uploadAllowed" to { _ ->
+            if (allowed) obj("allowed" to JsonPrimitive(true), "contentType" to s("image/jpeg"))
+            else obj("allowed" to JsonPrimitive(false), "reason" to s("too_large"), "message" to s("This file is too large."))
+        },
+        "uploadFileExtension" to { _ -> s("jpg") },
+        "siteAuditPhotoObjectPath" to { a -> s("organizations/org1/personalSiteAudits/u1/a1/u1_${a[0].jsonObject["createdAtMs"]!!.jsonPrimitive.long + a[0].jsonObject["index"]!!.jsonPrimitive.long}.jpg") },
+        "personalSiteAuditValidationError" to { _ -> saveRefusal?.let(::s) ?: JsonNull },
+        "siteAuditFieldLimitError" to { _ -> JsonNull },
+        "personalSiteAuditWriteFields" to { a -> obj("ownerUserId" to s("u1"), "items" to a[0].jsonObject["draft"]!!.jsonObject["items"]!!) },
+    ) + extra
+
+    private class Rig(val form: PersonalAuditFormController, val engine: Engine, val sink: Sink, val store: Store)
+
+    private fun TestScope.rig(
+        extra: Map<String, (JsonArray) -> JsonElement> = emptyMap(),
+        strip: LocationStrip = LocationStrip.Clean,
+        online: Boolean = true,
+        stripHold: CompletableDeferred<Unit>? = null,
+    ): Rig {
+        val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
+        val sink = Sink()
+        val store = Store()
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites()), StorageUploader(engine, store, io = Dispatchers.Unconfined),
+            OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" },
+        )
+        var ids = 0
+        val form = PersonalAuditFormController(engine, editor, session, this, stripLocation = { _, _ -> stripHold?.await(); strip }, locationRefused = LOCATION_REFUSED, nowMs = { 1_000L }, newId = { "p${++ids}" })
+        return Rig(form, engine, sink, store)
+    }
+
+    private fun photoFile(): UploadSource {
+        val file = File.createTempFile("audit", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+        return UploadSource(file, "camera.jpg", null, photo = true)
+    }
+
+    @Test
+    fun theFormOpensOnTheOrganisationsTodayWithTheRulebooksWords() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val ui = r.form.ui.value!!
+        assertEquals("Create Personal Site Audit", ui.words!!.title)
+        assertEquals("Only you can see your personal site audits.", ui.words!!.note)
+        assertEquals("Job name", ui.words!!.label("jobName"))
+        assertEquals("2026-12-11", ui.draft.date)
+        assertEquals("text 2026-12-11", ui.dateText)
+        assertEquals("Pat Paye", ui.draft.authorName)
+        assertEquals("0 / 10", ui.counters["jobName"]!!.label)
+        // Today is asked of the rulebook with the phone clock's UTC moment and the organisation's zone.
+        val today = r.engine.asked.first { it.first == "dayKeyInOrganizationZone" }.second
+        assertEquals("1970-01-01T00:00:01Z", today[0].jsonPrimitive.content)
+        assertEquals("Europe/London", today[1].jsonPrimitive.content)
+        assertTrue(ui.canSave)
+    }
+
+    @Test
+    fun typingUpdatesTheRulebooksCounter() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.edit { it.copy(jobName = "A very long job name") }
+        advanceUntilIdle()
+        val counter = r.form.ui.value!!.counters["jobName"]!!
+        assertEquals("20 / 10", counter.label)
+        assertTrue(counter.over)
+    }
+
+    @Test
+    fun aPhotoIsAddedTakenNowWithTheOrganisationsDay() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        val ui = r.form.ui.value!!
+        val photo = ui.draft.photos.single()
+        assertEquals("p1", photo.id)
+        assertEquals(1_000L, photo.takenAtMs)
+        assertEquals("text 2026-12-11", ui.taken["p1"])
+        assertEquals("0 / 10", ui.counters[PersonalAuditFormUi.counterKey("title", "p1")]!!.label)
+        assertNull(ui.photoError)
+    }
+
+    @Test
+    fun aPhotoTheRulebookRefusesIsNotAdded() = runTest {
+        allowed = false
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
+        assertEquals("This file is too large.", r.form.ui.value!!.photoError)
+    }
+
+    @Test
+    fun aPhotoWhoseLocationCouldNotBeRemovedIsNotAdded() = runTest {
+        val r = rig(strip = LocationStrip.Failed)
+        r.form.open()
+        advanceUntilIdle()
+        r.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
+        assertEquals(LOCATION_REFUSED, r.form.ui.value!!.photoError)
+    }
+
+    @Test
+    fun saveUploadsThenWritesAndCloses() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.edit { it.copy(jobName = "Shop") }
+        r.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        r.form.editPhoto("p1") { it.copy(title = "Door") }
+        advanceUntilIdle()
+        r.form.save()
+        advanceUntilIdle()
+        val ui = r.form.ui.value!!
+        assertEquals("a1", ui.savedId)
+        assertNull(ui.progress)
+        assertEquals(listOf("organizations/org1/personalSiteAudits/u1/a1/u1_5000.jpg"), r.store.puts)
+        val (path, fields) = r.sink.sets.single()
+        assertEquals("organizations/org1/personalSiteAudits/a1", path)
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        // The draft handed to the builder: the typed fields, a blank type (stored as "General", Q91) and the photo.
+        val draft = r.engine.asked.last { it.first == "personalSiteAuditWriteFields" }.second[0].jsonObject["draft"]!!.jsonObject
+        assertEquals("Shop", draft["jobName"]!!.jsonPrimitive.content)
+        assertEquals("", draft["type"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-11", draft["date"]!!.jsonPrimitive.content)
+        val item = draft["items"]!!.jsonArray.single().jsonObject
+        assertEquals("Door", item["title"]!!.jsonPrimitive.content)
+        assertEquals(1_000L, item["takenAtMs"]!!.jsonPrimitive.long)
+        assertFalse(ui.canSave)
+    }
+
+    @Test
+    fun aRefusalIsShownInTheRulebooksWordsAndTheFormStaysOpen() = runTest {
+        saveRefusal = "Enter a job name."
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        r.form.save()
+        advanceUntilIdle()
+        val ui = r.form.ui.value!!
+        assertEquals(PersonalAuditNotice.Text("Enter a job name."), ui.notice)
+        assertNull(ui.savedId)
+        assertEquals(1, ui.draft.photos.size)
+        assertTrue(r.store.puts.isEmpty())
+        assertTrue(ui.canSave)
+    }
+
+    @Test
+    fun offlineSaveIsGreyedWithTheRulebooksWords() = runTest {
+        val r = rig(online = false)
+        r.form.open()
+        advanceUntilIdle()
+        val ui = r.form.ui.value!!
+        assertEquals("Connect to the internet to change this", ui.offlineMessage)
+        assertFalse(ui.canSave)
+    }
+
+    @Test
+    fun noRulebookAnswerShowsCouldntLoadTheRules() = runTest {
+        val store = Store()
+        val engineless = Engine(answers() - "SITE_AUDIT_FIELD_LABELS")
+        val editor = PersonalSiteAuditEditor(engineless, FirestoreWriter(engineless, Sink(), PendingWrites()), StorageUploader(engineless, store), OfflineGate(engineless), MutableStateFlow(true))
+        val form = PersonalAuditFormController(engineless, editor, session, this, stripLocation = { _, _ -> LocationStrip.Clean }, locationRefused = LOCATION_REFUSED)
+        form.open()
+        advanceUntilIdle()
+        val ui = form.ui.value!!
+        assertNull(ui.words)
+        assertTrue(ui.notice is PersonalAuditNotice.RulesUnavailable)
+        assertFalse(ui.canSave)
+        assertTrue(store.puts.isEmpty())
+    }
+
+    @Test
+    fun progressIsUploadingThenSaving() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.addPhoto(photoFile())
+        advanceUntilIdle()
+        val seen = mutableListOf<PersonalAuditProgress?>()
+        val job = backgroundScope.launch(Dispatchers.Unconfined) { r.form.ui.collect { seen += it?.progress } }
+        r.form.save()
+        advanceUntilIdle()
+        job.cancel()
+        assertTrue("saw $seen", PersonalAuditProgress.Uploading(1, 1) in seen)
+    }
+
+    /** Picked copies are deleted off the main thread: wait (briefly, for real) until [file] is gone. */
+    private suspend fun gone(file: File): Boolean = withContext(Dispatchers.IO) {
+        repeat(100) { if (!file.exists()) return@withContext true; Thread.sleep(20) }
+        !file.exists()
+    }
+
+    /** A ViewModel's `onCleared` closes in place: its scope is already cancelled, so nothing may be launched. */
+    @Test
+    fun closingInPlaceDeletesThePicksAtOnce() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val picked = photoFile()
+        r.form.addPhoto(picked)
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.draft.photos.size)
+        r.form.close(synchronously = true)
+        assertFalse(picked.file.exists())
+        assertNull(r.form.ui.value)
+    }
+
+    /** A photo waiting on Try again (no rulebook answer for it) is not left behind when the form closes. */
+    @Test
+    fun aPhotoWaitingOnTryAgainIsDeletedWhenTheFormCloses() = runTest {
+        uploadRules = false
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val picked = photoFile()
+        r.form.addPhoto(picked)
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.notice is PersonalAuditNotice.RulesUnavailable)
+        assertTrue(picked.file.exists())
+        r.form.close(synchronously = true)
+        assertFalse(picked.file.exists())
+    }
+
+    /** A photo still being checked when the form closed and opened again belongs to neither: not added, and deleted. */
+    @Test
+    fun aPhotoCheckedAcrossACloseIsNotAddedToTheNextForm() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val r = rig(stripHold = hold)
+        r.form.open()
+        advanceUntilIdle()
+        val picked = photoFile()
+        r.form.addPhoto(picked)
+        advanceUntilIdle()
+        r.form.close()
+        r.form.open()
+        advanceUntilIdle()
+        hold.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
+        assertTrue(gone(picked.file))
+    }
+}

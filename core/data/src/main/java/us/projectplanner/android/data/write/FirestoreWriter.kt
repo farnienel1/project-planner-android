@@ -291,7 +291,8 @@ class FirestoreWriter(
      * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
      * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
-     * The parameters are [setMerge]'s.
+     * The parameters are [setMerge]'s. [onSending] is called just before the sink gets the write (no suspension point
+     * after it), so a caller knows from then on that the write is sent even if it is cancelled while waiting.
      */
     suspend fun create(
         path: String,
@@ -303,10 +304,12 @@ class FirestoreWriter(
         tokens: Map<String, Any?> = emptyMap(),
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+        onSending: (() -> Unit)? = null,
     ): WriteResult {
         return writeSet(
             path = path, fields = fields, merge = false, uid = uid, trigger = trigger, withMetadata = withMetadata,
             serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
+            onSending = onSending,
         )
     }
 
@@ -514,6 +517,8 @@ class FirestoreWriter(
         tokens: Map<String, Any?>,
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
+        /** Called with no suspension point before the sink gets the write: from here on the write is sent. */
+        onSending: (() -> Unit)? = null,
     ): WriteResult {
         // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
         // new booking or leave request reaches Firestore through setMerge / setDocument either (known issue #49).
@@ -530,6 +535,7 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+            onSending?.invoke()
             sink.set(path, out, merge, done)
         }
     }

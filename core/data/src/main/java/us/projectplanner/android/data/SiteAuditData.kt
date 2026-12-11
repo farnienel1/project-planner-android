@@ -21,6 +21,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
 import us.projectplanner.android.rulebook.parseSiteAudits
+import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
 import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
 import us.projectplanner.android.rulebook.personalSiteAuditTitles
@@ -70,8 +71,19 @@ data class SiteAuditView(
  */
 data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>, val reportJob: JsonObject? = null)
 
-/** An item of a personal site audit (its photo is a private storage file, not shown on Android yet). */
-data class PersonalAuditItemView(val id: String, val title: String, val location: String, val comments: String, val assignee: String, val takenAtMs: Long?)
+/**
+ * An item of a personal site audit (its photo is a private storage file, not shown on Android yet). [takenText] is the
+ * organisation's day of [takenAtMs] (`dayKeyInOrganizationZone` then `taskDateText`: "11 Dec 2026"), blank for none.
+ */
+data class PersonalAuditItemView(
+    val id: String,
+    val title: String,
+    val location: String,
+    val comments: String,
+    val assignee: String,
+    val takenAtMs: Long?,
+    val takenText: String = "",
+)
 
 /** A personal site audit (`parsePersonalSiteAuditDocument`), titled by `personalSiteAuditTitle`. */
 data class PersonalAuditView(
@@ -90,8 +102,11 @@ data class PersonalAuditView(
     val audit: JsonObject = JsonObject(emptyMap()),
 )
 
-/** The person's own site audits, with the rulebook's section label and privacy note. */
-data class PersonalAuditsPage(val label: String, val note: String, val audits: List<PersonalAuditView>)
+/**
+ * The person's own site audits, with the rulebook's section label, privacy note and [createLabel]
+ * (`PERSONAL_SITE_AUDIT_CREATE_LABEL`, "Create Personal Site Audit").
+ */
+data class PersonalAuditsPage(val label: String, val note: String, val audits: List<PersonalAuditView>, val createLabel: String = "")
 
 /**
  * A job's submitted site audits, read as iOS `SiteAuditProjectHubView` reads them (`siteAudits` where `projectId` is the
@@ -206,7 +221,8 @@ suspend fun organizationLogoUrl(engine: RulebookEngine, listener: PlannedListene
 /**
  * The signed-in person's personal site audits (owner only): `personalSiteAudits` where `ownerUserId` is them, read by
  * `parsePersonalSiteAuditDocument` and kept and ordered by `personalSiteAuditsFor`. iOS: `listenPersonalSiteAudits`,
- * `PersonalSiteAuditListView`. Read only; photos are private storage files and are not shown yet.
+ * `PersonalSiteAuditsView`. Photos are private storage files and are not shown on the page yet (they are drawn into the
+ * shared PDF); new audits are made by [PersonalSiteAuditEditor].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonalSiteAuditData(
@@ -219,22 +235,27 @@ class PersonalSiteAuditData(
         val collection = engine.personalSiteAuditsCollection()
         val label = engine.personalSiteAuditSectionLabel()
         val note = engine.personalSiteAuditPrivateNote()
-        if (collection.isNullOrBlank() || label == null || note == null) {
+        val create = engine.personalSiteAuditCreateLabel()
+        if (collection.isNullOrBlank() || label == null || note == null || create == null) {
             emit(SiteState.RulesUnavailable)
             return@flow
         }
         listener.listen(session.organizationId, listOf(PlannedQuery.Where(collection, "ownerUserId", "==", listOf(session.uid)))).collect { rows ->
-            emit(build(rows, label, note))
+            emit(build(rows, label, note, create))
         }
     }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(rows: PlannedRows, label: String, note: String): SiteState<PersonalAuditsPage> {
+    private suspend fun build(rows: PlannedRows, label: String, note: String, create: String): SiteState<PersonalAuditsPage> {
         val parsed = engine.parsePersonalSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
         val mine = engine.personalSiteAuditsFor(parsed, session.uid) ?: return SiteState.RulesUnavailable
         val titles = engine.personalSiteAuditTitles(mine) ?: return SiteState.RulesUnavailable
         val days = engine.dayKeyTextEach(mine.map { it.text("date").orEmpty() }) ?: return SiteState.RulesUnavailable
+        val rowsOf = mine.map { it.siteRows("items") }
+        val taken = personalAuditTakenTexts(engine, rowsOf.flatten().map { it.siteLong("takenAtMs") }, session.timeZone)
+            ?: return SiteState.RulesUnavailable
+        var at = 0
         val views = mine.mapIndexed { index, audit ->
             PersonalAuditView(
                 id = audit.text("id").orEmpty(),
@@ -246,7 +267,7 @@ class PersonalSiteAuditData(
                 dayKey = audit.text("date").orEmpty(),
                 dayText = days[index],
                 authorName = audit.text("authorName").orEmpty(),
-                items = audit.siteRows("items").map { item ->
+                items = rowsOf[index].map { item ->
                     PersonalAuditItemView(
                         id = item.text("id").orEmpty(),
                         title = item.text("title").orEmpty(),
@@ -254,11 +275,12 @@ class PersonalSiteAuditData(
                         comments = item.text("comments").orEmpty(),
                         assignee = item.text("assignee").orEmpty(),
                         takenAtMs = item.siteLong("takenAtMs"),
+                        takenText = taken[at++],
                     )
                 },
                 audit = audit,
             )
         }
-        return SiteState.Ready(PersonalAuditsPage(label, note, views), offline = rows.failedSources > 0)
+        return SiteState.Ready(PersonalAuditsPage(label, note, views, create), offline = rows.failedSources > 0)
     }
 }

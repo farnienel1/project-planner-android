@@ -73,6 +73,7 @@ import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.HealthSafetyScreen
 import us.projectplanner.android.ui.site.JobSiteAuditsScreen
+import us.projectplanner.android.ui.site.PersonalSiteAuditCreateScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditsScreen
 import us.projectplanner.android.ui.site.SiteAuditDetailScreen
@@ -161,9 +162,13 @@ fun PageRegistry(page: Page, session: Session) {
             if (id == null || job == null) NotBuiltYet(page)
             else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
         }
-        Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back) { id ->
+        Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(
+            hiltViewModel(key = page.encode()), session, shared, onBack = nav::back,
+            onCreate = { nav.open(Routes.PERSONAL_SITE_AUDIT_CREATE) },
+        ) { id ->
             nav.open(Routes.PERSONAL_SITE_AUDIT, "id" to id)
         }
+        Routes.PERSONAL_SITE_AUDIT_CREATE -> PersonalSiteAuditCreateScreen(hiltViewModel(key = page.encode()), session, shared.engine, onBack = nav::back)
         Routes.PERSONAL_SITE_AUDIT -> page.arg("id")?.let { id ->
             PersonalSiteAuditScreen(hiltViewModel(key = page.encode()), session, shared, id, onBack = nav::back)
         } ?: NotBuiltYet(page)

@@ -77,7 +77,7 @@ Status: ✅ done · 🟡 partly done · ⬜ not started · ⏸ waits on a web pr
 | A50 | Material catalogue (browse, editor, detail, CSV import / export) | 🟡 wave 4 slice 3, catalogue half (branch `wave4-catalogue`): browse, search and detail as before (`parseMaterialCatalogueDocument`, `catalogueRecordFromItem`, `rankMaterialRecords`, `MATERIAL_ORDER_UNIT_DETAILS`); for people `canManageMaterialCatalogue` allows (admins), "Upload / Download", "Add item", the item's Edit and "Remove from catalogue". The editor sheet (New / Edit material: name, category, brand, code, the rulebook's order units with hint, "What's in one" and measure, size) saves through `materialCatalogueItemFields` + `materialCatalogueItemWriteFields` (a whole new document, or only what changed) with `writeMetadataFields(uid, 'android')`; "What's in one" checked by `materialContentError`; Remove is one delete. Online only (`offlineAvailability('catalogue.save')`, P71). The CSV page downloads the catalogue (`materialQuantityWriteFields` + `materialCatalogueCsvExport`) or the blank template (`MATERIAL_CATALOGUE_CSV_HEADER`) through the share sheet, and previews a picked file (`materialCatalogueCsvFileError`, `materialCatalogueCsvTextError`, `parseMaterialCatalogueCsv`: rows, refused rows, duplicates). Not built: saving an upload and "Replace entire catalogue" (wait for the batch writer, slice 2), the duplicate warning (P68), category suggestions (P82), the catalogue's counts (known issue #24). Differences: known issue #68 | 4 | P68, P71, P82 |
 | A51 | Wholesalers (list, detail, history, editor) | 🟡 read only: list and detail with contacts, mail and copy (`parseWholesalerDocument`). No editor, search, city, UK address, order stats or send history (known issue #24) | 4 | P17 |
 | A52 | Variations (list, detail, editor, tracker, Excel export) | 🟡 read only: list with totals and status segments, detail (`parseVariationDocument`, `mergeVariationSources`, `variationTrackerOrder`, `variationListTotals`, `variationTotals`, `openVariationCount`, `variationLineTotal`, `formatMoney`, `canSeeVariations`). Excel export from the list's toolbar (wave 7 slice 3: `variationExportRows` with `VARIATION_EXPORT_COST_KEYS` and `canSeeVariationCosts`, `variationExportFileName`, `variationDateText`, `resolveOrganizationCurrency`, `currencySymbol`; the .xlsx written by `VariationWorkbook` / `XlsxParts`; header words and the day-only "Generated" line: known issue #79). No editor, no tracker toggle, no legacy UUID query (known issue #25) | 7 | P28, P140 |
-| A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | 🟡 read only: hub, job browser, a job's audits and an audit (`parseSiteAuditDocument`, `safeExternalUrl`, `taskDateText`), personal audits (`personalSiteAuditsFor`, `personalSiteAuditTitle`). Staff only. An audit's report PDF and Share (wave 7 slice 2: `siteAuditReportInput`, `siteAuditReportLayout`, `siteAuditReportTextWidth`, drawn by `LayoutOpPdf`; known issue #77). No create, drafts, personal audit PDF, chips or stats (known issue #25) | 7 | P10, P28 |
+| A53 | Site audits (list, create details / items / preview, drafts, PDF), personal site audits | 🟡 job audits read only, personal audits created and shared: hub, job browser, a job's audits and an audit (`parseSiteAuditDocument`, `safeExternalUrl`, `taskDateText`), personal audits (`personalSiteAuditsFor`, `personalSiteAuditTitle`). Staff only. An audit's report PDF and Share (wave 7 slice 2: `siteAuditReportInput`, `siteAuditReportLayout`, `siteAuditReportTextWidth`, drawn by `LayoutOpPdf`; known issue #77). Personal audits: Create Personal Site Audit (from the personal list and the claim form's audit picker) and Share PDF (wave 7 slice 1: `personalSiteAuditValidationError`, `personalSiteAuditWriteFields`, `siteAuditPhotoObjectPath`, `siteAuditFieldCounter`, `personalSiteAuditPdfRows`; online only; known issue #78). No job audit create, drafts, chips or stats (known issue #25) | 7 | P10, P28 |
 | A54 | Health & Safety (hub, library, tracking, RAMS, other, toolbox signing, issue, scheduled, sign-off tracking, uploads) | 🟡 read only: Tracking, RAMS, Other (`healthSafetyDocumentIds`, `mergeHealthSafetyRowCopies`, `parseHealthSafetyDocument`, `healthSafetyIssueStatus`, `safeExternalUrl`). No hub stats, library, signing, issuing, scheduled split, my talks or uploads (known issue #25) | 7 | P28 |
 | A55 | Manage Users (lists, notices, row actions), Manage Operatives mode | 🟡 read only: Manage users lists and notices (`usersMissingLevel`, `usersMissingLineManager`, `userLevelLabel`, `ghostBadgeLabel`). No row actions (writes) | 6 | |
 | A56 | Edit user (details, role setup, leave, permissions, account actions), Change user type | ⬜ | 6 | |
@@ -2816,22 +2816,22 @@ Opened from SiteAuditView:1197.
 #### Personal site audits (`SiteAudit/PersonalSiteAuditViews.swift`)
 Opens from SiteAuditView:435 (`showingPersonal` sheet). Owner only: `canViewPersonalSiteAudit`.
 
-- [ ] List ("Personal"; Done):
+- [x] List ("Personal"; Done): *(Android: wave 7 slice 1, the create button opens Create Personal Site Audit; known issue #78)*
   - note `PERSONAL_SITE_AUDIT_PRIVATE_NOTE`
   - "Create Personal Site Audit" button
   - live `personalSiteAudits` where ownerUserId == uid
   - "Loading…" / "No personal site audits yet."
   - rows are OvertimeTile with title `personalSiteAuditTitle`
-- [ ] Detail:
+- [ ] Detail: *(Android: header and Share PDF ("Making PDF…", `personalSiteAuditPdfRows` through `AuditCopyPdf`) done in wave 7 slice 1; photos not shown on the page yet, known issue #78 (8))*
   - header line
   - "Share PDF" (shows "Making PDF…") via `PersonalSiteAuditPDF.makeData` → share sheet
   - photos loaded with `payeClaimStoredFileData`
-- [ ] Create form:
+- [ ] Create form: *(Android: wave 7 slice 1 has every field with its counter, photo cards ("Taken" shows the day only) and Take photo / Photo library; no type grid until P130 (b), no `jpegDataFittingUploadLimit` shrink (P92); known issue #78)*
   - type grid
   - Job number ("e.g. J-1042"), Job name, Title, Author (read-only), Date, each with a counter
   - photo cards: "Taken d MMM yyyy, HH:mm", Title, Location, Comments, Remove
   - Take photo / Photo library (`photoPrepareRefusal`, `jpegDataFittingUploadLimit`)
-- [ ] Save (online only):
+- [x] Save (online only): *(Android: wave 7 slice 1, `PersonalSiteAuditEditor`; the photos are deleted where `fileDeletePermission` allows)*
   - validate with `personalSiteAuditValidationError` and `siteAuditFieldLimitError`
   - upload "Uploading photo i of n" (`uploadPersonalSiteAuditPhoto`, `siteAuditPhotoObjectPath`)
   - "Saving audit": `personalSiteAuditWriteFields` with setData
