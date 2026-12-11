@@ -113,6 +113,15 @@ data class VariationsPage(
     val hours: Double,
     /** `variationListTotals.costTotal` in money; null unless costs may be seen and any cost line exists. */
     val cost: String?,
+    /**
+     * Every variation of the job as `mergeVariationSources` gave it, removed ones included: the input of the Excel export
+     * (`variationExportRows` leaves removed ones out), as iOS passes `store.variations.map(\.rulebookInput)`.
+     */
+    val exportRows: List<JsonObject> = emptyList(),
+    /** `canSeeVariationCosts(role)`: the export's `includeCost` (iOS `VariationsListView.canSeeCosts`). */
+    val canSeeCosts: Boolean = false,
+    /** `resolveOrganizationCurrency(organization)`: the export's currency (iOS `OrganizationRulebookContext.currencyCode`). */
+    val currency: String = "",
 )
 
 /**
@@ -311,6 +320,9 @@ class VariationsData(
                 openCount = openCount,
                 hours = listTotals.siteNumber("labourHours") ?: 0.0,
                 cost = if (canSeeCosts && hasCostLines(listTotals)) money.getValue(listTotals.siteNumber("costTotal") ?: 0.0) else null,
+                exportRows = merged,
+                canSeeCosts = canSeeCosts,
+                currency = currency,
             ),
             offline,
         )

@@ -2,6 +2,9 @@ package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +27,7 @@ import us.projectplanner.android.data.VariationMaterial
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.ui.components.PageState
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class VariationsContentTest {
@@ -104,5 +109,63 @@ class VariationsContentTest {
         val twin = variation("v1", "VO-009", "open", "Twin")
         rule.setContent { VariationsListContent(PageState.Ready(page.copy(variations = page.variations + twin)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithText("Twin").assertExists()
+    }
+
+    // MARK: - Excel export (A52, iOS VariationsListView toolbar "Export variations to Excel")
+
+    @Test fun theExportButtonExportsTheShownPage() {
+        val exported = mutableListOf<VariationsPage>()
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}, onExport = { exported += it }) }
+        rule.onNodeWithContentDescription("Export variations to Excel").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("variations.export").performClick()
+        assertEquals(listOf(page), exported)
+    }
+
+    @Test fun withNoVariationsTheExportIsGreyed() {
+        val exported = mutableListOf<VariationsPage>()
+        rule.setContent { VariationsListContent(PageState.Ready(page.copy(variations = emptyList())), "all", onFilter = {}, onBack = {}, onOpen = {}, onExport = { exported += it }) }
+        rule.onNodeWithTag("variations.export").assertIsNotEnabled().performClick()
+        assertTrue(exported.isEmpty())
+    }
+
+    @Test fun whilePreparingTheExportWaits() {
+        val exported = mutableListOf<VariationsPage>()
+        rule.setContent {
+            VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}, export = VariationsExportUi(preparing = true), onExport = { exported += it })
+        }
+        rule.onNodeWithTag("variations.export.preparing", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Preparing the Excel file…").assertIsNotEnabled()
+        rule.onNodeWithTag("variations.export").performClick()
+        assertTrue(exported.isEmpty())
+    }
+
+    @Test fun noRulesForTheExportSaysSoWithTryAgain() {
+        var retried = 0
+        val ui = VariationsExportUi(notice = VariationsExportNotice.RulesUnavailable { retried++ })
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}, export = ui) }
+        rule.onNodeWithTag("variations.export.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("variations.export.retry").performClick()
+        assertEquals(1, retried)
+        // The list itself still shows.
+        rule.onNodeWithTag("variations.row.v1").assertExists()
+    }
+
+    @Test fun aFileThatCouldNotBeWrittenSaysSo() {
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}, export = VariationsExportUi(notice = VariationsExportNotice.Failed)) }
+        rule.onNodeWithTag("variations.export.failed").assertIsDisplayed()
+    }
+
+    @Test fun aFileReadyToShareShowsNoNotice() {
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}, export = VariationsExportUi(share = File("P1-variations.xlsx"))) }
+        rule.onNodeWithTag("variations.export").assertIsEnabled()
+        rule.onNodeWithTag("variations.export.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("variations.export.failed").assertDoesNotExist()
+    }
+
+    @Test fun peopleWhoMayNotSeeVariationsHaveNoExport() {
+        rule.setContent { VariationsListContent(PageState.Ready(page.copy(allowed = false, variations = emptyList())), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("variations.notAllowed").assertIsDisplayed()
+        rule.onNodeWithTag("variations.export").assertDoesNotExist()
     }
 }
