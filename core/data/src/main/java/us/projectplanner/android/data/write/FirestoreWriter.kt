@@ -673,6 +673,18 @@ class TransactionWriter internal constructor(
     }
 
     /**
+     * A whole-document `set` at [path] that may replace a stored document (iOS `transaction.setData`): an overtime review
+     * `overtimeReviews/{userId}_{bookingId}` written again by a later Return. The same fields, metadata and guard as
+     * [create].
+     */
+    fun set(
+        path: String,
+        fields: JsonObject,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+    ) = create(path, fields, withMetadata, serverTimeFields)
+
+    /**
      * A partial update of the existing document at [path] with [write] (a rulebook builder's fields; dotted keys are field
      * paths, `remove` paths are deleted). [serverTimeFields] are written as the server time, as [FirestoreWriter.update]
      * does. With [withMetadata], `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. An empty
