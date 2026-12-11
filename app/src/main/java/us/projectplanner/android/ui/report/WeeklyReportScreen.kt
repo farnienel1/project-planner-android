@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -59,7 +61,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 @Composable
-fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel: WeeklyReportViewModel, onClose: () -> Unit) {
+fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel: WeeklyReportViewModel, onClose: () -> Unit, onPayrun: () -> Unit = {}) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
@@ -67,14 +69,14 @@ fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel
     val ui = if (shown == visit) latest else WeeklyReportUi.Loading
     // `canOpenWeeklyReport` false: the page closes (iOS dismisses it).
     LaunchedEffect(ui) { if (ui == WeeklyReportUi.Locked) onClose() }
-    WeeklyReportContent(ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom)
+    WeeklyReportContent(ui, onClose = onClose, onPick = viewModel::pick, onCustom = viewModel::pickCustom, onPayrun = onPayrun)
 }
 
 /** Which date picker is open. */
 private enum class Picking { None, Start, End }
 
 @Composable
-internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick: (QuickRange) -> Unit, onCustom: (String, String) -> Unit) {
+internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick: (QuickRange) -> Unit, onCustom: (String, String) -> Unit, onPayrun: () -> Unit = {}) {
     val state: PageState<WeeklyReportUi.Ready> = when (ui) {
         is WeeklyReportUi.Ready -> PageState.Ready(ui, ui.offline)
         WeeklyReportUi.RulesUnavailable -> PageState.RulesUnavailable
@@ -123,6 +125,20 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                         Text(r.invoicingPeriod.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 4.dp))
                         Text(stringResource(R.string.report_invoicing_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp))
                     }
+                }
+            }
+            // RULEBOOK 1.33.0 §7: Payrun Snapshot, under the invoicing period as on iOS (`payrunSnapshotButton`). The page
+            // already asked `canOpenWeeklyReport`; the Snapshot asks it again itself.
+            item { SectionTitle(stringResource(R.string.payrun_card)) }
+            item {
+                PPCard(tag = "report.payrunCard") {
+                    MenuRow(
+                        title = r.payrunLabel ?: stringResource(R.string.payrun_title),
+                        icon = Icons.AutoMirrored.Rounded.Assignment,
+                        tag = "report.payrunSnapshot",
+                        onClick = onPayrun,
+                        subtitle = stringResource(R.string.payrun_subtitle),
+                    )
                 }
             }
             item {
@@ -175,7 +191,7 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayPicker(initialKey: String, earliestKey: String?, onDismiss: () -> Unit, onPicked: (String) -> Unit) {
+internal fun DayPicker(initialKey: String, earliestKey: String?, onDismiss: () -> Unit, onPicked: (String) -> Unit, tag: String = "report.picker") {
     fun millis(key: String?) = key?.let { runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() }
     val initial = millis(initialKey)
     val earliest = millis(earliestKey)
@@ -191,8 +207,8 @@ private fun DayPicker(initialKey: String, earliestKey: String?, onDismiss: () ->
         confirmButton = {
             TextButton(onClick = {
                 picker.selectedDateMillis?.let { ms -> onPicked(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) } ?: onDismiss()
-            }, modifier = Modifier.testTag("report.picker.ok")) { Text(stringResource(R.string.report_ok)) }
+            }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.report_ok)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("report.picker.cancel")) { Text(stringResource(R.string.report_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.report_cancel)) } },
     ) { DatePicker(picker) }
 }
