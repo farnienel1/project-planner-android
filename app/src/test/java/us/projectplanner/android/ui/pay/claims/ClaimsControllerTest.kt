@@ -46,6 +46,8 @@ import java.io.File
  * rulebook's draft error once something is typed, refuses a file with `uploadAllowed`'s words, and closes once saved;
  * a report that cannot be drawn says so and nothing is shared. The real answers: `PayeClaimRulesTest` (emulator).
  */
+private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClaimsControllerTest {
     private class Engine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
@@ -171,7 +173,7 @@ class ClaimsControllerTest {
     @Test
     fun theFormOffersTheRulebooksApproversAndChecksTheDraft() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED)
         form.open(null)
         advanceUntilIdle()
         val ui = form.ui.value!!
@@ -189,7 +191,7 @@ class ClaimsControllerTest {
     @Test
     fun aFileTheRulebookRefusesIsNotAddedAndItsWordsShow() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
         form.open(null)
         advanceUntilIdle()
         val file = File.createTempFile("note", ".txt").apply { deleteOnExit(); writeText("hello") }
@@ -236,10 +238,71 @@ class ClaimsControllerTest {
         assertTrue(sink.batches.isEmpty())
     }
 
+    private val noStrip: suspend (File, String) -> LocationStrip = { _, _ -> LocationStrip.Clean }
+
+    /** `uploadAllowed` allows everything as the type the bytes say (here always the [type] given). */
+    private fun allowedAs(type: String) = answers(
+        mapOf(
+            "uploadAllowed" to { _ -> obj("allowed" to JsonPrimitive(true), "contentType" to s(type)) },
+            "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+            "imageDimensionsFromHeader" to { _ -> obj("width" to JsonPrimitive(40), "height" to JsonPrimitive(30)) },
+            "photoPrepareRefusal" to { _ -> JsonNull },
+        ),
+    )
+
+    private fun pick(name: String): File = File.createTempFile("pick", name).apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+
+    @Test
+    fun aPhotoWhoseLocationCannotBeRemovedIsRefusedDeletedAndNeverUploaded() = runTest {
+        val engine = Engine(allowedAs("image/jpeg"))
+        val stripped = mutableListOf<Pair<File, String>>()
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { f, t -> stripped += f to t; LocationStrip.Failed }, LOCATION_REFUSED)
+        form.open(null)
+        advanceUntilIdle()
+        val file = pick(".jpg")
+        form.addEvidence(PendingClaimEvidence(UploadSource(file, "camera.jpg", null, true), "Photo 1", "photo"))
+        advanceUntilIdle()
+        // Stripped with the type the rulebook read from the bytes.
+        assertEquals(listOf(file to "image/jpeg"), stripped)
+        assertEquals(LOCATION_REFUSED, form.ui.value!!.evidenceError)
+        assertTrue(form.ui.value!!.pending.isEmpty())
+        // The pick is deleted off the main thread.
+        kotlinx.coroutines.withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(5_000) { while (file.exists()) kotlinx.coroutines.delay(10) } }
+        assertTrue(!file.exists())
+    }
+
+    @Test
+    fun aCleanedPhotoAndAHeicThatCannotBeRewrittenAreBothKept() = runTest {
+        for ((type, strip) in listOf("image/jpeg" to LocationStrip.Clean, "image/heic" to LocationStrip.NotRewritable)) {
+            val engine = Engine(allowedAs(type))
+            val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> strip }, LOCATION_REFUSED)
+            form.open(null)
+            advanceUntilIdle()
+            form.addEvidence(PendingClaimEvidence(UploadSource(pick(".img"), "photo.img", type, true), "Photo 1", "photo"))
+            advanceUntilIdle()
+            assertNull(form.ui.value!!.evidenceError)
+            assertEquals(1, form.ui.value!!.pending.size)
+        }
+    }
+
+    @Test
+    fun aSiteAuditCopyIsNotStripped() = runTest {
+        val engine = Engine(allowedAs("application/pdf"))
+        var asked = false
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> asked = true; LocationStrip.Failed }, LOCATION_REFUSED)
+        form.open(null)
+        advanceUntilIdle()
+        val copy = pick(".pdf")
+        form.addEvidence(PendingClaimEvidence(UploadSource(copy, copy.name, "application/pdf", false), "Audit", "personalSiteAudit", obj("id" to s("a1"))))
+        advanceUntilIdle()
+        assertTrue(!asked)
+        assertEquals(1, form.ui.value!!.pending.size)
+    }
+
     @Test
     fun aPickedFileOverTheCapIsRefusedBeforeItIsCopied() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))

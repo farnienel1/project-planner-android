@@ -137,6 +137,24 @@ class StorageUploaderTest {
     }
 
     @Test
+    fun thePathIsHeardBeforeTheBytesAreSentAndNotForARefusal() = runTest {
+        val store = FakeStore().apply { hold = CompletableDeferred() }
+        val heard = mutableListOf<String>()
+        // The head bytes are read in place, so the test scheduler runs the whole check before the put.
+        val uploader = StorageUploader(CannedEngine(answers()), store, kotlinx.coroutines.Dispatchers.Unconfined)
+        val job = async { uploader.upload("paye_claim_evidence", UploadSource(file(*jpeg), "a.jpg", "image/jpeg", false), onStarting = { heard += it }) { "p.jpg" } }
+        runCurrent()
+        // Still uploading: the caller already knows the path, so a Cancel now can clean it up.
+        assertEquals(listOf("p.jpg"), heard)
+        assertTrue(store.puts.isEmpty())
+        job.cancel()
+        runCurrent()
+        val refused = uploader.upload("paye_claim_evidence", UploadSource(file(*IntArray(11) { 0xFF }), "a.jpg", "image/jpeg", false), onStarting = { heard += it }) { "q.jpg" }
+        assertEquals(UploadOutcome.Refused(tooLarge), refused)
+        assertEquals(listOf("p.jpg"), heard)
+    }
+
+    @Test
     fun deletesAreBestEffort() = runTest {
         val store = FakeStore().apply { failDeletes = setOf("b") }
         val deleted = StorageUploader(CannedEngine(answers()), store).deleteEach(listOf("a", "b", "c"))
