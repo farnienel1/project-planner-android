@@ -1,0 +1,338 @@
+package us.projectplanner.android.ui.subcontractors
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
+
+/**
+ * The firm page's documents section (parity A46, wave 6 slice 4a) against hand-canned rulebook answers: the gate follows
+ * the connection; the upload sheet uploads each picked file in turn, closes either way, names the files that did not
+ * save after "Not uploaded — " and deletes every cache copy; Edit expiry closes once saved and keeps a refusal on the
+ * sheet; Remove shows `FILE_KEPT_ON_REMOVE_COPY` when the file is kept. The real answers: `SubcontractorDocumentRulesTest`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SubcontractorDocumentsControllerTest {
+    private class Engine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    /** Transactions read the firm and commit its update. */
+    private class Sink : WriteSink {
+        val updates = mutableListOf<Pair<String, Map<String, Any?>>>()
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+            val staged = mutableListOf<Pair<String, Map<String, Any?>>>()
+            val scope = object : TransactionScope {
+                override fun read(path: String): JsonObject? = JsonObject(mapOf("name" to JsonPrimitive("Acme")))
+                override fun set(path: String, fields: Map<String, Any?>) = Unit
+                override fun setMerge(path: String, fields: Map<String, Any?>) = Unit
+                override fun update(path: String, fields: Map<String, Any?>) { staged += path to fields }
+                override fun delete(path: String) = Unit
+            }
+            try {
+                body(scope)
+            } catch (e: Exception) {
+                onComplete(e)
+                return
+            }
+            updates += staged
+            onComplete(null)
+        }
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private class Store : ObjectStore {
+        val puts = mutableListOf<String>()
+        val deletes = mutableListOf<String>()
+        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        override suspend fun delete(path: String) { deletes += path }
+    }
+
+    private class Reader : DocumentReader {
+        override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
+        override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Missing
+    }
+
+    private fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to element(v) })
+    private fun element(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map(::element))
+        else -> error("bad value $v")
+    }
+
+    /** The type the canned `uploadAllowed` "reads from the bytes": by the name's extension. */
+    private fun typeOf(name: String) = when (name.substringAfterLast('.').lowercase()) {
+        "jpg" -> "image/jpeg"
+        "heic" -> "image/heic"
+        else -> "application/pdf"
+    }
+
+    /** What the location strip answers for each picked name (Clean when not listed), and what it was asked. */
+    private val strips = mutableMapOf<String, LocationStrip>()
+    private val stripped = mutableListOf<Pair<String, String>>()
+
+    /** The add builder refuses files whose name has "full" in it (a full list). */
+    private var expiryOutcome = "changed"
+    private var deleteAllowed = true
+
+    private fun answers(): Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+        "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
+        "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "SUBCONTRACTOR_DOCUMENTS_FULL_MESSAGE" to { _ -> JsonPrimitive("Full.") },
+        "SUBCONTRACTOR_DOCUMENT_EXPIRY_INVALID_MESSAGE" to { _ -> JsonPrimitive("Enter the expiry date as a date, or leave it empty.") },
+        "FILE_KEPT_ON_REMOVE_COPY" to { _ -> JsonPrimitive("Removed from this list. The file itself is kept so an admin can restore it.") },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "uploadAllowed" to { a ->
+            if (a[0].jsonObject["sizeBytes"]?.jsonPrimitive?.content == "0") obj("allowed" to false, "reason" to "empty", "message" to "This file is empty.")
+            else obj("allowed" to true, "contentType" to typeOf(a[0].jsonObject["fileName"]!!.jsonPrimitive.content))
+        },
+        "uploadFileExtension" to { _ -> JsonPrimitive("pdf") },
+        "subcontractorDocumentStoragePath" to { a -> JsonPrimitive("organizations/org1/subcontractors/s1/documents/u1_${a[0].jsonObject["unixMs"]}.pdf") },
+        "subcontractorDocumentAddWriteFields" to { a ->
+            val name = a[1].jsonObject["entry"]!!.jsonObject["name"]!!.jsonPrimitive.content
+            if ("full" in name) obj("set" to null, "outcome" to "refused")
+            else obj("set" to obj("fieldPath" to "documents.insurance", "value" to listOf(a[1].jsonObject["entry"])), "outcome" to "added")
+        },
+        "subcontractorDocumentExpiryWriteFields" to { a ->
+            if (expiryOutcome == "changed") obj("set" to obj("fieldPath" to "documents.rams", "value" to listOf(obj("id" to "d1"))), "outcome" to "changed")
+            else obj("set" to null, "outcome" to expiryOutcome)
+        },
+        "subcontractorDocumentRemoveWriteFields" to { _ -> obj("set" to obj("fieldPath" to "documents.rams", "value" to listOf<Any>()), "removedPath" to "organizations/org1/subcontractors/s1/documents/u9_5.pdf") },
+        "taskViewerRole" to { _ -> obj("isSuperAdmin" to false, "isAdmin" to false, "isManager" to true, "isOperativeMode" to false) },
+        "fileDeletePermission" to { _ -> obj("allowed" to deleteAllowed) },
+    )
+
+    private val words = DocumentWords(
+        "Not uploaded — ", "This document could not be saved. Try again.", "This document was removed on another device.",
+        "Couldn't load the rules — try again", "Location not removed.",
+    )
+    private val session = Session("u1", null, "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj())
+    private val document = SubcontractorDocument("d1", "organizations/org1/subcontractors/s1/documents/u9_5.pdf", "Old.pdf", "application/pdf", 5, "u9", null)
+
+    private class Rig(val controller: SubcontractorDocumentsController, val sink: Sink, val store: Store, val online: MutableStateFlow<Boolean>, val discarded: MutableList<String>)
+
+    private fun kotlinx.coroutines.test.TestScope.rig(withoutKeptWords: Boolean = false, withoutUploadCheck: Boolean = false): Rig {
+        var canned = answers()
+        if (withoutKeptWords) canned = canned - "FILE_KEPT_ON_REMOVE_COPY"
+        if (withoutUploadCheck) canned = canned - "uploadAllowed"
+        val engine = Engine(canned)
+        val sink = Sink()
+        val store = Store()
+        val online = MutableStateFlow(true)
+        var clock = 1_000L
+        val editor = SubcontractorDocumentEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Reader(), StorageUploader(engine, store, Dispatchers.Unconfined),
+            OfflineGate(engine), online, nowMs = { clock++ },
+        )
+        val discarded = mutableListOf<String>()
+        // On the test scheduler but not a child of the test: the gate's connection watch never ends.
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val strip: suspend (File, String) -> LocationStrip = { f, type ->
+            val name = names.getValue(f)
+            stripped += name to type
+            strips[name] ?: LocationStrip.Clean
+        }
+        val controller = SubcontractorDocumentsController(editor, scope, words, strip) { discarded += it.name }
+        controller.open(session, "s1")
+        return Rig(controller, sink, store, online, discarded)
+    }
+
+    /** Each cache copy's picked name, so the fake strip can answer by name. */
+    private val names = mutableMapOf<File, String>()
+
+    private fun file(name: String, bytes: ByteArray = "%PDF".toByteArray()): PendingFile {
+        val f = File.createTempFile("doc", ".bin").apply { deleteOnExit(); writeBytes(bytes) }
+        names[f] = name
+        return PendingFile(UploadSource(f, name, typeOf(name), photo = false), name)
+    }
+
+    @Test
+    fun theGateFollowsTheConnection() = runTest {
+        val r = rig()
+        advanceUntilIdle()
+        assertEquals(ActionGate.Enabled, r.controller.state.value.gate)
+        r.online.value = false
+        advanceUntilIdle()
+        assertEquals(ActionGate.Disabled("Connect to the internet to change this"), r.controller.state.value.gate)
+    }
+
+    @Test
+    fun uploadSavesEachFileNamesTheOnesThatDidNotAndClosesTheSheet() = runTest {
+        val r = rig()
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf"), file("full.pdf"), file("Empty.pdf", ByteArray(0))))
+        assertEquals("an empty file is refused when picked", 2, r.controller.state.value.pending!!.files.size)
+        assertEquals("Not uploaded — Empty.pdf: This file is empty.", r.controller.state.value.message)
+        r.controller.upload("2027-01-01")
+        advanceUntilIdle()
+        val state = r.controller.state.value
+        assertNull(state.pending)
+        assertEquals(false, state.uploading)
+        assertNull(state.busyKind)
+        assertEquals("Not uploaded — full.pdf: Full.", state.message)
+        assertEquals(1, r.sink.updates.size)
+        assertEquals(listOf("Empty.pdf", "Cover.pdf", "full.pdf"), r.discarded)
+    }
+
+    @Test
+    fun aPhotoWhoseLocationCouldNotBeRemovedIsNeverUploaded() = runTest {
+        strips["Site.jpg"] = LocationStrip.Failed
+        val r = rig()
+        r.controller.picked("insurance", "Insurance", listOf(file("Site.jpg"), file("Cover.pdf")))
+        assertEquals(listOf("Site.jpg" to "image/jpeg", "Cover.pdf" to "application/pdf"), stripped)
+        assertEquals(listOf("Cover.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+        assertEquals("Not uploaded — Site.jpg: Location not removed.", r.controller.state.value.message)
+        assertEquals("its copy is deleted at once", listOf("Site.jpg"), r.discarded)
+        r.controller.upload(null)
+        advanceUntilIdle()
+        assertEquals(1, r.store.puts.size)
+        assertEquals(listOf("Cover.pdf"), r.sink.updates.flatMap { (_, f) -> (f["documents.insurance"] as List<*>).map { (it as Map<*, *>)["name"] } })
+    }
+
+    @Test
+    fun aFileThatCannotBeRewrittenIsKeptAsPicked() = runTest {
+        strips["Scan.heic"] = LocationStrip.NotRewritable
+        strips["Cover.pdf"] = LocationStrip.NotRewritable
+        val r = rig()
+        r.controller.picked("rams", "RAMS", listOf(file("Scan.heic"), file("Cover.pdf")))
+        assertEquals(listOf("Scan.heic", "Cover.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+        assertNull(r.controller.state.value.message)
+        assertTrue(r.discarded.isEmpty())
+    }
+
+    @Test
+    fun aFileWithNoNameIsNamedByTheReasonAloneNeverAnAndroidWord() = runTest {
+        val r = rig()
+        r.controller.picked("rams", "RAMS", listOf(file("", ByteArray(0))))
+        assertNull(r.controller.state.value.pending)
+        assertEquals(listOf(""), r.discarded)
+        assertEquals("Not uploaded — This file is empty.", r.controller.state.value.message)
+    }
+
+    @Test
+    fun noRulebookAnswerWhenPickedDropsTheFileWithTheRulesWords() = runTest {
+        val r = rig(withoutUploadCheck = true)
+        r.controller.picked("rams", "RAMS", listOf(file("Cover.pdf")))
+        assertNull(r.controller.state.value.pending)
+        assertTrue(stripped.isEmpty())
+        assertEquals(listOf("Cover.pdf"), r.discarded)
+        assertEquals("Not uploaded — Cover.pdf: Couldn't load the rules — try again", r.controller.state.value.message)
+    }
+
+    @Test
+    fun aKeptFileWithNoRulebookWordsSaysTheRulesCouldNotLoad() = runTest {
+        deleteAllowed = false
+        val r = rig(withoutKeptWords = true)
+        r.controller.remove("rams", document)
+        advanceUntilIdle()
+        assertEquals("Couldn't load the rules — try again", r.controller.state.value.message)
+    }
+
+    @Test
+    fun refusedPicksAreNamedAndCancelDropsTheCopies() = runTest {
+        val r = rig()
+        r.controller.picked("rams", "RAMS", listOf(file("A.pdf")), listOf("Big.pdf: This file is too large."))
+        assertEquals("Not uploaded — Big.pdf: This file is too large.", r.controller.state.value.message)
+        r.controller.cancelPending()
+        assertNull(r.controller.state.value.pending)
+        assertEquals(listOf("A.pdf"), r.discarded)
+        assertTrue(r.store.puts.isEmpty())
+        r.controller.pickStarted()
+        assertNull(r.controller.state.value.message)
+    }
+
+    @Test
+    fun editExpiryClosesOnceSavedAndKeepsARefusalOnTheSheet() = runTest {
+        val r = rig()
+        r.controller.editExpiry("rams", document)
+        r.controller.saveExpiry("2027-01-01")
+        advanceUntilIdle()
+        assertNull(r.controller.state.value.editing)
+
+        expiryOutcome = "missing"
+        r.controller.editExpiry("rams", document)
+        r.controller.saveExpiry(null)
+        advanceUntilIdle()
+        assertEquals("This document was removed on another device.", r.controller.state.value.editing!!.error)
+        assertEquals(false, r.controller.state.value.editing!!.saving)
+        r.controller.cancelEdit()
+        assertNull(r.controller.state.value.editing)
+    }
+
+    @Test
+    fun removeSaysWhenTheFileIsKept() = runTest {
+        deleteAllowed = false
+        val r = rig()
+        r.controller.remove("rams", document)
+        advanceUntilIdle()
+        assertEquals("Removed from this list. The file itself is kept so an admin can restore it.", r.controller.state.value.message)
+        assertTrue(r.store.deletes.isEmpty())
+
+        deleteAllowed = true
+        val deleted = rig()
+        deleted.controller.remove("rams", document)
+        advanceUntilIdle()
+        assertNull(deleted.controller.state.value.message)
+        assertEquals(listOf(document.path), deleted.store.deletes)
+    }
+
+    @Test
+    fun offlineActionsSayTheRulebooksWords() = runTest {
+        val r = rig()
+        r.online.value = false
+        r.controller.remove("rams", document)
+        advanceUntilIdle()
+        assertEquals("Connect to the internet to change this", r.controller.state.value.message)
+        assertTrue(r.sink.updates.isEmpty())
+    }
+}

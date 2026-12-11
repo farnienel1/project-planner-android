@@ -157,7 +157,8 @@ class OrganizationData(
 
     val operatives: Flow<Live> = read(all("operatives")) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
     val managers: Flow<Live> = read(all("managers")) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
-    val subcontractors: Flow<Live> = read(all("subcontractors")) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
+    /** Kept as stored too: a firm's Insurance and RAMS documents are read from it (`parseSubcontractorDocuments`, wave 6 slice 4a). */
+    val subcontractors: Flow<Live> = read(all("subcontractors"), keepStored = true) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
 
     /** Top-level `users` where `organizationId == org` (iOS `UserStore` roster). */
     val users: Flow<Live> = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }

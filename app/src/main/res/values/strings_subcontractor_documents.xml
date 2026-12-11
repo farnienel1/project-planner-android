@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sub contractor's Insurance and RAMS documents (parity A46, wave 6 slice 4a). iOS SubcontractorDocumentsSection.swift
+     and FirebaseBackend+SubcontractorDocuments.swift. The kinds, labels, empty text, expiry label and wording, the full-list
+     and kept-file messages are the rulebook's; these are iOS's own words with no rulebook export yet (proposal P122). -->
+<resources>
+    <string name="subdocs_upload">Upload</string>
+    <string name="subdocs_view">View</string>
+    <string name="subdocs_edit_expiry">Edit expiry</string>
+    <string name="subdocs_remove">Remove</string>
+    <string name="subdocs_actions_for">Actions for %1$s</string>
+    <string name="subdocs_expiry_date">Expiry date</string>
+    <string name="subdocs_ok">OK</string>
+    <string name="subdocs_cancel">Cancel</string>
+    <string name="subdocs_save">Save</string>
+    <plurals name="subdocs_upload_title">
+        <item quantity="one">Upload document</item>
+        <item quantity="other">Upload %d documents</item>
+    </plurals>
+    <plurals name="subdocs_date_applies_to_all">
+        <item quantity="one">The date applies to all %d files. Change one later with Edit expiry.</item>
+        <item quantity="other">The date applies to all %d files. Change one later with Edit expiry.</item>
+    </plurals>
+    <string name="subdocs_not_uploaded_prefix">Not uploaded — </string>
+    <string name="subdocs_not_saved">This document could not be saved. Try again.</string>
+    <string name="subdocs_document_gone">This document was removed on another device.</string>
+    <!-- Android only (known issue #76, as #71 for claims): no rulebook words for a photo whose location could not be removed. -->
+    <string name="subdocs_location_not_removed">This photo\'s location could not be removed, so it was not uploaded. Try another photo.</string>
+</resources>

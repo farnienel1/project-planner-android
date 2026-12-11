@@ -61,6 +61,7 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
@@ -366,6 +367,17 @@ object DataModule {
             engine, links, HttpDownloader(), gate, connectivity.isOnline,
             workFolder = { File(context.cacheDir, "compliance-zip") }, shareFolder = { File(context.cacheDir, "viewer") },
         )
+
+    /** A sub contractor's Insurance and RAMS documents (parity A46, wave 6 slice 4a; iOS `FirebaseBackend+SubcontractorDocuments.swift`): online only. */
+    @Provides @Singleton
+    fun provideSubcontractorDocumentEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
 
     /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
     @Provides @Singleton
