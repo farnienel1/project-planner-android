@@ -1,0 +1,219 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+import java.io.File
+
+/**
+ * The claim editor's plumbing (parity A69) against hand-canned rulebook answers: it gates every action with
+ * `offlineAvailability`, uploads evidence before the write and puts the entries `payeClaimEvidenceWriteFields` gives
+ * into the draft, writes the builders' answers with server `createdAt` / `reviewedAt` / `generatedAt` and write
+ * metadata, writes nothing when the rulebook refuses, and deletes uploaded evidence (only what
+ * `payeClaimEvidenceToDelete` gives) when a save fails. The real answers are tested on the emulator
+ * (`PayeClaimRulesTest`), the real security rules by `PayeClaimRulesEmulatorTest`.
+ */
+class PayeClaimEditorTest {
+    private class FakeStore : ObjectStore {
+        val puts = mutableListOf<String>()
+        val deletes = mutableListOf<String>()
+        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        override suspend fun delete(path: String) { deletes += path }
+    }
+
+    private class FakeReader(var answer: DocumentRead) : DocumentReader {
+        val asked = mutableListOf<String>()
+        override suspend fun serverThenCache(path: String): DocumentRead = answer
+        override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
+    }
+
+    private fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to element(v) })
+    private fun element(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map(::element))
+        else -> error("bad value $v")
+    }
+
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to "u1"), obj())
+    private var validation: String? = null
+    private var pathCounter = 0
+
+    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+        "offlineAvailability" to { _ -> JsonPrimitive(online) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "PRICE_WORK_ITEMS_COLLECTION" to { _ -> JsonPrimitive("priceWorkItems") },
+        "EXPENSE_ITEMS_COLLECTION" to { _ -> JsonPrimitive("expenseItems") },
+        "PAYE_CLAIM_REVIEWS_COLLECTION" to { _ -> JsonPrimitive("payeClaimReviews") },
+        "PAYE_CLAIM_REPORTS_COLLECTION" to { _ -> JsonPrimitive("payeClaimReports") },
+        // Upload checks: everything allowed as JPEG.
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "detectUploadContentType" to { _ -> JsonPrimitive("image/jpeg") },
+        "uploadAllowed" to { _ -> obj("allowed" to true, "contentType" to "image/jpeg") },
+        "uploadFileExtension" to { _ -> JsonPrimitive("jpg") },
+        "payeClaimEvidencePath" to { a -> JsonPrimitive("organizations/org1/payeClaims/u1/u1_${++pathCounter}.jpg") },
+        "payeClaimEvidenceWriteFields" to { a -> a[0] },
+        "expenseValidationError" to { _ -> validation?.let(::JsonPrimitive) ?: JsonNull },
+        "priceWorkValidationError" to { _ -> validation?.let(::JsonPrimitive) ?: JsonNull },
+        "expenseWriteFields" to { a -> obj("userId" to a[0].jsonObject["userId"], "evidence" to a[0].jsonObject["draft"]!!.jsonObject["evidence"]) },
+        "priceWorkWriteFields" to { a -> obj("userId" to a[0].jsonObject["userId"], "approvedByUserId" to "m1") },
+        "expenseUpdateWriteFields" to { _ -> obj("set" to obj("amount" to 12), "remove" to listOf<String>()) },
+        "claimEvidenceRemoved" to { a -> JsonArray(a[0].jsonArray.filter { it !in a[1].jsonArray }) },
+        "payeClaimEvidenceToDelete" to { a -> JsonArray(a[0].jsonArray.map { it.jsonObject["path"]!! }) },
+        "canWritePayeClaim" to { a -> JsonPrimitive(a[0].jsonPrimitive.content == a[1].jsonObject["userId"]!!.jsonPrimitive.content) },
+        "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"], "userName" to a[0].jsonObject["userName"], "generatedBy" to "u1") },
+        "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "userName" to a[1].jsonObject["userName"]) },
+        "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: JsonPrimitive("") },
+    )
+
+    private class Rig(val editor: PayeClaimEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
+
+    private fun rig(online: Boolean = true, availability: String = "onlineOnly"): Rig {
+        val engine = CannedEngine(answers(availability))
+        val sink = FakeSink()
+        val store = FakeStore()
+        val reader = FakeReader(DocumentRead.Found(mapOf("userName" to "Pat"), fromCache = false))
+        val editor = PayeClaimEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "new1" },
+        )
+        return Rig(editor, sink, store, reader)
+    }
+
+    private fun photo(): PendingClaimEvidence {
+        val file = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+        return PendingClaimEvidence(UploadSource(file, "camera.jpg", null, photo = false), "Photo 1", "photo")
+    }
+
+    private val draft = obj("title" to "Train", "date" to "2026-12-01", "amount" to "12")
+
+    @Test
+    fun offlineEveryActionIsRefusedWithTheRulebooksWordsAndNothingIsWritten() = runTest {
+        val r = rig(online = false)
+        val expected = ClaimOutcome.Offline("Connect to the internet to change this")
+        assertEquals(expected, r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP"))
+        assertEquals(expected, r.editor.approve(session, obj("writes" to listOf<Any>(), "message" to "Nothing was approved.")))
+        assertEquals(ClaimReportOutcome.NotSaved(expected), r.editor.saveReport(session, "expense", obj("id" to "u1"), "GBP", "2026-11-25", "2026-12-24", emptyList()))
+        assertTrue(r.sink.written.isEmpty())
+        assertTrue(r.store.puts.isEmpty())
+    }
+
+    @Test
+    fun anExpenseUploadsItsEvidenceThenCreatesTheDocumentWithServerCreatedAt() = runTest {
+        val r = rig()
+        val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertEquals(ClaimOutcome.Saved, outcome)
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
+        val (path, fields) = r.sink.sets.single()
+        assertEquals("organizations/org1/expenseItems/new1", path)
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertEquals("u1", fields["updatedBy"])
+        // The entry `payeClaimEvidenceWriteFields` gave is in the document.
+        assertTrue(fields["evidence"].toString().contains("u1_1.jpg"))
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun aRefusedDraftWritesNothingAndDeletesWhatItUploaded() = runTest {
+        validation = "Add at least one piece of evidence."
+        val r = rig()
+        val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertEquals(ClaimOutcome.Refused("Add at least one piece of evidence."), outcome)
+        assertTrue(r.sink.written.isEmpty())
+        assertEquals(r.store.puts, r.store.deletes)
+    }
+
+    @Test
+    fun aServerRefusalDeletesWhatItUploaded() = runTest {
+        val r = rig()
+        r.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val outcome = r.editor.save(session, "priceWork", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertTrue(outcome is ClaimOutcome.Failed)
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
+    }
+
+    @Test
+    fun anEditWritesOnlyTheChangedFieldsAndDeletesTheEvidenceItRemoved() = runTest {
+        val r = rig()
+        val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+        val outcome = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertEquals(ClaimOutcome.Saved, outcome)
+        val (path, fields) = r.sink.written.single()
+        assertEquals("organizations/org1/expenseItems/e1", path)
+        assertEquals(12L, (fields["amount"] as Number).toLong())
+        assertNull(fields["createdAt"])
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), r.store.deletes)
+    }
+
+    @Test
+    fun deleteRemovesTheDocumentThenItsEvidenceBestEffort() = runTest {
+        val r = rig()
+        val ev = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg")
+        assertEquals(ClaimOutcome.Saved, r.editor.delete(session, "expense", obj("id" to "e1", "userId" to "u1", "evidence" to listOf(ev))))
+        assertEquals(listOf("organizations/org1/expenseItems/e1" to null), r.sink.committed.single())
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), r.store.deletes)
+        // Someone else's item: nothing deleted.
+        val other = rig()
+        assertTrue(other.editor.delete(session, "expense", obj("id" to "e2", "userId" to "u2")) is ClaimOutcome.Failed)
+        assertTrue(other.sink.committed.isEmpty())
+    }
+
+    @Test
+    fun approveWritesEveryReviewInOneBatchWithServerReviewedAt() = runTest {
+        val r = rig()
+        val plan = obj(
+            "writes" to listOf(obj("docId" to "priceWork_i1", "fields" to obj("itemId" to "i1", "decision" to "approved", "reviewedBy" to "u1"))),
+            "message" to "Approved 1 of 1.",
+        )
+        assertEquals(ClaimOutcome.SavedWithMessage("Approved 1 of 1."), r.editor.approve(session, plan))
+        val op = r.sink.batches.single().single()
+        assertEquals("organizations/org1/payeClaimReviews/priceWork_i1", op.path)
+        val fields = (op as us.projectplanner.android.data.write.SinkOp.SetDoc).fields
+        assertEquals("SERVER_TIME", fields["reviewedAt"])
+        assertEquals("u1", fields["updatedBy"])
+    }
+
+    @Test
+    fun theReportIsSavedWithServerGeneratedAtAndReadBackFromTheServer() = runTest {
+        val r = rig()
+        val subject = obj("id" to "u1", "name" to "", "email" to "pat@example.test")
+        val outcome = r.editor.saveReport(session, "expense", subject, "GBP", "2026-11-25", "2026-12-24", emptyList())
+        val (path, fields) = r.sink.sets.single()
+        assertEquals("organizations/org1/payeClaimReports/new1", path)
+        assertEquals("SERVER_TIME", fields["generatedAt"])
+        // No roster name: the person's email (P79(a)), as MaterialCatalogueEditor.creatorName.
+        assertEquals("pat@example.test", fields["userName"])
+        assertEquals(listOf(path), r.reader.asked)
+        assertEquals("new1", ((outcome as ClaimReportOutcome.Saved).report["id"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun aReportThatCannotBeReadBackStaysSaved() = runTest {
+        val r = rig()
+        r.reader.answer = DocumentRead.Failed(IllegalStateException("offline"))
+        val outcome = r.editor.saveReport(session, "priceWork", obj("id" to "u1", "name" to "Pat Paye"), "GBP", "2026-11-25", "2026-12-24", emptyList())
+        assertEquals(ClaimReportOutcome.SavedNotReadBack, outcome)
+        assertEquals("Pat Paye", r.sink.sets.single().second["userName"])
+    }
+}

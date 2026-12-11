@@ -44,12 +44,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
-import us.projectplanner.android.data.ClaimRow
 import us.projectplanner.android.data.MyTimesheets
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.PayRanges
-import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SheetDetail
@@ -143,10 +141,12 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.PAY_RANGES -> {
             val kind = page.arg("kind") ?: "overtime"
             val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+            // Price work / expenses: their saved reports follow the past payruns (iOS `PayeClaimsPastPayrunsView`).
+            val reports = if (kind == "overtime") null else rememberClaimReportItems(vm, person, kind)
             PayRangesContent(state, kind, onBack = nav::back, onRange = { start, end ->
                 if (kind == "overtime") nav.open(Routes.OVERTIME_LINES, "person" to person, "start" to start, "end" to end)
                 else nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end)
-            })
+            }, extra = reports ?: {})
         }
         Routes.OVERTIME_LINES -> {
             val start = page.arg("start").orEmpty()
@@ -154,13 +154,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val state by vm.state("lines|$person|$start|$end") { it.overtimeLines(person, start, end) }.collectAsStateWithLifecycle()
             OvertimeLinesContent(state, onBack = nav::back)
         }
-        Routes.PAYE_CLAIMS -> {
-            val kind = page.arg("kind") ?: "priceWork"
-            val start = page.arg("start").orEmpty()
-            val end = page.arg("end").orEmpty()
-            val state by vm.state("claims|$person|$kind|$start|$end") { it.claims(person, kind, start, end) }.collectAsStateWithLifecycle()
-            PayeClaimsContent(state, kind, onBack = nav::back)
-        }
+        Routes.PAYE_CLAIMS -> PayeClaimsRoute(vm, page, person, onBack = nav::back)
     }
 }
 
@@ -653,7 +647,14 @@ internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: Strin
 }
 
 @Composable
-internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack: () -> Unit, onRange: (start: String, end: String) -> Unit) {
+internal fun PayRangesContent(
+    state: PageState<PayRanges>,
+    kind: String,
+    onBack: () -> Unit,
+    onRange: (start: String, end: String) -> Unit,
+    /** Shown after the past payruns of a PAYE person (the saved claim reports). */
+    extra: LazyListScope.() -> Unit = {},
+) {
     val title = stringResource(when (kind) {
         "expense" -> R.string.pay_expenses
         "priceWork" -> R.string.pay_price_work_tile
@@ -704,6 +705,7 @@ internal fun PayRangesContent(state: PageState<PayRanges>, kind: String, onBack:
                     }
                 }
             }
+            extra()
         }
     }
 }
@@ -749,55 +751,4 @@ internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () ->
     }
 }
 
-// MARK: - A69 Price work and expenses
-
-@Composable
-internal fun PayeClaimsContent(state: PageState<PayeClaims>, kind: String, onBack: () -> Unit) {
-    val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
-    PPPage(
-        title = title,
-        tag = "pay.claims",
-        onBack = onBack,
-        subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
-    ) {
-        stateItems(state, "pay.claims") { claims ->
-            when {
-                !claims.visible -> item { Note(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
-                !claims.paye -> item { Note(stringResource(R.string.pay_self_employed_claims, claims.personName), "pay.claims.selfEmployed") }
-                else -> {
-                    item { Note(stringResource(R.string.pay_claims_adds_themselves, claims.personName), "pay.claims.help", PPInk.Ink3) }
-                    if (claims.rows.isEmpty()) {
-                        item { EmptyCard(stringResource(if (kind == "expense") R.string.pay_claims_empty_expenses else R.string.pay_claims_empty_price_work), "pay.claims.empty") }
-                    } else {
-                        item {
-                            PPCard(tag = "pay.claims.list") {
-                                claims.rows.forEachIndexed { i, row ->
-                                    if (i > 0) RowDivider()
-                                    ClaimRowView(row)
-                                }
-                            }
-                        }
-                    }
-                    claims.total?.let { item { Note(stringResource(R.string.pay_claims_total, it), "pay.claims.total", PPInk.Ink) } }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClaimRowView(row: ClaimRow) {
-    Row(Modifier.fillMaxWidth().padding(14.dp).testTag("pay.claims.row.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            if (row.subtitle.isNotBlank()) Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
-            val (colour, tint) = when (row.reviewState) {
-                "approved" -> PPInk.Green to PPInk.GreenTint
-                "rejected" -> PPInk.Red to PPInk.RedTint
-                else -> PPInk.Amber to PPInk.AmberTint
-            }
-            StatusPill(row.reviewLabel, colour, tint, Modifier.padding(top = 6.dp).testTag("pay.claims.row.${row.id}.state"))
-        }
-        Text(row.figure, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("pay.claims.row.${row.id}.figure"))
-    }
-}
+// MARK: - A69 Price work and expenses: ClaimsScreens.kt

@@ -1,0 +1,356 @@
+package us.projectplanner.android.data
+
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.expenseWriteFields
+import us.projectplanner.android.rulebook.parsePayeClaims
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.payeClaimReportSnapshot
+import us.projectplanner.android.rulebook.payeClaimReviewWrites
+import us.projectplanner.android.rulebook.priceWorkWriteFields
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.valueOrNull
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import java.util.UUID
+
+/**
+ * PAYE price work and expenses (parity A69) against **web's real security rules** on the Firebase emulators: web's
+ * `firestore.rules` (`priceWorkItems`, `expenseItems`, `payeClaimReviews`, `payeClaimReports`) and `storage.rules`
+ * (`organizations/{orgId}/payeClaims/{userId}/{fileName}`), read in place (owner answer Q7). Documents are built by the
+ * real rulebook (`priceWorkWriteFields`, `expenseWriteFields`, `payeClaimReviewWrites`, `payeClaimReportSnapshot`) and
+ * written by the app's own [FirestoreWriter]; files go through the app's [StorageUploader] with [FirebaseObjectStore]'s
+ * twin on the emulator app. A refused case changes one field of a valid document, so it is the rule that refuses it.
+ *
+ * Skipped (not failed) when the emulators are not running. To run it (owner, on the Mac, from the Android folder):
+ *
+ *     firebase emulators:start --only firestore,auth,storage --project demo-pp-rules --config ../project-planner-web/firebase.json
+ *
+ * then, in a second Terminal window, `./gradlew :core:data:connectedDebugAndroidTest
+ * -Pandroid.testInstrumentationRunnerArguments.class=us.projectplanner.android.data.PayeClaimRulesEmulatorTest`.
+ *
+ * The "after the undo window" delete waits 15½ minutes, so it runs only when asked: add
+ * `-Pandroid.testInstrumentationRunnerArguments.payeClaimsUndoWindow=wait` to the command above.
+ *
+ * The people's `users` documents and the organisation are written straight into the Firestore emulator with its
+ * owner bypass (`Authorization: Bearer owner`), as a seed; every write under test goes through the rules.
+ */
+@RunWith(AndroidJUnit4::class)
+class PayeClaimRulesEmulatorTest {
+    private companion object {
+        const val HOST = "10.0.2.2"
+        const val PROJECT = "demo-pp-rules"
+        const val APP = "payeClaimRules"
+        const val DENIED = "permission-denied"
+        val org = "org-claims-" + UUID.randomUUID().toString().take(8)
+        /** The organisation document is made once per run (a second create of the same id is refused). */
+        var seeded = false
+
+        fun reachable(port: Int): Boolean = runCatching { Socket().use { it.connect(InetSocketAddress(HOST, port), 500) } }.isSuccess
+    }
+
+    private val engine get() = TestEngine.engine
+
+    private class Person(val uid: String, val document: JsonObject)
+
+    private class Rig(val auth: FirebaseAuth, val db: FirebaseFirestore, val storage: FirebaseStorage)
+
+    private fun firebase(): Rig {
+        assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099) && reachable(9199))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val existing = FirebaseApp.getApps(context).firstOrNull { it.name == APP }
+        val app = existing ?: FirebaseApp.initializeApp(
+            context,
+            FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key")
+                .setStorageBucket("$PROJECT.appspot.com").build(),
+            APP,
+        )
+        val auth = FirebaseAuth.getInstance(app)
+        val db = FirebaseFirestore.getInstance(app)
+        val storage = FirebaseStorage.getInstance(app)
+        if (existing == null) {
+            auth.useEmulator(HOST, 9099)
+            db.useEmulator(HOST, 8080)
+            storage.useEmulator(HOST, 9199)
+            db.firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+        }
+        return Rig(auth, db, storage)
+    }
+
+    private fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to json(v) })
+    private fun json(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map(::json))
+        else -> error("bad $v")
+    }
+
+    // MARK: - Seeding (emulator owner bypass)
+
+    private fun restValue(v: JsonElement): JsonObject = when (v) {
+        JsonNull -> obj("nullValue" to JsonNull)
+        is JsonPrimitive -> when {
+            v.isString -> obj("stringValue" to v.content)
+            v.booleanOrNull != null -> obj("booleanValue" to v.booleanOrNull)
+            v.longOrNull != null -> obj("integerValue" to v.longOrNull.toString())
+            else -> obj("doubleValue" to v.doubleOrNull)
+        }
+        is JsonArray -> obj("arrayValue" to obj("values" to JsonArray(v.map(::restValue))))
+        is JsonObject -> obj("mapValue" to obj("fields" to JsonObject(v.mapValues { restValue(it.value) })))
+    }
+
+    /** Creates `collection/id` with [data] (Firestore emulator REST `createDocument`, owner bypass). */
+    private fun seed(collection: String, id: String, data: JsonObject) {
+        val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$collection?documentId=$id")
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer owner")
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
+        assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
+        connection.disconnect()
+    }
+
+    private fun person(role: String, extra: Map<String, Any?> = emptyMap()): Person {
+        val uid = "$role-" + UUID.randomUUID().toString().take(8)
+        val base = mutableMapOf<String, Any?>(
+            "organizationId" to org, "email" to "$uid@example.test", "firstName" to role.replaceFirstChar(Char::uppercase), "surname" to uid,
+            "isActive" to true, "employmentType" to "paye",
+        )
+        when (role) {
+            "admin" -> base += mapOf("role" to "admin", "permissionLevel" to "admin", "permissions" to obj("adminAccess" to true))
+            "manager" -> base += mapOf("role" to "manager", "manager" to true, "permissionLevel" to "manager")
+            else -> base += mapOf("role" to "operative", "permissionLevel" to "operative")
+        }
+        base += extra
+        val document = JsonObject(base.mapValues { json(it.value) })
+        seed("users", uid, document)
+        return Person(uid, document)
+    }
+
+    private suspend fun signIn(auth: FirebaseAuth, who: Person) {
+        val input = obj(
+            "uid" to who.uid, "user" to who.document,
+            "organizations" to obj(org to obj("name" to "Claim rules")), "memberships" to obj(),
+        )
+        val answer = engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
+        auth.signOut()
+        auth.signInWithCustomToken(unsignedToken(who.uid, answer["claims"] as JsonObject)).await()
+    }
+
+    private fun unsignedToken(uid: String, claims: JsonObject): String {
+        fun part(json: String) = Base64.encodeToString(json.toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        val now = System.currentTimeMillis() / 1000
+        val payload = obj(
+            "aud" to "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
+            "iat" to now, "exp" to now + 3600, "uid" to uid, "claims" to claims,
+        )
+        return part("""{"alg":"none","typ":"JWT"}""") + "." + part(payload.toString()) + "."
+    }
+
+    private fun writer(db: FirebaseFirestore) = FirestoreWriter(engine, FirestoreWriteSink(db), PendingWrites())
+
+    private suspend fun parsed(who: Person): JsonObject =
+        JsonObject(engine.parseUserDocument(who.uid, who.document, "Europe/London")!! + ("organizationId" to JsonPrimitive(org)))
+
+    private fun evidence(uid: String, name: String = "${uid}_${System.currentTimeMillis()}.jpg") =
+        obj("path" to "organizations/$org/payeClaims/$uid/$name", "name" to "Photo 1", "kind" to "photo", "contentType" to "image/jpeg")
+
+    private suspend fun priceWork(me: Person, manager: Person, approver: String = manager.uid, ev: JsonObject = evidence(me.uid)): JsonObject {
+        val draft = obj(
+            "title" to "Tiling", "details" to "", "jobNumber" to "J1", "startDate" to "2026-12-01", "endDate" to "2026-12-02",
+            "approvedByUserId" to manager.uid, "amount" to "120.5", "evidence" to listOf(ev),
+        )
+        val roster = listOf(parsed(me), parsed(manager))
+        val fields = engine.priceWorkWriteFields(me.uid, draft, parsed(me), roster, "GBP", org)!!.value!!
+        return JsonObject(fields + ("approvedByUserId" to JsonPrimitive(approver)))
+    }
+
+    private suspend fun expense(me: Person, files: List<JsonObject>): JsonObject {
+        val draft = obj("title" to "Train", "details" to "", "jobNumber" to "", "date" to "2026-12-01", "amount" to "12", "evidence" to listOf(evidence(me.uid)))
+        val fields = engine.expenseWriteFields(me.uid, draft, "GBP", org)!!.value!!
+        return JsonObject(fields + ("evidence" to JsonArray(files)))
+    }
+
+    private suspend fun create(db: FirebaseFirestore, who: Person, collection: String, fields: JsonObject, id: String = UUID.randomUUID().toString(), time: String = "createdAt"): Pair<String, WriteResult> {
+        val path = "organizations/$org/$collection/$id"
+        return path to writer(db).create(path, fields, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf(time), wait = null)
+    }
+
+    private fun code(result: WriteResult): String? = (result as? WriteResult.Failed)?.code
+
+    private fun setup(): Triple<Rig, Person, Person> {
+        val rig = firebase()
+        if (!seeded) {
+            seed("organizations", org, obj("name" to "Claim rules"))
+            seeded = true
+        }
+        val manager = person("manager")
+        val me = person("operative", mapOf("assignedManagerUserIds" to listOf(manager.uid)))
+        return Triple(rig, me, manager)
+    }
+
+    // MARK: - Firestore
+
+    @Test fun aValidExpenseIsAcceptedAndOneWithNoEvidenceRefused() = runBlocking {
+        val (rig, me, _) = setup()
+        signIn(rig.auth, me)
+        assertEquals(WriteResult.Saved, create(rig.db, me, "expenseItems", expense(me, listOf(evidence(me.uid)))).second)
+        assertEquals(DENIED, code(create(rig.db, me, "expenseItems", expense(me, emptyList())).second))
+    }
+
+    @Test fun priceWorkApprovedByYourselfIsRefused() = runBlocking {
+        val (rig, me, manager) = setup()
+        signIn(rig.auth, me)
+        assertEquals(WriteResult.Saved, create(rig.db, me, "priceWorkItems", priceWork(me, manager)).second)
+        assertEquals(DENIED, code(create(rig.db, me, "priceWorkItems", priceWork(me, manager, approver = me.uid)).second))
+    }
+
+    @Test fun evidenceInSomeoneElsesFolderIsRefused() = runBlocking {
+        val (rig, me, manager) = setup()
+        signIn(rig.auth, me)
+        assertEquals(DENIED, code(create(rig.db, me, "priceWorkItems", priceWork(me, manager, ev = evidence(manager.uid))).second))
+    }
+
+    @Test fun reviewsAreTheLineManagersNotTheirOwn() = runBlocking {
+        val (rig, me, manager) = setup()
+        signIn(rig.auth, me)
+        val fields = priceWork(me, manager)
+        val (path, saved) = create(rig.db, me, "priceWorkItems", fields)
+        assertEquals(WriteResult.Saved, saved)
+        val item = engine.parsePayeClaims("priceWork", listOf(StoredDocument(path.substringAfterLast('/'), fields)), "Europe/London", org)!!.single()
+
+        suspend fun review(reviewer: Person): WriteResult {
+            val plan = engine.payeClaimReviewWrites(listOf(item), mapOf(item["id"]!!.let { (it as JsonPrimitive).content } to "approved"), emptyList(), me.uid, listOf(me.uid), reviewer.uid)!!
+            val write = (plan["writes"] as JsonArray).single() as JsonObject
+            val op = BatchWrite.SetDocument(
+                "organizations/$org/payeClaimReviews/${(write["docId"] as JsonPrimitive).content}", write["fields"] as JsonObject,
+                withMetadata = true, serverTimeFields = listOf("reviewedAt"),
+            )
+            return writer(rig.db).batch(listOf(op), reviewer.uid, SyncWriteTrigger.USER_ACTION, wait = null)
+        }
+        // The person reviewing their own claim: refused.
+        assertEquals(DENIED, code(review(me)))
+        // Their line manager: accepted.
+        signIn(rig.auth, manager)
+        assertEquals(WriteResult.Saved, review(manager))
+    }
+
+    @Test fun aSavedReportCannotBeChanged() = runBlocking {
+        val (rig, me, _) = setup()
+        signIn(rig.auth, me)
+        val snapshot = engine.payeClaimReportSnapshot(
+            obj(
+                "kind" to "expense", "userId" to me.uid, "userName" to "Op", "companyName" to "Claim rules", "currency" to "GBP",
+                "rangeStart" to "2026-11-25", "rangeEnd" to "2026-12-24", "items" to JsonArray(emptyList()), "generatedBy" to me.uid,
+            ),
+        )!!
+        val (path, saved) = create(rig.db, me, "payeClaimReports", snapshot, time = "generatedAt")
+        assertEquals(WriteResult.Saved, saved)
+        val update = writer(rig.db).update(path, RulebookWrite(obj("userName" to "Someone else")), me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        assertEquals(DENIED, code(update))
+    }
+
+    // MARK: - Storage
+
+    private class EmulatorStore(private val storage: FirebaseStorage) : ObjectStore {
+        override suspend fun put(path: String, file: java.io.File, contentType: String) {
+            storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await()
+        }
+        override suspend fun delete(path: String) {
+            storage.reference.child(path).delete().await()
+        }
+    }
+
+    private fun file(bytes: ByteArray): java.io.File {
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        return java.io.File.createTempFile("claim", ".bin", dir).apply { writeBytes(bytes) }
+    }
+
+    private val jpeg = byteArrayOf(-1, -40, -1, -32, 0, 16, 74, 70, 73, 70, 0, 1)
+
+    private suspend fun putRaw(rig: Rig, path: String, bytes: ByteArray, type: String): Boolean = runCatching {
+        rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await()
+    }.isSuccess
+
+    @Test fun storageTakesOnlyPhotosAndPdfsUpTo10MbInYourOwnFolder() = runBlocking {
+        val (rig, me, manager) = setup()
+        signIn(rig.auth, me)
+        val own = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}"
+        // Through the app's helper: accepted.
+        val uploaded = StorageUploader(engine, EmulatorStore(rig.storage)).upload(PAYE_CLAIM_EVIDENCE_KIND, UploadSource(file(jpeg), "camera.jpg", null, true)) { "$own.$it" }
+        assertTrue("uploaded: $uploaded", uploaded is UploadOutcome.Uploaded)
+        // Straight to Storage (the rules alone): a text file, an 11 MB file and someone else's folder are refused.
+        assertTrue(!putRaw(rig, "$own-a.txt", "hello".toByteArray(), "text/plain"))
+        assertTrue(!putRaw(rig, "$own-b.jpg", ByteArray(11 * 1024 * 1024).also { jpeg.copyInto(it) }, "image/jpeg"))
+        assertTrue(!putRaw(rig, "organizations/$org/payeClaims/${manager.uid}/${me.uid}_1.jpg", jpeg, "image/jpeg"))
+    }
+
+    @Test fun theUploaderMayDeleteWithinTheUndoWindowAndAnAdminAnyTime() = runBlocking {
+        val (rig, me, _) = setup()
+        val admin = person("admin")
+        signIn(rig.auth, me)
+        val first = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}.jpg"
+        val second = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis() + 1}.jpg"
+        assertTrue(putRaw(rig, first, jpeg, "image/jpeg"))
+        assertTrue(putRaw(rig, second, jpeg, "image/jpeg"))
+        rig.storage.reference.child(first).delete().await()
+        signIn(rig.auth, admin)
+        rig.storage.reference.child(second).delete().await()
+    }
+
+    @Test fun theUploaderMayNotDeleteAfterTheUndoWindow() = runBlocking {
+        val wait = InstrumentationRegistry.getArguments().getString("payeClaimsUndoWindow") == "wait"
+        assumeTrue("Waits 15½ minutes: run with -Pandroid.testInstrumentationRunnerArguments.payeClaimsUndoWindow=wait", wait)
+        val (rig, me, _) = setup()
+        signIn(rig.auth, me)
+        val path = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}.jpg"
+        assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
+        Thread.sleep(15L * 60_000 + 30_000)
+        signIn(rig.auth, me)
+        try {
+            rig.storage.reference.child(path).delete().await()
+            fail("the uploader deleted after the undo window")
+        } catch (expected: Exception) {
+            // Refused by storage.rules `uploaderWithinUndoWindow`.
+        }
+    }
+}

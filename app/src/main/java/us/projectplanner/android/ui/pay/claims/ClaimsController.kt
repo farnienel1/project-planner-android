@@ -1,0 +1,250 @@
+package us.projectplanner.android.ui.pay.claims
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.data.ClaimReportOutcome
+import us.projectplanner.android.data.ClaimReportRow
+import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.PayeClaims
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.constant
+import us.projectplanner.android.rulebook.constantText
+import us.projectplanner.android.rulebook.valueOrNull
+import us.projectplanner.android.rulebook.payeClaimReviewOutcomeLabel
+import us.projectplanner.android.rulebook.payeClaimReviewWrites
+import us.projectplanner.android.rulebook.text
+import java.io.File
+
+/** The rulebook's words the claim pages show (§26 `PAYE_CLAIM_*`, `PRICE_WORK_*`, `EXPENSE_*`, `CLAIM_EVIDENCE_*`). */
+data class ClaimWords(
+    val addLabel: String,
+    val generateLabel: String,
+    val amountLabel: String,
+    val approveLabel: String,
+    val editLabel: String,
+    val deleteLabel: String,
+    val saveChangesLabel: String,
+    val deleteConfirm: String,
+    val editReviewNote: String,
+    val approverNote: String,
+    val jobNumberLabel: String,
+    val evidenceHeading: String,
+    val evidenceHelp: String,
+    val takePhoto: String,
+    val choosePhoto: String,
+    val addSiteAudit: String,
+    val addFile: String,
+    val siteAuditNote: String,
+    val legacyReceiptNote: String,
+    val noEvidence: String,
+    val evidenceLimit: String,
+    val notDrawnNote: String,
+    val unreadableNote: String,
+    val levelLabels: Map<String, String>,
+) {
+    companion object {
+        /**
+         * Reads them all for [kind] (`priceWork` / `expense`). Null when any is missing: "Couldn't load the rules — try
+         * again". iOS reads the same constants through `CanonicalBusinessEngine.payeClaimText`.
+         */
+        suspend fun load(engine: RulebookEngine, kind: String): ClaimWords? {
+            val pw = kind == "priceWork"
+            suspend fun t(name: String) = engine.constantText(name)
+            val levels = engine.constant("JOB_MANAGER_LEVEL_LABELS").valueOrNull() as? JsonObject ?: return null
+            return ClaimWords(
+                addLabel = t(if (pw) "PRICE_WORK_ADD_LABEL" else "EXPENSE_ADD_LABEL") ?: return null,
+                generateLabel = t(if (pw) "PRICE_WORK_GENERATE_REPORT_LABEL" else "EXPENSE_GENERATE_REPORT_LABEL") ?: return null,
+                amountLabel = t(if (pw) "PRICE_WORK_AMOUNT_LABEL" else "EXPENSE_AMOUNT_LABEL") ?: return null,
+                approveLabel = t("OVERTIME_APPROVE_LABEL") ?: return null,
+                editLabel = t("PAYE_CLAIM_EDIT_LABEL") ?: return null,
+                deleteLabel = t("PAYE_CLAIM_DELETE_LABEL") ?: return null,
+                saveChangesLabel = t("PAYE_CLAIM_SAVE_CHANGES_LABEL") ?: return null,
+                deleteConfirm = t("PAYE_CLAIM_DELETE_CONFIRM_MESSAGE") ?: return null,
+                editReviewNote = t("PAYE_CLAIM_EDIT_REVIEW_NOTE") ?: return null,
+                approverNote = t("PAYE_CLAIM_APPROVER_NOT_NOTIFIED_NOTE") ?: return null,
+                jobNumberLabel = t("PRICE_WORK_JOB_NUMBER_LABEL") ?: return null,
+                evidenceHeading = t("CLAIM_EVIDENCE_HEADING") ?: return null,
+                evidenceHelp = t("CLAIM_EVIDENCE_HELP_TEXT") ?: return null,
+                takePhoto = t("CLAIM_EVIDENCE_TAKE_PHOTO_LABEL") ?: return null,
+                choosePhoto = t("CLAIM_EVIDENCE_CHOOSE_PHOTO_LABEL") ?: return null,
+                addSiteAudit = t("CLAIM_EVIDENCE_ADD_SITE_AUDIT_LABEL") ?: return null,
+                addFile = t("CLAIM_EVIDENCE_ADD_FILE_LABEL") ?: return null,
+                siteAuditNote = t("CLAIM_EVIDENCE_SITE_AUDIT_NOTE") ?: return null,
+                legacyReceiptNote = t("CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE") ?: return null,
+                noEvidence = t("CLAIM_EVIDENCE_NONE_TEXT") ?: return null,
+                evidenceLimit = t("PAYE_CLAIM_EVIDENCE_LIMIT_MESSAGE") ?: return null,
+                notDrawnNote = t("PAYE_CLAIM_EVIDENCE_NOT_DRAWN_NOTE") ?: return null,
+                unreadableNote = t("PAYE_CLAIM_EVIDENCE_UNREADABLE_NOTE") ?: return null,
+                levelLabels = levels.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it } }.toMap(),
+            )
+        }
+    }
+}
+
+/** What a claim page tells the person after an action. The screen words each one. */
+sealed interface ClaimNotice {
+    /** The rulebook's (or the platform's) words, shown as they are. */
+    data class Text(val message: String) : ClaimNotice
+
+    /** "Couldn't load the rules — try again" with Try again. */
+    data class RulesUnavailable(val retry: () -> Unit) : ClaimNotice
+
+    /** A write failed with no words: Android's generic "could not be saved" line. */
+    data object Failed : ClaimNotice
+
+    /** The report is saved but its PDF could not be drawn: Android's generic line; the saved report stays listed (P94 interim). */
+    data object PdfFailed : ClaimNotice
+}
+
+/** A file ready for the share sheet. */
+data class SharedFile(val file: File, val mimeType: String)
+
+/** Draws a saved claim report as a PDF ([ClaimReportPdf] in the app; a fake in tests). Null: it could not be drawn. */
+fun interface ClaimPdfMaker {
+    suspend fun make(report: JsonObject, generatedByName: String?, words: ClaimWords): File?
+}
+
+/** The list page's state: the reviewer's unsaved ✓ / ✕ and the plan Approve saves, and what is running. */
+data class ClaimsUi(
+    /** item id → `approved` / `rejected`, not saved until Approve (RULEBOOK §26). */
+    val decisions: Map<String, String> = emptyMap(),
+    /** `payeClaimReviewWrites` for [decisions]: what Approve writes and says. */
+    val plan: JsonObject? = null,
+    /** item id → `payeClaimReviewOutcomeLabel` of its planned outcome (e.g. "Not theirs — left out."). */
+    val outcomeLabels: Map<String, String> = emptyMap(),
+    val busy: Boolean = false,
+    val notice: ClaimNotice? = null,
+    val share: SharedFile? = null,
+    /** The item whose Delete is being confirmed. */
+    val confirmDelete: String? = null,
+) {
+    /** Approve may be pressed: the plan writes something. */
+    val canApprove: Boolean get() = !busy && ((plan?.get("writes") as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true)
+}
+
+/**
+ * Price work / expenses of one person in a range (iOS `PayeClaimsRangeView`, `PayeClaimDetailSheet`,
+ * `PayeClaimsPastPayrunsView.share`): the reviewer's ✓ / ✕ and Approve, Delete, Generate report and sharing a saved
+ * report. Every decision is the rulebook's (`payeClaimReviewWrites`, `payeClaimReviewOutcomeLabel`) or the editor's.
+ */
+class ClaimsController(
+    private val engine: RulebookEngine,
+    private val editor: PayeClaimEditor,
+    private val session: Session,
+    private val scope: CoroutineScope,
+    private val pdf: ClaimPdfMaker,
+) {
+    private val _ui = MutableStateFlow(ClaimsUi())
+    val ui: StateFlow<ClaimsUi> = _ui
+
+    /** A ✓ or ✕ on [itemId]; the plan is asked again. */
+    fun decide(claims: PayeClaims, itemId: String, decision: String) {
+        val decisions = _ui.value.decisions + (itemId to decision)
+        _ui.update { it.copy(decisions = decisions) }
+        scope.launch { replan(claims, decisions) }
+    }
+
+    private suspend fun replan(claims: PayeClaims, decisions: Map<String, String>) {
+        val subjectId = claims.subject.text("id").orEmpty()
+        val plan = engine.payeClaimReviewWrites(claims.items, decisions, claims.reviews, subjectId, claims.personIds, session.uid)
+        if (plan == null) {
+            _ui.update { it.copy(plan = null, notice = ClaimNotice.RulesUnavailable { scope.launch { replan(claims, decisions) } }) }
+            return
+        }
+        val outcomes = plan["outcomes"] as? JsonObject
+        val labels = buildMap {
+            for (id in decisions.keys) {
+                val outcome = (outcomes?.get(id) as? kotlinx.serialization.json.JsonPrimitive)?.content
+                engine.payeClaimReviewOutcomeLabel(outcome)?.value?.let { put(id, it) }
+            }
+        }
+        _ui.update { if (it.decisions == decisions) it.copy(plan = plan, outcomeLabels = labels) else it }
+    }
+
+    /** Approve: the plan's writes in one batch, then its message ("Approved 1 of 2."). */
+    fun approve(claims: PayeClaims) {
+        val plan = _ui.value.plan ?: return
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true, notice = null) }
+        scope.launch {
+            val outcome = editor.approve(session, plan)
+            _ui.update {
+                when (outcome) {
+                    is ClaimOutcome.SavedWithMessage -> it.copy(busy = false, decisions = emptyMap(), plan = null, outcomeLabels = emptyMap(), notice = ClaimNotice.Text(outcome.message))
+                    else -> it.copy(busy = false, notice = notice(outcome) { approve(claims) })
+                }
+            }
+        }
+    }
+
+    fun askDelete(itemId: String) = _ui.update { it.copy(confirmDelete = itemId) }
+
+    fun cancelDelete() = _ui.update { it.copy(confirmDelete = null) }
+
+    /** Delete the confirmed item (its evidence goes too while Storage allows it). */
+    fun delete(claims: PayeClaims, kind: String, onDone: () -> Unit) {
+        val id = _ui.value.confirmDelete ?: return
+        val item = claims.items.firstOrNull { it.text("id") == id } ?: return
+        _ui.update { it.copy(busy = true, confirmDelete = null, notice = null) }
+        scope.launch {
+            val outcome = editor.delete(session, kind, item)
+            _ui.update { it.copy(busy = false, notice = if (outcome == ClaimOutcome.Saved) null else notice(outcome) { askDelete(id) }) }
+            if (outcome == ClaimOutcome.Saved) onDone()
+        }
+    }
+
+    /** Generate report: save the frozen copy, then draw the saved copy and hand it to the share sheet. */
+    fun generate(claims: PayeClaims, kind: String, start: String, end: String, words: ClaimWords) {
+        if (_ui.value.busy) return
+        val currency = claims.currency ?: return
+        _ui.update { it.copy(busy = true, notice = null) }
+        scope.launch {
+            when (val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)) {
+                is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words)
+                ClaimReportOutcome.SavedNotReadBack -> _ui.update { it.copy(busy = false, notice = ClaimNotice.PdfFailed) }
+                is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }
+            }
+        }
+    }
+
+    /** Share a saved report again (Past PAYE payruns' saved reports). */
+    fun share(row: ClaimReportRow, words: ClaimWords) {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true, notice = null) }
+        scope.launch { draw(row.report, row.generatedByName, words) }
+    }
+
+    private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords) {
+        val file = pdf.make(report, generatedByName, words)
+        _ui.update {
+            if (file == null) it.copy(busy = false, notice = ClaimNotice.PdfFailed)
+            else it.copy(busy = false, share = SharedFile(file, "application/pdf"))
+        }
+    }
+
+    fun shared() = _ui.update { it.copy(share = null) }
+
+    fun dismissNotice() = _ui.update { it.copy(notice = null) }
+
+    /** The report's maker, as the roster names them: the signed-in person, who just made it. */
+    private suspend fun nameOf(claims: PayeClaims, report: JsonObject): String? {
+        val by = report.text("generatedBy") ?: return null
+        val row = claims.approverRoster.firstOrNull { it.text("id").equals(by, ignoreCase = true) } ?: return null
+        return editor.personName(row)
+    }
+
+    private fun notice(outcome: ClaimOutcome, retry: () -> Unit): ClaimNotice = when (outcome) {
+        is ClaimOutcome.Offline -> ClaimNotice.Text(outcome.message)
+        is ClaimOutcome.Refused -> ClaimNotice.Text(outcome.message)
+        ClaimOutcome.RulesUnavailable -> ClaimNotice.RulesUnavailable(retry)
+        is ClaimOutcome.Failed -> outcome.message?.takeIf { it.isNotBlank() }?.let { ClaimNotice.Text(it) } ?: ClaimNotice.Failed
+        ClaimOutcome.Saved -> ClaimNotice.Failed
+        is ClaimOutcome.SavedWithMessage -> ClaimNotice.Text(outcome.message)
+    }
+}

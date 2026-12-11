@@ -50,6 +50,9 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.FirebaseObjectStore
+import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
@@ -301,6 +304,24 @@ object DataModule {
     @Provides @Singleton
     fun provideFileReporter(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): FileReporter =
         FileReporter(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * The shared Storage upload helper (wave 5 claim evidence; wave 6 reuses it): `uploadAllowed`, `detectUploadContentType`,
+     * `photoPrepareRefusal`, a path from the caller's rulebook export, cancellable.
+     */
+    @Provides @Singleton
+    fun provideStorageUploader(engine: RulebookEngine): StorageUploader = StorageUploader(engine, FirebaseObjectStore())
+
+    /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
+    @Provides @Singleton
+    fun providePayeClaimEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): PayeClaimEditor = PayeClaimEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
