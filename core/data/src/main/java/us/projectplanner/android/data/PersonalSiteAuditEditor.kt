@@ -201,11 +201,12 @@ class PersonalSiteAuditEditor(
             refusal.value?.let { return PersonalAuditOutcome.Refused(it) }
             val answer = engine.personalSiteAuditWriteFields(uid, full, org) ?: return PersonalAuditOutcome.RulesUnavailable
             val fields = answer.value ?: return PersonalAuditOutcome.NotSaveable
-            sent = true
-            // iOS awaits `setData`: the answer is the server's (online only anyway).
+            // iOS awaits `setData`: the answer is the server's (online only anyway). The photos are kept from the
+            // moment the sink has the write (`onSending`): a cancel before that still discards them.
             val result = writer.create(
                 "organizations/$org/$collection/$auditId", fields, uid, SyncWriteTrigger.USER_ACTION,
                 withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
+                onSending = { sent = true },
             )
             return when (result) {
                 WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> PersonalAuditOutcome.Saved(auditId)

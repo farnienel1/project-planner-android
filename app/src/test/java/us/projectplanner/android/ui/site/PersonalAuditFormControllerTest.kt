@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -86,6 +88,7 @@ class PersonalAuditFormControllerTest {
 
     private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to s("u1"), "name" to s("Pat Paye")), obj())
     private var allowed = true
+    private var uploadRules = true
     private var saveRefusal: String? = null
 
     private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
@@ -123,8 +126,9 @@ class PersonalAuditFormControllerTest {
         extra: Map<String, (JsonArray) -> JsonElement> = emptyMap(),
         strip: LocationStrip = LocationStrip.Clean,
         online: Boolean = true,
+        stripHold: CompletableDeferred<Unit>? = null,
     ): Rig {
-        val engine = Engine(answers(extra))
+        val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
         val sink = Sink()
         val store = Store()
         val editor = PersonalSiteAuditEditor(
@@ -132,7 +136,7 @@ class PersonalAuditFormControllerTest {
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" },
         )
         var ids = 0
-        val form = PersonalAuditFormController(engine, editor, session, this, stripLocation = { _, _ -> strip }, locationRefused = LOCATION_REFUSED, nowMs = { 1_000L }, newId = { "p${++ids}" })
+        val form = PersonalAuditFormController(engine, editor, session, this, stripLocation = { _, _ -> stripHold?.await(); strip }, locationRefused = LOCATION_REFUSED, nowMs = { 1_000L }, newId = { "p${++ids}" })
         return Rig(form, engine, sink, store)
     }
 
@@ -298,5 +302,61 @@ class PersonalAuditFormControllerTest {
         advanceUntilIdle()
         job.cancel()
         assertTrue("saw $seen", PersonalAuditProgress.Uploading(1, 1) in seen)
+    }
+
+    /** Picked copies are deleted off the main thread: wait (briefly, for real) until [file] is gone. */
+    private suspend fun gone(file: File): Boolean = withContext(Dispatchers.IO) {
+        repeat(100) { if (!file.exists()) return@withContext true; Thread.sleep(20) }
+        !file.exists()
+    }
+
+    /** A ViewModel's `onCleared` closes in place: its scope is already cancelled, so nothing may be launched. */
+    @Test
+    fun closingInPlaceDeletesThePicksAtOnce() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val picked = photoFile()
+        r.form.addPhoto(picked)
+        advanceUntilIdle()
+        assertEquals(1, r.form.ui.value!!.draft.photos.size)
+        r.form.close(synchronously = true)
+        assertFalse(picked.file.exists())
+        assertNull(r.form.ui.value)
+    }
+
+    /** A photo waiting on Try again (no rulebook answer for it) is not left behind when the form closes. */
+    @Test
+    fun aPhotoWaitingOnTryAgainIsDeletedWhenTheFormCloses() = runTest {
+        uploadRules = false
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val picked = photoFile()
+        r.form.addPhoto(picked)
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.notice is PersonalAuditNotice.RulesUnavailable)
+        assertTrue(picked.file.exists())
+        r.form.close(synchronously = true)
+        assertFalse(picked.file.exists())
+    }
+
+    /** A photo still being checked when the form closed and opened again belongs to neither: not added, and deleted. */
+    @Test
+    fun aPhotoCheckedAcrossACloseIsNotAddedToTheNextForm() = runTest {
+        val hold = CompletableDeferred<Unit>()
+        val r = rig(stripHold = hold)
+        r.form.open()
+        advanceUntilIdle()
+        val picked = photoFile()
+        r.form.addPhoto(picked)
+        advanceUntilIdle()
+        r.form.close()
+        r.form.open()
+        advanceUntilIdle()
+        hold.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
+        assertTrue(gone(picked.file))
     }
 }

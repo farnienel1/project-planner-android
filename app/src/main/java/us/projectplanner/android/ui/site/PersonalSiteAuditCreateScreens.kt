@@ -127,7 +127,8 @@ class PersonalSiteAuditCreateViewModel @Inject constructor(
     fun folder(): File = File(context.cacheDir, "personalAudits").apply { mkdirs() }
 
     override fun onCleared() {
-        form?.close()
+        // viewModelScope is already cancelled here, so the picked copies are deleted in place.
+        form?.close(synchronously = true)
     }
 }
 

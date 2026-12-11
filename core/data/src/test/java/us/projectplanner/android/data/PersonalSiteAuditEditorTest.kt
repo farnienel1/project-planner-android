@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -15,6 +18,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -94,12 +99,12 @@ class PersonalSiteAuditEditorTest {
 
     private class Rig(val editor: PersonalSiteAuditEditor, val sink: FakeSink, val store: FakeStore, val engine: CannedEngine)
 
-    private fun rig(online: Boolean = true): Rig {
+    private fun rig(online: Boolean = true, io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO): Rig {
         val engine = CannedEngine(answers())
         val sink = FakeSink()
         val store = FakeStore()
         val editor = PersonalSiteAuditEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, io),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "audit1" },
         )
         return Rig(editor, sink, store, engine)
@@ -194,6 +199,67 @@ class PersonalSiteAuditEditorTest {
         r.store.failPut = 2
         assertEquals(PersonalAuditOutcome.Failed("Storage refused"), r.editor.save(session, draft))
         assertTrue(r.sink.written.isEmpty())
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    /** `onStarting` recorded the second photo's path before its bytes were sent, so the half-sent object is deleted too. */
+    @Test
+    fun anUploadThatFailsPartWayIsDeletedBecauseOnStartingRecordedIt() = runTest {
+        deletable = true
+        val r = rig()
+        r.store.failPut = 2
+        assertEquals(PersonalAuditOutcome.Failed("Storage refused"), r.editor.save(session, draft))
+        assertTrue(r.sink.written.isEmpty())
+        assertEquals(listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg"), r.store.puts)
+        assertEquals(
+            listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg", "organizations/org1/personalSiteAudits/u1/audit1/u1_1001.jpg"),
+            r.store.deletes,
+        )
+    }
+
+    /** Holds `writeMetadataFields` (a suspension point inside `FirestoreWriter.create`, before the sink has the write). */
+    private class HeldEngine(private val inner: CannedEngine) : RulebookEngine by inner {
+        val reached = CompletableDeferred<Unit>()
+        private val never = CompletableDeferred<Unit>()
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (function == "writeMetadataFields") {
+                reached.complete(Unit)
+                never.await()
+            }
+            return inner.call(function, args, memo)
+        }
+    }
+
+    /** Cancelled after "Saving" but before the sink got the write: nothing was sent, so the photos are discarded. */
+    @Test
+    fun aCancelBeforeTheSinkHasTheWriteDiscardsThePhotos() = runTest {
+        val canned = CannedEngine(answers())
+        val engine = HeldEngine(canned)
+        val sink = FakeSink()
+        val store = FakeStore()
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, Dispatchers.Unconfined),
+            OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "audit1" },
+        )
+        val saving = backgroundScope.async(Dispatchers.Unconfined) { editor.save(session, draft) }
+        engine.reached.await()
+        saving.cancel()
+        runCatching { saving.await() }
+        assertTrue(sink.written.isEmpty())
+        assertEquals(2, store.puts.size)
+        assertEquals(store.puts, store.deletes)
+    }
+
+    /** Once the sink has the write, a cancel keeps the photos: the document that names them is on its way. */
+    @Test
+    fun aCancelAfterTheSinkHasTheWriteKeepsThePhotos() = runTest {
+        // Everything runs in place up to the wait for the server's answer, which never comes.
+        val r = rig(io = Dispatchers.Unconfined)
+        r.sink.answerAtOnce = null
+        val saving = backgroundScope.async(Dispatchers.Unconfined) { r.editor.save(session, draft) }
+        saving.cancel()
+        runCatching { saving.await() }
+        assertEquals(1, r.sink.sets.size)
         assertTrue(r.store.deletes.isEmpty())
     }
 

@@ -111,6 +111,12 @@ class PersonalAuditFormController(
     private var saving: Job? = null
     private var counting: Job? = null
 
+    /** Bumped by [close]: an [addPhoto] answer for an earlier form is not added to a later one. */
+    private var generation = 0
+
+    /** Picked copies not in the draft yet (being checked, or waiting on Try again): deleted when the form closes. */
+    private val unplaced = mutableSetOf<File>()
+
     /** Opens an empty form (once; a form already open is kept, e.g. after a rotation). */
     fun open() {
         if (_ui.value != null) return
@@ -148,13 +154,18 @@ class PersonalAuditFormController(
 
     /**
      * Closes the form. A save still uploading is cancelled with it (the editor deletes what it uploaded); once the
-     * document write is sent it may still land, as Firestore keeps it. The picked copies are deleted.
+     * document write is sent it may still land, as Firestore keeps it. The picked copies are deleted, and so is any
+     * photo still being checked or waiting on Try again. [synchronously] deletes them on the calling thread, for a
+     * caller whose scope is already cancelled (a ViewModel's `onCleared`); they are small local files.
      */
-    fun close() {
+    fun close(synchronously: Boolean = false) {
+        generation++
         saving?.cancel()
         saving = null
-        _ui.value?.draft?.photos?.let(::deletePicks)
+        val files = (_ui.value?.draft?.photos.orEmpty().map { it.source.file } + unplaced).distinct()
+        unplaced.clear()
         _ui.value = null
+        if (synchronously) files.forEach { it.delete() } else deleteFiles(files)
     }
 
     /** Asks `offlineAvailability("personal_site_audits.save")` again (call when the connection changes). */
@@ -207,23 +218,35 @@ class PersonalAuditFormController(
      * location could not be removed, is deleted and its refusal shown.
      */
     fun addPhoto(source: UploadSource) {
+        val asked = generation
+        unplaced += source.file
         scope.launch {
-            when (val checked = editor.checkPhoto(source)) {
+            val checked = editor.checkPhoto(source)
+            val stripped = (checked as? UploadCheckResult.Allowed)?.let { stripLocation(source.file, it.contentType) }
+            // The form closed (or closed and opened again) meanwhile: this copy belongs to no form now.
+            if (asked != generation || _ui.value == null) {
+                unplaced -= source.file
+                deleteFile(source.file)
+                return@launch
+            }
+            when (checked) {
                 is UploadCheckResult.Allowed -> {
-                    if (stripLocation(source.file, checked.contentType) == LocationStrip.Failed) {
+                    unplaced -= source.file
+                    if (stripped == LocationStrip.Failed) {
                         deleteFile(source.file)
                         _ui.update { it?.copy(photoError = locationRefused) }
                     } else {
                         val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
-                        if (_ui.value == null) deleteFile(source.file)
                         _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null) }
                         refresh()
                     }
                 }
                 is UploadCheckResult.Refused -> {
+                    unplaced -= source.file
                     deleteFile(source.file)
                     _ui.update { it?.copy(photoError = checked.message) }
                 }
+                // Kept (in [unplaced]) for Try again; deleted if the form closes first.
                 UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { addPhoto(source) }) }
             }
         }
@@ -310,9 +333,11 @@ class PersonalAuditFormController(
     }
 
     /** The picked photos are the form's own temporary copies: gone once not needed. */
-    private fun deletePicks(photos: List<PersonalAuditPhoto>) {
-        if (photos.isEmpty()) return
-        scope.launch(Dispatchers.IO) { photos.forEach { it.source.file.delete() } }
+    private fun deletePicks(photos: List<PersonalAuditPhoto>) = deleteFiles(photos.map { it.source.file })
+
+    private fun deleteFiles(files: List<File>) {
+        if (files.isEmpty()) return
+        scope.launch(Dispatchers.IO) { files.forEach { it.delete() } }
     }
 
     private fun deleteFile(file: File) {
