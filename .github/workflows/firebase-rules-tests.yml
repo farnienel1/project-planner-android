@@ -137,14 +137,21 @@ jobs:
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
           for path in glob.glob("core/data/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
-              for case in ET.parse(path).iter("testcase"):
+              try:
+                  cases = list(ET.parse(path).iter("testcase"))
+              except ET.ParseError as e:
+                  # An empty or half-written file when the run was stopped at its time limit.
+                  print(f"::error::Unreadable result file {path} ({e}): the run was probably stopped before it finished")
+                  continue
+              for case in cases:
                   for failure in list(case.iter("failure")) + list(case.iter("error")):
                       print(f"::error::{case.get('classname')}.{case.get('name')}")
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
-          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime|WriterRulesRig" core/data/build/rules-logcat.txt | head -400 || true
+          # `logcat -v time` writes "I/TestRunner( 1234): started: …", so the tag and the message have the pid between them.
+          grep -E "TestRunner\( *[0-9]+\): failed|FATAL EXCEPTION|AndroidRuntime|WriterRulesRig" core/data/build/rules-logcat.txt | head -400 || true
           # The test that was running when the run was stopped or hung (the last one started).
-          grep -E "TestRunner: started" core/data/build/rules-logcat.txt | tail -1 | sed 's/^/Last test started: /' || true
+          grep -E "TestRunner\( *[0-9]+\): started" core/data/build/rules-logcat.txt | tail -1 | sed 's/^/Last test started: /' || true
       - name: Count the tests run per class
         # Each class with how many of its tests ran, were skipped and failed. Red when no result file was written,
         # when an *EmulatorTest class is missing or ran nothing, or when a test was skipped that is not one of the
@@ -168,8 +175,15 @@ jobs:
           bad_skips = []
           skip_reasons = {}
           files = sorted(glob.glob("core/data/build/outputs/androidTest-results/connected/**/*.xml", recursive=True))
+          unreadable = []
           for path in files:
-              for case in ET.parse(path).iter("testcase"):
+              try:
+                  cases = list(ET.parse(path).iter("testcase"))
+              except ET.ParseError as e:
+                  # An empty or half-written file when the run was stopped at its time limit: reported, not a crash.
+                  unreadable.append(f"{path} ({e})")
+                  continue
+              for case in cases:
                   name, test = case.get("classname"), case.get("name")
                   if case.find("skipped") is not None:
                       skipped[name] += 1
@@ -186,6 +200,7 @@ jobs:
               print(f"- {name}: {ran[name]} run, {skipped[name]} skipped, {failed[name]} failed")
           print(f"\nTotal: {sum(ran.values())} run, {sum(skipped.values())} skipped, {sum(failed.values())} failed, from {len(files)} result file(s)")
           problems = []
+          problems += [f"unreadable result file (the run was probably stopped before it finished): {u}" for u in unreadable]
           if not files:
               problems.append("no result file was written (the run never started, or was stopped at its time limit: see the step's log and rules-logcat.txt)")
           for c in expected:
