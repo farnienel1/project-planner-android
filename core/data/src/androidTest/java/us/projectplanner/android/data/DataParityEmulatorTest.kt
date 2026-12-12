@@ -32,6 +32,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +95,14 @@ class DataParityEmulatorTest {
     private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
     private val engine get() = TestEngine.engine
 
+    /** This test's own app, deleted after it so its sign-in and Firestore connection don't outlive it. */
+    private var app: FirebaseApp? = null
+
+    @After fun deleteApp() {
+        app?.delete()
+        app = null
+    }
+
     /** A new app for this test only (see the class comment): its Firestore first connects after [signInAdmin]. */
     private fun firebase(): Pair<FirebaseAuth, FirebaseFirestore> {
         assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099))
@@ -102,7 +111,7 @@ class DataParityEmulatorTest {
             context,
             FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key").build(),
             APP + "-" + UUID.randomUUID().toString().take(8),
-        )
+        ).also { this.app = it }
         val auth = FirebaseAuth.getInstance(app)
         val db = FirebaseFirestore.getInstance(app)
         auth.useEmulator(HOST, 9099)
