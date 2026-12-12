@@ -57,6 +57,7 @@ internal class WriterRulesRig(private val tag: String) {
         const val HOST = "10.0.2.2"
         const val PROJECT = "demo-pp-rules"
         const val ZONE = "Europe/London"
+        private const val PROBE_TRIES = 5
         const val SKIPPED = "SKIPPED, NOT PASSED: Firebase emulators not running on the Mac (see the class comment)"
 
         private fun reachable(port: Int): Boolean = runCatching {
@@ -67,9 +68,15 @@ internal class WriterRulesRig(private val tag: String) {
          * Firestore (8080) and Auth (9099) emulators answer. Without them every test is skipped, not failed, and
          * Gradle still says BUILD SUCCESSFUL: a skipped run proves nothing. So the skip is logged once, loudly, and
          * the owner checks the test report shows 0 skipped.
+         *
+         * Asked once per run and kept, so it looks up to [PROBE_TRIES] times, a second apart, before giving up: one
+         * slow first connection just after the phone booted is the likely reason every class of this rig was skipped in
+         * CI on 12 Dec.
          */
         val emulatorsUp: Boolean by lazy {
-            val up = reachable(8080) && reachable(9099)
+            val up = (1..PROBE_TRIES).any { attempt ->
+                (reachable(8080) && reachable(9099)).also { if (!it && attempt < PROBE_TRIES) Thread.sleep(1_000) }
+            }
             if (!up) Log.w("WriterRulesRig", "$SKIPPED. Every writer rules test is skipped; nothing was checked against the rules.")
             up
         }
