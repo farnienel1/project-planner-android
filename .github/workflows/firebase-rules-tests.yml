@@ -148,9 +148,10 @@ jobs:
                       print(f"::error::{case.get('classname')}.{case.get('name')}")
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
-          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime|WriterRulesRig" core/data/build/rules-logcat.txt | head -400 || true
+          # `logcat -v time` writes "I/TestRunner( 1234): started: …", so the tag and the message have the pid between them.
+          grep -E "TestRunner\( *[0-9]+\): failed|FATAL EXCEPTION|AndroidRuntime|WriterRulesRig" core/data/build/rules-logcat.txt | head -400 || true
           # The test that was running when the run was stopped or hung (the last one started).
-          grep -E "TestRunner: started" core/data/build/rules-logcat.txt | tail -1 | sed 's/^/Last test started: /' || true
+          grep -E "TestRunner\( *[0-9]+\): started" core/data/build/rules-logcat.txt | tail -1 | sed 's/^/Last test started: /' || true
       - name: Count the tests run per class
         # Each class with how many of its tests ran, were skipped and failed. Red when no result file was written,
         # when an *EmulatorTest class is missing or ran nothing, or when a test was skipped that is not one of the

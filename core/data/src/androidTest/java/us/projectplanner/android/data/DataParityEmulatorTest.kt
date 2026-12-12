@@ -90,7 +90,7 @@ class DataParityEmulatorTest {
          * second look, the 3 s settle, each rule call's 10 s), so this only names a check that never ends.
          */
         const val CHECK_MS = 150_000L
-        /** Stopping this test's Firestore and deleting its app (see [deleteApp]). */
+        /** Taking this test's Firestore off the network and signing out (see [closeApp]). */
         const val CLEANUP_MS = 30_000L
 
         fun reachable(port: Int): Boolean = runCatching {
@@ -101,15 +101,19 @@ class DataParityEmulatorTest {
     private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
     private val engine get() = TestEngine.engine
 
-    /** This test's own app, deleted after it so its sign-in and Firestore connection don't outlive it. */
+    /** This test's own app, quietened after it (see [closeApp]). */
     private var app: FirebaseApp? = null
 
     /**
-     * Stops this test's Firestore (`terminate`), then deletes its app. JUnit's per-test limit does not cover `@After`,
-     * so the cleanup runs on its own thread and may take at most [CLEANUP_MS]: past that the test fails naming the step
-     * and where that thread is stuck, and the run goes on (the thread is a daemon), instead of hanging the whole run.
+     * Takes this test's Firestore off the network (`disableNetwork`: its connections to the emulator close) and signs
+     * its user out, so nothing of the test stays connected while the other classes run. Not `terminate()` or
+     * `FirebaseApp.delete()`: with either, `firebase-rules-tests` stalled outside every test body (runs 150806280023
+     * and 150816417558, no result written) while the same tests without them passed; both call into Firebase Auth to
+     * remove Firestore's token listener (`FirebaseAuthCredentialsProvider.removeChangeListener`). JUnit's per-test limit
+     * does not cover `@After`, so this runs on its own thread for at most [CLEANUP_MS]; past that the test fails naming
+     * the step and where that thread is stuck, and the run goes on.
      */
-    @After fun deleteApp() {
+    @After fun closeApp() {
         val app = app ?: return
         this.app = null
         val step = AtomicReference("starting")
@@ -117,10 +121,10 @@ class DataParityEmulatorTest {
         val done = CountDownLatch(1)
         val worker = Thread({
             try {
-                step.set("stopping Firestore (terminate)")
-                Tasks.await(FirebaseFirestore.getInstance(app).terminate(), CLEANUP_MS / 2, TimeUnit.MILLISECONDS)
-                step.set("deleting the Firebase app")
-                app.delete()
+                step.set("taking Firestore off the network (disableNetwork)")
+                Tasks.await(FirebaseFirestore.getInstance(app).disableNetwork(), CLEANUP_MS / 2, TimeUnit.MILLISECONDS)
+                step.set("signing the test user out")
+                FirebaseAuth.getInstance(app).signOut()
             } catch (e: Throwable) {
                 failure.set(e)
             } finally {
