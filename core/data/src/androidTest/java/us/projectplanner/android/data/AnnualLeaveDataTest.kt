@@ -274,13 +274,15 @@ class AnnualLeaveDataTest {
                 "h-rejected" -> StoredDocument(stored.id, JsonObject(stored.data + ("decisionNote" to JsonPrimitive("  Too many off that week  "))))
                 // The reader also takes a `note` field; a blank one is no note.
                 "h-approved" -> StoredDocument(stored.id, JsonObject(stored.data + ("note" to JsonPrimitive("   "))))
+                // A pending request's note is passed through too: the data layer adds no status check.
+                "h-pending" -> StoredDocument(stored.id, JsonObject(stored.data + ("decisionNote" to JsonPrimitive("Asked again"))))
                 else -> stored
             }
         })
         val s = state("ollie", docs)
         assertEquals("Too many off that week", s.mine.first { it.record.text("id") == "h-rejected" }.note)
         assertEquals(null, s.mine.first { it.record.text("id") == "h-approved" }.note)
-        assertEquals(null, s.mine.first { it.record.text("id") == "h-pending" }.note)
+        assertEquals("Asked again", s.mine.first { it.record.text("id") == "h-pending" }.note)
     }
 
     @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {

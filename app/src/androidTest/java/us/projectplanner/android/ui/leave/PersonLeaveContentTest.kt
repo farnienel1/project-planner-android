@@ -81,7 +81,7 @@ class PersonLeaveContentTest {
         val shown = person().value
         show(PageState.Ready(shown.copy(holidaysMissing = true)))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.holidaysMissing"))
-        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection and try again.").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
     }
 
     @Test fun someoneOffTheTeamIsNotShown() {

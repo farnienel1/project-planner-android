@@ -51,8 +51,9 @@ data class LeaveRow(
     val status: String,
     val days: Double?,
     /**
-     * The manager's decision note (`parseHolidayDecisionNote`), shown as "Note: …" on My leave. As iOS `HolidayRowView`,
-     * not on a request still waiting (`booking.status != .pending`); null when there is none.
+     * The manager's decision note as `parseHolidayDecisionNote` gives it, shown as "Note: …" on My leave (iOS
+     * `HolidayRowView`), whatever the status: iOS's Swift-only "not pending" check is not copied (known issue #96, P159).
+     * Null when there is none.
      */
     val note: String? = null,
 )
@@ -304,8 +305,8 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 timeSlot = record.text("timeSlot").orEmpty(),
                 status = if (cancellation) "cancellation" else record.text("status").orEmpty(),
                 days = days,
-                // iOS `HolidayRowView` shows the note unless the record is still pending (display only; known issue #96).
-                note = note?.takeIf { record.text("status") != "pending" },
+                // The rulebook's note as given; no status check in Kotlin (known issue #96, P159).
+                note = note,
             )
         }
     }

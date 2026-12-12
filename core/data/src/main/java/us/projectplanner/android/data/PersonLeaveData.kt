@@ -128,13 +128,16 @@ class PersonLeaveData(
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val month = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(monthOffset.toLong()) }.getOrNull() ?: return unavailable
 
-        // The bank holidays the page counts with: the month shown and every calendar year a record of the person's runs
-        // through (each record's own day keys, as the rulebook read them). Asked for here and loaded on their own; until
-        // they arrive the days are counted with those already loaded, then again (iOS redraws on `holidaysByDayKey`).
+        // The bank holidays the page counts with: the month shown and the calendar years of each record's first and last
+        // day (its own day keys, as the rulebook read them). Only those two per record, never every year in between, so a
+        // record with a wrong end (say 2099) asks for one more year, not dozens; a record running through three or more
+        // calendar years is counted without its middle years' holidays (known issue #95). Asked for here and loaded on
+        // their own; until they arrive the days are counted with those already loaded, then again (iOS redraws on
+        // `holidaysByDayKey`).
         val recordYears = records.flatMap { record ->
             val start = record.text("startDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
             val end = record.text("endDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
-            (minOf(start, end)..maxOf(start, end)).toList()
+            listOf(start, end)
         }
         val neededYears = recordYears.toSet() + month.year
         holidayYears.update { it + neededYears }

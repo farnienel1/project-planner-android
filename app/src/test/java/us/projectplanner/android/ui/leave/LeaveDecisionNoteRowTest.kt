@@ -6,8 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Parity A61: My leave's "Note: …" (the rulebook's `parseHolidayDecisionNote` answer, passed in) on a record row. As iOS
- * `HolidayRowView`, a request still waiting shows none (known issue #96).
+ * Parity A61: My leave's "Note: …" (the rulebook's `parseHolidayDecisionNote` answer, passed in) on a record row, for
+ * any status: Kotlin adds no status check (iOS hides it on a pending request in Swift; known issue #96, P159).
  */
 class LeaveDecisionNoteRowTest {
     private fun record(status: String, cancellation: Boolean = false) = JsonObject(buildMap {
@@ -28,8 +28,8 @@ class LeaveDecisionNoteRowTest {
         assertEquals("Enjoy it", cancelling.note)
     }
 
-    @Test fun aWaitingRequestOrNoNoteShowsNone() {
-        assertEquals(null, AnnualLeaveViewModel.row(record("pending"), null, 3.0, "Left from before").note)
+    @Test fun aWaitingRequestShowsTheRulebooksNoteAndNoNoteShowsNone() {
+        assertEquals("Left from before", AnnualLeaveViewModel.row(record("pending"), null, 3.0, "Left from before").note)
         assertEquals(null, AnnualLeaveViewModel.row(record("approved"), null, 3.0, null).note)
         assertEquals(null, AnnualLeaveViewModel.row(record("approved"), null, 3.0).note)
     }
