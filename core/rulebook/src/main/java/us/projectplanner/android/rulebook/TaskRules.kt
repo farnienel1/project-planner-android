@@ -200,3 +200,151 @@ suspend fun RulebookEngine.taskItemsTicked(task: JsonObject, itemIds: List<Strin
 /** `jobManagerIds(job)`: every manager id the job names. iOS: `Project.allAssignedManagerIds` through the rulebook. */
 suspend fun RulebookEngine.jobManagerIds(job: JsonObject): List<String>? =
     call("jobManagerIds", args(job)).valueOrNull().asStrings()
+
+// MARK: Filters and sorts (RULEBOOK 1.91.0 §34, owner decision B). iOS: `TaskViewingRulebook` (`Rulebook+TaskViewing.swift`).
+
+/** `TaskFilters` ('' = any). iOS: `TaskFilterSet`. A field mapping only: the rulebook reads and checks every value. */
+data class TaskFilterSet(
+    val projectId: String = "",
+    val smallWorksId: String = "",
+    val creatorKey: String = "",
+    val assigneeKey: String = "",
+    val priority: String = "",
+    val due: String = "",
+) {
+    /** iOS `TaskFilterSet.json`: the six keys, each a string. */
+    fun json(): JsonObject = JsonObject(mapOf(
+        "projectId" to JsonPrimitive(projectId),
+        "smallWorksId" to JsonPrimitive(smallWorksId),
+        "creatorKey" to JsonPrimitive(creatorKey),
+        "assigneeKey" to JsonPrimitive(assigneeKey),
+        "priority" to JsonPrimitive(priority),
+        "due" to JsonPrimitive(due),
+    ))
+
+    companion object {
+        /** iOS `TaskFilterSet(json:)`: a key the answer doesn't hold as text reads as ''. Null when [row] isn't an object. */
+        fun of(row: JsonElement?): TaskFilterSet? {
+            val o = row as? JsonObject ?: return null
+            return TaskFilterSet(
+                projectId = o["projectId"].asText().orEmpty(),
+                smallWorksId = o["smallWorksId"].asText().orEmpty(),
+                creatorKey = o["creatorKey"].asText().orEmpty(),
+                assigneeKey = o["assigneeKey"].asText().orEmpty(),
+                priority = o["priority"].asText().orEmpty(),
+                due = o["due"].asText().orEmpty(),
+            )
+        }
+    }
+}
+
+/** `TaskFilterOption`: `{ value, label, count }`. iOS: `TaskFilterChoice`. */
+data class TaskFilterChoice(val value: String, val label: String, val count: Int)
+
+/** `taskFilterOptions` → `{ projects, smallWorks, creators }`. */
+data class TaskFilterOptions(
+    val projects: List<TaskFilterChoice>,
+    val smallWorks: List<TaskFilterChoice>,
+    val creators: List<TaskFilterChoice>,
+)
+
+/** `TASK_NO_FILTERS`: every filter off (Clear all). iOS: `TaskFilterSet.none`. */
+suspend fun RulebookEngine.taskNoFilters(): TaskFilterSet? = TaskFilterSet.of(constant("TASK_NO_FILTERS").valueOrNull())
+
+/**
+ * `parseTaskFilters(raw)`: a remembered filter set read back (unknown due values dropped, priority as its token, '' for
+ * anything missing). [raw] is the stored object, or null when nothing was stored. iOS: `TaskViewingRulebook.parseFilters`.
+ */
+suspend fun RulebookEngine.parseTaskFilters(raw: JsonElement?): TaskFilterSet? =
+    TaskFilterSet.of(call("parseTaskFilters", args(raw ?: JsonNull), memo = true).valueOrNull())
+
+/** `parseTaskSort(raw)`: a `TASK_SORTS` key, else `TASK_DEFAULT_SORT`. iOS: `TaskViewingRulebook.parseSort`. */
+suspend fun RulebookEngine.parseTaskSort(raw: String?): String? =
+    call("parseTaskSort", args(raw?.let(::JsonPrimitive) ?: JsonNull), memo = true).valueOrNull().asText()
+
+/** `taskActiveFilterCount(filters)`: the "Filters (n)" number. iOS: `TaskViewingRulebook.activeFilterCount`. */
+suspend fun RulebookEngine.taskActiveFilterCount(filters: TaskFilterSet): Int? =
+    call("taskActiveFilterCount", args(filters.json()), memo = true).valueOrNull().asInt()
+
+/** `taskSortLabel(key, tab)` ("Most recently completed" for overdue first on Completed). iOS: `TaskViewingRulebook.sortLabel`. */
+suspend fun RulebookEngine.taskSortLabel(key: String, tab: String): String? =
+    call("taskSortLabel", args(JsonPrimitive(key), JsonPrimitive(tab)), memo = true).valueOrNull().asText()
+
+/** `TASK_SORT_COMPLETED_DEFAULT_LABEL`: overdue first's words on the Completed tab. */
+suspend fun RulebookEngine.taskSortCompletedDefaultLabel(): String? = constant("TASK_SORT_COMPLETED_DEFAULT_LABEL").valueOrNull().asText()
+
+/**
+ * The sort menu for [tabs]: `TASK_SORTS` keys in order, each with `taskSortLabel(key, tab)`, by tab, in one trip.
+ * iOS: `TaskViewingRulebook.sortChoices(tab:)`.
+ */
+suspend fun RulebookEngine.taskSortChoices(tabs: List<String>): Map<String, List<Pair<String, String>>>? {
+    val keys = keyLabelList("TASK_SORTS")?.map { it.first } ?: return null
+    if (tabs.isEmpty()) return emptyMap()
+    val answers = batch(tabs.flatMap { tab -> keys.map { RuleCall("taskSortLabel", args(JsonPrimitive(it), JsonPrimitive(tab))) } })
+    return tabs.mapIndexed { t, tab ->
+        tab to keys.mapIndexed { k, key -> key to (answers[t * keys.size + k].valueOrNull().asText() ?: return null) }
+    }.toMap()
+}
+
+/** `TASK_DUE_FILTERS`: `(key, label)` in order (Overdue, Due today, Next 7 days, No due date). iOS: `TaskViewingRulebook.dueFilterChoices`. */
+suspend fun RulebookEngine.taskDueFilterChoices(): List<Pair<String, String>>? = keyLabelList("TASK_DUE_FILTERS")
+
+/**
+ * The priority filter's choices: each `TASK_PRIORITY_OPTIONS` token (the stored value, `Low` … `Urgent`) with its
+ * `taskPriorityLabel`. iOS: `ProjectTask.Priority.allCases` with `TaskRulebook.priorityLabel` (`TaskFilterSheet`).
+ */
+suspend fun RulebookEngine.taskPriorityFilterChoices(): List<Pair<String, String>>? {
+    val tokens = (constant("TASK_PRIORITY_OPTIONS").valueOrNull() as? JsonArray)?.map { (it as? JsonObject)?.get("token").asText() ?: return null }
+        ?: return null
+    if (tokens.isEmpty()) return emptyList()
+    return tokens.zip(batch(tokens.map { RuleCall("taskPriorityLabel", args(JsonPrimitive(it))) })).map { (token, answer) ->
+        token to (answer.valueOrNull().asText() ?: return null)
+    }
+}
+
+/**
+ * `taskFilterOptions({ tasks, locations, personKeys, roster })`: the projects, small works and creators the filters
+ * offer, with counts over [tasks]. iOS: `TaskViewingRulebook.filterOptions`.
+ */
+suspend fun RulebookEngine.taskFilterOptions(
+    tasks: List<JsonObject>,
+    locations: List<JsonObject>,
+    personKeys: Map<String, String>,
+    roster: List<JsonObject>,
+): TaskFilterOptions? {
+    val input = JsonObject(mapOf(
+        "tasks" to JsonArray(tasks.map(::taskRuleRow)),
+        "locations" to JsonArray(locations),
+        "personKeys" to JsonObject(personKeys.mapValues { JsonPrimitive(it.value) }),
+        "roster" to JsonArray(roster),
+    ))
+    val answer = call("taskFilterOptions", args(input)).valueOrNull() as? JsonObject ?: return null
+    fun choices(key: String): List<TaskFilterChoice>? = answer[key].objects()?.mapNotNull { row ->
+        val value = row["value"].asText()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        TaskFilterChoice(value, row["label"].asText() ?: value, row["count"].asInt() ?: 0)
+    }
+    return TaskFilterOptions(choices("projects") ?: return null, choices("smallWorks") ?: return null, choices("creators") ?: return null)
+}
+
+/**
+ * How many of [tasks] each filter set in [filters] keeps: `filterTasks(tasks, filters, context)` per set, in one trip
+ * (the "Assigned to" choices' counts, so a count is always what the filter then shows). Null when any answer is missing.
+ */
+suspend fun RulebookEngine.taskFilterMatchCounts(tasks: List<JsonObject>, filters: List<TaskFilterSet>, context: JsonObject): List<Int>? {
+    if (filters.isEmpty()) return emptyList()
+    val rows = JsonArray(tasks.map(::taskRuleRow))
+    return batch(filters.map { RuleCall("filterTasks", args(rows, it.json(), context)) }).map { (it.valueOrNull() as? JsonArray)?.size ?: return null }
+}
+
+/**
+ * `sortTasks(tasks, sort, tab, nowMs, timeZone)`: the given tasks in the chosen order (`overdue_first` is the 1.89.0
+ * tab order, `sortTasksForTab`). iOS: `TaskViewingRulebook.sort`. Null when the engine had no answer or lost a task.
+ */
+suspend fun RulebookEngine.sortTasks(tasks: List<JsonObject>, sort: String, tab: String, nowMs: Long, timeZone: String): List<JsonObject>? {
+    if (tasks.size < 2) return tasks
+    val ids = call("sortTasks", args(JsonArray(tasks.map(::taskRuleRow)), JsonPrimitive(sort), JsonPrimitive(tab), ms(nowMs), JsonPrimitive(timeZone)))
+        .valueOrNull().objects()?.map { it["id"].asText() ?: return null } ?: return null
+    val byId = tasks.associateBy { it["id"].asText() }
+    val ordered = ids.mapNotNull { byId[it] }
+    return ordered.takeIf { it.size == tasks.size }
+}
