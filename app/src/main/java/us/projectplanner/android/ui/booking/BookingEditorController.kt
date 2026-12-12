@@ -36,7 +36,7 @@ import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.formatClockMinutes
-import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.halfDayWindows
 import us.projectplanner.android.rulebook.isWeekendDayKey
 import us.projectplanner.android.rulebook.namedSlotKind
@@ -48,8 +48,8 @@ import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.payrollBreakOnDay
-import us.projectplanner.android.rulebook.payrollHoursResult
-import us.projectplanner.android.rulebook.payrollMultipliedHours
+import us.projectplanner.android.rulebook.payrollHoursResultEach
+import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
@@ -113,7 +113,9 @@ sealed interface EditorMessage {
  * per rate for the chips), `payrollMultipliedHours`, `bookingHoursCountText`, `saveHoursLabel`, `bookingHoursTiles`,
  * `bookingBreakDeductionText`, `bookingHoursBreakdownDays`, `overtimeRateControl`, `customHoursBreakWarning`,
  * `overtimeMultiplierValidationError`, `overtimeRateCreateControl` + `overtimeMultiplierMoveFields`
- * (`savedOtMultiplierOverride`), and the slot words `BOOKING_TIME_SLOTS` / `MANAGER_TIME_SLOTS`.
+ * (`savedOtMultiplierOverride`), and the slot words `BOOKING_TIME_SLOTS` / `MANAGER_TIME_SLOTS`. Each build asks
+ * `payrollHoursResult`, `payrollMultipliedHours` and `formatOverviewHours` in one trip each, through their `…Each`
+ * wrappers (the same JSON per figure as the single calls; iOS calls them one by one).
  *
  * Display arithmetic only, as iOS: the quarter-hour wheels (`BookingHMTimePickerSupport`) and the on-site hours
  * (finish − start on the wheels, "owner decision 2").
@@ -366,16 +368,56 @@ class BookingEditorController(
         val policy = target.policy
         val probe = probe(i)
         val valid = i.end > i.start
-        val result = engine.payrollHoursResult(probe, day, policy, timeZone) ?: return null
-        val total = result.dbl("totalPaidHours") ?: return null
-        val multiplied = engine.payrollMultipliedHours(result) ?: return null
         val showsGlance = options.showsBreakdown && !f.weekend && valid
+
+        // The rate control first: its steps say which rates get figures, so every figure is asked in one trip.
+        val control = if (options.showsRate) engine.overtimeRateControl(rateInput(i), target.organization, timeZone) else null
+        val choices: List<Double>? = control?.takeIf { it.bool("show") == true || i.rate != null }?.let { c ->
+            val steps = (c["steps"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+            val list = steps.toMutableList()
+            f.stored.rate?.let { stored -> if (list.none { kotlin.math.abs(it - stored) < 0.0001 }) list.add(stored) }
+            list
+        }
+        // The booking as on the wheels, then (for the chips) once per rate: `payrollHoursResult` and
+        // `payrollMultipliedHours` each in one batch, the same JSON per booking as the single calls.
+        val rates: List<Double?> = if (choices != null && valid) listOf<Double?>(null) + choices else emptyList()
+        val results = engine.payrollHoursResultEach(listOf(probe) + rates.map { probe(i, rate = it) }, day, policy, timeZone)
+            ?: return null
+        val result = results[0]
+        val total = result.dbl("totalPaidHours") ?: return null
+        val multipliedEach = engine.payrollMultipliedHoursEach(results) ?: return null
+        val multiplied = multipliedEach[0]
+        val figures = LinkedHashMap<Double?, RateFigure>()
+        rates.forEachIndexed { n, rate ->
+            val r = results[n + 1]
+            val m = multipliedEach[n + 1]
+            figures[rate] = RateFigure(m.value?.dbl("clockHours"), m.value?.dbl("paidHours"), r.dbl("totalPaidHours") ?: return null)
+        }
+        val orgMultiplier = control?.dbl("organizationMultiplier")
+        val clockNow = if (choices != null && i.rateSheetOpen) multiplied.value?.dbl("clockHours")?.takeIf { it > 0.005 } else null
+
+        // Every hour figure on screen as the rulebook writes it (`formatOverviewHours`; iOS `ScheduleCoverageFormat.hours`),
+        // in one trip: the on-site span, the rate titles, each rate's paid and overtime hours, the sheet's overtime hours.
+        val onSiteHours = if (showsGlance) (i.end - i.start) / 60.0 else null
+        val titleValues: List<Double?> = if (choices != null) listOf<Double?>(null) + choices + listOfNotNull(i.rate) else emptyList()
+        val hoursAsked = buildList<Double> {
+            onSiteHours?.let { add(it) }
+            titleValues.forEach { v -> (v ?: orgMultiplier)?.let { add(it) } }
+            figures.values.forEach { fig ->
+                fig.paidHours?.let { add(it) }
+                fig.clockHours?.takeIf { it > 0.005 }?.let { add(it) }
+            }
+            clockNow?.let { add(it) }
+        }.distinct()
+        val hoursTexts = hoursAsked.zip(engine.formatOverviewHoursEach(hoursAsked) ?: return null).toMap()
+        fun hours(value: Double): String = hoursTexts.getValue(value)
+
         val glance = if (showsGlance) {
             val count = engine.bookingHoursCountText(total) ?: return null
             val tiles = engine.bookingHoursTiles(policy, day, probe, timeZone) ?: return null
             Glance(
                 primary = count,
-                onSiteHours = engine.formatOverviewHours((i.end - i.start) / 60.0) ?: return null,
+                onSiteHours = hours(onSiteHours!!),
                 tiles = tiles.map { t ->
                     val overtime = t.text("kind") == "overtime"
                     Tile(t.text("value").orEmpty(), t.text("label").orEmpty(), if (overtime) multiplied.value?.text("text") else null, overtime)
@@ -403,32 +445,16 @@ class BookingEditorController(
             BreakCard(on = i.breakOn, caption = caption.orEmpty(), removedNote = !i.breakOn)
         } else null
 
-        val control = if (options.showsRate) engine.overtimeRateControl(rateInput(i), target.organization, timeZone) else null
         var rateCard: RateCard? = null
         var rateSheet: RateSheet? = null
-        if (control != null && (control.bool("show") == true || i.rate != null)) {
-            val steps = (control["steps"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
-            val choices = steps.toMutableList()
-            f.stored.rate?.let { stored -> if (choices.none { kotlin.math.abs(it - stored) < 0.0001 }) choices.add(stored) }
-            val figures = LinkedHashMap<Double?, RateFigure>()
-            if (valid) {
-                for (rate in listOf<Double?>(null) + choices) {
-                    val r = engine.payrollHoursResult(probe(i, rate = rate), day, policy, timeZone) ?: return null
-                    val m = engine.payrollMultipliedHours(r) ?: return null
-                    figures[rate] = RateFigure(m.value?.dbl("clockHours"), m.value?.dbl("paidHours"), r.dbl("totalPaidHours") ?: return null)
-                }
-            }
-            val orgMultiplier = control.dbl("organizationMultiplier")
-            // Rates and hours as the rulebook writes them (`formatOverviewHours`; iOS `ScheduleCoverageFormat.hours`).
+        if (control != null && choices != null) {
             val titles = HashMap<Double?, String>()
-            for (v in listOf<Double?>(null) + choices + listOfNotNull(i.rate)) {
-                titles[v] = (v ?: orgMultiplier)?.let { engine.formatOverviewHours(it) ?: return null }.orEmpty()
-            }
+            for (v in titleValues) titles[v] = (v ?: orgMultiplier)?.let(::hours).orEmpty()
             val paidTexts = HashMap<Double?, String?>()
             val clockTexts = HashMap<Double?, String?>()
             for ((v, fig) in figures) {
-                paidTexts[v] = fig.paidHours?.let { engine.formatOverviewHours(it) ?: return null }
-                clockTexts[v] = fig.clockHours?.takeIf { it > 0.005 }?.let { engine.formatOverviewHours(it) ?: return null }
+                paidTexts[v] = fig.paidHours?.let(::hours)
+                clockTexts[v] = fig.clockHours?.takeIf { it > 0.005 }?.let(::hours)
             }
             fun title(value: Double?) = titles[value].orEmpty()
             fun offered(v: Double) = choices.any { kotlin.math.abs(it - v) < 0.0001 }
@@ -447,7 +473,6 @@ class BookingEditorController(
                     val clockText = clockTexts[v]
                     return RateOption(v, title(v), clockText, if (clockText != null) paidTexts[v] else null)
                 }
-                val clockNow = multiplied.value?.dbl("clockHours")?.takeIf { it > 0.005 }
                 val spans = if (clockNow == null) emptyList() else (result["segments"] as? JsonArray).orEmpty().mapNotNull { s ->
                     val seg = s as? JsonObject ?: return@mapNotNull null
                     if (seg.text("kind") == "standardWindow") return@mapNotNull null
@@ -460,7 +485,7 @@ class BookingEditorController(
                 val pickedTotal = figures[pickedKey]?.total
                 rateSheet = RateSheet(
                     organizationLabel = control.text("organizationLabel"),
-                    overtimeClockHours = clockNow?.let { engine.formatOverviewHours(it) ?: return null },
+                    overtimeClockHours = clockNow?.let(::hours),
                     overtimeSpans = spans,
                     organization = option(null),
                     custom = choices.map(::option),
@@ -731,14 +756,18 @@ class BookingEditorController(
     }
 
     private suspend fun breakWarning(f: Fixed, i: Inputs, message: String): BreakWarning? {
-        val keep = engine.payrollHoursResult(probe(i), target.dayKey, target.policy, timeZone) ?: return null
-        val pay = engine.payrollHoursResult(probe(i, breakRemoved = true), target.dayKey, target.policy, timeZone) ?: return null
+        // Both totals in one `payrollHoursResult` trip, then both texts in one `formatOverviewHours` trip.
+        val (keep, pay) = engine.payrollHoursResultEach(
+            listOf(probe(i), probe(i, breakRemoved = true)), target.dayKey, target.policy, timeZone,
+        ) ?: return null
         val deducted = ((keep.dbl("unpaidBreakHours") ?: 0.0) * 60).roundToInt()
+        val totals = listOf(keep.dbl("totalPaidHours") ?: return null, pay.dbl("totalPaidHours") ?: return null)
+        val (keepHours, payHours) = engine.formatOverviewHoursEach(totals) ?: return null
         return BreakWarning(
             message = message,
             deductedMinutes = if (deducted > 0) deducted else f.dayBreak?.int("minutes") ?: 0,
-            keepHours = engine.formatOverviewHours(keep.dbl("totalPaidHours") ?: return null) ?: return null,
-            payHours = engine.formatOverviewHours(pay.dbl("totalPaidHours") ?: return null) ?: return null,
+            keepHours = keepHours,
+            payHours = payHours,
         )
     }
 

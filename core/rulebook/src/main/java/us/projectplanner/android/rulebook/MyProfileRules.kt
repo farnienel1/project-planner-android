@@ -138,3 +138,13 @@ suspend fun RulebookEngine.myProfileBankHolidayRange(input: JsonObject): MyProfi
  */
 suspend fun RulebookEngine.formatOverviewHours(hours: Double): String? =
     call("formatOverviewHours", args(JsonPrimitive(hours)), memo = true).valueOrNull().asText()
+
+/**
+ * [formatOverviewHours] for many figures in one engine trip, in the order given (the same JSON per figure as the single
+ * call). Null when any answer is missing or not text: never a partial list. No figures, no trip. iOS has no batch form:
+ * it calls `CanonicalBusinessEngine.formatOverviewHours` once per figure.
+ */
+suspend fun RulebookEngine.formatOverviewHoursEach(hours: List<Double>): List<String>? {
+    if (hours.isEmpty()) return emptyList()
+    return batch(hours.map { RuleCall("formatOverviewHours", args(JsonPrimitive(it))) }).map { it.valueOrNull().asText() ?: return null }
+}

@@ -15,7 +15,8 @@ import java.time.Instant
 
 /**
  * My Profile's "Your figures" wrappers (MyProfileRules.kt, RULEBOOK 1.35.0 §12) answer from the real packed rulebook.
- * iOS twins: `CanonicalBusinessEngine.myProfileSummary`, `myProfileBankHolidayRange`, `formatOverviewHours`.
+ * iOS twins: `CanonicalBusinessEngine.myProfileSummary`, `myProfileBankHolidayRange`, `formatOverviewHours` (also behind
+ * `formatOverviewHoursEach`; iOS has no batch form).
  */
 @RunWith(AndroidJUnit4::class)
 class MyProfileRulesTest {
@@ -114,6 +115,14 @@ class MyProfileRulesTest {
         assertEquals("8", engine.formatOverviewHours(8.0))
         assertEquals("7.33", engine.formatOverviewHours(7.333333))
         assertEquals("0", engine.formatOverviewHours(0.0))
+    }
+
+    /** `formatOverviewHoursEach`: the same texts in one trip, in the order asked (node: "16.5", "8", "7.33", "0", "1.88"). */
+    @Test fun manyHoursAreWrittenInOneTripAsOneByOne() = runTest {
+        val hours = listOf(16.5, 8.0, 7.333333, 0.0, 1.875)
+        assertEquals(listOf("16.5", "8", "7.33", "0", "1.88"), engine.formatOverviewHoursEach(hours))
+        assertEquals(hours.map { engine.formatOverviewHours(it) }, engine.formatOverviewHoursEach(hours))
+        assertEquals(emptyList<String>(), engine.formatOverviewHoursEach(emptyList()))
     }
 
     @Test fun anAnswerMissingAFigureIsNoAnswer() {
