@@ -55,7 +55,7 @@ class QualificationsRulesTest {
 
     @Test fun qualificationsMergeAcrossRowsWithThePreferredRowFirst() = runTest {
         // String? picks this file's wrapper; a plain String would pick AccountRules' twin (known issue #110).
-        val preferred: String? = "u1"
+        val preferred: String? = listOf("u1").firstOrNull()
         val rows = objsOf(
             """[{"id":"op2","qualifications":[{"id":"Q1","name":"First aid"}],"qualificationExpiryDates":{"Q1":"2027-03-01T00:00:00.000Z"}},
                {"id":"u1","qualifications":[{"id":"q1","name":"First aid (dup)"},{"id":"q2","name":"CSCS"}],
