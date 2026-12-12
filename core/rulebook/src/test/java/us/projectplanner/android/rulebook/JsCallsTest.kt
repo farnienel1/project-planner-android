@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,6 +46,21 @@ class JsCallsTest {
         assertTrue(code.contains("var r=a[0].slice().sort(f);"))
         assertTrue("not applied as a call", !code.contains(".apply("))
         assertTrue(code.contains("JSON.stringify(r===undefined?null:r)"))
+    }
+
+    @Test fun aCallCannotAskForTwoWaysOfReadingIt() {
+        // Before, sortWith silently won over mapKeys (and constant over both). Now the call is refused when built.
+        val list = JsonArray(listOf(JsonArray(emptyList())))
+        fun refused(build: () -> RuleCall) = assertThrows(IllegalArgumentException::class.java) { build() }
+        refused { RuleCall("compareInboxNotificationsByCreatedAt", list, mapKeys = listOf("emailClaims"), sortWith = true) }
+        refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, sortWith = true) }
+        refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, mapKeys = listOf("emailClaims")) }
+        refused { RuleCall("f", list, constant = true, mapKeys = listOf("emailClaims"), sortWith = true) }
+        // One way each, or none, is fine.
+        RuleCall("compareInboxNotificationsByCreatedAt", list, sortWith = true)
+        RuleCall("linkedRosterRowFor", list, mapKeys = listOf("emailClaims"))
+        RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true)
+        RuleCall("f", list, mapKeys = emptyList(), sortWith = false)
     }
 
     @Test fun mapKeysTurnTheNamedObjectsIntoMapsLikeIos() {
