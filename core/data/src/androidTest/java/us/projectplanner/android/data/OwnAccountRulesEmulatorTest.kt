@@ -1,0 +1,328 @@
+package us.projectplanner.android.data
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.LinkedRowActor
+import us.projectplanner.android.rulebook.SensitiveProfileWrite
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.linkedRosterRowProfileFields
+import us.projectplanner.android.rulebook.myWorksPicksPath
+import us.projectplanner.android.rulebook.myWorksPicksWriteFields
+import us.projectplanner.android.rulebook.parseOperatives
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
+import us.projectplanner.android.rulebook.userNotificationPreferenceFieldPatch
+import us.projectplanner.android.rulebook.userProfileWriteFields
+import kotlinx.coroutines.Dispatchers
+
+/**
+ * The signed-in person's own writes against **web's real security rules** on the Firebase emulator (owner answer Q7:
+ * web's `firestore.rules` read in place, never copied), each through the app's own class with the real rulebook:
+ *
+ * - [OwnAccountWriter]: My Profile's mobile number (`userProfileWriteFields`, iOS `UserStore.updateOwnMobileNumber`),
+ *   My notifications' switches (`userNotificationPreferenceFieldPatch`, iOS `AppSettingsStore.updateNotifications`),
+ *   both partial updates of `users/{uid}` with `writeMetadataFields(uid, 'android')`; the ⚙ My list
+ *   (`myWorksPicksPath` / `myWorksPicksWriteFields`, iOS `FirebaseBackend.writeMyWorksPicks`) and the VAT / UTR
+ *   (`sensitiveProfileDocPath` / `sensitiveProfileWriteFields`, iOS `UserStore.updateUserBillingProfile`), which web's
+ *   rules allow only WITHOUT the write metadata (`worksListPicks/{uid}`: `projects`, `smallWorks`, `updatedAt`;
+ *   `users/{uid}/private/taxIds`: its own four keys), as iOS and web write them;
+ * - [NotificationReadWriter]: `notificationReadWriteFields` (iOS `FirebaseBackend.markNotificationRead`), `{ isRead }`
+ *   only (RULEBOOK §13);
+ * - [LinkedRowCopier]: `linkedRosterRowFor` / `linkedRosterRowProfileFields` (iOS `UserStore.linkedRowCopy`), a partial
+ *   update of the person's own Operatives row with the write metadata;
+ * - [LegalPackWriter]: `legalPackAcceptanceWriteFields` (iOS `recordLegalPackAcceptance`).
+ *
+ * Each case shows the write is accepted for the person it belongs to, and that the same write is refused for someone
+ * else: another person of the organisation, a manager, or an admin of another organisation. iOS's rules suite
+ * (`app-tests/rules/firestore.rules.test.mjs`: the `users` self-escalate and update-dayRate probes, and the
+ * `notifications` and `operatives` rows of `ORG_COLLECTIONS`) checks roles with placeholder bodies against iOS's own
+ * rules copy; it has no case for these exact writes, `worksListPicks` or `taxIds`.
+ *
+ * Skipped (not failed) when the emulators are not running. To run it (owner, on the Mac, from the Android folder):
+ *
+ *     firebase emulators:start --only firestore,auth --project demo-pp-rules --config ../project-planner-web/firebase.json
+ *
+ * then, in a second Terminal window, `./gradlew :core:data:connectedDebugAndroidTest
+ * -Pandroid.testInstrumentationRunnerArguments.class=us.projectplanner.android.data.OwnAccountRulesEmulatorTest`.
+ */
+@RunWith(AndroidJUnit4::class)
+class OwnAccountRulesEmulatorTest {
+    companion object {
+        private var rig: WriterRulesRig? = null
+        private lateinit var admin: WriterRulesRig.Person
+        private lateinit var manager: WriterRulesRig.Person
+        /** The person whose own documents are written; an operative with an Operatives row. */
+        private lateinit var me: WriterRulesRig.Person
+        /** Another operative of the same organisation. */
+        private lateinit var colleague: WriterRulesRig.Person
+        /** An admin of another organisation. */
+        private lateinit var outsider: WriterRulesRig.Person
+
+        @BeforeClass @JvmStatic
+        fun setUp() {
+            if (!WriterRulesRig.emulatorsUp) return
+            runBlocking {
+                val r = WriterRulesRig("own")
+                val otherOrg = "org-own-other-${r.run}"
+                r.organisation()
+                r.organisation(otherOrg, "Another company")
+                admin = r.person("ada", "admin")
+                manager = r.person("mia", "manager")
+                me = r.person("ollie", "operative")
+                colleague = r.person("pat", "operative")
+                outsider = r.person("xena", "admin", organizationId = otherOrg)
+                rig = r
+            }
+        }
+    }
+
+    private fun rig(): WriterRulesRig {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        return rig!!
+    }
+
+    private val engine get() = TestEngine.engine
+    private val online = MutableStateFlow(true)
+
+    private fun ownAccount(who: WriterRulesRig.Person) =
+        OwnAccountWriter(engine, rig().writer(who.db), OutboxStore(engine, MemoryOutboxFile(), Dispatchers.IO), online)
+
+    private suspend fun storedUser(who: WriterRulesRig.Person, of: WriterRulesRig.Person = who): JsonObject =
+        rig().stored(who.db, "users/${of.uid}")!!
+
+    // MARK: - My Profile: mobile number
+
+    @Test fun myMobileNumberIsSavedWithTheWriteMetadata() = runBlocking<Unit> {
+        val r = rig()
+        assertEquals(OwnSave.Saved, ownAccount(me).saveMobileNumber(r.session(me), storedUser(me), "07700 900123"))
+        val stored = me.db.document("users/${me.uid}").get().await()
+        assertEquals("07700 900123", stored.getString("mobileNumber"))
+        assertEquals(me.uid, stored.getString("updatedBy"))
+        assertEquals("android", stored.getString("updatedFrom"))
+        assertTrue(stored.get("updatedAt") is Timestamp)
+    }
+
+    /**
+     * The same partial update of MY `users` document, sent by a colleague, a manager, or another company's admin (each
+     * with their own write metadata), is refused. Through the class too: a writer signed in as the colleague with my
+     * session (the class only ever writes the session's own uid) is refused.
+     */
+    @Test fun someoneElseCannotSaveMyMobileNumber() = runBlocking<Unit> {
+        val r = rig()
+        val write = RulebookWrite.fromAnswer(engine.userProfileWriteFields(storedUser(me), JsonObject(mapOf("mobileNumber" to JsonPrimitive("07700 900999")))))!!
+        for (who in listOf(colleague, manager, outsider)) {
+            val result = r.writer(who.db).update("users/${me.uid}", write, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
+            assertEquals(who.key, "permission-denied", (result as WriteResult.Failed).code)
+        }
+        val viaClass = ownAccount(colleague).saveMobileNumber(r.session(me), storedUser(me), "07700 900999")
+        assertTrue("$viaClass", viaClass is OwnSave.Failed)
+        assertFalse(me.db.document("users/${me.uid}").get().await().getString("mobileNumber") == "07700 900999")
+    }
+
+    // MARK: - My notifications: switches
+
+    @Test fun myNotificationSwitchesAreSavedAsDottedFields() = runBlocking<Unit> {
+        val r = rig()
+        val changed = mapOf("bookingClashes" to false, "overtime" to true)
+        assertEquals(OwnSave.Saved, ownAccount(me).saveNotificationToggles(r.session(me), changed))
+        val stored = me.db.document("users/${me.uid}").get().await()
+        assertEquals(false, stored.get("notificationPreferences.bookingClashes"))
+        assertEquals(true, stored.get("notificationPreferences.overtime"))
+        assertEquals("android", stored.getString("updatedFrom"))
+    }
+
+    @Test fun aColleagueCannotChangeMyNotificationSwitches() = runBlocking<Unit> {
+        val r = rig()
+        val patch = engine.userNotificationPreferenceFieldPatch(mapOf("operativeCreated" to false))!!
+        for (who in listOf(colleague, manager, outsider)) {
+            val result = r.writer(who.db).update("users/${me.uid}", RulebookWrite(patch), who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
+            assertEquals(who.key, "permission-denied", (result as WriteResult.Failed).code)
+        }
+        assertNull(me.db.document("users/${me.uid}").get().await().get("notificationPreferences.operativeCreated"))
+    }
+
+    // MARK: - ⚙ My list
+
+    @Test fun myListIsSavedWithoutWriteMetadata() = runBlocking<Unit> {
+        val r = rig()
+        assertEquals(OwnSave.Saved, ownAccount(manager).saveMyWorksPicks(r.session(manager), "projects", listOf("J-1", "J-2")))
+        val stored = manager.db.document(engine.myWorksPicksPath(r.org, manager.uid)!!).get().await()
+        assertEquals(listOf("J-1", "J-2"), stored.get("projects"))
+        assertTrue(stored.get("updatedAt") is Timestamp)
+        assertNull(stored.get("updatedBy"))
+    }
+
+    /**
+     * Only the person writes their own list: the same set-merge into someone else's list is refused (an admin of the
+     * company, another company's admin). And why the list carries no write metadata: with it, the rules refuse it.
+     */
+    @Test fun someoneElsesListAndTheListWithMetadataAreRefused() = runBlocking<Unit> {
+        val r = rig()
+        val path = engine.myWorksPicksPath(r.org, manager.uid)!!
+        val fields = engine.myWorksPicksWriteFields("projects", listOf("J-9"))!!
+        for (who in listOf(admin, outsider)) {
+            val result = r.writer(who.db).setMerge(path, fields, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf("updatedAt"))
+            assertEquals(who.key, "permission-denied", (result as WriteResult.Failed).code)
+        }
+        val viaClass = ownAccount(admin).saveMyWorksPicks(r.session(manager), "projects", listOf("J-9"))
+        assertTrue("$viaClass", viaClass is OwnSave.Failed)
+        val withMetadata = r.writer(manager.db).setMerge(path, fields, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("updatedAt"))
+        assertEquals("permission-denied", (withMetadata as WriteResult.Failed).code)
+    }
+
+    // MARK: - My Profile: VAT and UTR
+
+    @Test fun myBillingDetailsAreSavedWholeWithoutWriteMetadata() = runBlocking<Unit> {
+        val r = rig()
+        assertEquals(OwnSave.Saved, ownAccount(me).saveBillingDetails(r.session(me), "GB123456789", "1234567890"))
+        val stored = me.db.document(engine.sensitiveProfileDocPath(me.uid)!!).get().await()
+        assertEquals("GB123456789", stored.getString("vatNumber"))
+        assertEquals("1234567890", stored.getString("utrNumber"))
+        assertEquals(me.uid, stored.getString("updatedByUserId"))
+        assertTrue(stored.get("updatedAt") is Timestamp)
+        assertNull(stored.get("updatedFrom"))
+    }
+
+    /**
+     * A colleague cannot write my tax ids, even as `sensitiveProfileWriteFields` builds them for themself; nor can I
+     * write them with the write metadata (the rules allow only the document's own keys).
+     */
+    @Test fun aColleaguesWriteAndAWriteWithMetadataAreRefused() = runBlocking<Unit> {
+        val r = rig()
+        val path = engine.sensitiveProfileDocPath(me.uid)!!
+        val theirs = (engine.sensitiveProfileWriteFields("1", "2", colleague.uid) as SensitiveProfileWrite.Fields).fields
+        val byColleague = r.writer(colleague.db).setDocument(path, theirs, colleague.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf("updatedAt"))
+        assertEquals("permission-denied", (byColleague as WriteResult.Failed).code)
+        val viaClass = ownAccount(colleague).saveBillingDetails(r.session(me), "1", "2")
+        assertTrue("$viaClass", viaClass is OwnSave.Failed)
+        val mine = (engine.sensitiveProfileWriteFields("1", "2", me.uid) as SensitiveProfileWrite.Fields).fields
+        val withMetadata = r.writer(me.db).setDocument(path, mine, me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("updatedAt"))
+        assertEquals("permission-denied", (withMetadata as WriteResult.Failed).code)
+    }
+
+    // MARK: - Inbox: mark read
+
+    /** One unread inbox row for [who]; its id. */
+    private fun notification(who: WriterRulesRig.Person): String {
+        val r = rig()
+        val id = "n-" + java.util.UUID.randomUUID().toString().take(8)
+        r.seed("organizations/${r.org}/notifications", id, rigObj(
+            "organizationId" to r.org, "userId" to who.uid, "type" to "booking_created", "title" to "New booking",
+            "message" to "You were booked", "isRead" to false, "createdAt" to mapOf("__seconds" to 1_799_000_000L),
+        ))
+        return id
+    }
+
+    /** Marks the row read through [NotificationReadWriter], waiting for the write it launches. */
+    private suspend fun markRead(who: WriterRulesRig.Person, id: String): NotificationReadWriter.Result = coroutineScope {
+        NotificationReadWriter(engine, rig().writer(who.db), online, this).markRead(rig().org, id, wasRead = false, uid = who.uid)
+    }
+
+    @Test fun iMarkMyNotificationRead() = runBlocking<Unit> {
+        val id = notification(me)
+        assertEquals(NotificationReadWriter.Result.Sending, markRead(me, id))
+        val stored = me.db.document("organizations/${rig().org}/notifications/$id").get().await()
+        assertEquals(true, stored.getBoolean("isRead"))
+        assertEquals("New booking", stored.getString("title"))
+    }
+
+    /** A colleague's or a manager's phone sends the same `{ isRead: true }` for my row: refused, the row stays unread. */
+    @Test fun someoneElseCannotMarkMyNotificationRead() = runBlocking<Unit> {
+        val id = notification(me)
+        val path = "organizations/${rig().org}/notifications/$id"
+        for (who in listOf(colleague, manager, outsider)) {
+            assertEquals(NotificationReadWriter.Result.Sending, markRead(who, id))
+            assertEquals(who.key, false, me.db.document(path).get().await().getBoolean("isRead"))
+        }
+    }
+
+    // MARK: - My Profile → my Operatives row (linked row copy)
+
+    /** My Operatives row (my email, as staff add it), the `userEmails` claim, and the copy's inputs as `AccountData` makes them. */
+    private suspend fun linkedRow(): Pair<String, LinkedRowInputs> {
+        val r = rig()
+        val rowId = "row-" + java.util.UUID.randomUUID().toString().take(8)
+        val row = rigObj("firstName" to "Ollie", "lastName" to "Tester", "email" to me.email, "isActive" to true, "phone" to "07000 000000")
+        r.seed("organizations/${r.org}/operatives", rowId, row)
+        r.seed("organizations/${r.org}/userEmails", me.email, rigObj("userId" to me.uid))
+        val inputs = LinkedRowInputs(
+            profile = engine.parseUserDocument(me.uid, storedUser(me), WriterRulesRig.ZONE)!!,
+            roster = r.roster(),
+            rows = engine.parseOperatives(listOf(StoredDocument(rowId, row)), WriterRulesRig.ZONE)!!,
+            privatePay = true,
+        )
+        return rowId to inputs
+    }
+
+    @Test fun myNewNumberIsCopiedOntoMyOperativesRow() = runBlocking<Unit> {
+        val r = rig()
+        val (rowId, inputs) = linkedRow()
+        val copier = LinkedRowCopier(engine, r.writer(me.db), FirestoreLinkedRowReads(FirestoreDocumentReader(me.db)))
+        assertEquals(LinkedRowCopyResult.Written(rowId), copier.copyOwnMobile(r.session(me), inputs, "07700 900456"))
+        val stored = me.db.document("organizations/${r.org}/operatives/$rowId").get().await()
+        assertEquals("07700 900456", stored.getString("phone"))
+        assertEquals(me.uid, stored.getString("updatedBy"))
+        assertEquals("android", stored.getString("updatedFrom"))
+        assertTrue(stored.get("updatedAt") is Timestamp)
+    }
+
+    /** The same copy (`linkedRosterRowProfileFields`, actor self) onto my row from a colleague or another company: refused. */
+    @Test fun someoneElseCannotCopyOntoMyOperativesRow() = runBlocking<Unit> {
+        val r = rig()
+        val (rowId, inputs) = linkedRow()
+        val path = "organizations/${r.org}/operatives/$rowId"
+        val profile = JsonObject(inputs.profile + ("mobileNumber" to JsonPrimitive("07700 900777")))
+        val answer = engine.linkedRosterRowProfileFields(profile, r.stored(admin.db, path)!!, LinkedRowActor.SELF, privatePay = true)
+        val write = RulebookWrite.fromAnswer(answer)!!
+        for (who in listOf(colleague, outsider)) {
+            val result = r.writer(who.db).update(path, write, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
+            assertEquals(who.key, "permission-denied", (result as WriteResult.Failed).code)
+        }
+        assertEquals("07000 000000", admin.db.document(path).get().await().getString("phone"))
+    }
+
+    // MARK: - Legal pack
+
+    @Test fun iAcceptTheLegalPack() = runBlocking<Unit> {
+        val r = rig()
+        for (who in listOf(admin, me)) {
+            val result = LegalPackWriter(engine, r.writer(who.db)).accept(who.uid, who.email, r.orgName, "2026-11-01", authorisedToBind = who == admin)
+            assertEquals(who.key, LegalPackWriter.Result.Saved, result)
+            val stored = who.db.document("users/${who.uid}").get().await()
+            assertEquals("2026-11-01", stored.getString("legalPackVersion"))
+            assertEquals(true, stored.getBoolean("policyAccepted"))
+            assertTrue(stored.get("legalPackAcceptedAt") is Timestamp)
+            assertEquals("android", stored.getString("updatedFrom"))
+            assertEquals(who.uid, stored.getString("updatedBy"))
+        }
+    }
+
+    /** Nobody accepts the terms for someone else: a colleague for me, another company's admin for our admin. */
+    @Test fun nobodyAcceptsTheLegalPackForSomeoneElse() = runBlocking<Unit> {
+        val r = rig()
+        for ((who, forWhom) in listOf(colleague to me, outsider to admin, manager to me)) {
+            val result = LegalPackWriter(engine, r.writer(who.db)).accept(forWhom.uid, forWhom.email, r.orgName, "2099-01-01", authorisedToBind = false)
+            assertTrue("${who.key} for ${forWhom.key}: $result", result is LegalPackWriter.Result.Failed)
+            assertFalse(admin.db.document("users/${forWhom.uid}").get().await().getString("legalPackVersion") == "2099-01-01")
+        }
+    }
+}
