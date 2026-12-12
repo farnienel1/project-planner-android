@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.defaultWorksListTab
 import us.projectplanner.android.rulebook.hasMyWorksList
 import us.projectplanner.android.rulebook.WorksCard
+import us.projectplanner.android.rulebook.WorksListAnswerCache
 import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.myWorksEmptyActionLabel
 import us.projectplanner.android.rulebook.myWorksEmptyTitle
@@ -29,10 +30,9 @@ import us.projectplanner.android.rulebook.myWorksPicksPath
 import us.projectplanner.android.rulebook.myWorksTabLabel
 import us.projectplanner.android.rulebook.parseMyWorksPicks
 import us.projectplanner.android.rulebook.visibleJobs
-import us.projectplanner.android.rulebook.worksInTab
 import us.projectplanner.android.rulebook.worksCards
 import us.projectplanner.android.rulebook.worksListMembership
-import us.projectplanner.android.rulebook.worksTabCounts
+import us.projectplanner.android.rulebook.worksTabs
 
 /** A Projects or Small works list. */
 sealed interface WorksListState {
@@ -53,7 +53,7 @@ sealed interface WorksListState {
         val statuses: Map<String, String>,
         /**
          * Each visible (and My list) job's card, by id: `jobWorkStatus`, `worksCardProgress`, `worksCardDeadline`,
-         * `jobTypeDisplay`, `jobManagerDisplayName` (known issue #12), asked in one batch per list update.
+         * `jobTypeDisplay`, `jobManagerDisplayName` (known issue #12), asked only for the cards whose inputs changed (#13).
          */
         val cards: Map<String, WorksCard>,
         /** `defaultWorksListTab`: `mine` when the person has My Projects / My Small works, else `active`. */
@@ -178,18 +178,12 @@ class WorksListData(
      */
     private val rosterUsers: Flow<Live?> = org.users.distinctUntilChanged()
 
-    /** The last list's cards and the inputs they were asked with (jobs, now, roster), reused while those are equal. */
-    @Volatile private var cardsCache: Pair<Triple<List<JsonObject>, String, JsonObject>, Map<String, WorksCard>>? = null
-
-    /** `worksCards` for [jobs] by id, asked again only when the jobs, the moment or the roster JSON changed. */
-    private suspend fun cardsFor(jobs: List<JsonObject>, now: String, zone: String, roster: JsonObject): Map<String, WorksCard>? {
-        val key = Triple(jobs, now, roster)
-        cardsCache?.takeIf { it.first == key }?.let { return it.second }
-        val list = engine.worksCards(jobs, now, zone, roster) ?: return null
-        val cards = jobs.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(list).toMap()
-        cardsCache = key to cards
-        return cards
-    }
+    /**
+     * The list's card and tab answers, kept by the exact arguments they were asked with, so a list update asks only for
+     * the cards and tabs whose inputs changed (known issue #13; iOS `WorksListScreenCache`). It lives with this session's
+     * list and starts empty for another organisation.
+     */
+    private val answers = WorksListAnswerCache()
 
     val list: Flow<WorksListState> = combine(
         listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, rosterUsers, midnight, picksWaited),
@@ -224,10 +218,10 @@ class WorksListData(
         ))
         val members = engine.worksListMembership(jobs.items, kind) ?: return WorksListState.RulesUnavailable
         val visible = engine.visibleJobs(members, who, context) ?: return WorksListState.RulesUnavailable
-        val counts = engine.worksTabCounts(visible, now, zone) ?: return WorksListState.RulesUnavailable
-        val tabs = listOf("active", "upcoming", "completed").associateWith { tab ->
-            engine.worksInTab(visible, tab, now, zone) ?: return WorksListState.RulesUnavailable
-        }
+        answers.openOrganization(session.organizationId)
+        val listTabs = engine.worksTabs(visible, now, zone, answers) ?: return WorksListState.RulesUnavailable
+        val counts = listTabs.counts
+        val tabs = listTabs.tabs
         val defaultTab = engine.defaultWorksListTab(who) ?: return WorksListState.RulesUnavailable
         val hasMine = engine.hasMyWorksList(who) ?: return WorksListState.RulesUnavailable
         val label = engine.myWorksTabLabel(kind) ?: return WorksListState.RulesUnavailable
@@ -246,7 +240,8 @@ class WorksListData(
             val pickerRows = engine.myWorksPickerRows(jobs.items, it, who, context, kind) ?: return WorksListState.RulesUnavailable
             // iOS `MyWorksPickerFilter`: the sheet's chips count and filter its own rows (`worksTabCounts`, `worksInTab`).
             val pickerJobs = pickerRows.mapNotNull { row -> row["job"] as? JsonObject }
-            val pickerCounts = engine.worksTabCounts(pickerJobs, now, zone) ?: return WorksListState.RulesUnavailable
+            val pickerTabs = engine.worksTabs(pickerJobs, now, zone, answers) ?: return WorksListState.RulesUnavailable
+            val pickerCounts = pickerTabs.counts
             MyWorksPicker(
                 rows = pickerRows,
                 storedIds = engine.myWorksIds(it, jobs.items, who, context, kind) ?: return WorksListState.RulesUnavailable,
@@ -255,7 +250,7 @@ class WorksListData(
                     (pickerCounts[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return WorksListState.RulesUnavailable
                 },
                 tabIds = PICKER_TABS.filter { tab -> tab != "all" }.associateWith { tab ->
-                    val inTab = engine.worksInTab(pickerJobs, tab, now, zone) ?: return WorksListState.RulesUnavailable
+                    val inTab = pickerTabs.tabs[tab] ?: return WorksListState.RulesUnavailable
                     inTab.mapNotNull { job -> (job["id"] as? JsonPrimitive)?.content?.lowercase() }.toSet()
                 },
             )
@@ -263,7 +258,9 @@ class WorksListData(
         // Every card the list can show (the tabs are parts of `visible`; the My list may hold others), in one batch.
         val carded = (visible + mine.orEmpty()).distinctBy { (it["id"] as? JsonPrimitive)?.content.orEmpty() }
         val roster = jobManagerRoster(managers.items, users.items, session.organizationId)
-        val cards = cardsFor(carded, now, zone, roster) ?: return WorksListState.RulesUnavailable
+        val cards = engine.worksCards(carded, now, zone, roster, answers)
+            ?.let { list -> carded.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(list).toMap() }
+            ?: return WorksListState.RulesUnavailable
         val role = who["role"] as? JsonObject
         val operativeMode = (role?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
         return WorksListState.Ready(
