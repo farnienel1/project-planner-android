@@ -113,7 +113,9 @@ suspend fun RulebookEngine.parseUserWithLeaveDefaults(documentId: String, data: 
 /**
  * `annualLeaveEmploymentInput({ person, payProfile, privatePay, payProfileRead })`: the employment fields of a balance
  * from the person's pay record. `Answered(null)`: unreadable (the balance counts the whole year); null: no answer.
- * iOS: `CanonicalBusinessEngine.annualLeaveEmploymentInput`.
+ * `payProfile` is `parsePayProfileDocument`'s answer (`{ subjectId, fields }`) or null. iOS:
+ * `CanonicalBusinessEngine.annualLeaveEmploymentInput`. The only wrapper of this rule (known issue #110): Annual leave,
+ * My Profile's figures and the Annual leave report all call it.
  */
 suspend fun RulebookEngine.annualLeaveEmploymentInput(input: JsonObject): Answered<JsonObject>? =
     when (val value = call("annualLeaveEmploymentInput", args(input)).valueOrNull()) {

@@ -247,20 +247,8 @@ suspend fun RulebookEngine.timesheetChangeDayLabel(dayKey: String): String? =
 
 // MARK: - Overtime rate (§25)
 //
-// [booking] arguments are an `OvertimeBookingInput` (`{ id, collection, personId, dayKey, timeSlot, workStartTime,
-// workEndTime, isBreakRemoved, otMultiplierOverride, status, jobId, jobNumber, jobName }`, every key present), as iOS
-// `OvertimeBookingInput.json`; [organization] the organisation document.
-
-/**
- * `overtimeRateControl({ booking, organization, timeZone })` → `{ show, organizationMultiplier, organizationLabel,
- * customMultiplier, steps }`: Edit Booking's "Overtime rate". iOS: `CanonicalBusinessEngine.overtimeRateControl`.
- */
-suspend fun RulebookEngine.overtimeRateControl(booking: JsonObject, organization: JsonObject, timeZone: String): JsonObject? =
-    answer("overtimeRateControl", JsonObject(mapOf(
-        "booking" to booking,
-        "organization" to organization,
-        "timeZone" to JsonPrimitive(timeZone),
-    ))) as? JsonObject
+// [organization] arguments are the organisation document. `overtimeRateControl(booking, organization, timeZone)`, the
+// rate rows of Edit Booking's "Overtime rate", is in OvertimeRules.kt (known issue #110: one wrapper per rule).
 
 /**
  * `overtimeMultiplierWriteFields(stored, next)` → `{ set, remove }` for Edit Booking's rate ([next] null: the

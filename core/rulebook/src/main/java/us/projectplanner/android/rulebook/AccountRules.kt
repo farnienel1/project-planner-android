@@ -101,12 +101,7 @@ suspend fun RulebookEngine.employmentTypeOnDay(user: JsonObject, dateIso: String
 suspend fun RulebookEngine.employmentLabels(): JsonObject? =
     constant("PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS").valueOrNull() as? JsonObject
 
-/** `personQualifications({ rows, preferredRowId })`: the person's qualifications `{ id, name, … }`. */
-suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferredRowId: String): List<JsonObject>? =
-    answer("personQualifications", JsonObject(mapOf(
-        "rows" to JsonArray(rows),
-        "preferredRowId" to JsonPrimitive(preferredRowId),
-    ))).objects()
+// `personQualifications` is in QualificationsRules.kt (known issue #110: one wrapper per rule).
 
 /** `canViewSensitiveProfile({ viewerUserId, subjectUserId, viewerRole })`. iOS: `CanonicalBusinessEngine.canViewSensitiveProfile`. */
 suspend fun RulebookEngine.canViewSensitiveProfile(viewerUserId: String, subjectUserId: String, viewerRole: JsonObject): Boolean? =
@@ -153,9 +148,7 @@ suspend fun RulebookEngine.safeExternalUrl(url: String?): Answered<String>? =
 
 // MARK: - My notifications (iOS SettingsNotificationsHubView)
 
-/** `canManageMaterialCatalogue(role)`. iOS: `UserStore.canManageMaterialCatalogue`. */
-suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonObject): Boolean? =
-    answer("canManageMaterialCatalogue", role).asBool()
+// `canManageMaterialCatalogue` is in MaterialsRules.kt (known issue #110: one wrapper per rule).
 
 /** `visibleNotificationPreferenceKeys(audience)`. iOS: `CanonicalBusinessEngine.visibleNotificationPreferenceKeys`. */
 suspend fun RulebookEngine.visibleNotificationPreferenceKeys(audience: JsonObject): List<String>? =

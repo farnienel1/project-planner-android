@@ -12,23 +12,7 @@ import org.junit.runner.RunWith
 class LeaveReportRulesTest {
     private val engine get() = TestEngine.engine
 
-    @Test fun employmentComesFromThePayProfileOnlyWhenItWasRead() = runTest {
-        val person = objOf("""{"employmentType":"paye"}""")
-        assertEquals(NullableAnswer.Value(null), engine.annualLeaveEmploymentInput(person, null, privatePay = true, payProfileRead = false))
-        assertEquals(
-            NullableAnswer.Value(objOf("""{"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}""")),
-            engine.annualLeaveEmploymentInput(
-                person,
-                objOf("""{"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}"""),
-                privatePay = true,
-                payProfileRead = true,
-            ),
-        )
-        assertEquals(
-            NullableAnswer.Value(objOf("""{"employmentType":"paye","employmentTypeTransitionFrom":null,"employmentTypeEffectiveAt":null}""")),
-            engine.annualLeaveEmploymentInput(person, null, privatePay = false, payProfileRead = false),
-        )
-    }
+    // `annualLeaveEmploymentInput` has one wrapper, in LeaveRules.kt (known issue #110); LeaveRulesTest covers it.
 
     @Test fun theReportYearIsThePersonsWithAllowanceElseTheOrganisations() = runTest {
         val base = """"startMonth":4,"endMonth":3,"orgStartMonth":1,"orgEndMonth":12,"onDayKey":"2026-12-12","timeZone":"Europe/London","employment":null"""

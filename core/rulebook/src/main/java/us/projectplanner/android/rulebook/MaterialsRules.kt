@@ -48,7 +48,10 @@ suspend fun RulebookEngine.organizationWeekDays(dayKey: String, timeZone: String
 suspend fun RulebookEngine.canViewMaterialOrderHistory(role: JsonElement): Boolean? =
     call("canViewMaterialOrderHistory", args(role)).valueOrNull().asBool()
 
-/** `canManageMaterialCatalogue(role)`: add, edit and delete catalogue items. iOS: same name (`Rulebook+MaterialOrderAccess`). */
+/**
+ * `canManageMaterialCatalogue(role)`: add, edit and delete catalogue items. iOS: same name (`Rulebook+MaterialOrderAccess`),
+ * which `UserStore.canManageMaterialCatalogue` calls. The only wrapper of this rule (known issue #110).
+ */
 suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonElement): Boolean? =
     call("canManageMaterialCatalogue", args(role)).valueOrNull().asBool()
 
