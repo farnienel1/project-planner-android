@@ -98,6 +98,9 @@ class MyScheduleEditorTest {
                 "overtimeRateCreateControl" -> section("createControl")
                 "overtimeMultiplierMoveFields" -> section("moveKeep")
                 "overtimeRateControl" -> mine["rateControl"]!!
+                // Every eighth of an hour from 0 to 24, as the packed script answers it (the canned `overviewHours`).
+                "formatOverviewHours" -> section("overviewHours").jsonObject.entries
+                    .firstOrNull { it.key.toDouble() == (args[0] as JsonPrimitive).content.toDouble() }?.value ?: JsonNull
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(value)

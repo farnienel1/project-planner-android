@@ -19,6 +19,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.EditableBooking
@@ -44,8 +46,18 @@ class BookingEditorControllerTest {
     private fun section(name: String) = canned[name]!!
     private fun byKey(name: String, key: String): JsonElement = section(name).jsonObject[key] ?: JsonNull
 
+    /**
+     * `formatOverviewHours` as the packed script answers it for every eighth of an hour from 0 to 24 (the canned
+     * `overviewHours` section, produced with node like the rest). An hour figure outside it has no answer.
+     */
+    private fun overviewHours(hours: Double): JsonElement =
+        section("overviewHours").jsonObject.entries.firstOrNull { it.key.toDouble() == hours }?.value ?: JsonNull
+
+    /** The hours each `formatOverviewHours` call was asked about, in order. */
+    private val askedHours = mutableListOf<Double>()
+
     /** Answers by function name, and by the day or word asked where the answer depends on it. */
-    private inner class Canned : RulebookEngine {
+    private inner class Canned(private val noAnswer: Set<String> = emptySet()) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -58,6 +70,7 @@ class BookingEditorControllerTest {
         }
 
         private fun answer(function: String, args: JsonArray): RuleAnswer {
+            if (function in noAnswer) return RuleAnswer.NoAnswer("no answer: $function")
             val value: JsonElement = when (function) {
                 "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
                 "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
@@ -84,6 +97,7 @@ class BookingEditorControllerTest {
                 }
                 "overtimeRateCreateControl" -> section("createControl")
                 "overtimeMultiplierMoveFields" -> section("moveKeep")
+                "formatOverviewHours" -> (args[0] as JsonPrimitive).content.toDouble().let { askedHours += it; overviewHours(it) }
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(value)
@@ -95,7 +109,12 @@ class BookingEditorControllerTest {
 
     @After fun closeEditors() = scopes.forEach { it.cancel() }
 
-    private fun TestScope.editor(doc: String, dayKey: String = WEDNESDAY, canDelete: Boolean = true): BookingEditorController {
+    private fun TestScope.editor(
+        doc: String,
+        dayKey: String = WEDNESDAY,
+        canDelete: Boolean = true,
+        noAnswer: Set<String> = emptySet(),
+    ): BookingEditorController {
         val stored = byKey("docs", doc).jsonObject
         val target = BookingEditTarget(
             booking = EditableBooking(BookingCollection.LABOUR, "b-$doc", stored),
@@ -112,7 +131,7 @@ class BookingEditorControllerTest {
         // On the test's scheduler, so `advanceUntilIdle` runs the editor's work (a `backgroundScope` would not be run).
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
-        return BookingEditorController(Canned(), target, ZONE, scope) { requests += it }
+        return BookingEditorController(Canned(noAnswer), target, ZONE, scope) { requests += it }
     }
 
     // MARK: - Slot offering (exactly the rulebook's list, plus Custom)
@@ -180,6 +199,38 @@ class BookingEditorControllerTest {
             c.ui.value.breakWarning?.message,
         )
         assertEquals(emptyList<BookingEditRequest?>(), requests)
+    }
+
+    // MARK: - Hours are written by the rulebook (`formatOverviewHours`, known issue #115)
+
+    /** "8.5h on site" for 08:00–16:30: the text is the rulebook's answer for the on-screen span, not Kotlin's rounding. */
+    @Test fun onSiteHoursAreTheRulebooksText() = runTest {
+        val c = editor("custom")
+        advanceUntilIdle()
+        assertEquals("08:00" to "16:30", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("8.5", c.ui.value.glance?.onSiteHours)
+        assertTrue("asked with the on-site span", 8.5 in askedHours)
+    }
+
+    /** The lunch question's two totals are `formatOverviewHours` of each `totalPaidHours` (canned 8.375 → "8.38"). */
+    @Test fun theLunchQuestionsHoursAreTheRulebooksText() = runTest {
+        val c = editor("custom")
+        advanceUntilIdle()
+        c.setStart(7 * 60 + 30)
+        askedHours.clear()
+        c.save()
+        advanceUntilIdle()
+        val warning = c.ui.value.breakWarning!!
+        assertEquals("8.38" to "8.38", warning.keepHours to warning.payHours)
+        assertTrue("asked with the result's totalPaidHours", 8.375 in askedHours)
+    }
+
+    /** No `formatOverviewHours` answer: "Couldn't load the rules — try again", never a number Kotlin rounded. */
+    @Test fun noHoursTextMeansRulesUnavailable() = runTest {
+        val c = editor("custom", noAnswer = setOf("formatOverviewHours"))
+        advanceUntilIdle()
+        assertTrue(c.ui.value.rulesUnavailable)
+        assertNull(c.ui.value.glance)
     }
 
     // MARK: - Untouched times are never re-saved

@@ -22,8 +22,8 @@ class DailyOverviewContentTest {
     private val person = PersonRow("b1", "Ollie Op", "OO", "07:30–16:00", "8h", "labour")
 
     private fun view(isToday: Boolean = true, leave: List<LeaveRow>? = emptyList(), offline: Boolean = false) = OverviewView(
-        dayKey = "2026-12-08", dayLabel = "Tuesday, 8 December 2026", isToday = isToday, labourHours = 16.0,
-        standardHours = 15.5, standardLabel = "Standard hrs", standardHint = null, overtimeText = "0.5h",
+        dayKey = "2026-12-08", dayLabel = "Tuesday, 8 December 2026", isToday = isToday, labourHoursText = "16",
+        standardHoursText = "15.5", standardLabel = "Standard hrs", standardHint = null, overtimeText = "0.5h",
         peopleCount = 2, jobsCount = 1, bookedPeopleCount = 2, unbookedCount = 1, unbookedNames = listOf("Una Booked"),
         officeCount = 0, wfhCount = 0, onSiteCount = 2, leaveCover = emptyList(), leave = leave, otherGroups = emptyList(),
         siteSurvey = emptyList(), jobs = listOf(JobCard("job-1", "job-1", "J100", "High St", false, "16h booked", listOf(person))),

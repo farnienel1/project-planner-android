@@ -2,4 +2,3 @@
 # One "check|path|count|reason" per line. Keep it short: every entry needs a reason a reviewer can challenge and a row
 # in docs/ANDROID_KNOWN_ISSUES.md. When a bypass is removed, lower the count (or delete the line) in the same change.
 hours-pay-math|app/src/main/java/us/projectplanner/android/ui/booking/BookingEditorController.kt|1|On site = finish minus start of the two times on screen, in hours, display only; iOS BookingHoursEditSheet.onSiteHours does the same (owner decision 2) and the rulebook's onSiteHoursText takes it as an input. Known issue #114.
-hours-pay-math|app/src/main/java/us/projectplanner/android/ui/overview/OverviewView.kt|1|hoursText rounds hours to two decimals for display, the format of the rulebook's formatOverviewHours, which now has a wrapper (MyProfileRules.kt); moving its callers to the wrapper is a follow-up. Known issue #115.

@@ -255,7 +255,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
                     letterSpacing = 1.1.sp,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${hoursText(view.labourHours)}h", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("dailyOverview.hours"))
+                    Text("${view.labourHoursText}h", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("dailyOverview.hours"))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         pluralStringResource(R.plurals.overview_people, view.peopleCount),
@@ -280,7 +280,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
             }
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(hoursText(view.standardHours), view.standardLabel, Modifier.weight(1f))
+            Stat(view.standardHoursText, view.standardLabel, Modifier.weight(1f))
             Stat(view.overtimeText ?: "—", stringResource(R.string.overview_overtime), Modifier.weight(1f))
             Stat(view.jobsCount.toString(), pluralStringResource(R.plurals.overview_jobs_active_label, view.jobsCount), Modifier.weight(1f))
         }

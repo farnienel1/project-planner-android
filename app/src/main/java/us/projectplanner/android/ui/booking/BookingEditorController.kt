@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.formatClockMinutes
+import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.halfDayWindows
 import us.projectplanner.android.rulebook.isWeekendDayKey
 import us.projectplanner.android.rulebook.namedSlotKind
@@ -54,7 +55,6 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.ui.booking.BookingEditRouting.CUSTOM
-import us.projectplanner.android.ui.overview.hoursText
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
@@ -375,7 +375,7 @@ class BookingEditorController(
             val tiles = engine.bookingHoursTiles(policy, day, probe, timeZone) ?: return null
             Glance(
                 primary = count,
-                onSiteHours = hoursText((i.end - i.start) / 60.0),
+                onSiteHours = engine.formatOverviewHours((i.end - i.start) / 60.0) ?: return null,
                 tiles = tiles.map { t ->
                     val overtime = t.text("kind") == "overtime"
                     Tile(t.text("value").orEmpty(), t.text("label").orEmpty(), if (overtime) multiplied.value?.text("text") else null, overtime)
@@ -419,7 +419,18 @@ class BookingEditorController(
                 }
             }
             val orgMultiplier = control.dbl("organizationMultiplier")
-            fun title(value: Double?) = (value ?: orgMultiplier)?.let(::hoursText).orEmpty()
+            // Rates and hours as the rulebook writes them (`formatOverviewHours`; iOS `ScheduleCoverageFormat.hours`).
+            val titles = HashMap<Double?, String>()
+            for (v in listOf<Double?>(null) + choices + listOfNotNull(i.rate)) {
+                titles[v] = (v ?: orgMultiplier)?.let { engine.formatOverviewHours(it) ?: return null }.orEmpty()
+            }
+            val paidTexts = HashMap<Double?, String?>()
+            val clockTexts = HashMap<Double?, String?>()
+            for ((v, fig) in figures) {
+                paidTexts[v] = fig.paidHours?.let { engine.formatOverviewHours(it) ?: return null }
+                clockTexts[v] = fig.clockHours?.takeIf { it > 0.005 }?.let { engine.formatOverviewHours(it) ?: return null }
+            }
+            fun title(value: Double?) = titles[value].orEmpty()
             fun offered(v: Double) = choices.any { kotlin.math.abs(it - v) < 0.0001 }
             fun same(a: Double?, b: Double?) = if (a == null || b == null) a == b else kotlin.math.abs(a - b) < 0.0001
             val quick = mutableListOf<Double?>()
@@ -429,13 +440,12 @@ class BookingEditorController(
             if (offered(3.0)) quick.add(3.0)
             i.rate?.let { current -> if (quick.none { it != null && same(it, current) }) quick.add(current) }
             rateCard = RateCard(quick.map { v ->
-                RateChip(v, title(v), figures[v]?.paidHours?.let(::hoursText), selected = same(v, i.rate))
+                RateChip(v, title(v), paidTexts[v], selected = same(v, i.rate))
             })
             if (i.rateSheetOpen) {
                 fun option(v: Double?): RateOption {
-                    val fig = figures[v]
-                    val clockHours = fig?.clockHours?.takeIf { it > 0.005 }
-                    return RateOption(v, title(v), clockHours?.let(::hoursText), if (clockHours != null) fig.paidHours?.let(::hoursText) else null)
+                    val clockText = clockTexts[v]
+                    return RateOption(v, title(v), clockText, if (clockText != null) paidTexts[v] else null)
                 }
                 val clockNow = multiplied.value?.dbl("clockHours")?.takeIf { it > 0.005 }
                 val spans = if (clockNow == null) emptyList() else (result["segments"] as? JsonArray).orEmpty().mapNotNull { s ->
@@ -450,7 +460,7 @@ class BookingEditorController(
                 val pickedTotal = figures[pickedKey]?.total
                 rateSheet = RateSheet(
                     organizationLabel = control.text("organizationLabel"),
-                    overtimeClockHours = clockNow?.let(::hoursText),
+                    overtimeClockHours = clockNow?.let { engine.formatOverviewHours(it) ?: return null },
                     overtimeSpans = spans,
                     organization = option(null),
                     custom = choices.map(::option),
@@ -727,8 +737,8 @@ class BookingEditorController(
         return BreakWarning(
             message = message,
             deductedMinutes = if (deducted > 0) deducted else f.dayBreak?.int("minutes") ?: 0,
-            keepHours = hoursText(keep.dbl("totalPaidHours") ?: return null),
-            payHours = hoursText(pay.dbl("totalPaidHours") ?: return null),
+            keepHours = engine.formatOverviewHours(keep.dbl("totalPaidHours") ?: return null) ?: return null,
+            payHours = engine.formatOverviewHours(pay.dbl("totalPaidHours") ?: return null) ?: return null,
         )
     }
 
