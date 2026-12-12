@@ -2826,10 +2826,10 @@ Opens from SiteAuditView:435 (`showingPersonal` sheet). Owner only: `canViewPers
   - live `personalSiteAudits` where ownerUserId == uid
   - "Loading…" / "No personal site audits yet."
   - rows are OvertimeTile with title `personalSiteAuditTitle`
-- [ ] Detail: *(Android: header and Share PDF ("Making PDF…", `personalSiteAuditPdfRows` through `AuditCopyPdf`) done in wave 7 slice 1; photos not shown on the page yet, known issue #78 (8))*
+- [x] Detail: *(Android: header and Share PDF ("Making PDF…", `personalSiteAuditPdfRows` through `AuditCopyPdf`) done in wave 7 slice 1; photos on the page since branch `ki78-personal-audit-photos`: the PDF's fetch (`fetchAuditPhoto`) after `openableStoredFileRefs`, fetched when on screen, two at a time, eight held; a failed or refused photo says "This photo could not be read." where iOS draws nothing, known issue #78 (8))*
   - header line
   - "Share PDF" (shows "Making PDF…") via `PersonalSiteAuditPDF.makeData` → share sheet
-  - photos loaded with `payeClaimStoredFileData`
+  - photos loaded with `payeClaimStoredFileData` *(Android: `fetchAuditPhoto` through `StoredFileFetcher`, the fetch the shared PDF uses)*
 - [ ] Create form: *(Android: wave 7 slice 1 has every field with its counter, photo cards ("Taken" shows the day only) and Take photo / Photo library; no type grid until P130 (b), no `jpegDataFittingUploadLimit` shrink (P92); known issue #78)*
   - type grid
   - Job number ("e.g. J-1042"), Job name, Title, Author (read-only), Date, each with a counter
