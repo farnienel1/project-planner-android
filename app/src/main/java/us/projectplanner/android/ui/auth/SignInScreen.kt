@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -378,6 +380,7 @@ private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit)
     val colors = if (bright) listOf(LoginBrand.blue, LoginBrand.blueMid, LoginBrand.blueDark)
     else listOf(LoginBrand.blue.copy(alpha = 0.4f), LoginBrand.blueDark.copy(alpha = 0.4f))
     val glow = LoginBrand.blue.copy(alpha = if (formValid) 0.45f else 0.15f)
+    val label = stringResource(R.string.sign_in)
     Box(
         Modifier
             .fillMaxWidth()
@@ -386,13 +389,16 @@ private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit)
             .clip(shape)
             .background(Brush.horizontalGradient(colors))
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+            // While the spinner stands in for the words, the button keeps its name for TalkBack (it was a nameless
+            // "button" then).
+            .then(if (busy) Modifier.semantics { contentDescription = label } else Modifier)
             .testTag("signIn.signIn"),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
         } else {
-            Text(stringResource(R.string.sign_in), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
+            Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
         }
     }
 }

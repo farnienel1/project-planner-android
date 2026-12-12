@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.legal
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,18 +192,19 @@ fun LegalTermsContent(
                 }
                 if (isSuperAdmin) {
                     item {
+                        // iOS `Toggle(isOn:) { Text(...) }`: the sentence is the switch's label, so the whole row is one
+                        // switch that TalkBack reads with its words (the Switch alone had no name).
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(TermsColor.SecondaryBackground).padding(12.dp),
+                                .background(TermsColor.SecondaryBackground)
+                                .toggleable(value = ui.authorisedToBind, role = Role.Switch, onValueChange = actions.onAuthorised)
+                                .padding(12.dp)
+                                .testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(stringResource(R.string.legal_authorised, orgName), style = TermsText.Footnote, color = TermsColor.Label, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = ui.authorisedToBind,
-                                onCheckedChange = actions.onAuthorised,
-                                modifier = Modifier.testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
-                            )
+                            Switch(checked = ui.authorisedToBind, onCheckedChange = null)
                         }
                     }
                 }
