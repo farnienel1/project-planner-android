@@ -7,10 +7,11 @@ name: Firebase rules tests
 # they must run, and the job is red if any of them was skipped (except the two 15½-minute "undo window" waits,
 # which run only when asked).
 #
-# Web's rules are downloaded read only by scripts/fetch-web-firebase-rules.mjs into the runner's temp folder, never
-# into this repo (owner answer Q7: Android keeps no copy). On pull requests and main: the web commit that published
-# the rulebook pack Android mirrors, so the rules move only with a "Sync rulebook x.y.z" PR. Daily and by hand:
-# web main (or the branch asked for), the alarm for a web rules change that refuses an Android write.
+# Web's rules are downloaded read only by scripts/fetch-web-firebase-rules.mjs into the runner's temp folder
+# ($RUNNER_TEMP/web-firebase-rules, outside the checkout), never into this repo (owner answer Q7: Android keeps no
+# copy). On pull requests and main: the web commit that published the rulebook pack Android mirrors, so the rules
+# move only with a "Sync rulebook x.y.z" PR. Daily and by hand: web main (by hand, another branch or commit can be
+# typed in, or the box cleared for the pinned commit), the alarm for a web rules change that refuses an Android write.
 # The project is demo-pp-rules: a demo- project needs no credentials and never touches a real Firebase project.
 #
 # On a pull request it runs when the PR changes core/ (the writers, the rulebook, the tests), the Gradle files, the
@@ -33,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       web_ref:
-        description: Web branch or commit whose rules to test against (empty = the commit that published Android's rulebook pack)
+        description: Web branch or commit whose rules to test against. Defaults to main; clear it to test against the web commit that published Android's rulebook pack
         default: main
 
 permissions:
@@ -48,10 +49,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      RULES_DIR: ${{ github.workspace }}/../web-firebase-rules
       FIREBASE_PROJECT: demo-pp-rules
     steps:
       - uses: actions/checkout@v7
+      - name: Where web's rules go (the runner's temp folder, outside the checkout)
+        # Set here because the job's env can't read the runner context.
+        run: echo "RULES_DIR=$RUNNER_TEMP/web-firebase-rules" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -69,7 +72,8 @@ jobs:
           node scripts/fetch-web-firebase-rules.mjs "$RULES_DIR"
           sha256sum "$RULES_DIR"/*
       - name: Firebase CLI
-        # Pinned; the emulators it downloads need Java 21.
+        # Pinned; the emulators it downloads need Java 21. Don't move to firebase-tools 16 without setup-java 25:
+        # version 16 needs Java 25.
         run: |
           npm install -g firebase-tools@15.39.0
           firebase --version
