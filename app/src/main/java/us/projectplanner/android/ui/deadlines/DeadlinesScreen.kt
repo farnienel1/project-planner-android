@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,18 +18,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,7 +44,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.FileReportMenuState
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
@@ -203,14 +224,31 @@ fun DeadlineDetailScreen(
     kind: String,
     deadlineId: String,
     onBack: () -> Unit,
+    onOpenAudit: (auditId: String) -> Unit = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    DeadlineDetailContent(ui, deadlineId, onBack)
+    // iOS `attachmentCard`: the file opens in `InAppRemoteDocumentViewer` (noun "file"), with
+    // `.fileReportContextMenu(FileReportTarget(surface: "deadline", …))` on its row (parity A24, A43).
+    var viewing by rememberFileViewerRequest()
+    val reports = rememberFileReports()
+    var reporting by rememberFileReportTarget()
+    CompositionLocalProvider(LocalFileReports provides reports) {
+        DeadlineDetailContent(ui, deadlineId, onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it }, onOpenAudit = onOpenAudit)
+    }
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
+    reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
 @Composable
-internal fun DeadlineDetailContent(ui: DeadlinesUi, deadlineId: String, onBack: () -> Unit) {
+internal fun DeadlineDetailContent(
+    ui: DeadlinesUi,
+    deadlineId: String,
+    onBack: () -> Unit,
+    onOpenFile: (FileViewerRequest) -> Unit = {},
+    onReportFile: (FileReportTarget) -> Unit = {},
+    onOpenAudit: (auditId: String) -> Unit = {},
+) {
     val card = (ui as? DeadlinesUi.Ready)?.all?.firstOrNull { it.id == deadlineId }
     PPPage(
         title = card?.title ?: stringResource(R.string.deadline_title),
@@ -270,6 +308,10 @@ internal fun DeadlineDetailContent(ui: DeadlinesUi, deadlineId: String, onBack: 
                     )
                 }
             }
+            if (card.hasAttachment) {
+                item { GroupTitle(stringResource(R.string.deadline_attached_caps)) }
+                item { AttachedCard(card, onOpenFile, onReportFile, onOpenAudit) }
+            }
             card.scope?.let { scope ->
                 item { GroupTitle(stringResource(R.string.deadline_scope)) }
                 item { EmptyCard(scope, "deadline.scope") }
@@ -277,6 +319,79 @@ internal fun DeadlineDetailContent(ui: DeadlinesUi, deadlineId: String, onBack: 
         }
     }
 }
+
+/**
+ * iOS `DLDeadlineDetailScreen.attachmentCard` ("Attached"): the file row ("File", the stored name or "Attached file") and
+ * the site audit row ("Site audit", the stored title or "Attached site audit", with a chevron). The file opens in the
+ * document viewer only when the rulebook gave a link ([DeadlineCardUi.fileLink]); a long press offers "Report a problem
+ * with this file" on surface `deadline` when the rulebook allows it. The audit row opens that audit's page.
+ */
+@Composable
+private fun AttachedCard(
+    card: DeadlineCardUi,
+    onOpenFile: (FileViewerRequest) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit,
+    onOpenAudit: (String) -> Unit,
+) {
+    PPCard(tag = "deadline.attached") {
+        if (card.hasFile) {
+            // iOS `FileReportTarget(surface: "deadline", parentId: live.id, fileRef: live.fileURL ?? "", fileName: live.fileName ?? "")`.
+            val report = FileReportTarget(DEADLINE_SURFACE, card.id, card.fileRef.orEmpty(), card.fileName.orEmpty())
+            val menu = rememberFileReportMenu(report)
+            val title = card.fileName ?: card.title
+            val noun = stringResource(R.string.deadline_file_noun)
+            Box {
+                AttachedRow(
+                    Icons.Rounded.Description, PPInk.Blue, stringResource(R.string.deadline_file),
+                    card.fileName ?: stringResource(R.string.deadline_attached_file),
+                    chevron = false, tag = "deadline.file", menu = menu,
+                    onClick = card.fileLink?.let { link -> { onOpenFile(FileViewerRequest(link, title, noun)) } },
+                )
+                FileReportMenu(menu, "deadline.file", onReportFile)
+            }
+        }
+        if (card.hasFile && card.siteAuditId != null) RowDivider(start = 50.dp)
+        card.siteAuditId?.let { auditId ->
+            AttachedRow(
+                Icons.AutoMirrored.Rounded.Assignment, PPColor.Brand, stringResource(R.string.deadline_site_audit),
+                card.siteAuditTitle ?: stringResource(R.string.deadline_attached_site_audit),
+                chevron = true, tag = "deadline.siteAudit", menu = null,
+                onClick = { onOpenAudit(auditId) },
+            )
+        }
+    }
+}
+
+/** One row of the Attached card (iOS `DLFieldRow`): icon, label, value, and a chevron on a row that opens a page. */
+@Composable
+private fun AttachedRow(
+    icon: ImageVector,
+    tint: Color,
+    label: String,
+    value: String,
+    chevron: Boolean,
+    tag: String,
+    menu: FileReportMenuState?,
+    onClick: (() -> Unit)?,
+) {
+    val tap = when {
+        menu != null -> Modifier.reportableClickable(menu, onClick)
+        onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+        else -> Modifier
+    }
+    Row(tap.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
+        }
+        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS `FileReportTarget(surface: "deadline", …)`: the rulebook's `FILE_REPORT_SURFACES` code for a deadline's file. */
+private const val DEADLINE_SURFACE = "deadline"
 
 /** The menu's Deadlines row opens no job: iOS has deadlines only inside a job. */
 @Composable
