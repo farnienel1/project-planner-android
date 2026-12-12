@@ -12,14 +12,17 @@ import us.projectplanner.android.rulebook.text
 
 /**
  * `dailyOverviewDay`'s answer as the screen reads it. Shape only: every number and text is copied from the rulebook's
- * answer, nothing is worked out here. Hours shown as numbers use [hoursText], a display format (see its note).
+ * answer, nothing is worked out here. The hours are the answer's own texts (`labourHoursText`,
+ * `standardWorkedHoursText`: `formatOverviewHours`, RULEBOOK 1.121.3), as iOS `DailyOverviewView` shows them.
  */
 data class OverviewView(
     val dayKey: String,
     val dayLabel: String,
     val isToday: Boolean,
-    val labourHours: Double,
-    val standardHours: Double,
+    /** The day's labour hours as Daily Overview prints them, no unit ("16", "7.33"). */
+    val labourHoursText: String,
+    /** The standard hours worked, the same way. */
+    val standardHoursText: String,
     val standardLabel: String,
     val standardHint: String?,
     val overtimeText: String?,
@@ -63,6 +66,10 @@ data class OverviewView(
     val jobCollections: Map<String, String> = emptyMap(),
 ) {
     companion object {
+        /**
+         * Null when the answer has no hours texts (the screen then says "Couldn't load the rules — try again"): the
+         * hours are never rounded here.
+         */
         fun from(
             state: DailyOverviewState.Ready,
             label: JsonObject,
@@ -70,15 +77,15 @@ data class OverviewView(
             editableRowIds: Set<String> = emptySet(),
             pendingRowIds: Set<String> = emptySet(),
             pendingLabel: String? = null,
-        ): OverviewView {
+        ): OverviewView? {
             val cardJobs = state.day.objects("jobCards").mapNotNull { it.text("jobId") }.toSet()
             val d = state.day
             return OverviewView(
                 dayKey = state.dayKey,
                 dayLabel = d.text("dayLabel").orEmpty(),
                 isToday = d.bool("isToday"),
-                labourHours = d.num("labourHours"),
-                standardHours = d.num("standardWorkedHours"),
+                labourHoursText = d.text("labourHoursText") ?: return null,
+                standardHoursText = d.text("standardWorkedHoursText") ?: return null,
                 standardLabel = label.text("label").orEmpty(),
                 standardHint = label.text("hint"),
                 overtimeText = d.text("overtimeText"),
@@ -156,18 +163,6 @@ data class JobCard(val key: String, val jobId: String?, val jobNumber: String, v
     }
 }
 
-/**
- * Hours as Daily Overview writes them: rounded to two decimals, no trailing zeros ("38.25", "8", "6.5"). Display only;
- * the same format as the rulebook's `formatOverviewHours` (web `lib/canonical/bookingTimes.ts`), which is not exported
- * yet (proposal P18 asks for it, or for the day's hours as text). Never used for a figure.
- */
-fun hoursText(hours: Double): String {
-    val rounded = Math.round(hours * 100) / 100.0
-    if (Math.abs(rounded - rounded.toLong()) < 0.001) return rounded.toLong().toString()
-    return java.math.BigDecimal(rounded).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-}
-
-internal fun JsonObject.num(key: String): Double = (this[key] as? JsonPrimitive)?.doubleOrNull ?: 0.0
 internal fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() } ?: 0
 internal fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: false
 internal fun JsonObject.strings(key: String): List<String> =
