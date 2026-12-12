@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import java.util.Date
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
@@ -113,6 +114,8 @@ class FirestorePlannedListener(
         // Every callback, retry and the close run on this one background thread: the state has one owner, and turning a
         // large collection into JSON never blocks the screen.
         val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "planned-listener").apply { isDaemon = true } }
+        // What Firestore delivers snapshots through. After the close it may still hand over work (see [dropAfterShutdown]).
+        val events = dropAfterShutdown(worker)
         var closed = false
 
         fun emit() {
@@ -124,7 +127,7 @@ class FirestorePlannedListener(
             retries[index] = null
             registrations[index]?.remove()
             state.attached(index)
-            registrations[index] = query.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
+            registrations[index] = query.addSnapshotListener(events, MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
                     if (fallback != null && error.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
                         attach(index, fallback, null, attempt)
@@ -151,7 +154,7 @@ class FirestorePlannedListener(
             retries[index] = null
             registrations[index]?.remove()
             state.attached(index)
-            registrations[index] = source.ref.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
+            registrations[index] = source.ref.addSnapshotListener(events, MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
                     if (source.retry) {
                         // The organisation document: offline or refused for now; keep what we had and try again.
@@ -209,6 +212,21 @@ class FirestorePlannedListener(
     }.buffer(Channel.CONFLATED) // Each emission is the whole merged list: only the newest matters, none is ever dropped silently.
 
     companion object {
+        /**
+         * [worker] for Firestore's snapshot callbacks, dropping what arrives once [worker] is shut down (known issue #130).
+         * `ListenerRegistration.remove()` only mutes a listener: Firestore stops it later on its own queue, and until then
+         * it still hands each event (a snapshot, the phone going online or offline) to this executor, to be skipped as
+         * muted (SDK `AsyncEventListener.onEvent`). Rejecting it there made Firestore panic and crashed the app. A dropped
+         * task is one a muted listener would have skipped, so nothing reaches the screen after the close.
+         */
+        internal fun dropAfterShutdown(worker: Executor): Executor = Executor { task ->
+            try {
+                worker.execute(task)
+            } catch (_: RejectedExecutionException) {
+                // Closed: Firestore's listener is muted, so this event would have been skipped anyway.
+            }
+        }
+
         /** iOS `plannedListenerRetryDelay`: 2, 4, 8, 16, 32, then 60 seconds. */
         fun retryDelayMs(attempt: Int): Long = minOf(60_000L, 1000L shl (attempt.coerceIn(0, 6) + 1))
     }
