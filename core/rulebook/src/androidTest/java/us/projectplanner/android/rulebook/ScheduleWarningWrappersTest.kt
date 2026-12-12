@@ -330,17 +330,27 @@ class ScheduleWarningWrappersTest {
     }
 
     /**
-     * Known issue #117: `dayKeyInOrganizationZone` over a list has two wrappers, `dayKeysInOrganizationZone` (here) and
-     * `organizationDayKeys` (PayRules.kt). They answer the same for real instants today (the summer, winter and clock-change
-     * days below).
+     * Known issue #117 (fixed): `dayKeysInOrganizationZone` is the one list wrapper of `dayKeyInOrganizationZone` (it
+     * replaced `organizationDayKeys`). The same days as before for the summer, winter and clock-change instants; 251
+     * instants cross the 250-per-trip line in order; and one instant without an answer (not a moment, or a zone the
+     * engine does not know) gives no list at all, never a list with a gap. iOS: `CanonicalBusinessEngine.dayKeyInOrganizationZone`
+     * (nil without an answer).
      */
-    @Test fun theTwoDayKeyListWrappersAgree() = runTest {
+    @Test fun theDayKeyListWrapperGivesEveryDayOrNoList() = runTest {
         val instants = listOf("2026-06-30T23:30:00.000Z", "2026-12-12T23:30:00.000Z", "2026-03-29T00:30:00.000Z")
         val expected = listOf("2026-07-01", "2026-12-12", "2026-03-29")
         assertEquals(expected, engine.dayKeysInOrganizationZone(instants, zone))
-        assertEquals(expected, engine.organizationDayKeys(instants, zone))
         assertEquals(emptyList<String>(), engine.dayKeysInOrganizationZone(emptyList(), zone))
-        assertEquals(emptyList<String>(), engine.organizationDayKeys(emptyList(), zone))
+
+        val start = java.time.Instant.parse("2026-01-01T23:30:00Z")
+        val many = (0L until 251L).map { start.plus(java.time.Duration.ofDays(it)).toString() }
+        val days = answered(engine.dayKeysInOrganizationZone(many, zone))
+        assertEquals(251, days.size)
+        assertEquals("2026-01-01", days.first())
+        assertEquals("2026-09-09", days.last())
+
+        assertNull(engine.dayKeysInOrganizationZone(instants + "not a moment", zone))
+        assertNull(engine.dayKeysInOrganizationZone(instants, "Not/AZone"))
     }
 
     private companion object {

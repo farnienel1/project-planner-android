@@ -37,8 +37,8 @@ import us.projectplanner.android.rulebook.overtimeReturnedRecipients
 import us.projectplanner.android.rulebook.overtimeSubmitLines
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
-import us.projectplanner.android.rulebook.parseSavedOvertimeReports
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
@@ -314,7 +314,7 @@ class OvertimeActions(
             id,
         )
         if (result !is OvertimeWriteResult.Saved && result !is OvertimeWriteResult.PendingSync) return GeneratedReport(result, null)
-        val readBack = engine.parseSavedOvertimeReports(listOf(StoredDocument(id, snapshot)))?.firstOrNull()
+        val readBack = engine.parseOvertimeReports(listOf(StoredDocument(id, snapshot)))?.firstOrNull()
         val rows = readBack?.let { engine.overtimeReportRows(it, zone, null, nowMs()) }
         return GeneratedReport(result, rows)
     }

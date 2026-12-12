@@ -246,12 +246,12 @@ class PersonalSiteAuditEditor(
 /**
  * The "Taken" text of each moment (UTC ms; null for none): `dayKeyInOrganizationZone(iso, zone)` then `taskDateText`,
  * so "11 Dec 2026" without the time until P28 item 51 (iOS writes "d MMM yyyy, HH:mm" in Swift). Blank for null. Null
- * when the engine had no answer.
+ * when the engine had no answer for any moment (never a blank "Taken" for a moment it could not read).
  */
 suspend fun personalAuditTakenTexts(engine: RulebookEngine, takenAtMs: List<Long?>, timeZone: String): List<String>? {
     val known = takenAtMs.filterNotNull()
     val days = engine.dayKeysInOrganizationZone(known.map { Instant.ofEpochMilli(it).toString() }, timeZone) ?: return null
-    val texts = engine.dayKeyTextEach(days.map { it.orEmpty() }) ?: return null
+    val texts = engine.dayKeyTextEach(days) ?: return null
     var at = 0
     return takenAtMs.map { if (it == null) "" else texts[at++] }
 }

@@ -42,7 +42,7 @@ class PayRulesTest {
         assertEquals("Sat 12 Dec", engine.formatPaymentRunDay("2026-12-12"))
         assertEquals("25 Nov", engine.formatPayePayrunDay("2026-11-25"))
         assertEquals("soon", engine.formatPayePayrunDay("soon"))
-        assertEquals(listOf("2026-07-01", "2026-12-31"), engine.organizationDayKeys(listOf("2026-06-30T23:30:00.000Z", "2026-12-31T23:30:00.000Z"), "Europe/London"))
+        assertEquals(listOf("2026-07-01", "2026-12-31"), engine.dayKeysInOrganizationZone(listOf("2026-06-30T23:30:00.000Z", "2026-12-31T23:30:00.000Z"), "Europe/London"))
     }
 
     @Test fun timesheetDocumentIdsAndRevisionsAreTheRulebooks() = runTest {

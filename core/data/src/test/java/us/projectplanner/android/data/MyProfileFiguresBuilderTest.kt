@@ -11,6 +11,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.time.Instant
 
@@ -156,6 +158,27 @@ class MyProfileFiguresBuilderTest {
             MyProfileFiguresState.RulesUnavailable,
             builder(CannedFiguresEngine()).build(inputs(holidays = BankHolidayYears(rulesUnavailable = true))).state,
         )
+    }
+
+    /**
+     * Known issue #117: a booking's organisation day the rulebook answers without text is no answer, so the card says
+     * "Couldn't load the rules". Before the fix the booking was passed with no day (`dayKey: null`), as if it had no
+     * moment.
+     */
+    @Test fun aBookingDayWithoutAnAnswerSaysCouldNotLoadTheRules() = runTest {
+        val bookingMoment = Instant.parse("2026-12-08T00:00:00Z").toString()
+        val inner = CannedFiguresEngine()
+        val noDay = object : RulebookEngine by inner {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = inner.batch(calls).mapIndexed { i, answer ->
+                val c = calls[i]
+                // Only the labour booking's moment (8 Dec); today's day (9 Dec) is still answered.
+                if (c.function == "dayKeyInOrganizationZone" && (c.args[0] as JsonPrimitive).content == bookingMoment) RuleAnswer.Value(JsonNull) else answer
+            }
+        }
+        assertEquals(MyProfileFiguresState.RulesUnavailable, builder(noDay).build(inputs()).state)
+        assertTrue(inner.asked.getValue("dayKeyInOrganizationZone").any { (it[0] as JsonPrimitive).content == bookingMoment })
+        assertTrue("myProfileSummary" !in inner.asked)
     }
 
     private companion object {
