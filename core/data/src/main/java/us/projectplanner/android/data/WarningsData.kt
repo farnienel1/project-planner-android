@@ -1,14 +1,21 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.qualificationExpiryRows
@@ -23,6 +30,13 @@ import us.projectplanner.android.rulebook.isClashGroupApproved
 import us.projectplanner.android.rulebook.isWarningActive
 import us.projectplanner.android.rulebook.isWarningRowInScope
 import us.projectplanner.android.rulebook.managerClashGroups
+import us.projectplanner.android.rulebook.materialCutOffWarningRows
+import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.normalizeDocumentIds
+import us.projectplanner.android.rulebook.parseMaterialLines
+import us.projectplanner.android.rulebook.parseMaterialSendRecords
+import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
+import us.projectplanner.android.rulebook.unverifiedOperativeRows
 import us.projectplanner.android.rulebook.operativeClashGroups
 import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.scheduleRowPerson
@@ -75,19 +89,38 @@ data class ClashCard(
 
 /**
  * A warning row other than a clash, listed plainly with the rulebook's own [title] and [message] (no Dismiss yet,
- * known issue #23). Today: qualification expiry rows (`qualificationExpiryRows`, `withoutDismissedQualificationRows`).
+ * known issue #23): qualification expiry rows (`qualificationExpiryRows`, `withoutDismissedQualificationRows`),
+ * unverified accounts (`unverifiedOperativeRows`, no day: [dayKey] is empty, as iOS sorts them undated) and material
+ * cut-off rows (`materialCutOffWarningRows`, dated tomorrow).
  */
 data class NoticeRow(
     override val key: String,
-    /** `qualification`. */
+    /** [QUALIFICATION], [UNVERIFIED] or [MATERIALS]. */
     val kind: String,
     override val dayKey: String,
     val title: String,
     val message: String,
+    /** A material row's job (`projectLabel`, the rulebook's "{job number} {site name}"); null for the other kinds. */
+    val detail: String? = null,
 ) : WarningRow {
     companion object {
         const val QUALIFICATION = "qualification"
+        const val UNVERIFIED = "unverified"
+        const val MATERIALS = "materials"
     }
+}
+
+/** The material lines and send records of tomorrow's booked jobs (iOS `WarningsMaterialCutOffLoad`). */
+internal sealed interface MaterialReads {
+    data object Loading : MaterialReads
+    data object RulesUnavailable : MaterialReads
+    data class Ready(
+        /** Each line with the job (its `projects` row id) it was read for. */
+        val lines: List<Pair<String, JsonObject>>,
+        val records: List<JsonObject>,
+        /** The jobs whose lines were read; the others get no cut-off row this time, as iOS (`loadedProjectIds`). */
+        val loadedJobIds: Set<String>,
+    ) : MaterialReads
 }
 
 sealed interface WarningsState {
@@ -123,18 +156,119 @@ sealed interface WarningsState {
  * (`withoutDismissedQualificationRows`) and without rows resolved in `warningResolutions` (`isWarningActive`), as iOS
  * `WarningsComputation.qualificationRows`. Listed with the rulebook's title and message only.
  *
- * Not here: unbooked labour, annual leave (clash and half-day cover) and materials cards. iOS builds their inputs in
- * Swift (`WarningsComputation.unbookedRows` / `unbookedPeopleOnePerEmail` with Swift placeholder and profile-weight
- * tests, `leaveRows` with its people fold, `materialCutOffRows` over two more organisation-wide reads), so they wait
- * (known issue #23, proposal P64). Severity (high / medium / low) and card words are also Swift.
+ * Unverified accounts (wave 8, known issue #109): `unverifiedOperativeRows` over the `operatives` rows and the
+ * `users` rows as their readers give them, in the viewer's scope, without rows resolved in `warningResolutions`, as iOS
+ * `WarningsComputation.unverifiedRows`. Material cut-off rows: `materialCutOffWarningRows` over tomorrow's booked jobs'
+ * material lines and send records (read per job, as iOS `WarningsMaterialCutOffLoad`), the labour bookings from today to
+ * the day after tomorrow, the jobs and the organisation's cut-off clock (`resolveMaterialCutOffClock`), as iOS
+ * `WarningsComputation.materialCutOffRows`. The rule reads the clock, so it is asked again each minute
+ * ([cutOffTicks]); everything else waits for a data change or midnight. Both are listed with the rulebook's title and
+ * message, whether or not clashes are detected (as iOS).
+ *
+ * Not here: unbooked labour and annual leave (clash and half-day cover). iOS builds their people inputs in Swift and
+ * the web builders are not packed (known issue #108, proposal P166). Severity (high / medium / low) and card words are
+ * also Swift (P64).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WarningsData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
 ) {
+    private val listener get() = sources.listener
     private val org = sources.org
     private val zone get() = sources.zone
+
+    /**
+     * The jobs (their `projects` row ids) with a labour booking tomorrow that takes the day (`bookingOccupiesDay`), as
+     * iOS picks the jobs whose lines it reads. `materialCutOffWarningRows` still decides which of them warn.
+     */
+    private suspend fun tomorrowJobIds(labour: Live?, jobs: Live?, now: Long): ReadState<List<String>> {
+        val unavailable = ReadState.RulesUnavailable
+        if (labour is Live.RulesUnavailable || jobs is Live.RulesUnavailable) return unavailable
+        val rows = ScheduleSources.ready(labour, jobs) ?: return ReadState.Loading
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        val tomorrow = engine.addCalendarDayKeys(today, 1) ?: return unavailable
+        val onTomorrow = sources.onDays(rows[0].items, tomorrow, tomorrow) ?: return unavailable
+        val keys = jobKeys(rows[1].items) ?: return unavailable
+        val ids = LinkedHashSet<String>()
+        for (booking in onTomorrow) {
+            if (!(engine.bookingOccupiesDay(booking["status"]) ?: return unavailable)) continue
+            val job = jobRowOf(booking, keys) ?: return unavailable
+            job.value?.let(ids::add)
+        }
+        return ReadState.Ready(ids.sorted())
+    }
+
+    /**
+     * The jobs' row ids by the key the rulebook compares ids on (`normalizeDocumentIds`, one trip for all of them, as
+     * `HomeOverviewData.jobsByKey`). The first job wins when two share a key. Null: no answer.
+     */
+    private suspend fun jobKeys(jobs: List<JsonObject>): Map<String, String>? {
+        val ids = jobs.mapNotNull { it.text("id")?.takeIf(String::isNotBlank) }
+        val keys = engine.normalizeDocumentIds(ids) ?: return null
+        val byKey = LinkedHashMap<String, String>()
+        keys.forEachIndexed { i, key -> if (key.isNotEmpty() && key !in byKey) byKey[key] = ids[i] }
+        return byKey
+    }
+
+    /** The `projects` row id of a labour booking's job (`bookingJobId`, `normalizeDocumentId`); null value: none read. */
+    private suspend fun jobRowOf(booking: JsonObject, jobKeys: Map<String, String>): Maybe<String>? {
+        val jobId = (sources.jobIdOf(booking, "bookings") ?: return null).value?.takeIf(String::isNotBlank) ?: return Maybe(null)
+        val key = engine.normalizeDocumentId(jobId) ?: return null
+        return Maybe(jobKeys[key])
+    }
+
+    /** Each job's `materials` and `materialSendRecords` (`projectId in jobIdQueryValues([job])`), through their readers. */
+    private fun materialReads(jobIds: List<String>): Flow<MaterialReads> {
+        if (jobIds.isEmpty()) return flowOf(MaterialReads.Ready(emptyList(), emptyList(), emptySet()))
+        val organizationId = sources.session.organizationId
+        val perJob = jobIds.map { id ->
+            combine(
+                listener.readRows(organizationId, jobQueries(engine, "materials", id)) { engine.parseMaterialLines(it, zone) },
+                listener.readRows(organizationId, jobQueries(engine, "materialSendRecords", id)) { engine.parseMaterialSendRecords(it, zone) },
+            ) { lines, records -> Triple(id, lines, records) }
+        }
+        return combine(perJob) { reads ->
+            if (reads.any { it.second is Live.RulesUnavailable || it.third is Live.RulesUnavailable }) return@combine MaterialReads.RulesUnavailable
+            val lines = ArrayList<Pair<String, JsonObject>>()
+            val records = ArrayList<JsonObject>()
+            val loaded = LinkedHashSet<String>()
+            for ((id, l, r) in reads) {
+                l as Live.Rows
+                r as Live.Rows
+                // A job whose lines could not be read gets no row: a failed read is never "nothing ordered" (iOS).
+                if (l.failedSources > 0) continue
+                loaded += id
+                l.items.forEach { lines += id to it }
+                if (r.failedSources == 0) records += r.items
+            }
+            MaterialReads.Ready(lines, records, loaded)
+        }
+    }
+
+    private val materials: Flow<MaterialReads> =
+        combine(org.bookings, org.jobs, sources.midnight) { labour, jobs, now -> Triple(labour, jobs, now) }
+            .mapLatest { (labour, jobs, now) -> tomorrowJobIds(labour, jobs, now) }
+            .distinctUntilChanged()
+            .flatMapLatest { asked ->
+                when (asked) {
+                    ReadState.Loading -> flowOf(MaterialReads.Loading)
+                    ReadState.RulesUnavailable -> flowOf(MaterialReads.RulesUnavailable)
+                    is ReadState.Ready -> materialReads(asked.value)
+                }
+            }
+            .distinctUntilChanged()
+
+    /**
+     * The time now and again each minute, for `materialCutOffWarningRows` (its rows start at the organisation's cut-off
+     * clock; the rule decides, with the organisation's zone). Real time even under a test dispatcher.
+     */
+    private val cutOffTicks: Flow<Long> = flow {
+        while (true) {
+            emit(sources.nowMs())
+            delay(60_000)
+        }
+    }.flowOn(Dispatchers.Default)
 
     /**
      * The organisation days the scan reads (the day before the clash window to its last day), for
@@ -152,37 +286,84 @@ class WarningsData(
                 days += day
                 day = engine.addCalendarDayKeys(day, 1) ?: return@mapLatest null
             }
-            days.toList()
+            // The material cut-off reads today's to the day after tomorrow's labour bookings (iOS `materialCutOffBookings`).
+            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return@mapLatest null
+            var extra = today
+            repeat(3) {
+                if (extra !in days) days += extra
+                extra = engine.addCalendarDayKeys(extra, 1) ?: return@mapLatest null
+            }
+            days.sorted()
         }
         .distinctUntilChanged()
 
     fun clashes(direction: String): Flow<WarningsState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings,
-            org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings,
+            org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings, materials,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(direction, values) }
             .distinctUntilChanged()
+            .flatMapLatest { built -> withMaterialRows(built, direction) }
+            .distinctUntilChanged()
     }
 
-    private suspend fun build(direction: String, values: List<Any?>): WarningsState {
+    /** What [build] made, and `materialCutOffWarningRows`' input without `now` (null: nothing to ask). */
+    private data class Built(val state: WarningsState, val materialInput: JsonObject? = null, val decisions: JsonObject? = null)
+
+    /**
+     * The built list with the material cut-off rows added, asked again each minute ([cutOffTicks]), then sorted with
+     * the others (`sortWarningsByDate`). Rows resolved in `warningResolutions` are left out (`isWarningActive`).
+     */
+    private fun withMaterialRows(built: Built, direction: String): Flow<WarningsState> {
+        val state = built.state
+        val input = built.materialInput
+        val decisions = built.decisions
+        if (state !is WarningsState.Ready || input == null || decisions == null) return flowOf(state)
+        return cutOffTicks
+            .mapLatest { now -> materialRows(input, decisions, now) }
+            .distinctUntilChanged()
+            .mapLatest { rows ->
+                rows ?: return@mapLatest WarningsState.RulesUnavailable
+                if (rows.isEmpty()) return@mapLatest state
+                val merged = sorted((state.active + rows).map { it to it }, direction) ?: return@mapLatest WarningsState.RulesUnavailable
+                state.copy(active = merged)
+            }
+    }
+
+    /** `materialCutOffWarningRows` at [now], as rows, without the resolved ones. Null without an answer. */
+    private suspend fun materialRows(input: JsonObject, decisions: JsonObject, now: Long): List<NoticeRow>? {
+        val rows = engine.materialCutOffWarningRows(WarningNoticeInputs.withNow(input, now)) ?: return null
+        return rows.mapNotNull { row ->
+            val key = (row.text("resolutionKey") ?: row.text("id"))?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val dayKey = row.text("dayKey") ?: return@mapNotNull null
+            if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
+            NoticeRow(key, NoticeRow.MATERIALS, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), row.text("projectLabel"))
+        }
+    }
+
+    private suspend fun build(direction: String, values: List<Any?>): Built {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 8).map { it as Live? }
         val decisions = values[8] as DecisionsState
         val now = values[9] as Long
         val dismissed = values[10] as PlannedRows
-        val unavailable = WarningsState.RulesUnavailable
+        val materialReads = values[11] as MaterialReads
+        val unavailable = Built(WarningsState.RulesUnavailable)
+        val loading = Built(WarningsState.Loading)
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || decisions is DecisionsState.RulesUnavailable) return unavailable
+        if (materialReads is MaterialReads.RulesUnavailable) return unavailable
         // The scan waits for every input (iOS `WarningInputsReadiness`), the approvals included. When the approvals
         // can't be read, no clash is shown as active on a guess: "Couldn't load the rules — try again" until they can.
         if (decisions is DecisionsState.Failed) return unavailable
-        if (viewer !is ViewerState.Ready || decisions !is DecisionsState.Ready) return WarningsState.Loading
-        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return WarningsState.Loading
+        if (viewer !is ViewerState.Ready || decisions !is DecisionsState.Ready) return loading
+        if (materialReads !is MaterialReads.Ready) return loading
+        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]
         val labour = rows[4]; val schedule = rows[5]; val jobs = rows[6]
         val orgData = orgDoc.items.firstOrNull()
-            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else WarningsState.Loading
+            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else loading
         val read = viewer.viewer
         val fromCache = rows.any { it.fromCache }
         val failed = rows.sumOf { it.failedSources }
@@ -211,10 +392,13 @@ class WarningsData(
         // iOS reads the dismissals once per scan and treats a failed read as none (a refused read hides nothing).
         val dismissedKeys = if (dismissed.failedSources > 0) emptyList() else dismissed.documents.map { it.id }
         val qualifications = qualificationRows(operatives.items, scope, dismissedKeys, all, now) ?: return unavailable
+        val unverified = unverifiedRows(operatives.items, users.items, scope, all, now) ?: return unavailable
+        val notices = qualifications + unverified
+        val materialInput = materialInput(orgData, jobs.items, labour.items, materialReads, scope, today) ?: return unavailable
 
         if (detection.flag("detectClashes") == false) {
-            val rows = sorted(qualifications.map { it to it }, direction) ?: return unavailable
-            return WarningsState.Ready(rows, emptyList(), notice, fromCache, failed, decisions)
+            val rows = sorted(notices.map { it to it }, direction) ?: return unavailable
+            return Built(WarningsState.Ready(rows, emptyList(), notice, fromCache, failed, decisions), materialInput, all)
         }
 
         val settings = sources.settings(orgData, listOf(today) + scanDays.toList(), now) ?: return unavailable
@@ -247,7 +431,7 @@ class WarningsData(
 
         val active = ArrayList<Pair<WarningRow, WarningRow>>()
         val approved = ArrayList<Pair<ClashCard, ClashCard>>()
-        qualifications.forEach { active += it to it }
+        notices.forEach { active += it to it }
         for (group in operativeGroups) {
             val dayKey = group.text("dayKey") ?: continue
             if (dayKey !in scanDays) continue
@@ -303,7 +487,52 @@ class WarningsData(
         }
         val sortedActive = sorted(active, direction) ?: return unavailable
         val sortedApproved = sorted(approved, direction) ?: return unavailable
-        return WarningsState.Ready(sortedActive, sortedApproved, notice, fromCache, failed, decisions)
+        return Built(WarningsState.Ready(sortedActive, sortedApproved, notice, fromCache, failed, decisions), materialInput, all)
+    }
+
+    /**
+     * iOS `WarningsComputation.unverifiedRows`: `unverifiedOperativeRows` over the `operatives` and `users` rows as their
+     * readers give them ([WarningNoticeInputs.unverified]), at now, in the organisation's zone and the viewer's scope,
+     * then only the rows `isWarningActive` keeps. Undated (an empty day key). Null without an answer.
+     */
+    private suspend fun unverifiedRows(
+        operatives: List<JsonObject>,
+        users: List<JsonObject>,
+        scope: JsonObject,
+        decisions: JsonObject,
+        now: Long,
+    ): List<NoticeRow>? {
+        val rows = engine.unverifiedOperativeRows(WarningNoticeInputs.unverified(operatives, users, now, zone, scope)) ?: return null
+        return rows.mapNotNull { row ->
+            val key = row.text("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val message = row.text("message") ?: return@mapNotNull null
+            if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
+            NoticeRow(key, NoticeRow.UNVERIFIED, "", row.text("title").orEmpty(), message)
+        }
+    }
+
+    /**
+     * `materialCutOffWarningRows`' input without `now` (iOS `WarningsComputation.materialCutOffRows`): the cut-off clock
+     * (`resolveMaterialCutOffClock` over the organisation's `settings`), the jobs, the labour bookings from [today] to the
+     * day after tomorrow of the jobs whose lines were read, those lines and the jobs' send records. Null without an answer.
+     */
+    private suspend fun materialInput(
+        orgData: JsonObject,
+        jobs: List<JsonObject>,
+        labour: List<JsonObject>,
+        reads: MaterialReads.Ready,
+        scope: JsonObject,
+        today: String,
+    ): JsonObject? {
+        val clock = engine.resolveMaterialCutOffClock(orgData["settings"] as? JsonObject) ?: return null
+        val last = engine.addCalendarDayKeys(today, 2) ?: return null
+        val keys = jobKeys(jobs) ?: return null
+        val bookings = (sources.onDays(labour, today, last) ?: return null).mapNotNull { booking ->
+            val jobId = (jobRowOf(booking, keys) ?: return null).value ?: return@mapNotNull null
+            if (jobId !in reads.loadedJobIds) return@mapNotNull null
+            WarningNoticeInputs.MaterialBooking(jobId, booking["status"] ?: JsonNull, booking.text("dayKey") ?: return@mapNotNull null)
+        }
+        return WarningNoticeInputs.materialCutOff(zone, clock, jobs, bookings, reads.lines, reads.records, scope)
     }
 
     /**

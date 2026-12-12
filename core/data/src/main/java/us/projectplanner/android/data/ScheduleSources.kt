@@ -92,7 +92,8 @@ data class PricedBooking(
 class ScheduleSources(
     private val engine: RulebookEngine,
     val org: OrganizationData,
-    listener: PlannedListener,
+    /** The organisation's live reads, for a page's own extra collections (Warnings' material lines). */
+    val listener: PlannedListener,
     val session: Session,
     /** The page's scope: what the pages built on these sources share their own flows in (My Schedule's bank holidays). */
     val scope: CoroutineScope,
