@@ -141,6 +141,8 @@ class ScheduleDataTest {
         // The cancelled Thursday booking is not on the grid.
         assertEquals(null, row.cells.first { it.dayKey == "2026-12-10" }.cell)
         assertTrue(ready.legend.isNotEmpty())
+        // Tile shading (known issue #116): the rulebook's `isWeekendDayKey` for each day of the week, not Kotlin's.
+        assertEquals(setOf("2026-12-12", "2026-12-13"), ready.weekendDayKeys)
     }
 
     /** Known issue #9: a bank holiday inside leave is no leave mark on the job grid (`jobScheduleLeaveMarks`). */

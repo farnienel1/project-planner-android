@@ -78,6 +78,8 @@ data class GridTileUi(
     val bookings: List<String> = emptyList(),
     /** A tap opens Edit booking or the chooser ([GridEditRouting.opens], from `canWriteBooking`). */
     val opens: Boolean = false,
+    /** The rulebook calls this day a weekend (`isWeekendDayKey`): an empty tile is shaded. Colour only (known issue #116). */
+    val weekend: Boolean = false,
 )
 
 /** The chooser for a tile with several bookings (iOS `schedulingDayChooserSheet`). */
@@ -244,8 +246,8 @@ class JobSchedulingViewModel @Inject constructor(
                 todayKey = state.todayKey,
                 weekStartKey = state.weekStartKey,
                 dayKeys = state.dayKeys,
-                people = state.people.map { row(it, editable) },
-                subcontractors = state.subcontractors.map { row(it, editable) },
+                people = state.people.map { row(it, editable, state.weekendDayKeys) },
+                subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys) },
                 legend = state.legend,
                 offline = state.failedSources > 0,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
@@ -484,7 +486,8 @@ class JobSchedulingViewModel @Inject constructor(
     companion object {
         internal fun keyOf(b: GridBooking) = GridEditRouting.key(b.booking.collection, b.booking.id)
 
-        internal fun row(row: GridRow, editable: Set<String> = emptySet()) = GridRowUi(
+        /** [weekend]: the week's weekend days as the rulebook gave them ([JobScheduleState.Ready.weekendDayKeys]). */
+        internal fun row(row: GridRow, editable: Set<String> = emptySet(), weekend: Set<String> = emptySet()) = GridRowUi(
             key = row.key,
             name = row.name,
             unresolved = row.unresolved,
@@ -500,6 +503,7 @@ class JobSchedulingViewModel @Inject constructor(
                     leavePending = (c.leave?.get("pending") as? JsonPrimitive)?.content == "true",
                     bookings = c.bookings.map(::keyOf),
                     opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable),
+                    weekend = c.dayKey in weekend,
                 )
             },
         )

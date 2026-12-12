@@ -79,7 +79,7 @@ class PersonLeaveViewModel @Inject constructor() : ViewModel() {
                         canOpenReport = state.canOpenReport,
                         monthTitle = month.format(AnnualLeaveViewModel.monthFormat),
                         leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                        days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey, state.bankHolidays),
+                        days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys),
                         records = state.records.map { AnnualLeaveViewModel.row(it.record, null, it.days) },
                         holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                     ),
