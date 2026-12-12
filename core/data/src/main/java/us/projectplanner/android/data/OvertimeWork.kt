@@ -23,9 +23,9 @@ import us.projectplanner.android.rulebook.overtimeReportRows
 import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
-import us.projectplanner.android.rulebook.parseSavedOvertimeReports
 import us.projectplanner.android.rulebook.payeOvertimeLines
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
@@ -191,7 +191,7 @@ class OvertimeWork(
         val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
         val requests = engine.parseOvertimeRequests(rows[2].documents) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
-        val reports = engine.parseSavedOvertimeReports(rows[4].documents) ?: return unavailable
+        val reports = engine.parseOvertimeReports(rows[4].documents) ?: return unavailable
         val bookings = overtimeBookingInputs(engine, labour, site, jobs, zone) ?: return unavailable
         val names = JsonObject(b.users.mapNotNull { u -> u.text("id")?.let { it to JsonPrimitive(pay.name(u, it)) } }.toMap())
         val lines = engine.payeOvertimeLines(JsonObject(mapOf(

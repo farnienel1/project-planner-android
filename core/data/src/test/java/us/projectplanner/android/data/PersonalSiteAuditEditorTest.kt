@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -286,5 +287,21 @@ class PersonalSiteAuditEditorTest {
         assertEquals(listOf("day 2026-12-11", ""), texts)
         // The moment goes in as ISO-8601 UTC with the organisation's zone, never the phone's.
         assertEquals(listOf("1970-01-01T00:00:01Z" to "Europe/London"), asked)
+    }
+
+    /**
+     * Known issue #117: a moment the rulebook answers without a day is no answer (null, "Couldn't load the rules"), not a
+     * blank "Taken" text. Before the fix the day was sent to `taskDateText` as "".
+     */
+    @Test
+    fun aMomentWithoutADayIsNoAnswerNotABlankTakenText() = runTest {
+        val engine = CannedEngine(
+            mapOf(
+                "dayKeyInOrganizationZone" to { _ -> JsonNull },
+                "taskDateText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content) },
+            ),
+        )
+        assertNull(personalAuditTakenTexts(engine, listOf(1_000L, null), "Europe/London"))
+        assertTrue("taskDateText" !in engine.calls)
     }
 }

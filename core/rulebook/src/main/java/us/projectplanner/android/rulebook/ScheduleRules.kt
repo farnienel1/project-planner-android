@@ -69,15 +69,18 @@ suspend fun RulebookEngine.bookingOccupiesDay(status: JsonElement?): Boolean? =
     call("bookingOccupiesDay", args(status ?: JsonNull), memo = true).valueOrNull().asBool()
 
 /**
- * `dayKeyInOrganizationZone` for many instants in one trip (each booking's organisation day). Null when any had no
- * answer. iOS: `CanonicalBusinessEngine.dayKeyInOrganizationZone`.
+ * `dayKeyInOrganizationZone(iso, timeZone)` for each of [isoInstants] (each booking's organisation day), in [isoInstants]
+ * order and in trips of [READ_EACH_PER_TRIP]. Null when any instant had no answer or its answer was not text: never a
+ * list with a gap or a guessed day. No instants, no trip. The only list wrapper of this rule (known issue #117).
+ * iOS: `CanonicalBusinessEngine.dayKeyInOrganizationZone(_:timeZone:)`, one instant at a time, nil without an answer.
  */
-suspend fun RulebookEngine.dayKeysInOrganizationZone(isoInstants: List<String>, timeZone: String): List<String?>? {
+suspend fun RulebookEngine.dayKeysInOrganizationZone(isoInstants: List<String>, timeZone: String): List<String>? {
     if (isoInstants.isEmpty()) return emptyList()
     val answers = isoInstants.chunked(READ_EACH_PER_TRIP).flatMap { part ->
         batch(part.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
     }
-    return answers.map { answer -> (answer as? RuleAnswer.Value ?: return null).json.asText() }
+    if (answers.size != isoInstants.size) return null
+    return answers.map { answer -> (answer as? RuleAnswer.Value ?: return null).json.asText() ?: return null }
 }
 
 // MARK: - Hours (§6, §8, §10)

@@ -259,10 +259,11 @@ suspend fun RulebookEngine.overtimeReportsOutOfDate(reports: List<JsonObject>, l
 }
 
 /**
- * `parseOvertimeReportDocument(id, data)` for every saved report. iOS: `CanonicalBusinessEngine.parseOvertimeReportDocument`.
- * (Named apart from the Payrun snapshot's reader so both slices can land.)
+ * `parseOvertimeReportDocument(id, data)` for every saved report (a document it rejects is left out). The only reader of
+ * overtime reports (the Overtime page and the Payrun snapshot; known issue #117). iOS:
+ * `CanonicalBusinessEngine.parseOvertimeReportDocument(docId:data:)` (`Rulebook+PayeOvertime.swift`).
  */
-suspend fun RulebookEngine.parseSavedOvertimeReports(documents: List<StoredDocument>): List<JsonObject>? =
+suspend fun RulebookEngine.parseOvertimeReports(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseOvertimeReportDocument", documents)
 
 /**

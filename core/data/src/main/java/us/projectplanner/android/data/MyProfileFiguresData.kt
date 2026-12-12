@@ -310,7 +310,8 @@ class MyProfileFiguresBuilder(
 
     /**
      * Each booking's organisation day (`dayKeyInOrganizationZone` of its stored moment, in one trip), as iOS passes
-     * `OrganizationRulebookContext.dayKey(booking.date)`. A booking with no moment has no day. Null without an answer.
+     * `OrganizationRulebookContext.dayKey(booking.date)`. A booking with no moment has no day. Null when any moment had no
+     * answer (never a booking left without its day).
      */
     private suspend fun dayKeys(bookings: List<JsonObject>, cache: Pair<List<JsonObject>, List<String?>>?): List<String?>? {
         cache?.takeIf { it.first == bookings }?.let { return it.second }
