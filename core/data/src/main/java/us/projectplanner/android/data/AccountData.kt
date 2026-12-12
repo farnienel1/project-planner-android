@@ -28,14 +28,13 @@ import us.projectplanner.android.rulebook.employmentLabels
 import us.projectplanner.android.rulebook.employmentTypeOnDay
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
-import us.projectplanner.android.rulebook.inboxNotificationVisibleToUser
-import us.projectplanner.android.rulebook.inboxOrderKey
 import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseNotifications
+import us.projectplanner.android.rulebook.visibleSortedInboxNotifications
 import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parsePayProfileDocument
@@ -272,7 +271,9 @@ class AccountData(
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
         if (billing == null) return unavailable
         val orgDoc = doc.items.firstOrNull()
-        val user = engine.parseUserDocument(session.uid, live, session.timeZone) ?: return unavailable
+        // The organisation's leave defaults go to the users reader, as iOS `parseAppUserDocument` sends them (#119).
+        val leaveDefaults = organizationAnnualLeaveDefaultsMap(orgDoc)
+        val user = engine.parseUserDocument(session.uid, live, leaveDefaults, session.timeZone) ?: return unavailable
 
         // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
         // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
@@ -283,7 +284,7 @@ class AccountData(
             is PayProfileRead.On -> engine.overlayPayProfile(live, pay.profile) ?: return unavailable
             PayProfileRead.RulesUnavailable -> return unavailable
         }
-        val shown = engine.parseUserDocument(session.uid, stored, session.timeZone) ?: return unavailable
+        val shown = engine.parseUserDocument(session.uid, stored, leaveDefaults, session.timeZone) ?: return unavailable
         val rates = engine.readStoredRates(shown) ?: return unavailable
         val basis = rates.text("payBasis")
         val amount = when (basis) {
@@ -390,7 +391,8 @@ class AccountData(
     /**
      * The inbox: the person's `notifications` rows (`userId ==` their id, as iOS `FirebaseBackend.loadNotifications`
      * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
-     * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt`, each with its `notificationDestination`.
+     * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt` in the script
+     * (`visibleSortedInboxNotifications`, in trips of 250 with the sort in the last), each with its `notificationDestination`.
      */
     val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
         listener.listen(session.organizationId, inboxQuery),
@@ -427,14 +429,8 @@ class AccountData(
         val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId) ?: return unavailable
         val now = nowMs()
         val role = session.permissionLevel
-        val kept = ArrayList<Pair<JsonObject, Double>>()
-        for (row in parsed) {
-            if (engine.inboxNotificationVisibleToUser(row, ids, now) ?: return unavailable) {
-                kept += row to (engine.inboxOrderKey(row) ?: return unavailable)
-            }
-        }
-        // The rulebook's comparator: `compare(a, b) = key(b) - key(a)`; a stable sort, as JavaScript's.
-        val ordered = kept.sortedWith { a, b -> b.second.compareTo(a.second) }.map { it.first }
+        // Kept and ordered in the script, in trips of 250 (iOS `visibleSortedInboxNotifications`; known issues #120, #125).
+        val ordered = engine.visibleSortedInboxNotifications(parsed, ids, now) ?: return unavailable
         val rows = ordered.map { row ->
             InboxRow(
                 id = row.text("id").orEmpty(),

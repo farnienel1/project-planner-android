@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Tasks filters and sort (parity A42; iOS TaskFilterViews.swift). Screen words only: every choice, count and sort
+     label comes from the rulebook (RULEBOOK 1.91.0 §34). -->
+<resources>
+    <string name="task_filter_button">Filters</string>
+    <string name="task_filter_button_count">Filters (%1$d)</string>
+    <string name="task_filter_title">Filters</string>
+    <string name="task_filter_done">Done</string>
+    <string name="task_filter_clear_all">Clear all</string>
+    <string name="task_filter_project">Project</string>
+    <string name="task_filter_small_works">Small works</string>
+    <string name="task_filter_assigned_by">Assigned by</string>
+    <string name="task_filter_assigned_to">Assigned to</string>
+    <string name="task_filter_priority">Priority</string>
+    <string name="task_filter_due">Due</string>
+    <string name="task_filter_all_projects">All projects</string>
+    <string name="task_filter_all_small_works">All small works</string>
+    <string name="task_filter_anyone">Anyone</string>
+    <string name="task_filter_any_priority">Any priority</string>
+    <string name="task_filter_any_time">Any time</string>
+    <string name="task_filter_selected">Selected</string>
+    <string name="task_filter_selected_none">Selected (0)</string>
+    <string name="task_filter_choice_count">%1$s (%2$d)</string>
+    <string name="task_filter_chip">%1$s: %2$s</string>
+    <string name="task_filter_remove">Remove filter %1$s</string>
+</resources>

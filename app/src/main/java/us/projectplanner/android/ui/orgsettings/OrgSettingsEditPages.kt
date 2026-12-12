@@ -124,7 +124,7 @@ internal fun OrgSettingsEditContent(
     var askApply by rememberSaveable { mutableStateOf(false) }
     var askSchedule by rememberSaveable { mutableStateOf(false) }
     var askCancel by rememberSaveable { mutableStateOf(false) }
-    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }) { back ->
+    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         WithSaveBar(
             bar = {
                 StickySaveBar(
@@ -195,7 +195,7 @@ internal fun OrgSettingsEditContent(
             text = { Text(stringResource(R.string.org_edit_cancel_scheduled_message)) },
             confirmButton = {
                 TextButton(onClick = { askCancel = false; actions.cancelScheduled() }, modifier = Modifier.testTag("$tag.confirmCancelScheduled")) {
-                    Text(stringResource(R.string.org_edit_cancel_change), color = PPInk.Red)
+                    Text(stringResource(R.string.org_edit_cancel_change), color = PPInk.RedText)
                 }
             },
             dismissButton = { TextButton(onClick = { askCancel = false }) { Text(stringResource(R.string.org_edit_keep)) } },
@@ -327,10 +327,12 @@ private fun LazyListScope.hoursPage(
         item { SettingsFooter(stringResource(R.string.org_hours_scheduled, dayLabel(from)), "$tag.scheduled") }
         item {
             TextButton(onClick = onCancel, enabled = enabled && gate == ActionGate.Enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.cancelScheduled")) {
-                Text(stringResource(R.string.org_edit_cancel_scheduled), color = PPInk.Red)
+                Text(stringResource(R.string.org_edit_cancel_scheduled), color = PPInk.RedText)
             }
         }
     }
+    // A72: the admins' Working hours history, under the scheduled change as iOS (`showsHistory`).
+    workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
     item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
     item {
         SettingsCard {
@@ -396,7 +398,7 @@ private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEdit
                 CardDivider()
                 SwitchRow(item, d.customItemEnabled[item] ?: true, "$tag.custom.$index", enabled) { actions.schedule(d.copy(customItemEnabled = d.customItemEnabled + (item to it))) }
                 TextButton(onClick = { actions.removeItem(item) }, enabled = enabled, modifier = Modifier.padding(start = 8.dp).testTag("$tag.custom.$index.remove")) {
-                    Text(stringResource(R.string.org_edit_remove), color = PPInk.Red)
+                    Text(stringResource(R.string.org_edit_remove), color = PPInk.RedText)
                 }
             }
         }
@@ -494,7 +496,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }
     item {
         SettingsCard {
-            Text(settings.payRuns.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+            Text(settings.payRuns.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
             NumberText(stringResource(R.string.org_pay_paye), d.payePayday, "$tag.paye", enabled) { actions.payRuns(d.copy(payePayday = it)) }
         }
     }
@@ -558,7 +560,7 @@ private fun SwitchRow(title: String, on: Boolean, tag: String, enabled: Boolean,
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = on, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.testTag(tag))
@@ -576,7 +578,7 @@ private fun ChoiceRow(title: String, choices: List<OrgChoice>, selected: String,
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             Spacer(Modifier.width(12.dp).weight(1f))
-            Text(choices.firstOrNull { it.id == selected }?.title ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+            Text(choices.firstOrNull { it.id == selected }?.title ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { c ->

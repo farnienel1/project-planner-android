@@ -373,6 +373,13 @@ class BookingEditRulesTest {
         assertEquals(false, engine.isWeekendDayKey("2026-12-09", zone))
         assertEquals(true, engine.isWeekendDayKey("2026-12-12", zone))
         assertEquals(true, engine.isWeekendDayKey("2026-12-13", zone))
+        // The range form used for shading (known issue #116): one trip, the same answers per day, in any zone.
+        val days = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2027-01-01", "2027-01-02")
+        for (z in listOf(zone, "Pacific/Auckland", "America/Los_Angeles")) {
+            assertEquals(setOf("2026-12-12", "2026-12-13", "2027-01-02"), answered(engine.isWeekendDayKeys(days, z)))
+        }
+        assertEquals(emptySet<String>(), engine.isWeekendDayKeys(emptyList(), zone))
+        assertEquals(emptySet<String>(), engine.isWeekendDayKeys(listOf("not a day"), zone))
         assertEquals(listOf("FULL DAY", "CUSTOM"), engine.allowedTimeSlotsOnDay("2026-12-09", zone))
         assertEquals(listOf("CUSTOM"), engine.allowedTimeSlotsOnDay("2026-12-12", zone))
         val words = listOf("FULL DAY", "FULL_DAY", "AM", "PM", "CUSTOM_HOURS", "Evening", "Overtime", "", null, "zzz")

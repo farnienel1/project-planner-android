@@ -178,7 +178,7 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                             Spacer(Modifier.height(16.dp))
                             Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.qualifications_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.qualifications_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -194,7 +194,7 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                                 stringResource(R.string.qualifications_chip, chip.label, chip.count),
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                                 color = if (selected) Color.White else PPInk.Ink,
-                                modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.Blue else PPInk.SlateTint)
+                                modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BlueFill else PPInk.SlateTint)
                                     .clickable(role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
                                     .testTag("qualifications.chip.${chip.key}"),
                             )
@@ -206,7 +206,7 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                 item {
                     Text(
                         stringResource(if (lib.filtered) R.string.qualifications_no_match else R.string.qualifications_none_in_list),
-                        style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp).testTag("qualifications.noMatch"),
                     )
                 }
@@ -216,7 +216,7 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                     PPCard(tag = "qualifications.row.${row.key}") {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                            row.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                            row.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                         }
                     }
                 }
@@ -297,7 +297,7 @@ internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: 
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(stringResource(R.string.my_qualifications_not_linked_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                             Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.my_qualifications_not_linked_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.my_qualifications_not_linked_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -320,7 +320,7 @@ internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: 
                                             )
                                             Text(
                                                 stringResource(if (q.hasCertificate) R.string.my_qualifications_certificate else R.string.my_qualifications_no_certificate),
-                                                style = MaterialTheme.typography.bodySmall, color = if (q.hasCertificate) PPInk.Green else PPInk.Ink3,
+                                                style = MaterialTheme.typography.bodySmall, color = if (q.hasCertificate) PPInk.GreenText else PPInk.Ink2,
                                                 modifier = Modifier.testTag("myQualifications.row.${q.id}.certificate"),
                                             )
                                         }

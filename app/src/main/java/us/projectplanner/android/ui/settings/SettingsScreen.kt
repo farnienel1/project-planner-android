@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,16 +59,25 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.gates.SignOutButton
 import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** The Settings tab (iOS `SettingsView`). Read only: the rows open pages; Sign out is the only action. */
+/**
+ * The Settings tab (iOS `SettingsView`). Read only: the rows open pages; Sign out is the only action. Both ways in have
+ * iOS's 36-point glass back chevron (`goBackFromSettings`, parity A17): with [onBack] it is the Settings page pushed
+ * from the Home profile page's gear (iOS `SettingsView(popsNavigationOnBack: true)`), and Back returns to the profile;
+ * without it, it is the tab, and Back shows Home, as iOS's `goBackToPreviousTab` does (`ContentView` answers it with
+ * `selectTab(0)`, so Home whichever tab was open before). Navigation only: no rule.
+ */
 @Composable
 fun SettingsScreen(
     session: Session,
     onSignOut: () -> Unit,
+    onBack: (() -> Unit)? = null,
     shared: SessionDataViewModel = hiltViewModel(),
     viewModel: SettingsViewModel = hiltViewModel(),
     appLock: AppLockViewModel = hiltViewModel(),
@@ -83,13 +91,14 @@ fun SettingsScreen(
     val nav = LocalNavigator.current
     SettingsContent(
         hub = hub,
-        // Only Light is offered for now (see `AppearanceContent`).
-        appearance = ThemeChoice.Light,
+        // The saved Light / Dark / System (iOS shows `appSettings.settings.theme.displayName`).
+        appearance = PPAppearance.choice,
         rulesLabel = rules,
         onOpen = { route, args -> nav.open(route, *args.toList().toTypedArray()) },
         onSignOut = onSignOut,
         appLock = lock,
         onAppLockChange = appLock::setEnabled,
+        onBack = onBack ?: { nav.showTab(Navigator.HOME_TAB) },
     )
 }
 
@@ -106,15 +115,20 @@ internal fun SettingsContent(
     onSignOut: () -> Unit,
     appLock: AppLockState? = null,
     onAppLockChange: (Boolean) -> Unit = {},
+    /** The back chevron: the pushed page closes, the tab shows Home ([SettingsScreen]). Null draws none (tests). */
+    onBack: (() -> Unit)? = null,
 ) {
     val ready = (hub as? AccountLoad.Ready)?.value
     val fallbackName = stringResource(R.string.account_fallback_name)
     PPPage(
         title = stringResource(R.string.account_settings_title),
         tag = "settings",
-        onBack = null,
+        onBack = onBack,
         header = { ready?.let { ProfileHeader(it, fallbackName) } },
         inlineTitle = true,
+        // iOS `PPOnNavyCircleButtonStyle(size: 36)` and `.ppContentSheet()` (parity A17).
+        glassBack = true,
+        contentSheet = true,
     ) {
         stateItems(hub.asPageState(), "settings") { value ->
             item { SettingsSectionTitle(stringResource(R.string.account_section_personal), top = 22.dp) }
@@ -127,7 +141,7 @@ internal fun SettingsContent(
                     Text(
                         stringResource(R.string.account_org_hub_caption, value.organizationName),
                         style = SettingsText.Footnote,
-                        color = PPInk.Ink3,
+                        color = PPInk.Ink2,
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).testTag("settings.orgHubCaption"),
                     )
                 }
@@ -153,13 +167,14 @@ internal fun SettingsContent(
         // Sign out and the footers are there whatever the rows' state, as before (iOS shows them to everyone).
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                // iOS `PPSignOutButtonStyle`: full width, 52 tall, 22 above. The button itself is the gates' shared one.
-                SignOutButton("settings", onSignOut, Modifier.padding(top = 22.dp).fillMaxWidth().heightIn(min = 52.dp))
+                // iOS `PPSignOutButtonStyle`: the red "Sign out" card, full width, 52 tall, 22 above. The question before it
+                // signs out is the gates' shared one (`signOutConfirmation`).
+                SignOutButton("settings", onSignOut, Modifier.padding(top = 22.dp), card = true)
                 // iOS `PPVersionFooter`: caption, tertiary, 16 above.
                 Text(
                     text = stringResource(R.string.settings_footer, BuildConfig.VERSION_NAME),
                     style = SettingsText.Caption,
-                    color = SettingsColor.Tertiary,
+                    color = PPInk.Ink2,
                     modifier = Modifier.padding(top = 16.dp).testTag("settings.version"),
                 )
                 // `rulebookVersionLabel()`, shown only when it has text, as iOS.
@@ -167,7 +182,7 @@ internal fun SettingsContent(
                     Text(
                         text = label,
                         style = SettingsText.Caption,
-                        color = SettingsColor.Tertiary,
+                        color = PPInk.Ink2,
                         modifier = Modifier.padding(top = 2.dp).testTag("settings.rulesVersion"),
                     )
                 }
@@ -177,7 +192,7 @@ internal fun SettingsContent(
                     Text(
                         stringResource(R.string.account_job_document_counts, projects, smallWorks),
                         style = SettingsText.Caption2,
-                        color = SettingsColor.Tertiary,
+                        color = PPInk.Ink2,
                         modifier = Modifier.padding(top = 4.dp).testTag("settings.jobDocumentCounts"),
                     )
                 }

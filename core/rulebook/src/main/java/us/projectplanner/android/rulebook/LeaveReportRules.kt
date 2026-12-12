@@ -8,38 +8,14 @@ import kotlinx.serialization.json.JsonPrimitive
 
 // The Annual leave report (RULEBOOK §9; web `lib/canonical/leaveReport.ts`, `annualLeaveBalance.ts`) and the person
 // rows it is read for. iOS: `CanonicalBusinessEngine.leaveReportYears` / `leaveReportRows` (`Rulebook+Money.swift`),
-// `annualLeaveReportYearMonths` (`Rulebook+TimesheetLateExtras.swift`), `annualLeaveEmploymentInput`
-// (`Rulebook+AnnualLeaveTeam.swift`) and `GhostRulebook.dedupeKey` (`personDedupeKey`). Kotlin only passes inputs.
+// `annualLeaveReportYearMonths` (`Rulebook+TimesheetLateExtras.swift`) and `GhostRulebook.dedupeKey`
+// (`personDedupeKey`). Kotlin only passes inputs.
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 
 private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
 
-/** The answer of a rule that may answer JSON `null` on purpose (kept apart from "no answer"). */
-sealed interface NullableAnswer {
-    data object NoAnswer : NullableAnswer
-    data class Value(val json: JsonObject?) : NullableAnswer
-}
-
-/**
- * `annualLeaveEmploymentInput({ person, payProfile: { fields } | null, privatePay, payProfileRead })`: the employment
- * input of the person's leave year. `Value(null)` when the pay profile could not be read (count the whole year), as
- * iOS `AnnualLeaveEmploymentModel`.
- */
-suspend fun RulebookEngine.annualLeaveEmploymentInput(person: JsonObject, payProfileFields: JsonObject?, privatePay: Boolean, payProfileRead: Boolean): NullableAnswer {
-    val input = JsonObject(mapOf(
-        "person" to person,
-        "payProfile" to (payProfileFields?.let { JsonObject(mapOf("fields" to it)) } ?: JsonNull),
-        "privatePay" to JsonPrimitive(privatePay),
-        "payProfileRead" to JsonPrimitive(payProfileRead),
-    ))
-    return when (val answer = call("annualLeaveEmploymentInput", args(input)).valueOrNull()) {
-        null -> NullableAnswer.NoAnswer
-        is JsonNull -> NullableAnswer.Value(null)
-        is JsonObject -> NullableAnswer.Value(answer)
-        else -> NullableAnswer.NoAnswer
-    }
-}
+// `annualLeaveEmploymentInput` is in LeaveRules.kt (known issue #110: one wrapper per rule).
 
 /**
  * `annualLeaveReportYearMonths({ annualLeaveEnabled, startMonth, endMonth, orgStartMonth, orgEndMonth, onDayKey,
@@ -78,10 +54,10 @@ suspend fun RulebookEngine.leaveReportRows(
         "nonWorkingDayKeys" to JsonArray(nonWorkingDayKeys.map(::JsonPrimitive)),
     )))).valueOrNull() as? JsonObject
 
-/** `personDedupeKey({ id, email })` for many people in one trip: the email, else `id:` and the id. Null if any is missing. */
+/** `personDedupeKey({ id, email })` for many people, in trips of [READ_EACH_PER_TRIP]: the email, else `id:` and the id. Null if any is missing. */
 suspend fun RulebookEngine.personDedupeKeys(people: List<JsonObject>): List<String>? {
     if (people.isEmpty()) return emptyList()
-    return batch(people.map { RuleCall("personDedupeKey", args(it)) })
+    return batchInTrips(people.map { RuleCall("personDedupeKey", args(it)) })
         .map { answer -> (answer.valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }
 }
 

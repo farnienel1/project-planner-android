@@ -10,6 +10,18 @@
     <string name="person_leave_records_title">Annual leave</string>
     <string name="person_leave_records_empty">No annual leave booked or requested.</string>
     <string name="person_leave_report">Annual leave report</string>
+    <!-- A Team person's balance (iOS OperativeAnnualLeaveCalendarView: AnnualLeaveBalanceHero, pendingCaption "Awaiting approval"). -->
+    <string name="person_leave_balance_awaiting">Awaiting approval</string>
+    <string name="person_leave_balance_holidays_hidden">Bank holidays could not be loaded, so the balance is not shown. Check your connection and try again.</string>
+    <string name="person_leave_balance_pay_unavailable">Their pay record could not be loaded, so the balance is not shown. Check your connection and try again.</string>
+
+    <!-- The adjustments card under a balance (iOS AnnualLeaveAdjustmentsCard, web LeaveAdjustmentsList), read only. -->
+    <string name="leave_adjustments_title">Adjustments this leave year</string>
+    <string name="leave_adjustments_not_counted">Kept, but not counted while there is no paid allowance.</string>
+    <string name="leave_adjustment_no_reason">No reason given</string>
+    <string name="leave_adjustment_saving">Saving…</string>
+    <!-- "17 Nov 2026 · by Ada Admin": the day it was made and who made it (a Team person's page only). -->
+    <string name="leave_adjustment_caption_by">%1$s · by %2$s</string>
 
     <!-- The Annual leave report (iOS HolidayReportView), read only. -->
     <string name="leave_report_title">Annual leave report</string>

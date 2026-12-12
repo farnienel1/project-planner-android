@@ -1,12 +1,19 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -115,7 +122,169 @@ class SiteAuditContentTest {
             "Personal", "Only you can see your personal site audits.",
             listOf(PersonalAuditView("pa1", "Audit", "General", "J-1", "Shop", "", "2026-12-08", "8 Dec 2026", "Bo", listOf(item, item.copy(title = "Window")))),
         )
-        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personal), "pa1", "Europe/London", onBack = {}) }
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personal), "pa1", onBack = {}) }
         rule.onNodeWithText("2. Window").assertExists()
+    }
+
+    /** iOS `SiteAuditDetailView` "Share": the parsed audit and the report job go to the controller. */
+    @Test fun shareHandsTheAuditAndJobToTheReport() {
+        val parsed = JsonObject(mapOf("id" to JsonPrimitive("a1")))
+        val job = JsonObject(mapOf("clientName" to JsonPrimitive("RED Construction")))
+        val ready = page.copy(audits = listOf(audit.copy(audit = parsed)), reportJob = job)
+        val shared = mutableListOf<Pair<JsonObject, JsonObject?>>()
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(ready), "a1", onBack = {}, onOpenPhoto = {}, onShare = { a, j -> shared += a to j }) }
+        rule.onNodeWithText("Share").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share").performClick()
+        assertEquals(listOf(parsed to job), shared)
+    }
+
+    @Test fun preparingDisablesShare() {
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(preparing = true)) }
+        rule.onNodeWithText("Preparing…").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share").assertIsNotEnabled()
+    }
+
+    @Test fun noRulesForTheReportSaysSoWithTryAgain() {
+        var retried = 0
+        val notice = SiteAuditReportNotice.RulesUnavailable { retried++ }
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = notice)) }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share.retry").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test fun aPdfThatCouldNotBeWrittenSaysSo() {
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed)) }
+        rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
+    }
+
+    private val personalPage = PersonalAuditsPage(
+        "Personal", "Only you can see your personal site audits.",
+        listOf(PersonalAuditView("pa1", "Site audit (General) · J-1 Shop · Fri 11 Dec", "General", "J-1", "Shop", "", "2026-12-11", "11 Dec 2026", "Bo",
+            listOf(PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", 1796000000000, takenText = "11 Dec 2026")),
+            audit = JsonObject(mapOf("id" to JsonPrimitive("pa1"))))),
+        createLabel = "Create Personal Site Audit",
+    )
+
+    /** iOS `PersonalSiteAuditsView`: the rulebook's create label opens the create page. */
+    @Test fun personalAuditsOfferTheRulebooksCreateLabel() {
+        var created = 0
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}, onCreate = { created++ }) }
+        rule.onNodeWithText("Create Personal Site Audit").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudits.create").performClick()
+        assertEquals(1, created)
+    }
+
+    @Test fun noCreateButtonWithoutAHandler() {
+        rule.setContent { PersonalSiteAuditsContent(PageState.Ready(personalPage), onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("personalAudits.create").assertDoesNotExist()
+    }
+
+    /** iOS `PersonalSiteAuditDetailView`: "Share PDF" hands the parsed audit over; the Taken line is the organisation's day. */
+    @Test fun personalDetailSharesThePdfAndShowsTheTakenDay() {
+        val shared = mutableListOf<JsonObject>()
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, onShare = { shared += it }) }
+        rule.onNodeWithText("Share PDF").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.item.it1.taken").assertExists()
+        rule.onNodeWithText("Taken 11 Dec 2026").assertExists()
+        rule.onNodeWithTag("personalAudit.share").performClick()
+        assertEquals(listOf(personalPage.audits.first().audit), shared)
+    }
+
+    @Test fun makingThePdfDisablesShare() {
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, share = PersonalAuditShareUi(busy = true)) }
+        rule.onNodeWithText("Making PDF…").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.share").assertIsNotEnabled()
+    }
+
+    @Test fun noRulesForThePdfSaysSoWithTryAgain() {
+        var retried = 0
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, share = PersonalAuditShareUi(rulesUnavailable = true), onRetryShare = { retried++ }) }
+        rule.onNodeWithTag("personalAudit.share.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.share.retry").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test fun aPersonalPdfThatCouldNotBeMadeSaysSo() {
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, share = PersonalAuditShareUi(failed = true)) }
+        rule.onNodeWithTag("personalAudit.share.failed").assertIsDisplayed()
+    }
+
+    // MARK: Photos on a personal audit's page (known issue #78 (8); iOS `PersonalSiteAuditDetailView` `Image(uiImage:)`)
+
+    private val photoRef = "organizations/orgA/personalSiteAudits/u1/pa1/1796000000000.jpg"
+    private val photoPage = PersonalAuditsPage(
+        "Personal", "Only you can see your personal site audits.",
+        listOf(PersonalAuditView("pa1", "Audit", "General", "J-1", "Shop", "", "2026-12-11", "11 Dec 2026", "Bo",
+            listOf(
+                PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", null, photoRef = photoRef),
+                PersonalAuditItemView("it2", "Window", "", "", "", null, photoRefused = true),
+                PersonalAuditItemView("it3", "Floor", "", "", "", null),
+            ))),
+    )
+
+    @Test fun eachPhotoIsAskedForWhenItsRowIsShown() {
+        val asked = mutableListOf<String>()
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, onPhoto = { asked += it }) }
+        rule.waitForIdle()
+        // Only the photo the rulebook lets open is fetched; nothing is drawn while it comes (as iOS).
+        assertEquals(listOf(photoRef), asked)
+        rule.onNodeWithTag("personalAudit.item.it1.photo.loading").assertExists()
+        rule.onNodeWithTag("personalAudit.item.it1.photo").assertDoesNotExist()
+        rule.onNodeWithTag("personalAudit.item.it3.photo.loading").assertDoesNotExist()
+        rule.onNodeWithTag("personalAudit.item.it3.photo.failed").assertDoesNotExist()
+    }
+
+    /** A row holds its photo while it is on screen and lets the loader cancel its fetch when it leaves. */
+    @Test fun aPhotoRowSaysWhenItLeavesTheScreen() {
+        val events = mutableListOf<String>()
+        var open by mutableStateOf(true)
+        rule.setContent {
+            if (open) {
+                PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, onPhotoShown = { events += "shown $it" }, onPhotoGone = { events += "gone $it" })
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf("shown $photoRef"), events)
+        open = false
+        rule.waitForIdle()
+        assertEquals(listOf("shown $photoRef", "gone $photoRef"), events)
+    }
+
+    @Test fun aLoadedPhotoIsDrawnUnderItsWords() {
+        val photos = mapOf<String, AuditPhoto<ImageBitmap>>(photoRef to AuditPhoto.Shown(ImageBitmap(40, 30)))
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, photos = photos) }
+        rule.onNodeWithTag("personalAudit.item.it1.photo").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.item.it1.photo.failed").assertDoesNotExist()
+    }
+
+    @Test fun aRefusedPhotoSaysItCouldNotBeRead() {
+        val asked = mutableListOf<String>()
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, onPhoto = { asked += it }) }
+        rule.onNodeWithTag("personalAudit.item.it2.photo.failed").assertIsDisplayed()
+        rule.onNodeWithText("This photo could not be read.").assertIsDisplayed()
+        assertEquals(listOf(photoRef), asked)
+    }
+
+    @Test fun aPhotoThatCouldNotBeFetchedSaysItCouldNotBeRead() {
+        val photos = mapOf<String, AuditPhoto<ImageBitmap>>(photoRef to AuditPhoto.Failed)
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, photos = photos) }
+        rule.onNodeWithTag("personalAudit.item.it1.photo.failed").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.item.it1.photo").assertDoesNotExist()
+    }
+
+    @Test fun noRulesForAPhotoSaysSoWithTryAgain() {
+        val retried = mutableListOf<String>()
+        val photos = mapOf<String, AuditPhoto<ImageBitmap>>(photoRef to AuditPhoto.RulesUnavailable)
+        rule.setContent { PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, photos = photos, onRetryPhoto = { retried += it }) }
+        rule.onNodeWithTag("personalAudit.item.it1.photo.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudit.item.it1.photo.retry").performClick()
+        assertEquals(listOf(photoRef), retried)
+    }
+
+    @Test fun noRulesForThePageSaysSo() {
+        rule.setContent { PersonalSiteAuditContent(PageState.RulesUnavailable, "pa1", onBack = {}) }
+        rule.onNodeWithTag("personalAudit.rulesUnavailable").assertIsDisplayed()
     }
 }

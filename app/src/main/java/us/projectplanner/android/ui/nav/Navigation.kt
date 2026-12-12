@@ -1,17 +1,29 @@
 package us.projectplanner.android.ui.nav
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import us.projectplanner.android.R
 import java.net.URLDecoder
 import java.net.URLEncoder
+import us.projectplanner.android.ui.components.PPInk
 
 /**
  * A page pushed over the tabs (iOS `NavigationStack` push / fullscreen cover). [route] names the page in
@@ -36,14 +48,36 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
 
 /** Opens and closes pages. Screens get it from [LocalNavigator]. */
 class Navigator internal constructor(
-    private val stack: SnapshotStateList<Page>,
+    private val stack: MutableList<Page>,
     /** Switches the bottom tab (iOS `selectedTab`); pages over it are closed first. */
     private val selectTab: (String) -> Unit,
     /** Forgets a closed page's saved state, so opening it again starts fresh. */
     private val forget: (String) -> Unit,
+    /** The open pages' unsaved Settings drafts (iOS `SettingsUnsavedDrafts`). */
+    val drafts: UnsavedDrafts = UnsavedDrafts(),
+    /** Where the "Discard unsaved changes?" question waits ([showTab]); [PageHost] shows it. */
+    private val asking: MutableState<TabRequest?> = mutableStateOf(null),
 ) {
+    /**
+     * A tab to show once the person answers "Discard unsaved changes?", and the page to open on it after ([then]). Plain
+     * strings, so the question and the push tap behind it are saved with the page stack ([Saver]) and a rotation never
+     * drops them (Q134).
+     */
+    data class TabRequest(val name: String, val then: Page? = null) {
+        companion object {
+            /** One line: the tab name, then the page's [Page.encode] when there is one (neither holds a newline). */
+            val Saver: Saver<TabRequest?, String> = Saver(
+                save = { request -> request?.let { listOfNotNull(it.name, it.then?.encode()).joinToString("\n") } },
+                restore = { text -> text.split("\n", limit = 2).let { TabRequest(it[0], it.getOrNull(1)?.let(Page::decode)) } },
+            )
+        }
+    }
+
     val top: Page? get() = stack.lastOrNull()
     val depth: Int get() = stack.size
+
+    /** The tab waiting on "Discard unsaved changes?", or null when nothing is asked. */
+    val pendingTab: TabRequest? get() = asking.value
 
     fun open(page: Page) {
         stack.add(page)
@@ -54,7 +88,9 @@ class Navigator internal constructor(
 
     fun back() {
         if (stack.isNotEmpty()) {
-            forget(key(stack.size, stack.last()))
+            val closing = key(stack.size, stack.last())
+            drafts.forget(closing)
+            forget(closing)
             stack.removeAt(stack.lastIndex)
         }
     }
@@ -63,10 +99,66 @@ class Navigator internal constructor(
         while (stack.isNotEmpty()) back()
     }
 
-    /** Shows a main tab by its [us.projectplanner.android.ui.tabs.MainTab] name, closing any pages. */
-    fun showTab(name: String) {
+    /**
+     * Shows a main tab by its [us.projectplanner.android.ui.tabs.MainTab] name, closing any pages, then opens [then] (a
+     * push tap's page). When an open page holds an unsaved Settings draft it asks first, as iOS `ContentView.selectTab`
+     * does before it rebuilds the open tab (`SettingsUnsavedDrafts.any`): "Discard" throws the drafts away and goes on,
+     * "Keep editing" stays where the person is and drops the tab (known issue #48).
+     */
+    fun showTab(name: String, then: Page? = null) {
+        if (drafts.any) {
+            asking.value = TabRequest(name, then)
+            return
+        }
         closeAll()
         selectTab(name)
+        then?.let(::open)
+    }
+
+    /**
+     * A push tap that opens [page] (iOS `ContentView.routeNotificationTap`). With no unsaved draft open: Home, then the
+     * page, as before (with no page: Home alone). With one (Q134, known issue #48): the page opens ON TOP of the draft,
+     * with no question, as iOS presents a push destination over Home (`HomeView`'s `mainMenuOpenSurface` sheets) and
+     * never touches the tab that holds the Settings draft. Pages above the top draft page close first (as every page
+     * closes without a draft), so Back returns straight to the draft. A waiting "Discard unsaved changes?" is dropped:
+     * the push's page replaces that tab request, and Discard must never close the page just opened. A tap with no page
+     * changes nothing while a draft is open: the person stays on whatever page is on top. Navigation only: no rule, no
+     * write.
+     */
+    fun openPush(page: Page?) {
+        if (page == null && drafts.any) return
+        val keep = topDraftDepth()
+        if (keep == 0) {
+            showTab(HOME_TAB, page)
+            return
+        }
+        asking.value = null
+        while (stack.size > keep) back()
+        page?.let(::open)
+    }
+
+    /** The depth of the top page holding an unsaved draft (1 = first page over the tabs), or 0 when none does. */
+    private fun topDraftDepth(): Int {
+        val dirty = drafts.keys().toSet()
+        return stack.indices.lastOrNull { key(it + 1, stack[it]) in dirty }?.plus(1) ?: 0
+    }
+
+    /** "Discard": the drafts go, then the tab asked for is shown. */
+    fun discardAndShowTab() {
+        val request = asking.value ?: return
+        asking.value = null
+        drafts.discardAll()
+        showTab(request.name, request.then)
+    }
+
+    /** "Keep editing": nothing is closed. */
+    fun keepEditing() {
+        asking.value = null
+    }
+
+    companion object {
+        /** [us.projectplanner.android.ui.tabs.MainTab.Home]'s name: a push tap lands on Home first. */
+        const val HOME_TAB = "Home"
     }
 }
 
@@ -92,7 +184,11 @@ fun PageHost(
         restore = { saved -> mutableStateListOf(*saved.map(Page::decode).toTypedArray()) },
     )) { mutableStateListOf() }
     val holder = rememberSaveableStateHolder()
-    val navigator = remember(stack, holder) { Navigator(stack, selectTab, holder::removeState) }
+    // Saved with the stack, so pages below the top keep their drafts across a rotation (only the top page re-reports).
+    val drafts = rememberSaveable(saver = UnsavedDrafts.Saver) { UnsavedDrafts() }
+    // Saved too, so a rotation keeps "Discard unsaved changes?" and the tab behind it (Q134).
+    val asking = rememberSaveable(stateSaver = Navigator.TabRequest.Saver) { mutableStateOf<Navigator.TabRequest?>(null) }
+    val navigator = remember(stack, holder, drafts, asking) { Navigator(stack, selectTab, holder::removeState, drafts, asking) }
     CompositionLocalProvider(LocalNavigator provides navigator) {
         always()
         val top = stack.lastOrNull()
@@ -101,7 +197,36 @@ fun PageHost(
             holder.SaveableStateProvider("tabs") { tabs() }
         } else {
             BackHandler { navigator.back() }
-            holder.SaveableStateProvider(key(stack.size, top)) { page(top) }
+            val pageKey = key(stack.size, top)
+            val slot = remember(navigator, pageKey) { DraftSlot(navigator.drafts, pageKey) }
+            CompositionLocalProvider(LocalDraftSlot provides slot) {
+                holder.SaveableStateProvider(pageKey) { page(top) }
+            }
         }
+        navigator.pendingTab?.let { DiscardDraftsAlert(onKeep = navigator::keepEditing, onDiscard = navigator::discardAndShowTab) }
     }
+}
+
+/**
+ * iOS `ContentView`'s alert before it rebuilds a tab with an unsaved Settings draft open: "Discard unsaved changes?",
+ * "You have changes that have not been saved. Leave this page and discard them?", Keep editing / Discard.
+ */
+@Composable
+private fun DiscardDraftsAlert(onKeep: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.unsaved_discard_title)) },
+        text = { Text(stringResource(R.string.unsaved_message)) },
+        dismissButton = {
+            TextButton(onClick = onKeep, modifier = Modifier.testTag("mainTab.discard.keep")) {
+                Text(stringResource(R.string.unsaved_discard_keep))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDiscard, modifier = Modifier.testTag("mainTab.discard.confirm")) {
+                Text(stringResource(R.string.unsaved_discard_confirm), color = PPInk.RedText)
+            }
+        },
+        modifier = Modifier.testTag("mainTab.discard"),
+    )
 }

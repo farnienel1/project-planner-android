@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.activePaymentRunSummary
 import us.projectplanner.android.rulebook.bankHolidayCountryTitle
@@ -31,6 +32,7 @@ import us.projectplanner.android.rulebook.payePayday
 import us.projectplanner.android.rulebook.payePaydayHelp
 import us.projectplanner.android.rulebook.payePayrunLabel
 import us.projectplanner.android.rulebook.payePayrunPeriod
+import us.projectplanner.android.rulebook.payrollPolicyHistoryRows
 import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
@@ -73,6 +75,12 @@ data class WorkingHoursView(
     val sunday: String,
     /** A change is scheduled (`payrollTimePolicyTimeline.scheduled`); its editing is a write and comes later. */
     val scheduledFrom: String?,
+    /**
+     * The Working hours history (A72): `payrollPolicyHistoryRows({ state: payrollTimePolicyTimeline(...), todayKey })`,
+     * newest first, for the admins' card. Null when the rulebook did not answer. Who sees it is the page's
+     * (`permissionLevelOf == "admin"`, as iOS `showsHistory: isRosterAdmin`).
+     */
+    val history: List<PayrollPolicyHistoryRow>? = emptyList(),
 )
 
 /** Annual leave defaults (`parseAnnualLeaveDefaults`). */
@@ -214,7 +222,8 @@ class OrganisationSettingsData(
         // that never ends; a later snapshot with the document replaces this state.
         val org = doc.items.firstOrNull() ?: return unavailable
         val zone = session.timeZone
-        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        val nowIso = DailyOverviewInput.iso(now)
+        val today = engine.dayKeyInOrganizationZone(nowIso, zone) ?: return unavailable
 
         val details = engine.parseCompanyDetails(org) ?: return unavailable
         val name = engine.displayOrganizationName(details.text("name")) ?: return unavailable
@@ -255,9 +264,12 @@ class OrganisationSettingsData(
             saturday = engine.weekendDayPreview(policy, "saturday", zone)?.text("summary") ?: return unavailable,
             sunday = engine.weekendDayPreview(policy, "sunday", zone)?.text("summary") ?: return unavailable,
             scheduledFrom = timeline.obj("scheduled")?.text("effectiveFrom"),
+            // iOS passes `payrollPolicyState(document:)`, the same timeline for the organisation's today. No answer
+            // holds back only the card, never the page.
+            history = engine.payrollPolicyHistoryRows(timeline, today),
         )
 
-        val leaveDefaults = engine.parseAnnualLeaveDefaults(org.obj("annualLeaveDefaults")) ?: return unavailable
+        val leaveDefaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(org)) ?: return unavailable
         val leave = LeaveDefaultsView(
             daysPerYear = leaveDefaults.number("daysPerYear") ?: return unavailable,
             startMonth = leaveDefaults.number("startMonth")?.toInt() ?: return unavailable,
@@ -271,7 +283,7 @@ class OrganisationSettingsData(
         val locations = engine.enabledScheduleLocations(settings?.obj("myScheduleOptions"))?.mapNotNull { it.text("title") } ?: return unavailable
 
         val invoicingRaw = org.obj("invoicing")
-        val summary = engine.activePaymentRunSummary(invoicingRaw, now, zone) ?: return unavailable
+        val summary = engine.activePaymentRunSummary(invoicingRaw, nowIso, zone) ?: return unavailable
         val runLabel = summary.takeUnless { it.flag("notConfigured") == true }?.text("label")
 
         val detection = engine.parseWarningDetection(org.obj("warningDetection")) ?: return unavailable

@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -28,10 +32,10 @@ import us.projectplanner.android.ui.overview.DailyOverviewScreen
 import us.projectplanner.android.ui.pay.PayPage
 import us.projectplanner.android.ui.profile.MyProfileScreen
 import us.projectplanner.android.ui.settings.DataHealthScreen
-import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.settings.AppearanceScreen
 import us.projectplanner.android.ui.settings.ChangePasswordScreen
 import us.projectplanner.android.ui.settings.DeleteMyAccountScreen
+import us.projectplanner.android.ui.settings.SettingsScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.data.JobTile
@@ -73,6 +77,7 @@ import us.projectplanner.android.ui.schedule.MyScheduleScreen
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.HealthSafetyScreen
 import us.projectplanner.android.ui.site.JobSiteAuditsScreen
+import us.projectplanner.android.ui.site.PersonalSiteAuditCreateScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditScreen
 import us.projectplanner.android.ui.site.PersonalSiteAuditsScreen
 import us.projectplanner.android.ui.site.SiteAuditDetailScreen
@@ -90,15 +95,24 @@ import us.projectplanner.android.ui.jobview.JobVisibilityScreen
  * strings file (`res/values/strings_<feature>.xml`), so parallel work only meets on this one `when`.
  */
 @Composable
-fun PageRegistry(page: Page, session: Session) {
+fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
     val nav = LocalNavigator.current
     val shared: SessionDataViewModel = hiltViewModel()
     when (page.route) {
         Routes.DAILY_OVERVIEW -> {
             val overview: DailyOverviewViewModel = hiltViewModel()
-            // The same view model as Home's card (one Daily Overview); `open` only starts it once, and the day shown is
-            // kept across rotation and pages above it. Home's card resets it to today before opening.
+            // The same view model as Home's card (one Daily Overview); `open` only starts it once.
             LaunchedEffect(session) { overview.open(session, shared) }
+            // Each visit opens on the page's `dayKey` (Not synced's "Open day", a notification's day; known issue #52)
+            // or today (iOS `HomeView` `.dailyOverview`: `displayDate` from `date(fromDayKey:)`, else nil). Once per
+            // visit: rotation and pages above it keep the day the person moved to.
+            var dayShown by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!dayShown) {
+                    dayShown = true
+                    overview.showDay(page.arg("dayKey"))
+                }
+            }
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
@@ -161,9 +175,13 @@ fun PageRegistry(page: Page, session: Session) {
             if (id == null || job == null) NotBuiltYet(page)
             else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
         }
-        Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(hiltViewModel(key = page.encode()), session, shared, onBack = nav::back) { id ->
+        Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(
+            hiltViewModel(key = page.encode()), session, shared, onBack = nav::back,
+            onCreate = { nav.open(Routes.PERSONAL_SITE_AUDIT_CREATE) },
+        ) { id ->
             nav.open(Routes.PERSONAL_SITE_AUDIT, "id" to id)
         }
+        Routes.PERSONAL_SITE_AUDIT_CREATE -> PersonalSiteAuditCreateScreen(hiltViewModel(key = page.encode()), session, shared.engine, onBack = nav::back)
         Routes.PERSONAL_SITE_AUDIT -> page.arg("id")?.let { id ->
             PersonalSiteAuditScreen(hiltViewModel(key = page.encode()), session, shared, id, onBack = nav::back)
         } ?: NotBuiltYet(page)
@@ -197,7 +215,10 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.QUALIFICATIONS -> QualificationLibraryScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
-        Routes.MY_SCHEDULE -> MyScheduleScreen(session, shared, hiltViewModel(), onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) })
+        Routes.MY_SCHEDULE -> MyScheduleScreen(
+            session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
+            onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) },
+        )
         Routes.JOB_SCHEDULING -> {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
             val jobId = page.arg("id").orEmpty()
@@ -212,8 +233,10 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.HOME_PROFILE -> MyProfileScreen(
             session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
-            onSettings = { nav.showTab(MainTab.Settings.name) },
+            // iOS `HomeProfileCardSheet`: the gear pushes Settings over the profile, so Back returns to it (A12).
+            onSettings = { nav.open(Routes.SETTINGS) },
         )
+        Routes.SETTINGS -> SettingsScreen(session, onSignOut = onSignOut, onBack = nav::back)
         Routes.DATA_HEALTH -> DataHealthScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.APPEARANCE -> AppearanceScreen(onBack = nav::back)
         Routes.SWITCH_ORGANISATION -> {
@@ -280,6 +303,8 @@ fun PageRegistry(page: Page, session: Session) {
         Routes.DEADLINE -> DeadlineDetailScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
             onBack = nav::back,
+            // iOS `attachmentCard` opens the linked audit's `SiteAuditView`; Android's page for it is the job's audit page.
+            onOpenAudit = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),

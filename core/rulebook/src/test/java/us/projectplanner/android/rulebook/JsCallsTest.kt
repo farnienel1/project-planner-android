@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +32,35 @@ class JsCallsTest {
         assertTrue(code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"SUBSCRIPTION_LAPSED_MESSAGE\")"))
         assertTrue("a function is not a constant", code.contains("typeof v==='function'"))
         assertTrue("never called", !code.contains(".apply("))
+    }
+
+    @Test fun sortWithSortsACopyOfTheListWithTheExportedComparatorLikeIos() {
+        // iOS `visibleSortedInboxNotifications`: `.sort(ProjectPlannerCanonical.compareInboxNotificationsByCreatedAt)` in the
+        // script. Same own-export check as a call; a copy is sorted; not a list is no answer; never applied as a call.
+        val list = JsonArray(listOf(JsonObject(mapOf("createdAt" to JsonPrimitive(1), "at" to JsonPrimitive(0)))))
+        val code = JsCalls.batch(listOf(RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(list)), sortWith = true)))
+        assertTrue(code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"compareInboxNotificationsByCreatedAt\")"))
+        assertTrue(code.contains("typeof f!=='function'"))
+        assertTrue(code.contains("var a=[[{\"createdAt\":1,\"at\":0}]];"))
+        assertTrue(code.contains("if(!Array.isArray(a[0]))return {threw:'not a list'}"))
+        assertTrue(code.contains("var r=a[0].slice().sort(f);"))
+        assertTrue("not applied as a call", !code.contains(".apply("))
+        assertTrue(code.contains("JSON.stringify(r===undefined?null:r)"))
+    }
+
+    @Test fun aCallCannotAskForTwoWaysOfReadingIt() {
+        // Before, sortWith silently won over mapKeys (and constant over both). Now the call is refused when built.
+        val list = JsonArray(listOf(JsonArray(emptyList())))
+        fun refused(build: () -> RuleCall) = assertThrows(IllegalArgumentException::class.java) { val _ = build() }
+        refused { RuleCall("compareInboxNotificationsByCreatedAt", list, mapKeys = listOf("emailClaims"), sortWith = true) }
+        refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, sortWith = true) }
+        refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, mapKeys = listOf("emailClaims")) }
+        refused { RuleCall("f", list, constant = true, mapKeys = listOf("emailClaims"), sortWith = true) }
+        // One way each, or none, is fine.
+        RuleCall("compareInboxNotificationsByCreatedAt", list, sortWith = true)
+        RuleCall("linkedRosterRowFor", list, mapKeys = listOf("emailClaims"))
+        RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true)
+        RuleCall("f", list, mapKeys = emptyList(), sortWith = false)
     }
 
     @Test fun mapKeysTurnTheNamedObjectsIntoMapsLikeIos() {

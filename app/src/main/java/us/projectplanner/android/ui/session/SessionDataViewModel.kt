@@ -23,15 +23,22 @@ import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SessionKeyed
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.ReplaySessionContext
+import us.projectplanner.android.data.offline.SessionListsReplayReads
+import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import javax.inject.Inject
 
 /**
  * The open organisation's live data for the whole session: one [OrganizationData] (one set of listeners) that Home,
- * Daily Overview, Projects and Small works share. It lives in the session's view-model store (`SessionViewModelScope`),
+ * Daily Overview, Projects, Small works and the task pages share. It lives in the session's view-model store (`SessionViewModelScope`),
  * so it ends with the session. iOS: the shared stores (`ProjectStore`, `BookingStore`, …).
+ *
+ * While it lives it is also what the offline replay reads of the open session ([ReplaySessionContext]: iOS's replay
+ * reads `JobAccessContext` and `UserStore` the same way).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -43,6 +50,7 @@ class SessionDataViewModel @Inject constructor(
     private val parityServer: DataParityServer,
     private val parityLog: DataParityLogStore,
     private val connectivity: Connectivity,
+    private val replayContext: ReplaySessionContext,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
     val bankHolidays = BankHolidays(engine, nagerDate)
@@ -60,37 +68,53 @@ class SessionDataViewModel @Inject constructor(
         .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path) }
 
     private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
-    private var opened: Pair<String, OrganizationData>? = null
 
-    /** The session's data, made on first use. */
-    fun organization(session: Session): OrganizationData {
-        val key = "${session.uid}/${session.organizationId}"
-        opened?.takeIf { it.first == key }?.let { return it.second }
+    /** The open session's reads for the offline replay ([ReplaySessionContext]); closed when the session changes or ends. */
+    private var replayReads: SessionListsReplayReads? = null
+
+    private val organizations = SessionKeyed { session ->
         // Every screen's needed days together: the bookings download covers them all (`bookingLoadStart`).
         val neededDays = requests.map { all -> all.values.flatten().distinct().sorted() }.distinctUntilChanged()
         val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
-        opened = key to org
-        return org
+        replayReads?.let(replayContext::closed)
+        val reads = SessionListsReplayReads(
+            session = session,
+            viewer = org.viewer,
+            jobs = org.jobs,
+            managers = org.managers,
+            profile = { accountData(session, this, config, viewModelScope).profile },
+        )
+        replayContext.opened(reads)
+        replayReads = reads
+        org
     }
 
-    private var dataCheck: Pair<String, DataParityMonitor>? = null
+    override fun onCleared() {
+        replayReads?.let(replayContext::closed)
+        replayReads = null
+        super.onCleared()
+    }
+
+    /**
+     * The session's data, made on first use: one set of listeners (the tasks listener included, known issue #18) for
+     * every screen of this person in this organisation; another person or organisation gets a new one.
+     */
+    fun organization(session: Session): OrganizationData = organizations.get(session)
+
+    private val dataChecks = SessionKeyed { session ->
+        val org = organization(session)
+        DataParityMonitor(
+            engine, org.parity, parityServer, parityLog, connectivity.isOnline, session.organizationId, viewModelScope,
+            holdLists = org.parityHolds,
+        )
+    }
 
     /**
      * The session's data check (RULEBOOK §27, parity A25) over [organization]'s listeners, made on first use. It runs in
      * this view model's scope, so it ends with the session (a switch never reloads another company's listener). While a
      * check runs it holds the organisation's lists ([OrganizationData.parityHolds]), so it compares even with a page open.
      */
-    fun dataCheck(session: Session): DataParityMonitor {
-        val key = "${session.uid}/${session.organizationId}"
-        dataCheck?.takeIf { it.first == key }?.let { return it.second }
-        val org = organization(session)
-        val monitor = DataParityMonitor(
-            engine, org.parity, parityServer, parityLog, connectivity.isOnline, session.organizationId, viewModelScope,
-            holdLists = org.parityHolds,
-        )
-        dataCheck = key to monitor
-        return monitor
-    }
+    fun dataCheck(session: Session): DataParityMonitor = dataChecks.get(session)
 
     /** The organisation days [owner] shows; replaces that screen's earlier ones. */
     fun need(owner: String, dayKeys: List<String>) {

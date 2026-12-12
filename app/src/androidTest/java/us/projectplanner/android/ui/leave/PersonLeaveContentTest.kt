@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -37,6 +40,94 @@ class PersonLeaveContentTest {
 
     private fun showReport(ui: PageState<LeaveReportPage>) = rule.setContent { LeaveReportContent(ui, onBack = {}, onYear = { years += it }) }
 
+    // MARK: The balance hero (A63, iOS `AnnualLeaveBalanceHero` with "Awaiting approval")
+
+    private fun withBalance(balance: BalanceUi?) = PageState.Ready(person().value.copy(balance = balance))
+
+    private val hero = BalanceHero(
+        yearLabel = "Jan 2026 – Dec 2026", hasAllowance = true, headline = "23.5", over = false, taken = "3", pending = "0.5",
+        allowance = null, carried = null, adjusted = "+2 days", notes = listOf("Pro rata: the allowance counts only from part of this leave year."),
+    )
+
+    @Test fun thePersonsBalanceHero() {
+        show(withBalance(BalanceUi.Shown(hero)))
+        rule.onNodeWithTag("personLeave.balance").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.balance.year").assertIsDisplayed()
+        rule.onNodeWithText("23.5").assertIsDisplayed()
+        rule.onNodeWithText("days left").assertIsDisplayed()
+        // The person page's caption, as iOS `pendingCaption: "Awaiting approval"` (My leave says "Yours awaiting").
+        rule.onNodeWithText("Awaiting approval").assertIsDisplayed()
+        rule.onNodeWithText("Yours awaiting").assertDoesNotExist()
+        // With adjustments there is no Allowance tile (iOS adds them in Swift: proposal), but the adjusted line shows.
+        rule.onNodeWithTag("personLeave.balance.allowance").assertDoesNotExist()
+        rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
+        rule.onNodeWithText("Pro rata: the allowance counts only from part of this leave year.").assertIsDisplayed()
+        // The hero sits above the calendar, as iOS.
+        rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
+    }
+
+    /** iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`: under the hero, each row with its day and who made it. */
+    @Test fun theAdjustmentsCardUnderTheHero() {
+        val card = AdjustmentsCardUi(
+            notCounted = false,
+            rows = listOf(
+                AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, date = "24 Nov 2025", author = "Ada Admin"),
+                AdjustmentRowUi("adj-2", null, "−0.5 day", takesOff = true, date = null, author = "Someone"),
+            ),
+        )
+        show(withBalance(BalanceUi.Shown(hero, card)))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjustment.adj-2"))
+        rule.onNodeWithTag("personLeave.adjustments").assertIsDisplayed()
+        rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.adjustments.notCounted").assertDoesNotExist()
+        rule.onNodeWithTag("personLeave.adjustment.adj-1").assertTextContains("Long service").assertTextContains("24 Nov 2025 · by Ada Admin").assertTextContains("+2 days")
+        // No reason: iOS's "No reason given"; no creation time: "Saving…".
+        rule.onNodeWithTag("personLeave.adjustment.adj-2").assertTextContains("No reason given").assertTextContains("Saving… · by Someone").assertTextContains("−0.5 day")
+    }
+
+    /** No paid allowance: the rows stay, with iOS's "not counted" line. No card when there is nothing to list. */
+    @Test fun theAdjustmentsCardWithoutAnAllowanceAndWithoutRows() {
+        val card = AdjustmentsCardUi(notCounted = true, rows = listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", false, "24 Nov 2025", "Ada Admin")))
+        var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(BalanceUi.Shown(hero.copy(hasAllowance = false, adjusted = null), card))
+        rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjustments"))
+        rule.onNodeWithText("Kept, but not counted while there is no paid allowance.").assertIsDisplayed()
+        current = BalanceUi.Shown(hero)
+        rule.waitForIdle()
+        rule.onNodeWithTag("personLeave.adjustments").assertDoesNotExist()
+    }
+
+    @Test fun noAllowanceShowsDaysTaken() {
+        show(withBalance(BalanceUi.Shown(hero.copy(hasAllowance = false, headline = "3", adjusted = null, notes = listOf("No paid allowance this leave year. The count resets at the end of the company leave year.")))))
+        rule.onNodeWithText("Days taken this leave year").assertIsDisplayed()
+        rule.onNodeWithText("No paid allowance this leave year. The count resets at the end of the company leave year.").assertIsDisplayed()
+    }
+
+    /** Why no balance: each reason in the person page's words; no answer from the engine says "Couldn't load the rules". */
+    @Test fun whyThereIsNoBalance() {
+        val cases = listOf(
+            BalanceUi.RulesUnavailable to ("personLeave.balance.rulesUnavailable" to "Couldn't load the rules — try again"),
+            BalanceUi.AdjustmentsFailed to ("personLeave.balance.adjustmentsFailed" to "Could not load the leave adjustments, so the balance is not shown. Try again."),
+            BalanceUi.HolidaysMissing to ("personLeave.balance.holidaysMissing" to "Bank holidays could not be loaded, so the balance is not shown. Check your connection and try again."),
+            BalanceUi.PayRecordUnavailable to ("personLeave.balance.payUnavailable" to "Their pay record could not be loaded, so the balance is not shown. Check your connection and try again."),
+        )
+        var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(cases.first().first)
+        rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }
+        for ((balance, expected) in cases) {
+            current = balance
+            rule.waitForIdle()
+            rule.onNodeWithTag(expected.first).assertIsDisplayed()
+            rule.onNodeWithText(expected.second).assertIsDisplayed()
+            rule.onNodeWithTag("personLeave.balance").assertDoesNotExist()
+        }
+    }
+
+    @Test fun theBalanceLoadsWithoutHoldingThePage() {
+        show(withBalance(BalanceUi.Loading))
+        rule.onNodeWithTag("personLeave.balance.loading").assertIsDisplayed()
+        rule.onNodeWithText("December 2026").assertIsDisplayed()
+    }
+
     @Test fun thePersonsCalendarAndRecords() {
         show(person())
         rule.onNodeWithTag("personLeave.title").assertIsDisplayed()
@@ -65,6 +156,23 @@ class PersonLeaveContentTest {
         show(person(canOpenReport = false, records = emptyList()))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.records.empty"))
         rule.onNodeWithTag("personLeave.report").assertDoesNotExist()
+    }
+
+    /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page says so. */
+    @Test fun theBankHolidaysOnThePersonsCalendar() {
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        val shown = person().value
+        show(PageState.Ready(shown.copy(days = withHoliday)))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-25"))
+        rule.onNodeWithTag("personLeave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("personLeave.holidaysMissing").assertDoesNotExist()
+    }
+
+    @Test fun missingBankHolidaysOnThePersonsCalendarSaySo() {
+        val shown = person().value
+        show(PageState.Ready(shown.copy(holidaysMissing = true)))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.holidaysMissing"))
+        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
     }
 
     @Test fun someoneOffTheTeamIsNotShown() {
@@ -111,6 +219,12 @@ class PersonLeaveContentTest {
         showReport(report(rows = listOf(ReportRow("h2", "2 Jun 2025 – 2 Jun 2025", 1.0)), total = 1.5))
         rule.onNodeWithText("1.5 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithText("1 day").assertIsDisplayed()
+    }
+
+    @Test fun missingBankHolidaysOnTheReportSaySo() {
+        showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))
+        rule.onNodeWithTag("leaveReport.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
     }
 
     @Test fun theReportIsOnlyForTheTeam() {

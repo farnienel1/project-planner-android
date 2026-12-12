@@ -42,16 +42,16 @@ suspend fun RulebookEngine.rosterListFor(kind: String, roster: List<JsonObject>,
 suspend fun RulebookEngine.rosterSegment(profile: JsonObject): String? =
     call("rosterSegment", args(profile)).valueOrNull().text()
 
-/** [rosterSegment] for many people in one trip, in order; null when any had no answer. */
+/** [rosterSegment] for many people in trips of 100 ([batchInTrips]), in order; null when any had no answer. */
 suspend fun RulebookEngine.rosterSegments(profiles: List<JsonObject>): List<String>? = eachText("rosterSegment", profiles)
 
-/** [ghostBadgeLabel] for many people in one trip, in order; null when any had no answer. */
+/** [ghostBadgeLabel] for many people in trips of 100 ([batchInTrips]), in order; null when any had no answer. */
 suspend fun RulebookEngine.ghostBadgeLabels(profiles: List<JsonObject>): List<String>? = eachText("ghostBadgeLabel", profiles)
 
 private suspend fun RulebookEngine.eachText(function: String, rows: List<JsonObject>): List<String>? {
     if (rows.isEmpty()) return emptyList()
     // In trips of 100, so one trip stays well inside the engine's per-call time limit (as `readEach`).
-    return rows.chunked(100).flatMap { part -> batch(part.map { RuleCall(function, args(it)) }) }.map { it.valueOrNull().text() ?: return null }
+    return batchInTrips(rows.map { RuleCall(function, args(it)) }, perTrip = 100).map { it.valueOrNull().text() ?: return null }
 }
 
 /** `userLevelLabel(person)`: "Admin", "Manager", "Operative", "Admin (Super Admin)". iOS: `CanonicalBusinessEngine.userLevelLabel`. */
@@ -69,6 +69,18 @@ suspend fun RulebookEngine.usersMissingLevel(roster: List<JsonObject>): List<Jso
 /** `usersMissingLineManager(roster)`: ids of people who need a line manager. iOS: `AnnualLeaveApproval.usersMissingLineManager`. */
 suspend fun RulebookEngine.usersMissingLineManager(roster: List<JsonObject>): List<String>? =
     call("usersMissingLineManager", args(JsonArray(roster))).valueOrNull().texts()
+
+/**
+ * `usersMissingPayRate(roster)`: ids of active self-employed people with no rate above 0 (a missing employment type
+ * reads as self-employed; one person's same-id rows count together). RULEBOOK 1.14.0 §8, §11. Pass the rows with the
+ * pay the screen shows: while `privatePay` is on, each users document with its pay profile laid over
+ * (`overlayPayProfile`). iOS: `CanonicalBusinessEngine.usersMissingPayRate(roster:)` (`PayRateRequiredRulebook`).
+ */
+suspend fun RulebookEngine.usersMissingPayRate(roster: List<JsonObject>): List<String>? =
+    call("usersMissingPayRate", args(JsonArray(roster))).valueOrNull().texts()
+
+/** `PAY_RATE_REQUIRED_MESSAGE`. Null with no answer (no fallback text). iOS: `CanonicalBusinessEngine.payRateRequiredMessage`. */
+suspend fun RulebookEngine.payRateRequiredMessage(): String? = textConstant("PAY_RATE_REQUIRED_MESSAGE")
 
 /** `lineManagerSummary(person, roster).label`: "No line manager", "Not set", a name, or "First +N more". iOS: `LineManagerRulebook.summary`. */
 suspend fun RulebookEngine.lineManagerSummaryLabel(person: JsonObject, roster: List<JsonObject>): String? =

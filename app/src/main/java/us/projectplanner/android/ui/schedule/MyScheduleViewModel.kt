@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
@@ -50,7 +51,9 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
+import us.projectplanner.android.ui.dates.PickedDay
 import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -115,6 +118,12 @@ sealed interface MyScheduleUi {
         val offline: Boolean,
         /** `OFFLINE_PENDING_SYNC_LABEL` when a row is pending; null otherwise, or with no rulebook answer (no mark then). */
         val pendingLabel: String? = null,
+        /**
+         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them, and the
+         * page shows `holidays_not_counted` (built on owner question Q149's recommended answer, as the person calendar and the
+         * leave report; iOS shows none).
+         */
+        val holidaysMissing: Boolean = false,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -169,9 +178,11 @@ class MyScheduleViewModel @Inject constructor(
 
     /**
      * Opens My Schedule for the page visit [visit] (a token the page keeps with `rememberSaveable`). The same visit again
-     * (rotation, back from Warnings) keeps the day shown; a new visit starts on today.
+     * (rotation, back from Warnings) keeps the day shown; a new visit starts on [dayKey] (the page's argument, a
+     * notification's day, read by the rulebook's [pageDayKey]) or, with none or one that is not a day, on today. Web opens
+     * `/dashboard/my-schedule?date=` the same way; iOS opens My Schedule on today (known issue #52).
      */
-    fun open(session: Session, shared: SessionDataViewModel, visit: String) {
+    fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) {
         val started = visits.start(visit) {
             mode.value = Mode.Asking
             data.value = null
@@ -194,11 +205,15 @@ class MyScheduleViewModel @Inject constructor(
             }
             if (next != Mode.Locked) {
                 val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
-                data.value = MyScheduleData(engine, sources)
+                data.value = MyScheduleData(engine, sources, shared.bankHolidays)
                 need = { days -> shared.need("mySchedule", days) }
-                // Today in the organisation's zone (never the phone's).
+                // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
+                // downloaded is the one shown.
                 askUntilAnswered({ mode.value = Mode.Unanswered }) {
-                    engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { select(it); true }
+                    engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { today ->
+                        select(engine.pageDayKey(dayKey) ?: today)
+                        true
+                    }
                 }
             }
             mode.value = next
@@ -216,6 +231,17 @@ class MyScheduleViewModel @Inject constructor(
             val keys = (week["dayKeys"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
             neededDays.value = (listOf(before) + keys).sorted()
         }
+    }
+
+    /**
+     * A day picked in "Choose a day" (iOS `MyScheduleView` `applySelectedDay`): the picker's UTC-midnight millis read as
+     * a `YYYY-MM-DD` day in UTC only, then through the rulebook's `pageDayKey` ([PickedDay.pick]), then shown like any
+     * other day ([select]: its week and the day before go into the booking download, as iOS `coverSchedule` /
+     * `noteScheduleNeedsDate`). No answer from the engine: the day shown stays.
+     */
+    fun pickDay(utcMillis: Long) {
+        if (session == null) return
+        visits.scope.launch { PickedDay.pick(engine, utcMillis)?.let(::select) }
     }
 
     /** The day before or after (manager view), or the week before or after (operative view: ±7). */
@@ -254,6 +280,7 @@ class MyScheduleViewModel @Inject constructor(
                 days = days,
                 offline = state.failedSources > 0,
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
+                holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )
         }
     }

@@ -12,14 +12,25 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.AuthClaimsMarker
+import us.projectplanner.android.data.AuthClaimsRefreshes
+import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
+import us.projectplanner.android.ui.settings.AppearancePreference
+import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
+import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
+import us.projectplanner.android.ui.tabs.TabOrderPreference
+import us.projectplanner.android.ui.tasks.SharedPreferencesTaskFilterStore
+import us.projectplanner.android.ui.tasks.TaskFilterStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FileReporter
 import us.projectplanner.android.data.OrganisationSettingsEditor
@@ -54,16 +65,24 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
+import us.projectplanner.android.ui.push.AndroidPostedNotifications
+import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.FirebaseObjectStore
+import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.OutboxSync
+import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -150,11 +169,31 @@ object DataModule {
         writer: FirestoreWriter,
         engine: RulebookEngine,
         results: OfflineSyncResultStore,
+        iconNumber: AppIconNumber,
+        replayContext: ReplaySessionContext,
+        rowCopier: LinkedRowCopier,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
-        notifier = AndroidSyncResultNotifier(context),
+        notifier = AndroidSyncResultNotifier(context, iconNumber),
+        context = replayContext,
+        rowCopier = rowCopier,
     )
+
+    /**
+     * The open session as the offline replay reads it (known issues #47, #50; iOS `JobAccessContext` and `UserStore`):
+     * set by `SessionDataViewModel` while a session is open.
+     */
+    @Provides @Singleton
+    fun provideReplaySessionContext(): ReplaySessionContext = ReplaySessionContext()
+
+    /**
+     * The number the app's own notifications carry (wave 8 slice 6, `unreadNotificationBadgeCount`); one per app, as
+     * iOS `NotificationService` sets the one app-icon badge. Sign-out clears the app's posted notifications through it.
+     */
+    @Provides @Singleton
+    fun provideAppIconNumber(@ApplicationContext context: Context): AppIconNumber =
+        AppIconNumber(AndroidPostedNotifications(context))
 
     /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
     @Provides @Singleton
@@ -237,6 +276,20 @@ object DataModule {
     @Provides @Singleton
     fun provideWarningsSortStore(@ApplicationContext context: Context): WarningsSortStore = SharedPreferencesWarningsSortStore(context)
 
+    /** Light / Dark / System on this phone (iOS `UserDefaults` `appAppearanceMode`; RULEBOOK §15, device only). */
+    @Provides @Singleton
+    fun provideAppearancePreference(@ApplicationContext context: Context): AppearancePreference =
+        AppearancePreference(SharedPreferencesAppearanceStore(context))
+
+    /** Each account's bottom bar order on this phone (iOS `LocalLayoutPreferences.saveTabOrder`; display only). */
+    @Provides @Singleton
+    fun provideTabOrderPreference(@ApplicationContext context: Context): TabOrderPreference =
+        TabOrderPreference(SharedPreferencesTabOrderStore(context))
+
+    /** The Tasks filters and sort on this phone, per organisation and screen (iOS `pp.tasks.{filters|sort}.{scope}.{org}`; RULEBOOK §34, device only). */
+    @Provides @Singleton
+    fun provideTaskFilterStore(@ApplicationContext context: Context): TaskFilterStore = SharedPreferencesTaskFilterStore(context)
+
     /**
      * The booked person's timesheets for the signed-timesheet warning after a booking delete (known issue #57; iOS
      * `SignedTimesheetPeople` + `FirebaseBackend.signedTimesheetCandidates`).
@@ -303,7 +356,20 @@ object DataModule {
 
     /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
     @Provides @Singleton
-    fun providePlannedListener(): PlannedListener = FirestorePlannedListener(Firebase.firestore)
+    fun providePlannedListener(claims: AuthClaimsRefreshes): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = claims.refreshes)
+
+    /** Said each time the ID token was refreshed for newer claims (iOS `.authClaimsDidRefresh`, RULEBOOK §16). */
+    @Provides @Singleton
+    fun provideAuthClaimsRefreshes(): AuthClaimsRefreshes = AuthClaimsRefreshes()
+
+    /**
+     * The signed-in person's auth-claims marker listener (iOS `watchAuthClaimsMarker`), started by the app for the
+     * whole process ([us.projectplanner.android.ProjectPlannerApp]). Read only.
+     */
+    @Provides @Singleton
+    fun provideAuthClaimsMarker(engine: RulebookEngine, listener: PlannedListener, claims: AuthClaimsRefreshes): AuthClaimsMarker =
+        AuthClaimsMarker(engine, listener, FirebaseIdTokenSource(Firebase.auth), claims)
 
     /**
      * The data check's server counts (parity A25, RULEBOOK §27; owner Q51): `count()` of the listeners' own queries,
@@ -327,7 +393,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideStoredFileFetcher(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks): StoredFileFetcher =
-        StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, "viewer") })
+        StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
 
     /**
      * "Report a problem with this file" (parity A24, iOS `FirebaseBackend.submitFileReport`): the rulebook's link, builder
@@ -336,6 +402,73 @@ object DataModule {
     @Provides @Singleton
     fun provideFileReporter(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): FileReporter =
         FileReporter(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * The shared Storage upload helper (wave 5 claim evidence; wave 6 reuses it): `uploadAllowed`, `detectUploadContentType`,
+     * `photoPrepareRefusal`, a path from the caller's rulebook export, cancellable.
+     */
+    @Provides @Singleton
+    fun provideStorageUploader(engine: RulebookEngine): StorageUploader = StorageUploader(engine, FirebaseObjectStore())
+
+    /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
+    @Provides @Singleton
+    fun providePayeClaimEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): PayeClaimEditor = PayeClaimEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
+     * the shared upload helper, one new document with server `createdAt`, online only (`personal_site_audits.save`), no notices.
+     */
+    @Provides @Singleton
+    fun providePersonalSiteAuditEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(engine, writer, uploader, gate, connectivity.isOnline)
+
+    /**
+     * Insurance & accreditations writes (wave 6 slice 3, A47; iOS `FirebaseBackend+OrgCompliance.swift`): the shared
+     * upload helper, one transaction per save, online only (`compliance.save`).
+     */
+    @Provides @Singleton
+    fun provideComplianceEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): ComplianceEditor = ComplianceEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * Download zip of insurance & accreditations (iOS `orgComplianceZip`): parts in `cache/compliance-zip`, deleted at
+     * once; the zip in `cache/viewer` (the viewers' FileProvider, swept after an hour). Online only (`compliance.zip`).
+     */
+    @Provides @Singleton
+    fun provideComplianceZipper(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks, gate: OfflineGate, connectivity: Connectivity): ComplianceZipper =
+        ComplianceZipper(
+            engine, links, HttpDownloader(), gate, connectivity.isOnline,
+            workFolder = { File(context.cacheDir, "compliance-zip") }, shareFolder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) },
+        )
+
+    /** A sub contractor's Insurance and RAMS documents (parity A46, wave 6 slice 4a; iOS `FirebaseBackend+SubcontractorDocuments.swift`): online only. */
+    @Provides @Singleton
+    fun provideSubcontractorDocumentEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
 
     /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
     @Provides @Singleton

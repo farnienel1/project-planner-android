@@ -1,9 +1,10 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,7 +106,7 @@ fun LeaveGateContent(
     }
 }
 
-private object LeaveTones {
+internal object LeaveTones {
     // iOS `ProjectWorksRevampColors` (display only).
     val PurpleLight = Color(0xFF7C3AED)
     val PurpleDark = Color(0xFFC4A8FF)
@@ -113,12 +114,20 @@ private object LeaveTones {
     val PurpleTintDark = Color(0xFF2E224A)
     val OrangeLight = Color(0xFFD97706)
     val OrangeDark = Color(0xFFFBB45E)
-    val ConfirmBlue = Color(0xFF2457D6)
+    val ConfirmBlue: Color get() = PPColor.Brand
+
+    /**
+     * Pending leave is shown softer until it is answered (iOS fades the whole row to 0.8). Here only the tint, border,
+     * dot and buttons fade: faded with them, the purple detail line was 3.6:1 in light mode, under 4.5:1 (known issue
+     * #23). The words stay at full strength (detail 5.1:1 light, 7.5 dark on the faded tint; `InkContrastTest`).
+     */
+    const val PENDING_ALPHA = 0.8f
 }
 
 @Composable
 private fun Legend() {
-    val dark = isSystemInDarkTheme()
+    // The app's mode (Settings → Appearance), not the phone's.
+    val dark = PPAppearance.isDark
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         LegendDot(if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight, stringResource(R.string.leave_gate_legend_booked))
         LegendDot(if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight, stringResource(R.string.leave_gate_legend_leave))
@@ -136,10 +145,11 @@ private fun LegendDot(color: Color, title: String) {
 
 @Composable
 private fun LeaveRow(row: LeaveClashRow, decision: LeaveDecision?, onDecide: (String, LeaveDecision) -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = PPAppearance.isDark
     val tone = if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight
     val tint = if (dark) LeaveTones.PurpleTintDark else LeaveTones.PurpleTintLight
     val dropped = decision == LeaveDecision.DROP
+    val fade = if (row.pending && decision == null) LeaveTones.PENDING_ALPHA else 1f
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(12.dp)
     val slot = if (row.leaveSlot == BookingLeaveConflict.FULL_DAY) stringResource(R.string.leave_gate_full_day) else row.leaveSlot
@@ -147,16 +157,15 @@ private fun LeaveRow(row: LeaveClashRow, decision: LeaveDecision?, onDecide: (St
     Row(
         Modifier
             .fillMaxWidth()
-            // Pending leave is shown softer until it is answered (iOS 0.8).
-            .alpha(if (row.pending && decision == null) 0.8f else 1f)
+            // Pending leave is shown softer until it is answered: the fill, border, dot and buttons, not the words.
             .clip(shape)
-            .background(if (dropped) MaterialTheme.colorScheme.surface else tint)
-            .border(1.dp, if (decision == null) tone else MaterialTheme.colorScheme.outlineVariant, shape)
+            .background((if (dropped) MaterialTheme.colorScheme.surface else tint).let { it.copy(alpha = it.alpha * fade) })
+            .border(1.dp, (if (decision == null) tone else MaterialTheme.colorScheme.outlineVariant).let { it.copy(alpha = it.alpha * fade) }, shape)
             .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
             .testTag("leaveGate.row.${row.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(9.dp).clip(CircleShape).background(tone))
+        Box(Modifier.size(9.dp).alpha(fade).clip(CircleShape).background(tone))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
@@ -179,20 +188,22 @@ private fun LeaveRow(row: LeaveClashRow, decision: LeaveDecision?, onDecide: (St
                 modifier = Modifier.testTag("leaveGate.row.${row.id}.detail"),
             )
         }
-        DecisionButton(
-            selected = dropped,
-            color = MaterialTheme.colorScheme.error,
-            label = stringResource(R.string.leave_gate_drop_a11y, row.dayLabel, row.personName),
-            tag = "leaveGate.row.${row.id}.drop",
-            confirm = false,
-        ) { onDecide(row.id, LeaveDecision.DROP) }
-        DecisionButton(
-            selected = decision == LeaveDecision.CONFIRM,
-            color = LeaveTones.ConfirmBlue,
-            label = stringResource(R.string.leave_gate_confirm_a11y, row.dayLabel, row.personName),
-            tag = "leaveGate.row.${row.id}.confirm",
-            confirm = true,
-        ) { onDecide(row.id, LeaveDecision.CONFIRM) }
+        Row(Modifier.alpha(fade), verticalAlignment = Alignment.CenterVertically) {
+            DecisionButton(
+                selected = dropped,
+                color = MaterialTheme.colorScheme.error,
+                label = stringResource(R.string.leave_gate_drop_a11y, row.dayLabel, row.personName),
+                tag = "leaveGate.row.${row.id}.drop",
+                confirm = false,
+            ) { onDecide(row.id, LeaveDecision.DROP) }
+            DecisionButton(
+                selected = decision == LeaveDecision.CONFIRM,
+                color = LeaveTones.ConfirmBlue,
+                label = stringResource(R.string.leave_gate_confirm_a11y, row.dayLabel, row.personName),
+                tag = "leaveGate.row.${row.id}.confirm",
+                confirm = true,
+            ) { onDecide(row.id, LeaveDecision.CONFIRM) }
+        }
     }
 }
 

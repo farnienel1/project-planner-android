@@ -30,7 +30,8 @@ import us.projectplanner.android.rulebook.jobIdQueryValues
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendLineTexts
 import us.projectplanner.android.rulebook.materialTexts
-import us.projectplanner.android.rulebook.organizationWeekDays
+import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.organizationWeekDayKeysOf
 import us.projectplanner.android.rulebook.parseMaterialCatalogue
 import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
@@ -159,7 +160,7 @@ class JobMaterialsData(
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return unavailable
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val anchor = if (weekOffset == 0) today else engine.addCalendarDayKeys(today, weekOffset * 7) ?: return unavailable
-        val week = engine.organizationWeekDays(anchor, zone) ?: return unavailable
+        val week = engine.organizationWeek(anchor, zone)?.let(::organizationWeekDayKeysOf) ?: return unavailable
         val selected = dayIndex?.takeIf { it in week.indices }?.let(week::get) ?: today.takeIf { it in week } ?: week.first()
         val canViewHistory = engine.canViewMaterialOrderHistory(role) ?: return unavailable
         val texts = textsCache?.takeIf { it.first == lines.items }?.second

@@ -51,6 +51,14 @@ data class ComplianceEntryView(
     val isPdf: Boolean,
     /** The Storage path (already checked by the reader to be this organisation's). */
     val path: String,
+    /** The stored type key (`parseOrgComplianceDocuments`: the section's "Other" when unknown or missing). */
+    val docType: String = "",
+    /** The stored expiry day `YYYY-MM-DD` (organisation zone), or null. */
+    val expiresOn: String? = null,
+    /** The stored cover as the rulebook read it, as text ("10000000"), or "" when none (the form shows it, as iOS). */
+    val coverAmount: String = "",
+    /** The stored file name (the zip's entry names come from it, `orgComplianceZipEntryNames`). */
+    val fileName: String = "",
 )
 
 /** One `ORG_COMPLIANCE_SECTIONS` block, its entries in `orgComplianceSortedEntries` order. */
@@ -61,7 +69,16 @@ data class ComplianceSectionView(
     val emptyTitle: String,
     val emptyBody: String,
     val entries: List<ComplianceEntryView>,
+    /** The form's labels for this section ("Insurer", "Policy number"; [coverLabel] only for insurance). */
+    val issuerLabel: String = "",
+    val referenceLabel: String = "",
+    val coverLabel: String? = null,
+    /** `documentTypes`, in the rulebook's order: the form's type picker. */
+    val documentTypes: List<ComplianceDocumentType> = emptyList(),
 )
+
+/** One `ORG_COMPLIANCE_SECTIONS[].documentTypes` row. */
+data class ComplianceDocumentType(val key: String, val label: String)
 
 /** `orgComplianceCounts`. */
 data class ComplianceCounts(val total: Int, val expiringSoon: Int, val expired: Int, val attention: Int)
@@ -84,6 +101,10 @@ data class CompliancePage(
     /** `orgComplianceHubSubtitle(counts)`. */
     val hubSubtitle: String,
     val sections: List<ComplianceSectionView>,
+    /** `ORG_COMPLIANCE_LABELS` (form and action words: `upload`, `edit`, `replace`, `remove`, `removeConfirm`, …). */
+    val labels: Map<String, String> = emptyMap(),
+    /** `orgComplianceTodayKey` in the organisation's zone, for the form's checks and the zip's name. */
+    val todayKey: String = "",
 )
 
 /**
@@ -93,8 +114,8 @@ data class CompliancePage(
  * organisation document has answered; the document at `orgComplianceDocumentPath` is listened to only when allowed.
  * Sections, entries, statuses, order, counts and texts are the rulebook's (`Rulebook+OrgCompliance.swift`).
  *
- * Left out (writes or server calls, not this round): upload, edit details, replace file, remove, download zip, share
- * links and the active share links list.
+ * The writes (upload, edit details, replace file, remove) are [ComplianceEditor]'s and the zip is [ComplianceZipper]'s
+ * (wave 6 slice 3). Left out: share links and the active share links list (web P110, owner Q41).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComplianceData(
@@ -152,6 +173,7 @@ class ComplianceData(
         val shell = CompliancePage(
             title = texts.pageTitle, subtitle = texts.pageSubtitle, hubGroup = texts.hubGroup, allowed = allowed,
             noAccess = noAccess, viewLabel = view, counts = ComplianceCounts(0, 0, 0, 0), hubSubtitle = "", sections = emptyList(),
+            labels = texts.labels.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { k to it } }.toMap(),
         )
         if (!allowed) return flowOf(SiteState.Ready(shell, offline = orgOffline))
         // Without the organisation document (offline, not cached) the currency is unknown; it is only needed for
@@ -202,6 +224,13 @@ class ComplianceData(
                 helper = section.text("helper").orEmpty(),
                 emptyTitle = section.text("emptyTitle").orEmpty(),
                 emptyBody = section.text("emptyBody").orEmpty(),
+                issuerLabel = section.text("issuerLabel").orEmpty(),
+                referenceLabel = section.text("referenceLabel").orEmpty(),
+                coverLabel = section.text("coverLabel"),
+                documentTypes = (section["documentTypes"] as? JsonArray)?.map { type ->
+                    val row = type as? JsonObject ?: return no
+                    ComplianceDocumentType(row.text("key") ?: return no, row.text("label") ?: return no)
+                } ?: return no,
                 entries = sorted.mapIndexed { i, entry ->
                     val hasCover = entry["coverAmount"].let { it != null && it !is JsonNull }
                     ComplianceEntryView(
@@ -215,12 +244,19 @@ class ComplianceData(
                         tone = statuses[i].text("tone") ?: "grey",
                         isPdf = entry.text("contentType") == "application/pdf",
                         path = entry.text("path").orEmpty(),
+                        docType = entry.text("docType").orEmpty(),
+                        expiresOn = entry.text("expiresOn"),
+                        coverAmount = (entry["coverAmount"] as? JsonPrimitive)?.takeUnless { it.isString || it is JsonNull }?.content.orEmpty(),
+                        fileName = entry.text("fileName").orEmpty(),
                     )
                 },
             )
         }
         return SiteState.Ready(
-            shell.copy(counts = ComplianceCounts(counts.total, counts.expiringSoon, counts.expired, counts.attention), hubSubtitle = hubSubtitle, sections = views),
+            shell.copy(
+                counts = ComplianceCounts(counts.total, counts.expiringSoon, counts.expired, counts.attention),
+                hubSubtitle = hubSubtitle, sections = views, todayKey = today,
+            ),
             offline = offline,
         )
     }

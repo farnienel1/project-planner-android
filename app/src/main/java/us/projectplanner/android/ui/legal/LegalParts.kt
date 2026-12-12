@@ -16,10 +16,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
 
-/** iOS `Color.blue` (system blue, light), which the legal pages use for their links and buttons. */
-internal val LegalBlue = Color(0xFF007AFF)
+/** iOS `Color.blue` (system blue, light or dark with the app), which the legal pages use for their links and buttons. */
+internal val LegalBlue: Color get() = PPSystem.Blue
+
+/** The legal pages' filled buttons (white words): system blue deepened to 4.6:1 ([PPSystem.BlueFill], known issue #23). */
+internal val LegalBlueFill: Color get() = PPSystem.BlueFill
 
 /**
  * iOS `CustomerLegalWebLinks`: "Privacy on web", "Terms on web", "Processors on web" (subheadline semibold, system
@@ -38,7 +43,7 @@ fun CustomerLegalWebLinks(modifier: Modifier = Modifier) {
             Text(
                 stringResource(title),
                 style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-                color = LegalBlue,
+                color = PPInk.textFor(LegalBlue),
                 modifier = Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(address) } }.testTag(tag),
             )
         }

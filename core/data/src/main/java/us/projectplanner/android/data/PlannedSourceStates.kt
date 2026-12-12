@@ -10,6 +10,11 @@ import us.projectplanner.android.rulebook.StoredDocument
  *   wait for their own server snapshot before [PlannedRows.serverAnswered] counts them again.
  * - A failed source counts as answered with the rows it last had, as iOS `DataParityListenerLedger.snapshot` does
  *   (`part.server || part.failed`): the comparison then uses what the screen shows. Known issue #74.
+ * - Each source's snapshot is merged into what that source held by RULEBOOK §27's cache-snapshot rule
+ *   ([LiveSnapshotMerge.apply], by stored document id, case kept): a server snapshot replaces; a cache snapshot never
+ *   empties the source and a shorter one only adds and updates. Per source, as iOS `DataParityListenerLedger.record`
+ *   merges each part (DataParityListenerLedger.swift:73, `merge` :135-143). A retry after an error keeps the rows the
+ *   source held, so its first cache snapshot is merged into them too. Known issue #85.
  */
 internal class PlannedSourceStates(private val size: Int) {
     private val latest = arrayOfNulls<List<StoredDocument>>(size)
@@ -23,10 +28,15 @@ internal class PlannedSourceStates(private val size: Int) {
         server[index] = false
     }
 
-    /** A snapshot of [index]: its rows and metadata. */
-    fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean) {
+    /**
+     * A snapshot of [index]: its rows and metadata. [fromCache] is the snapshot's own `isFromCache` (iOS passes
+     * `snapshot.metadata.isFromCache`, OrgLiveListeners.swift:391). [liveMerge] false replaces the rows whatever the
+     * source (a single document that is not a job: the organisation, a settings document; iOS does not merge those).
+     */
+    fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
         failed[index] = false
-        latest[index] = documents
+        val held = latest[index].orEmpty()
+        latest[index] = if (liveMerge) LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held else documents
         cached[index] = fromCache || pendingWrites
         pending[index] = pendingWrites
         server[index] = server[index] || !fromCache

@@ -1,0 +1,125 @@
+name: App UI tests
+
+# The app's own emulator tests (app/src/androidTest: the screen, gate and dark-mode tests). Build compiles them
+# (build.yml "Compile the app's screen tests"); this runs them, on the same API 36 Google APIs emulator as
+# rulebook.yml's rulebook-parity. A job of its own so it runs beside build-and-test, release-build and
+# rulebook-parity instead of after them: the slowest job, not the sum, sets how long a PR waits.
+# On a pull request it runs when the PR changes code the app is built from (app/, core/, the Gradle files) or
+# this file; docs-only PRs skip it. It always runs on main and by hand.
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'core/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/app-ui-tests.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('app-ui-tests-pr-{0}', github.event.pull_request.number) || format('app-ui-tests-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app-ui-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the app and its test APK
+        # Before the emulator starts, so the emulator isn't idling while Gradle compiles.
+        run: ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: The app's screen tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # The phone's log is kept (cleared first, a larger buffer) so a failure can be read beside the test report.
+          # The runner runs each line on its own and stops at the first that fails, hence the marker file.
+          script: |
+            adb logcat -G 16M
+            adb logcat -c
+            ./gradlew --console=plain :app:connectedDebugAndroidTest || touch app/build/app-tests-failed
+            adb logcat -d -v time > app/build/app-logcat.txt
+            test ! -f app/build/app-tests-failed
+      - name: Show the failed tests
+        # The reports are only in the artifact; print each failure's name and message in the log too.
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  for failure in list(case.iter("failure")) + list(case.iter("error")):
+                      print(f"::error::{case.get('classname')}.{case.get('name')}")
+                      print((failure.text or failure.get("message") or "")[:3000])
+          PY
+          # The phone's log lines for crashes and failed tests (the whole log is in the artifact).
+          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime" app/build/app-logcat.txt | head -400 || true
+      - name: Count the tests run per class
+        # Read only, as in rulebook.yml: each app test class with how many of its tests ran, were skipped and failed,
+        # so a reviewer can see a new class ran. It turns the job red when no result file was written or no test ran
+        # (a run that checked nothing is not a pass); pipefail also turns it red if Python crashes.
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import collections, glob, xml.etree.ElementTree as ET
+          ran, skipped, failed = collections.Counter(), collections.Counter(), collections.Counter()
+          seen = collections.Counter()
+          files = sorted(glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True))
+          for path in files:
+              for case in ET.parse(path).iter("testcase"):
+                  name = case.get("classname")
+                  seen[(name, case.get("name"))] += 1
+                  if case.find("skipped") is not None:
+                      skipped[name] += 1
+                  else:
+                      ran[name] += 1
+                      if case.find("failure") is not None or case.find("error") is not None:
+                          failed[name] += 1
+          classes = sorted(set(ran) | set(skipped))
+          print("App tests run per class (connected, all devices; skipped tests counted apart, failed counted in run):\n")
+          for name in classes:
+              print(f"- {name}: {ran[name]} run, {skipped[name]} skipped, {failed[name]} failed")
+          print(f"\nTotal: {sum(ran.values())} run, {sum(skipped.values())} skipped, {sum(failed.values())} failed, in {len(classes)} classes")
+          print(f"\nRead from {len(files)} result file(s): " + ", ".join(f.split("/")[-1] for f in files))
+          for (cls, test), n in sorted(seen.items()):
+              if n > 1:
+                  print(f"- reported {n} times: {cls}.{test}")
+          if not files or sum(ran.values()) == 0:
+              print(f"\n**No app test ran** ({len(files)} result file(s), {sum(ran.values())} run): nothing was checked.")
+              raise SystemExit(1)
+          PY
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ui-test-reports
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/app-logcat.txt
+          retention-days: 14

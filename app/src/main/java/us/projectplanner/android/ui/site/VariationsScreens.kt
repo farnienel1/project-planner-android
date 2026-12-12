@@ -24,11 +24,14 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,16 +44,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import android.content.Context
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -61,10 +69,13 @@ import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.VariationFile
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsData
 import us.projectplanner.android.data.VariationsPage
+import us.projectplanner.android.data.organizationLogoUrl
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -75,10 +86,13 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.viewer.shareViewerFile
+import us.projectplanner.android.ui.xlsx.XlsxParts
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -87,13 +101,29 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import java.io.File
 import javax.inject.Inject
 
-/** A job's variations, live (RULEBOOK §22, [VariationsData]). One per page (keyed by the page). */
+/**
+ * A job's variations, live (RULEBOOK §22, [VariationsData]), and the Excel export ([VariationsExportController]). One per
+ * page (keyed by the page).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class VariationsViewModel @Inject constructor() : ViewModel() {
+class VariationsViewModel @Inject constructor(
+    private val fetcher: StoredFileFetcher,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<VariationsData?>(null)
+    private val _export = MutableStateFlow<VariationsExportController?>(null)
+
+    /** The Excel export's controller, once [open] has run. */
+    val export: StateFlow<VariationsExportController?> = _export
+
+    /** The export button's state ([VariationsExportController.ui]). */
+    val exportUi: StateFlow<VariationsExportUi> = _export
+        .flatMapLatest { it?.ui ?: flowOf(VariationsExportUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), VariationsExportUi())
 
     val state: StateFlow<SiteState<VariationsPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
@@ -102,16 +132,54 @@ class VariationsViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        _export.value = VariationsExportController(
+            engine = shared.engine,
+            scope = viewModelScope,
+            logos = VariationWorkbookLogos(shared.engine, fetcher),
+            writer = VariationWorkbookFiles { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) },
+            timeZone = session.timeZone,
+            words = VariationWorkbookWords(
+                title = context.getString(R.string.variations_workbook_title),
+                company = context.getString(R.string.variations_workbook_company),
+                job = context.getString(R.string.variations_workbook_job),
+                generated = context.getString(R.string.variations_workbook_generated),
+                generatedBy = { context.getString(R.string.variations_workbook_generated_by, it) },
+                totals = { context.getString(R.string.variations_workbook_totals, it) },
+                lineItems = context.getString(R.string.variations_workbook_line_items),
+            ),
+            logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, VariationsExportController.LOGO_TIMEOUT_MS) },
+        )
+    }
+
+    /**
+     * Exports [page] as iOS `VariationsListView.exportWorkbook`: every variation as read, `canSeeVariationCosts`, the
+     * organisation's currency and name, the job, and the person's name (else their email) for "Generated … by …".
+     */
+    fun exportWorkbook(session: Session, page: VariationsPage) {
+        val name = session.user.text("displayName")?.trim()?.ifEmpty { null }
+            ?: session.user.text("email")?.trim()?.ifEmpty { null }
+            ?: session.email.orEmpty()
+        _export.value?.export(
+            VariationsExportRequest(
+                variations = page.exportRows,
+                includeCost = page.canSeeCosts,
+                currency = page.currency,
+                companyName = session.organizationName,
+                jobNumber = page.job.jobNumber,
+                jobLine = jobLine(page.job.jobNumber, page.job.siteName),
+                generatedBy = name,
+            ),
+        )
     }
 }
 
-/** iOS system colours of the three statuses (orange, green, red). */
+/** iOS system colours of the three statuses (orange, green, red), light or dark with the app. */
 internal object VariationColors {
-    val Open = Color(0xFFFF9500)
-    val Submitted = Color(0xFF34C759)
-    val Closed = Color(0xFFFF3B30)
-    val Blue = Color(0xFF2563C9)
-    val Purple = Color(0xFFAF52DE)
+    val Open: Color get() = PPSystem.Orange
+    val Submitted: Color get() = PPSystem.Green
+    val Closed: Color get() = PPSystem.Red
+    val Blue: Color get() = PPInk.Blue
+    val Purple: Color get() = PPSystem.Purple
 
     fun of(status: String) = when (status) {
         "submitted" -> Submitted
@@ -144,8 +212,26 @@ private fun statusDefinition(status: String) = stringResource(
 fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val exportUi by viewModel.exportUi.collectAsStateWithLifecycle()
+    val controller by viewModel.export.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("all") }
-    VariationsListContent(state.asPage(), filter, onFilter = { filter = it }, onBack = onBack, onOpen = onOpen)
+    VariationsListContent(
+        state.asPage(),
+        filter,
+        onFilter = { filter = it },
+        onBack = onBack,
+        onOpen = onOpen,
+        export = exportUi,
+        onExport = { viewModel.exportWorkbook(session, it) },
+    )
+    // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
+    LaunchedEffect(exportUi.share) {
+        exportUi.share?.let { file ->
+            shareViewerFile(context, file, XlsxParts.MIME_TYPE)
+            controller?.shared()
+        }
+    }
 }
 
 /**
@@ -153,7 +239,15 @@ fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, share
  * rulebook's own status of each variation (display only).
  */
 @Composable
-internal fun VariationsListContent(state: PageState<VariationsPage>, filter: String, onFilter: (String) -> Unit, onBack: () -> Unit, onOpen: (String) -> Unit) {
+internal fun VariationsListContent(
+    state: PageState<VariationsPage>,
+    filter: String,
+    onFilter: (String) -> Unit,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    export: VariationsExportUi = VariationsExportUi(),
+    onExport: (VariationsPage) -> Unit = {},
+) {
     val page = (state as? PageState.Ready)?.value
     // "Open" is the rulebook's `openVariationCount`; the other segments group each variation's own (rulebook) status.
     val count = { status: String -> if (status == "open") page?.openCount ?: 0 else page?.variations?.count { it.status == status } ?: 0 }
@@ -162,6 +256,10 @@ internal fun VariationsListContent(state: PageState<VariationsPage>, filter: Str
         tag = "variations",
         onBack = onBack,
         subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
+        actions = {
+            // iOS toolbar "square.and.arrow.up" ("Export variations to Excel"), greyed with no variations shown.
+            if (page != null && page.allowed) ExportButton(export, enabled = page.variations.isNotEmpty()) { onExport(page) }
+        },
         header = {
             Text(stringResource(R.string.variations_subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))
             if (page != null && page.allowed) {
@@ -182,6 +280,7 @@ internal fun VariationsListContent(state: PageState<VariationsPage>, filter: Str
                 item { EmptyCard(stringResource(R.string.variations_not_allowed), "variations.notAllowed") }
                 return@stateItems
             }
+            export.notice?.let { notice -> item { ExportNotice(notice) } }
             item {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 8.dp),
@@ -197,7 +296,7 @@ internal fun VariationsListContent(state: PageState<VariationsPage>, filter: Str
                 Text(
                     statusDefinition(filter),
                     style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Ink3,
+                    color = PPInk.Ink2,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(12.dp).testTag("variations.definition"),
                 )
             }
@@ -208,6 +307,39 @@ internal fun VariationsListContent(state: PageState<VariationsPage>, filter: Str
                 itemsIndexed(shown, key = { index, variation -> "$index-${variation.id}" }) { _, variation -> VariationCard(variation) { onOpen(variation.id) } }
             }
         }
+    }
+}
+
+@Composable
+private fun ExportButton(export: VariationsExportUi, enabled: Boolean, onClick: () -> Unit) {
+    val label = stringResource(if (export.preparing) R.string.variations_export_preparing else R.string.variations_export)
+    Box(
+        Modifier.size(40.dp).clip(CircleShape)
+            .clickable(enabled = enabled && !export.preparing, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }.testTag("variations.export"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (export.preparing) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp).testTag("variations.export.preparing"))
+        } else {
+            Icon(Icons.Rounded.IosShare, contentDescription = null, tint = if (enabled) Color.White else PPColor.OnNavySecondary, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExportNotice(notice: VariationsExportNotice) {
+    when (notice) {
+        is VariationsExportNotice.RulesUnavailable -> Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("variations.export.rulesUnavailable"))
+            TextButton(onClick = notice.retry, modifier = Modifier.testTag("variations.export.retry")) { Text(stringResource(R.string.try_again)) }
+        }
+        VariationsExportNotice.Failed -> Text(
+            stringResource(R.string.viewer_cannot_open),
+            color = PPInk.RedText,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).testTag("variations.export.failed"),
+        )
     }
 }
 
@@ -244,7 +376,7 @@ private fun Segment(text: String, selected: Boolean, tag: String, onClick: () ->
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         color = if (selected) Color.White else PPInk.Ink,
-        modifier = Modifier.clip(CircleShape).background(if (selected) PPColor.BrandLight else PPInk.Card)
+        modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BrandFill else PPInk.Card)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
     )
 }
@@ -270,7 +402,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
             }
             Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             if (variation.previousNumbers.isNotEmpty()) {
-                Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             if (variation.description.isNotEmpty()) {
                 Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -284,7 +416,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                     Text(variation.evidenceCount.toString(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
                 }
             }
-            Text(stringResource(R.string.variations_raised_by, variation.raisedBy, variation.raisedOn), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.variations_raised_by, variation.raisedBy, variation.raisedOn), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
         }
     }
 }
@@ -339,13 +471,13 @@ internal fun VariationDetailContent(
             item {
                 PPCard(tag = "variation.status") {
                     Column(Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                        Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                         Spacer(Modifier.height(8.dp))
                         val colour = VariationColors.of(shown.status)
                         SitePill(statusTitle(shown.status), colour, colour.copy(alpha = 0.16f))
                     }
                 }
-                Text(statusDefinition(shown.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Text(statusDefinition(shown.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
             item { SectionTitle(stringResource(R.string.variation_labour, SiteText.hours(shown.hours))) }
             item {
@@ -385,7 +517,7 @@ internal fun VariationDetailContent(
                     Text(
                         stringResource(R.string.variation_no_evidence),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = PPColor.DangerLight,
+                        color = PPColor.Danger,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(16.dp).testTag("variation.noEvidence"),
                     )
                 }
@@ -410,12 +542,12 @@ internal fun VariationDetailContent(
                             shown.removed.forEach { entry ->
                                 Column {
                                     Text(entry.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                    Text(entry.path, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(entry.path, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     Text(
                                         if (entry.removedAtMs == null) stringResource(R.string.variation_removed_by, entry.removedBy)
                                         else stringResource(R.string.variation_removed_by_on, entry.removedBy, SiteText.moment(entry.removedAtMs, timeZone)),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = PPInk.Ink3,
+                                        color = PPInk.Ink2,
                                     )
                                 }
                             }
@@ -475,7 +607,7 @@ private fun DetailHeader(variation: VariationView) {
 
 @Composable
 private fun EmptyLine(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp))
 }
 
 @Composable
@@ -485,11 +617,11 @@ private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint:
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-            valueDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            valueDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
     }
 }
@@ -504,10 +636,10 @@ private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.BrandLight, PPInk.BlueTint, size = 36.dp)
+            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.Brand, PPInk.BlueTint, size = 36.dp)
             Spacer(Modifier.height(6.dp))
             Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, maxLines = 2)
+            if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, maxLines = 2)
         }
         FileReportMenu(menu, "variation.evidence.${file.id}", onReport)
     }

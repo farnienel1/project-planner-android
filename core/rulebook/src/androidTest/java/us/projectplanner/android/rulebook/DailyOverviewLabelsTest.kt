@@ -12,7 +12,8 @@ import org.junit.runner.RunWith
 
 /**
  * The Daily Overview screen's label wrappers answer as the rulebook does in Node (web `lib/canonical`):
- * `dailyOverviewStandardHoursLabel`, `leaveHalfDayLabel` and `siteMapLeaveSummary`.
+ * `dailyOverviewStandardHoursLabel`, `leaveHalfDayLabel` (also behind `leaveHalfDayLabelEach`), `siteMapLeaveSummary`
+ * and `addCalendarDayKeysEach`.
  */
 @RunWith(AndroidJUnit4::class)
 class DailyOverviewLabelsTest {
@@ -56,6 +57,20 @@ class DailyOverviewLabelsTest {
     @Test fun leaveSlotsUnderTheDefaultHours() = runTest {
         assertEquals("AM 07:30–11:45", engine.leaveHalfDayLabel("am", JsonNull))
         assertEquals("Full day", engine.leaveHalfDayLabel("", JsonNull))
+    }
+
+    /** `leaveHalfDayLabelEach`: the single answers, in order, in one trip (node: "AM 07:30–11:45", "Full day", "PM 11:45–16:00"). */
+    @Test fun manyLeaveSlotsAreLabelledInOneTripAsOneByOne() = runTest {
+        val slots = listOf("am", "", "PM")
+        assertEquals(listOf("AM 07:30–11:45", "Full day", "PM 11:45–16:00"), engine.leaveHalfDayLabelEach(slots, JsonNull))
+        assertEquals(slots.map { engine.leaveHalfDayLabel(it, JsonNull) }, engine.leaveHalfDayLabelEach(slots, JsonNull))
+    }
+
+    /** `addCalendarDayKeysEach`: the single answers, in order, in one trip, across a year and a month end (node). */
+    @Test fun manyDayStepsInOneTripAsOneByOne() = runTest {
+        val steps = listOf("2026-12-31" to 1, "2026-03-01" to -1, "2026-12-09" to -1)
+        assertEquals(listOf("2027-01-01", "2026-02-28", "2026-12-08"), engine.addCalendarDayKeysEach(steps))
+        assertEquals(steps.map { (day, n) -> engine.addCalendarDayKeys(day, n) }, engine.addCalendarDayKeysEach(steps))
     }
 
     @Test fun leavePeopleAreNamedFromTheRoster() = runTest {

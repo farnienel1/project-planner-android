@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.AccountTypeSyncNotice
+import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
 import us.projectplanner.android.data.PeopleState
 import us.projectplanner.android.data.PersonState
@@ -64,6 +66,40 @@ data class RosterUi(
     val listEmpty: Boolean,
 )
 
+/**
+ * The Manage Users notice of people whose user type was only partly saved (iOS `accountTypeOutOfSyncNotice`; rulebook
+ * `accountTypeSyncState`, `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`).
+ */
+sealed interface AccountTypeSyncUi {
+    /** Waiting for the organisation's `members` map: nothing shows, as iOS. */
+    data object Loading : AccountTypeSyncUi
+
+    /** "Couldn't load the rules — try again" in the notice. */
+    data object RulesUnavailable : AccountTypeSyncUi
+
+    data object Hidden : AccountTypeSyncUi
+
+    /** [message] the rulebook's words; [names] each person's name, or email when they have none (iOS). */
+    data class Shown(val message: String, val names: List<String>) : AccountTypeSyncUi
+}
+
+/**
+ * The Manage Users notice of self-employed people with no pay rate (iOS `usersMissingPayRateNotice`; rulebook
+ * `usersMissingPayRate`, `PAY_RATE_REQUIRED_MESSAGE`).
+ */
+sealed interface PayRateUi {
+    /** Waiting for the `privatePay` switch or the pay profiles: nothing shows, as iOS. */
+    data object Loading : PayRateUi
+
+    /** "Couldn't load the rules — try again" in the notice. */
+    data object RulesUnavailable : PayRateUi
+
+    data object Hidden : PayRateUi
+
+    /** [message] `PAY_RATE_REQUIRED_MESSAGE`; [names] each person's name, or email when they have none (iOS). */
+    data class Shown(val message: String, val names: List<String>) : PayRateUi
+}
+
 /** Manage Users (iOS `ManageUsersView`), read only. */
 sealed interface ManageUsersUi {
     data object AccessDenied : ManageUsersUi
@@ -79,6 +115,8 @@ sealed interface ManageUsersUi {
         val missingLineManager: List<String>,
         val missingLevel: List<String>,
         val missingLevelMessage: String,
+        val accountTypeSync: AccountTypeSyncUi = AccountTypeSyncUi.Hidden,
+        val payRate: PayRateUi = PayRateUi.Hidden,
     ) : ManageUsersUi
 }
 
@@ -127,7 +165,10 @@ private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.
     is PeopleState.Ready -> PageState.Ready(ready(this), offline(this))
 }
 
-/** Managers or Operatives (`kind` "managers" / "operatives"), read only. */
+/**
+ * Managers or Operatives (`kind` "managers" / "operatives"), read only. Reads [PeopleData.rosterLists]: these pages show
+ * no Manage Users notice (as iOS `ManagersView` / `OperativesView`), so no notice is worked out for them (known issue #107).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
@@ -135,7 +176,7 @@ class RosterViewModel @Inject constructor(private val config: PlatformConfigRepo
     private val segment = MutableStateFlow(RosterSegment.Active)
 
     val ui: StateFlow<PageState<RosterUi>> = data
-        .flatMapLatest { d -> d?.first?.people?.map { it to d.second } ?: flowOf(null) }
+        .flatMapLatest { d -> d?.first?.rosterLists?.map { it to d.second } ?: flowOf(null) }
         .let { flow -> combine(flow, segment) { state, seg -> state to seg } }
         .map { (state, seg) ->
             val (people, kind) = state ?: return@map PageState.Loading
@@ -205,8 +246,26 @@ class ManageUsersViewModel @Inject constructor(private val config: PlatformConfi
             missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::nameOf) else emptyList(),
             missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::nameOf) else emptyList(),
             missingLevelMessage = ready.missingLevelMessage,
+            accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
+            payRate = if (ready.viewerIsAdmin) payRateUi(ready.payRate) else PayRateUi.Hidden,
         )
     }
+}
+
+/** Display only: the data layer's [AccountTypeSyncNotice] with each person's name. */
+internal fun accountTypeSyncUi(notice: AccountTypeSyncNotice): AccountTypeSyncUi = when (notice) {
+    AccountTypeSyncNotice.Loading -> AccountTypeSyncUi.Loading
+    AccountTypeSyncNotice.RulesUnavailable -> AccountTypeSyncUi.RulesUnavailable
+    AccountTypeSyncNotice.Hidden -> AccountTypeSyncUi.Hidden
+    is AccountTypeSyncNotice.Shown -> AccountTypeSyncUi.Shown(notice.message, notice.people.map(::nameOf))
+}
+
+/** Display only: the data layer's [PayRateNotice] with each person's name. */
+internal fun payRateUi(notice: PayRateNotice): PayRateUi = when (notice) {
+    PayRateNotice.Loading -> PayRateUi.Loading
+    PayRateNotice.RulesUnavailable -> PayRateUi.RulesUnavailable
+    PayRateNotice.Hidden -> PayRateUi.Hidden
+    is PayRateNotice.Shown -> PayRateUi.Shown(notice.message, notice.people.map(::nameOf))
 }
 
 /** One person's profile summary, read only. */

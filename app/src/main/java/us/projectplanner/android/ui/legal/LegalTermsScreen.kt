@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.legal
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,17 +59,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
-import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.PPSystem
 
-/** iOS system colours (light) on this screen, which iOS draws with the standard (not navy) bar. */
+/** iOS system colours on this screen, which iOS draws with the standard (not navy) bar; light or dark with the app. */
 private object TermsColor {
-    val GroupedBackground = Color(0xFFF2F2F7)
-    val SecondaryBackground = Color(0xFFF2F2F7)
-    val Label = Color.Black
-    val Secondary = Color(0x993C3C43)
-    val Orange = Color(0xFFFF9500)
-    val Green = Color(0xFF34C759)
-    val Gray = Color(0xFF8E8E93)
+    val GroupedBackground: Color get() = PPSystem.GroupedBackground
+    val SecondaryBackground: Color get() = PPSystem.SecondaryBackground
+    val Label: Color get() = PPSystem.Label
+    /** iOS `.secondaryLabel`, for icons only: 3.3:1 on the light page, under 4.5:1 for small text (known issue #23). */
+    val Secondary: Color get() = PPSystem.SecondaryLabel
+    /** Secondary text: [PPInk.Ink2] (6.9:1 light, 13:1 dark on the grouped background) instead of `.secondaryLabel`. */
+    val SecondaryText: Color get() = PPInk.Ink2
+    val Orange: Color get() = PPSystem.Orange
+    val Green: Color get() = PPSystem.Green
+    val Gray: Color get() = PPSystem.Gray
 }
 
 /** iOS text styles at the default size. */
@@ -81,7 +87,6 @@ private object TermsText {
 }
 
 /** iOS `PolicyAcceptanceView`: every document accepted (and, for a super admin, the authority tick) before Home. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LegalTermsScreen(
     session: Session,
@@ -93,18 +98,55 @@ fun LegalTermsScreen(
 ) {
     LaunchedEffect(session.uid) { viewModel.keepFor(session.uid) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val pack = viewModel.pack
-    val orgName = session.organizationName
-    val canWelcome = pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
     // The app's status bar icons are white for the navy headers (MainActivity); this page's bar is pale, as iOS's
-    // standard bar, so the icons turn dark while it shows (as OfflineBanner does).
+    // standard bar, so the icons turn dark while it shows in light mode (as OfflineBanner does); in dark mode the bar is
+    // dark and the icons stay white.
     val view = LocalView.current
-    DisposableEffect(view) {
+    val dark = PPAppearance.isDark
+    DisposableEffect(view, dark) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = true
+        controller?.isAppearanceLightStatusBars = !dark
         onDispose { controller?.isAppearanceLightStatusBars = false }
     }
+    LegalTermsContent(
+        pack = viewModel.pack,
+        organizationName = session.organizationName,
+        isSuperAdmin = isSuperAdmin,
+        ui = ui,
+        actions = LegalTermsActions(
+            onAccept = viewModel::accept,
+            onAuthorised = viewModel::setAuthorised,
+            onWelcome = { viewModel.welcome(session, isSuperAdmin, onAccepted) },
+            onDismissError = viewModel::dismissError,
+            onSignOut = onSignOut,
+            onDeleteAccount = onDeleteAccount,
+        ),
+    )
+}
+
+/** What the customer terms page can do; the screen wires them to [LegalTermsViewModel]. */
+data class LegalTermsActions(
+    val onAccept: (documentId: String) -> Unit = {},
+    val onAuthorised: (Boolean) -> Unit = {},
+    val onWelcome: () -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val onSignOut: () -> Unit = {},
+    val onDeleteAccount: (() -> Unit)? = null,
+)
+
+/** The customer terms page for a given [ui] (no view model, no Firestore): what [LegalTermsScreen] shows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LegalTermsContent(
+    pack: LegalPack,
+    organizationName: String,
+    isSuperAdmin: Boolean,
+    ui: LegalTermsUi,
+    actions: LegalTermsActions,
+) {
+    val orgName = organizationName
+    val canWelcome = ui.canWelcome(pack, isSuperAdmin)
 
     Scaffold(
         containerColor = TermsColor.GroupedBackground,
@@ -129,8 +171,8 @@ fun LegalTermsScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.legal_title), style = TermsText.Title2, color = TermsColor.Label)
-                        Text(stringResource(R.string.legal_intro, orgName), style = TermsText.Subheadline, color = TermsColor.Secondary)
-                        Text(pack.summary, style = TermsText.Caption, color = TermsColor.Secondary)
+                        Text(stringResource(R.string.legal_intro, orgName), style = TermsText.Subheadline, color = TermsColor.SecondaryText)
+                        Text(pack.summary, style = TermsText.Caption, color = TermsColor.SecondaryText)
                     }
                 }
                 item { CustomerLegalWebLinks() }
@@ -146,22 +188,23 @@ fun LegalTermsScreen(
                     }
                 }
                 items(pack.documents, key = { it.id }) { document ->
-                    DocumentCard(document, accepted = document.id in ui.accepted, onAccept = { viewModel.accept(document.id) })
+                    DocumentCard(document, accepted = document.id in ui.accepted, onAccept = { actions.onAccept(document.id) })
                 }
                 if (isSuperAdmin) {
                     item {
+                        // iOS `Toggle(isOn:) { Text(...) }`: the sentence is the switch's label, so the whole row is one
+                        // switch that TalkBack reads with its words (the Switch alone had no name).
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(TermsColor.SecondaryBackground).padding(12.dp),
+                                .background(TermsColor.SecondaryBackground)
+                                .toggleable(value = ui.authorisedToBind, role = Role.Switch, onValueChange = actions.onAuthorised)
+                                .padding(12.dp)
+                                .testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(stringResource(R.string.legal_authorised, orgName), style = TermsText.Footnote, color = TermsColor.Label, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = ui.authorisedToBind,
-                                onCheckedChange = viewModel::setAuthorised,
-                                modifier = Modifier.testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
-                            )
+                            Switch(checked = ui.authorisedToBind, onCheckedChange = null)
                         }
                     }
                 }
@@ -169,8 +212,8 @@ fun LegalTermsScreen(
                     // iOS: headline, white, 16 padding, blue (gray while it can't be pressed), radius 12.
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(if (canWelcome) LegalBlue else TermsColor.Gray)
-                            .clickable(enabled = canWelcome, role = Role.Button) { viewModel.welcome(session, isSuperAdmin, onAccepted) }
+                            .background(if (canWelcome) LegalBlueFill else TermsColor.Gray)
+                            .clickable(enabled = canWelcome, role = Role.Button, onClick = actions.onWelcome)
                             .padding(16.dp)
                             .testTag("policyAcceptance.saving"),
                         contentAlignment = Alignment.Center,
@@ -183,14 +226,14 @@ fun LegalTermsScreen(
                     // Sign Out and Delete my account (parity A22). iOS also offers Switch organisation here; Android does
                     // not yet (known issue #62).
                     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        SignOutButton("policyAcceptance", onSignOut)
-                        onDeleteAccount?.let {
+                        SignOutButton("policyAcceptance", actions.onSignOut)
+                        actions.onDeleteAccount?.let {
                             TextButton(onClick = it, modifier = Modifier.testTag("policyAcceptance.deleteMyAccount")) {
                                 Text(
                                     stringResource(R.string.delete_account_button),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                                    color = PPInk.RedText,
                                 )
                             }
                         }
@@ -201,13 +244,13 @@ fun LegalTermsScreen(
                 // iOS: "Saving acceptance…" with a spinner at the bottom while the acceptance saves.
                 Row(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 10.dp)
+                        .background(PPSystem.SecondaryGroupedBackground.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 10.dp)
                         .testTag("policyAcceptance.savingToast"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = TermsColor.Gray)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.legal_saving_acceptance), style = TermsText.Subheadline, color = TermsColor.Secondary)
+                    Text(stringResource(R.string.legal_saving_acceptance), style = TermsText.Subheadline, color = TermsColor.SecondaryText)
                 }
             }
         }
@@ -216,10 +259,10 @@ fun LegalTermsScreen(
     // Waits while the app lock is over the app (a save's answer can arrive then).
     ui.error?.takeIf { !LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
-            onDismissRequest = viewModel::dismissError,
+            onDismissRequest = actions.onDismissError,
             title = { Text(stringResource(R.string.legal_save_failed)) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::dismissError, modifier = Modifier.testTag("policyAcceptance.ok")) { Text(stringResource(R.string.ok)) } },
+            confirmButton = { TextButton(onClick = actions.onDismissError, modifier = Modifier.testTag("policyAcceptance.ok")) { Text(stringResource(R.string.ok)) } },
         )
     }
 }
@@ -242,7 +285,7 @@ private fun DocumentCard(document: LegalDocument, accepted: Boolean, onAccept: (
                 Text(
                     stringResource(if (document.acknowledgeOnly) R.string.legal_acknowledgement else R.string.legal_agreement),
                     style = TermsText.Caption,
-                    color = TermsColor.Secondary,
+                    color = TermsColor.SecondaryText,
                 )
             }
             Icon(
@@ -252,18 +295,18 @@ private fun DocumentCard(document: LegalDocument, accepted: Boolean, onAccept: (
             )
         }
         if (expanded) {
-            Text(document.intro, style = TermsText.Subheadline, color = TermsColor.Secondary)
+            Text(document.intro, style = TermsText.Subheadline, color = TermsColor.SecondaryText)
             LegalDocumentBody(document, TermsColor.Label)
         }
         if (accepted) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("legalDocumentCard.accepted.${document.id}")) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TermsColor.Green, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.legal_accepted), style = TermsText.Subheadline, fontWeight = FontWeight.SemiBold, color = TermsColor.Green)
+                Text(stringResource(R.string.legal_accepted), style = TermsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(TermsColor.Green))
             }
         } else {
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LegalBlue)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LegalBlueFill)
                     .clickable(role = Role.Button, onClick = onAccept).padding(vertical = 10.dp).testTag("legalDocumentCard.${document.id}"),
                 contentAlignment = Alignment.Center,
             ) {

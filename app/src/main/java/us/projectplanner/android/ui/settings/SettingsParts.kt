@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.net.HttpURLConnection
@@ -89,11 +90,11 @@ internal object SettingsText {
     val Caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp)
 }
 
-/** iOS system colours the settings pages use (light): `.separator`, `.tertiaryLabel`, `tertiarySystemFill`. */
+/** iOS system colours the settings pages use, light or dark with the app: `.separator`, `.tertiaryLabel`, `tertiarySystemFill`. */
 internal object SettingsColor {
-    val Separator = Color(0x4A3C3C43)
-    val Tertiary = Color(0x4D3C3C43)
-    val Well = Color(0x1F767680)
+    val Separator: Color get() = PPSystem.Separator
+    val Tertiary: Color get() = PPSystem.TertiaryLabel
+    val Well: Color get() = PPSystem.TertiaryFill
 }
 
 /** iOS `PPIconTile`: a rounded square (radius 29% of the side) with the family's gradient, a white symbol and a hairline. */
@@ -135,7 +136,7 @@ fun FamilyMenuRow(
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = SettingsText.Body, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = SettingsText.Footnote, color = PPInk.Ink3) }
+            subtitle?.let { Text(it, style = SettingsText.Footnote, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         trailing()
@@ -154,7 +155,7 @@ fun SettingsSectionTitle(text: String, top: Dp = 14.dp, tag: String? = null) {
         style = SettingsText.Footnote,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = top, bottom = 8.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
@@ -181,14 +182,14 @@ fun SettingsFooter(text: String, tag: String? = null) {
     Text(
         text,
         style = SettingsText.Footnote,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }
 
 /** iOS `profileValueRow`: title on the left, value on the right. */
 @Composable
-fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Color = PPInk.Ink3) {
+fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Color = PPInk.Ink2) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
@@ -205,14 +206,14 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = on,
             onCheckedChange = null,
             enabled = false,
-            colors = SwitchDefaults.colors(disabledCheckedTrackColor = PPColor.BrandLight.copy(alpha = 0.55f), disabledCheckedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(disabledCheckedTrackColor = PPColor.Brand.copy(alpha = 0.55f), disabledCheckedThumbColor = Color.White),
             modifier = Modifier.testTag(tag).semantics { disabled() },
         )
     }
@@ -263,7 +264,7 @@ private suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatche
 
 /** Initials on the glow → brand gradient (iOS Settings profile avatar). */
 @Composable
-fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.BrandLight))) {
+fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand))) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(brush), contentAlignment = Alignment.Center) {
         Text(initials, color = Color.White, fontWeight = FontWeight.Bold, style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)

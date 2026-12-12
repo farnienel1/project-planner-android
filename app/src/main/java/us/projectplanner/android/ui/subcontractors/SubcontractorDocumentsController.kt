@@ -1,0 +1,241 @@
+package us.projectplanner.android.ui.subcontractors
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.DocumentOutcome
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
+
+/**
+ * The words the page uses that the rulebook has no export for yet. They are iOS's own, from
+ * `FirebaseBackend+SubcontractorDocuments.swift` and `SubcontractorDocumentsSection.swift` (proposal P122, known issue #76).
+ */
+data class DocumentWords(
+    /** "Not uploaded — " before the files that did not upload. */
+    val notUploadedPrefix: String,
+    /** An `invalid` add answer, or a platform failure with no words of its own. */
+    val notSaved: String,
+    /** Edit expiry of a document removed on another device (`missing`). */
+    val documentGone: String,
+    /** "Couldn't load the rules — try again". */
+    val rulesUnavailable: String,
+    /** A JPEG, PNG or WebP whose location could not be removed: never uploaded (Android only, known issue #76). */
+    val locationNotRemoved: String,
+)
+
+/**
+ * One picked file, copied into the app's cache: [source] to upload, [name] as picked (stored and shown). [name] is
+ * empty when the picker gave none: the rulebook's builder then names the entry itself (`subcontractorDocumentAddWriteFields`).
+ */
+data class PendingFile(val source: UploadSource, val name: String)
+
+/** Files picked for one [kind] ([label]: "Insurance" / "RAMS"), waiting for the optional expiry date (iOS `SubcontractorDocumentPendingUpload`). */
+data class PendingUpload(val kind: String, val label: String, val files: List<PendingFile>)
+
+/** "Edit expiry" of one document: [saving] while it saves, [error] the words of a refusal (iOS `SubcontractorDocumentExpiryEdit`). */
+data class ExpiryEdit(val kind: String, val document: SubcontractorDocument, val saving: Boolean = false, val error: String? = null)
+
+/**
+ * What the documents section shows besides the documents themselves: whether its actions work now ([gate]), the kind
+ * uploading ([busyKind]), the red line under the section ([message]), and the two sheets ([pending], [editing]).
+ */
+data class DocumentsUiState(
+    val gate: ActionGate? = null,
+    val busyKind: String? = null,
+    val message: String? = null,
+    val pending: PendingUpload? = null,
+    val uploading: Boolean = false,
+    val editing: ExpiryEdit? = null,
+)
+
+/**
+ * The firm page's documents section (iOS `SubcontractorDocumentsSection`): the upload sheet (several files, one optional
+ * expiry for all, uploaded one by one, "Not uploaded — name: reason · …" for the ones that did not), Edit expiry and
+ * Remove. Every decision is [editor]'s (the rulebook's); this class holds the page's state and words the outcomes.
+ * [discard] deletes a picked file's cache copy once it is uploaded or dropped.
+ */
+class SubcontractorDocumentsController(
+    private val editor: SubcontractorDocumentEditor,
+    private val scope: CoroutineScope,
+    private val words: DocumentWords,
+    /**
+     * [us.projectplanner.android.ui.pay.claims.stripPhotoLocation] off the main thread in the app (as the claim form);
+     * a fake in tests. Given the copy and the type `uploadAllowed` read from its bytes.
+     */
+    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
+    private val discard: (PendingFile) -> Unit = { it.source.file.delete() },
+) {
+    private val mutable = MutableStateFlow(DocumentsUiState())
+    val state: StateFlow<DocumentsUiState> = mutable.asStateFlow()
+
+    private var session: Session? = null
+    private var firmId: String? = null
+    private var gateJob: Job? = null
+
+    /** The firm whose documents these are; asks the gate now and whenever the connection changes. */
+    fun open(session: Session, firmId: String) {
+        this.session = session
+        this.firmId = firmId
+        if (gateJob != null) return
+        gateJob = scope.launch { editor.online.collect { refreshGate() } }
+    }
+
+    /** Asks `offlineAvailability` again (Try again after no answer). */
+    fun refreshGate() {
+        scope.launch {
+            val gate = editor.gate()
+            mutable.update { it.copy(gate = gate) }
+        }
+    }
+
+    /** Before copying a picked file whose size the picker told: `uploadAllowed` without bytes. Null: copy it. */
+    suspend fun refusalBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): String? =
+        when (val check = editor.checkBeforeCopy(fileName, declaredType, sizeBytes)) {
+            null, is UploadCheckResult.Allowed -> null
+            is UploadCheckResult.Refused -> check.message
+            UploadCheckResult.RulesUnavailable -> words.rulesUnavailable
+        }
+
+    /** Upload was pressed: the earlier message goes (iOS clears it before the file picker opens). */
+    fun pickStarted() = mutable.update { it.copy(message = null) }
+
+    /**
+     * Files were picked and copied for [kind]. Each one is checked (`uploadAllowed` on its bytes) and has its location
+     * removed before the upload sheet offers it, failing closed as the claim form does: a JPEG, PNG or WebP whose
+     * location could not be removed ([LocationStrip.Failed]) is deleted and never uploaded; a type that cannot be
+     * rewritten (HEIC, PDF: [LocationStrip.NotRewritable]) is kept as picked (known issue #71). A refused file, or one
+     * with no rulebook answer, is deleted too. [refusals] are files already refused before copying ("name: reason"); all
+     * of them are named under the section, as iOS shows a failed upload. The pick replaces the files already waiting on
+     * the sheet, and their copies are deleted.
+     */
+    suspend fun picked(kind: String, label: String, files: List<PendingFile>, refusals: List<String> = emptyList()) {
+        val kept = mutableListOf<PendingFile>()
+        val refused = refusals.toMutableList()
+        for (file in files) {
+            val reason = when (val check = editor.check(file.source)) {
+                is UploadCheckResult.Allowed -> if (stripLocation(file.source.file, check.contentType) == LocationStrip.Failed) words.locationNotRemoved else null
+                is UploadCheckResult.Refused -> check.message
+                UploadCheckResult.RulesUnavailable -> words.rulesUnavailable
+            }
+            if (reason == null) {
+                kept += file
+            } else {
+                discard(file)
+                refused += line(file.name, reason)
+            }
+        }
+        // The new pick replaces the sheet's earlier files (even when none of the new ones is kept): their copies are
+        // deleted, unless an upload is using them (its own clean-up deletes them when it ends).
+        val replaced = mutable.getAndUpdate {
+            it.copy(
+                pending = if (kept.isEmpty()) null else PendingUpload(kind, label, kept),
+                message = if (refused.isEmpty()) null else words.notUploadedPrefix + refused.joinToString(" · "),
+            )
+        }
+        if (!replaced.uploading) replaced.pending?.files?.filterNot { it in kept }?.forEach(discard)
+    }
+
+    /** "name: reason", or the reason alone for a file the picker gave no name. */
+    fun line(name: String, reason: String): String = if (name.isBlank()) reason else "$name: $reason"
+
+    /** Cancel on the upload sheet: nothing is uploaded and the copies are deleted. */
+    fun cancelPending() {
+        if (mutable.value.uploading) return
+        mutable.value.pending?.files?.forEach(discard)
+        mutable.update { it.copy(pending = null) }
+    }
+
+    /**
+     * Upload on the sheet: each file in turn with [expiresOn] (`YYYY-MM-DD`, or null for none). The sheet closes when
+     * done; the files that did not save are named under the section (retrying from the sheet would upload the saved ones
+     * a second time, as iOS says).
+     */
+    fun upload(expiresOn: String?) {
+        val pending = mutable.value.pending ?: return
+        val session = session ?: return
+        val firm = firmId ?: return
+        if (mutable.value.uploading) return
+        mutable.update { it.copy(uploading = true, busyKind = pending.kind) }
+        scope.launch {
+            val failures = mutableListOf<String>()
+            try {
+                for (file in pending.files) {
+                    val outcome = editor.upload(session, firm, pending.kind, file.source, file.name, expiresOn)
+                    wordsFor(outcome)?.let { failures += line(file.name, it) }
+                }
+            } finally {
+                pending.files.forEach(discard)
+                mutable.update {
+                    it.copy(
+                        uploading = false,
+                        busyKind = null,
+                        pending = null,
+                        message = if (failures.isEmpty()) null else words.notUploadedPrefix + failures.joinToString(" · "),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Edit expiry from a row's menu. */
+    fun editExpiry(kind: String, document: SubcontractorDocument) = mutable.update { it.copy(editing = ExpiryEdit(kind, document)) }
+
+    fun cancelEdit() {
+        if (mutable.value.editing?.saving == true) return
+        mutable.update { it.copy(editing = null) }
+    }
+
+    /** Save on the Edit expiry sheet ([expiresOn] null clears it). It closes once saved; a refusal stays on the sheet. */
+    fun saveExpiry(expiresOn: String?) {
+        val edit = mutable.value.editing ?: return
+        val session = session ?: return
+        val firm = firmId ?: return
+        if (edit.saving) return
+        mutable.update { it.copy(editing = edit.copy(saving = true, error = null)) }
+        scope.launch {
+            val outcome = editor.setExpiry(session, firm, edit.kind, edit.document.id, expiresOn)
+            val error = wordsFor(outcome)
+            mutable.update {
+                if (error == null) it.copy(editing = null, message = null)
+                else it.copy(editing = edit.copy(saving = false, error = error))
+            }
+        }
+    }
+
+    /** Remove from a row's menu: no question first, as iOS. A kept file says `FILE_KEPT_ON_REMOVE_COPY`. */
+    fun remove(kind: String, document: SubcontractorDocument) {
+        val session = session ?: return
+        val firm = firmId ?: return
+        scope.launch {
+            val message = when (val outcome = editor.remove(session, firm, kind, document)) {
+                // No `FILE_KEPT_ON_REMOVE_COPY` answer: the rulebook's words are missing, never a blank line.
+                is DocumentOutcome.SavedFileKept -> outcome.message ?: words.rulesUnavailable
+                else -> wordsFor(outcome)
+            }
+            mutable.update { it.copy(message = message) }
+        }
+    }
+
+    /** The words of an outcome that did not save, else null. */
+    private fun wordsFor(outcome: DocumentOutcome): String? = when (outcome) {
+        DocumentOutcome.Saved, is DocumentOutcome.SavedFileKept -> null
+        is DocumentOutcome.Offline -> outcome.message
+        DocumentOutcome.RulesUnavailable -> words.rulesUnavailable
+        is DocumentOutcome.Refused -> outcome.message
+        DocumentOutcome.NotSaved -> words.notSaved
+        DocumentOutcome.DocumentGone -> words.documentGone
+        is DocumentOutcome.Failed -> outcome.message ?: words.notSaved
+    }
+}

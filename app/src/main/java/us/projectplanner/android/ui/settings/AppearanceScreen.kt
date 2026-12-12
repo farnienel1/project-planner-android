@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -15,29 +16,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 
 /**
- * Appearance (iOS `AppearanceSettingsView`). The shared page parts use fixed light colours (`PPInk`), so a dark theme
- * would barely change anything yet: only Light is offered and shown as chosen; Dark and System are shown disabled with
- * a line saying dark mode comes later. `MainActivity` always uses the light theme until then.
+ * Appearance (iOS `AppearanceSettingsView`): Light mode / Dark mode / System, the chosen one with a brand checkmark.
+ * A tap saves the choice on this phone and the whole app redraws in it at once (iOS `AppSettingsStore.updateTheme`).
  */
 @Composable
-fun AppearanceScreen(onBack: () -> Unit) {
-    AppearanceContent(onBack = onBack)
+fun AppearanceScreen(onBack: () -> Unit, viewModel: AppearanceViewModel = hiltViewModel()) {
+    AppearanceContent(selected = PPAppearance.choice, onChoose = viewModel::choose, onBack = onBack)
+}
+
+/** Saves the choice on this phone and applies it app-wide ([PPAppearance]). No Firestore, no rulebook (RULEBOOK §15). */
+@HiltViewModel
+class AppearanceViewModel @Inject constructor(private val preference: AppearancePreference) : ViewModel() {
+    fun choose(choice: ThemeChoice) {
+        preference.save(choice)
+        PPAppearance.choice = choice
+    }
 }
 
 @Composable
-internal fun AppearanceContent(onBack: () -> Unit) {
+internal fun AppearanceContent(selected: ThemeChoice, onChoose: (ThemeChoice) -> Unit, onBack: () -> Unit) {
     PPPage(title = stringResource(R.string.account_appearance), tag = "appearanceSettings", onBack = onBack) {
         // iOS: page padding 16, then `SettingsHubChrome.sectionTitle("Colour mode")` (14 above).
         item { SettingsSectionTitle(stringResource(R.string.appearance_colour_mode), top = 30.dp) }
@@ -46,10 +56,10 @@ internal fun AppearanceContent(onBack: () -> Unit) {
                 Column(Modifier.padding(horizontal = 14.dp)) {
                     ThemeChoice.entries.forEachIndexed { index, theme ->
                         if (index > 0) CardDivider(start = 0.dp)
-                        val available = theme == ThemeChoice.Light
+                        val chosen = theme == selected
                         Row(
                             Modifier.fillMaxWidth()
-                                .semantics { role = Role.RadioButton; selected = available; if (!available) disabled() }
+                                .selectable(selected = chosen, role = Role.RadioButton, onClick = { onChoose(theme) })
                                 .padding(vertical = 12.dp)
                                 .testTag("appearanceSettings.row.$index"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -58,14 +68,14 @@ internal fun AppearanceContent(onBack: () -> Unit) {
                                 stringResource(theme.label),
                                 style = SettingsText.Subheadline,
                                 fontWeight = FontWeight.Medium,
-                                color = if (available) PPInk.Ink else PPInk.Ink.copy(alpha = 0.38f),
+                                color = PPInk.Ink,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (available) {
+                            if (chosen) {
                                 Icon(
                                     Icons.Rounded.Check,
                                     contentDescription = null,
-                                    tint = PPColor.BrandLight,
+                                    tint = PPColor.Brand,
                                     modifier = Modifier.size(20.dp).testTag("appearanceSettings.row.$index.checkmark"),
                                 )
                             }
@@ -75,6 +85,5 @@ internal fun AppearanceContent(onBack: () -> Unit) {
             }
         }
         item { SettingsFooter(stringResource(R.string.appearance_footer), "appearanceSettings.footer") }
-        item { SettingsFooter(stringResource(R.string.appearance_dark_later), "appearanceSettings.darkLater") }
     }
 }

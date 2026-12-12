@@ -92,9 +92,11 @@ data class PricedBooking(
 class ScheduleSources(
     private val engine: RulebookEngine,
     val org: OrganizationData,
-    listener: PlannedListener,
+    /** The organisation's live reads, for a page's own extra collections (Warnings' material lines). */
+    val listener: PlannedListener,
     val session: Session,
-    scope: CoroutineScope,
+    /** The page's scope: what the pages built on these sources share their own flows in (My Schedule's bank holidays). */
+    val scope: CoroutineScope,
     val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -149,7 +151,7 @@ class ScheduleSources(
     suspend fun settings(orgData: JsonObject, dayKeys: List<String>, now: Long): Map<String, JsonObject>? {
         val wanted = dayKeys.distinct()
         // The answer depends on the organisation document, the day and `now` only: kept until the document or the
-        // organisation's day changes, and the missing days asked in one trip (`dailyOverviewSettings`, batched).
+        // organisation's day changes, and the missing days asked in trips of 250 (`dailyOverviewSettingsBatch`).
         val known = synchronized(settingsLock) {
             if (settingsNow != now || (settingsOrg !== orgData && settingsOrg != orgData)) {
                 settingsOrg = orgData

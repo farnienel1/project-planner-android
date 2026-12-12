@@ -35,7 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,8 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.PPInk
 
 /** One job in the ⚙ My list picker: its id, and what the row shows (iOS: the site name, else the job number). */
 data class PickerRow(val id: String, val title: String, val jobNumber: String, val job: JsonObject) {
@@ -150,7 +152,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             )
         }
         sheet.blocked?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
         }
         PickerSearch(projects, sheet.search, actions.onSearch)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -165,7 +167,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                     stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) Color(0xFF0E1726) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) PPInkLight.Ink else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(if (selected) kind.accent else kind.tint)
@@ -238,6 +240,7 @@ private fun PickerSearch(projects: Boolean, query: String, onSearch: (String) ->
             onValueChange = onSearch,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.fillMaxWidth().testTag("myWorksPicker.search"),
         )
     }

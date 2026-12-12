@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -17,9 +17,9 @@ internal suspend fun RulebookEngine.bookingPersonInput(
     users: List<JsonObject>,
     operatives: List<JsonObject>,
     managers: List<JsonObject> = emptyList(),
-): JsonObject? = bookingPersonInputFromRoster(rosterPeopleRows(users) ?: return null, operatives, managers)
+): JsonObject? = bookingPersonInputFromRoster(rosterPeople(users)?.people ?: return null, operatives, managers)
 
-/** As above, from rows `rosterPeople` already gave (`rosterPeopleRows`), so a caller that needs them too asks once. */
+/** As above, from rows `rosterPeople` already gave (`rosterPeople(...).people`), so a caller that needs them too asks once. */
 internal fun bookingPersonInputFromRoster(
     roster: List<JsonObject>,
     operatives: List<JsonObject>,

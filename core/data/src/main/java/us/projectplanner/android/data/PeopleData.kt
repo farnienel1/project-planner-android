@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -38,7 +39,7 @@ import us.projectplanner.android.rulebook.personQualifications
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.rosterListFor
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterSegment
 import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.safeExternalUrl
@@ -52,6 +53,25 @@ import us.projectplanner.android.rulebook.valueOrNull
 
 /** One person on a people list, with the rulebook's `rosterSegment` and `ghostBadgeLabel` for them. */
 data class RosterRow(val person: JsonObject, val segment: String, val ghostBadge: String)
+
+/**
+ * The Manage Users notice of people whose user type was only partly saved (parity A55; RULEBOOK §11 1.12.2
+ * `accountTypeSyncState`, `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`; iOS `ManageUsersView.accountTypeOutOfSyncNotice`).
+ * Its own state, so the people lists never wait for it or fail with it.
+ */
+sealed interface AccountTypeSyncNotice {
+    /** The organisation document (its `members` map) has not answered yet. iOS shows nothing meanwhile. */
+    data object Loading : AccountTypeSyncNotice
+
+    /** The engine had no answer: the notice says "Couldn't load the rules — try again". Never a guess. */
+    data object RulesUnavailable : AccountTypeSyncNotice
+
+    /** Nobody is out of sync, the viewer is not an admin, or there is no `members` map to compare with. */
+    data object Hidden : AccountTypeSyncNotice
+
+    /** [people] the active people the rulebook says are out of sync, in list order; [message] `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`. */
+    data class Shown(val people: List<JsonObject>, val message: String) : AccountTypeSyncNotice
+}
 
 /** The three people lists (Admins, Managers, Operatives) and the Manage Users notices, read only. */
 sealed interface PeopleState {
@@ -77,6 +97,10 @@ sealed interface PeopleState {
         val organizationHasNoUsers: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** People whose user type was only partly saved (`accountTypeSyncState`). */
+        val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
+        /** Self-employed people with no pay rate (`usersMissingPayRate`), once the pay they show is known. */
+        val payRate: PayRateNotice = PayRateNotice.Loading,
     ) : PeopleState
 }
 
@@ -137,7 +161,10 @@ sealed interface PersonState {
  * `ManagersView`, `OperativesView`, `UserProfileSummaryView` through `rosterListFor`, `listedRosterUsers` (inside
  * `rosterListFor`), `rosterSegment`, `ghostBadgeLabel`, `userLevelLabel`, `lineManagerSummary`, `usersMissingLevel`,
  * `usersMissingLineManager`, `canManageOperatives`, `canViewPersonPay`, `payEditorStartingValues`, `formatMoney`,
- * `operativeRowsForPerson`, `personQualifications` and `qualificationExpiryRows`. Kotlin decides nothing.
+ * `operativeRowsForPerson`, `personQualifications` and `qualificationExpiryRows`; the pay-rate notice through
+ * `usersMissingPayRate` and `PAY_RATE_REQUIRED_MESSAGE` over the roster with its private-pay overlay
+ * ([RosterPayOverlay]: `securitySwitchOn`, `payProfileReadPlan`, `parsePayProfileDocument`, `overlayPayProfile`).
+ * Kotlin decides nothing.
  *
  * Not here: the operative search and the Managers / Operatives filters (Swift-only on iPhone, proposal P21); every
  * write (add, delete, resend invite, password reset, edit).
@@ -210,18 +237,81 @@ class PeopleData(
         .shareIn(scope, sharing, 1)
 
     /**
-     * The stored `users` documents as they are, for `usersMissingLevel`: iOS passes the level flags exactly as stored
-     * (`RulebookRosterLists.storedLevelRow`), not as the reader fills them in.
+     * The stored `users` documents as they are: for `usersMissingLevel` (iOS passes the level flags exactly as stored,
+     * `RulebookRosterLists.storedLevelRow`, not as the reader fills them in) and for the pay-rate notice's overlay.
      */
-    private val storedUsers: Flow<List<JsonObject>> = listener.listenUsers(session.organizationId)
-        .map { rows -> rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
+    private val storedDocuments: Flow<List<StoredDocument>> = listener.listenUsers(session.organizationId)
+        .map { rows -> rows.documents }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
-    val people: Flow<PeopleState> = combine(org.users, claimedEmails, storedUsers) { users, claims, stored -> Triple(users, claims, stored) }
+    private val storedUsers: Flow<List<JsonObject>> = storedDocuments
+        .map { docs -> docs.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
+
+    private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, storedUsers) { users, claims, stored -> Triple(users, claims, stored) }
         .mapLatest { (users, claims, stored) -> buildPeople(users, claims, stored) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /**
+     * The three lists without the Manage Users notices, for the Managers and Operatives pages (iOS `ManagersView`,
+     * `OperativesView`), which show neither notice. The notices stay at [AccountTypeSyncNotice.Loading] /
+     * [PayRateNotice.Loading] and are never worked out: no `accountTypeSyncState` trip, no organisation document or pay
+     * profile read for them (known issue #107). Which page shows a notice is the screen's layout, as on iOS; who sees it
+     * on Manage Users is still [PeopleState.Ready.viewerIsAdmin].
+     */
+    val rosterLists: Flow<PeopleState> = lists
+
+    /** The open organisation's `members` map for the partly saved user type notice ([membersReads]). */
+    private val members: Flow<MembersRead> = membersReads(organizationDocument)
+    private val accountTypeSyncNotice = AccountTypeSyncNoticeBuilder(engine, session.organizationId)
+
+    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
+    private val payRateNotice = PayRateNoticeBuilder(engine, session.timeZone)
+
+    /**
+     * The roster's pay profiles for the pay-rate notice ([RosterPayOverlay], the reader the Payrun Snapshot uses).
+     * Admins only (the notice is theirs, as iOS `hasAdminAccess` and web `isAdminViewer`): no profile is read for
+     * anyone else.
+     */
+    private val rosterPay: Flow<RosterPayProfiles> =
+        if (session.permissionLevel != ADMIN_LEVEL) flowOf(RosterPayProfiles.Off)
+        else combine(org.users, organizationDocument) { users, live ->
+            val orgRows = live as Live.Rows
+            (users as? Live.Rows)?.items to (orgRows.items.firstOrNull() ?: JsonObject(emptyMap()))
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { (users, orgDoc) -> if (users == null) flowOf(RosterPayProfiles.RulesUnavailable) else overlay.profiles(users, orgDoc) }
+            .onStart { emit(RosterPayProfiles.Loading) }
+            .distinctUntilChanged()
+
+    /** What the two async notices wait for; [organization] the organisation document, null when none or not read. */
+    private data class Notices(val members: MembersRead, val pay: RosterPayProfiles, val stored: List<StoredDocument>, val organization: JsonObject?)
+
+    // Starts with both notices loading, so the lists never wait for the organisation document or the pay profiles.
+    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument) { m, p, docs, live ->
+        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull())
+    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null)) }
+
+    val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
+        .mapLatest { (state, n) ->
+            if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSyncNotice.notice(state, n.members), payRate = payRate(state, n)) else state
+        }
+        .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
+
+    /** The active people on the lists, in list order (as iOS `rosterListed(organizationUsers, segment: .active)`). */
+    private fun activePeople(ready: PeopleState.Ready): List<JsonObject> =
+        KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.segment == SEGMENT_ACTIVE }.map { it.person }.distinctBy { it.text("id") }
+
+    /**
+     * iOS `ManageUsersView.usersMissingPayRate`: admins only; the active people on the lists, with the pay they show
+     * (the private-pay overlay once read), through `usersMissingPayRate`. Kotlin decides nothing ([PayRateNoticeBuilder]).
+     */
+    private suspend fun payRate(ready: PeopleState.Ready, n: Notices): PayRateNotice {
+        if (!ready.viewerIsAdmin) return PayRateNotice.Hidden
+        return payRateNotice.notice(activePeople(ready), n.stored, n.pay, organizationAnnualLeaveDefaultsMap(n.organization))
+    }
 
     private suspend fun buildPeople(users: Live, claims: Claims, stored: List<JsonObject>): PeopleState {
         if (users is Live.RulesUnavailable) return PeopleState.RulesUnavailable
@@ -238,7 +328,7 @@ class PeopleData(
         val byId = users.items.associateBy { it.text("id") }
         return PeopleState.Ready(
             lists = lists,
-            viewerIsAdmin = session.permissionLevel == "admin",
+            viewerIsAdmin = session.permissionLevel == ADMIN_LEVEL,
             viewerManagesOperatives = manages,
             missingLineManager = missingIds.mapNotNull { byId[it] },
             missingLevel = (engine.usersMissingLevel(stored) ?: return unavailable).mapNotNull { byId[it.text("id")] },
@@ -396,7 +486,7 @@ class PeopleData(
 
     /** iOS `PersonQualifications.rows`: the person's rows, their qualifications, and the Warnings expiry rule's tone. */
     private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, zone: String): List<ProfileQualification>? {
-        val folded = engine.rosterPeopleRows(users) ?: return null
+        val folded = engine.rosterPeople(users)?.people ?: return null
         val sameEmail = folded.associate { it.text("id") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         fun rosterRow(row: JsonObject) = JsonObject(mapOf(
             "id" to (row["id"] ?: JsonNull),
@@ -458,6 +548,12 @@ class PeopleData(
 
     private companion object {
         val KINDS = listOf("admins", "managers", "operatives")
+
+        /** The `rosterSegment` answer for the Active segment (iOS `UserRosterSegment.active.canonicalSegment`). */
+        const val SEGMENT_ACTIVE = "active"
+
+        /** The `permissionLevelOf` answer for an admin (the session's `permissionLevel`). */
+        const val ADMIN_LEVEL = "admin"
         const val PROFILE_ROW_ID = "profile"
 
         /** iOS `FirebaseBackend` organisation claim set: `organizations/{org}/userEmails` (document ids are the claimed addresses). */

@@ -14,7 +14,7 @@
 |---|---|---|
 | 1 | Native **Kotlin + Jetpack Compose (Material 3)**. Not Flutter or React Native, and **not Kotlin Multiplatform**: the rules are already shared as one JavaScript file | [Recommended], master prompt §3 |
 | 2 | App id **`us.projectplanner.android`** | [Owner] |
-| 3 | **minSdk 29 (Android 10)**, targetSdk 36, compileSdk 37.2 (see §16). Android 8 failed the engine test, and Android 8 and 9 no longer get WebView updates | [Owner] (delegated), Phase 2 addendum |
+| 3 | **minSdk 29 (Android 10)**, targetSdk 37 (Android 17, raised 12 Dec 2026; known issue #2), compileSdk 37.2 (see §16). Android 8 failed the engine test, and Android 8 and 9 no longer get WebView updates | [Owner] (delegated), Phase 2 addendum |
 | 4 | Rule engine = **JavaScriptSandbox** (`androidx.javascriptengine`) running the packed `canonical-business.js` | [Certain] Phase 2 |
 | 5 | Maps = **OpenStreetMap tiles**, no Google key, no location permission | [Owner] |
 | 6 | No Crashlytics; errors go through `clientErrors` (needs P8) | [Owner] |
@@ -185,7 +185,7 @@ project-planner-android/
 
 - **Network:** HTTPS only. The network security config allows cleartext only to the emulator's Firebase emulator host, in debug builds.
 - **Logs:** release builds strip debug logging; no personal data in logs.
-- **Release shrinking:** R8 with keep rules for kotlinx.serialization and the engine bridge.
+- **Release shrinking:** R8. No keep rules needed (wave 8 slice 1): the engine bridge passes text, kotlinx.serialization and the libraries ship their own rules; `app/proguard-rules.pro` says why. CI builds release and `releaseCheck` on every PR.
 - **Secrets:** nothing secret in the repo. The keystore and passwords stay out of git; Play App Signing holds the release key.
 - **Sign-out:** clears every organisation-scoped cache, listener, Room table and DataStore key.
 
@@ -199,11 +199,12 @@ project-planner-android/
   - `build-and-test`: assemble, Lint, detekt, JVM tests;
   - `rulebook-parity`: emulator instrumented tests on API 36 (see §16 for why not API 29);
   - `mirror-intact`: sha checks, and a byte-for-byte comparison with the web commit that published the pack;
+  - `legal-pack-intact`: the legal pack asset equals web main's terms, rebuilt with the sync script's transform (on main, daily, by hand, and on PRs that touch the pack or its scripts);
   - `web-drift`: daily, "am I behind web?";
   - `gitleaks`;
   - `pr-body`: the checker copied from iOS, with an **Android** row in the factor table.
 - **Also in the repo:** a PR template (4-factor) and `dependabot.yml` (Gradle + Actions, weekly).
-- **Docs:** `CLAUDE.md`, `ANDROID_ARCHITECTURE.md`, `ANDROID_FEATURE_INVENTORY.md`, `ANDROID_PROGRESS.md`, `ANDROID_DECISIONS.md`, `ANDROID_FIREBASE_INTEGRATION.md`, `ANDROID_TESTING_PLAN.md`, `ANDROID_RELEASE_GUIDE.md`, `ANDROID_KNOWN_ISSUES.md`, `docs/HANDOVER.md`.
+- **Docs:** `CLAUDE.md`, `ANDROID_ARCHITECTURE.md`, `ANDROID_FEATURE_INVENTORY.md`, `ANDROID_PROGRESS.md`, `ANDROID_DECISIONS.md`, `ANDROID_FIREBASE_INTEGRATION.md`, `ANDROID_TESTING_PLAN.md`, `ANDROID_RELEASE_GUIDE.md` (a pointer to `docs/release/RELEASE_GUIDE.md` and `docs/release/PLAY_DATA_SAFETY.md`), `ANDROID_KNOWN_ISSUES.md`, `docs/HANDOVER.md`.
 
 ## 12. Test plan
 
@@ -273,7 +274,7 @@ project-planner-android/
 
 | What | Planned | Built | Why |
 |---|---|---|---|
-| compileSdk | 36 | **37.2** (`release(37) { minorApiLevel = 2 }`) | Compose 1.13, Navigation 2.10 and Hilt Navigation 1.4 refuse to build against less. This is only the SDK the code compiles against; the phones it runs on are still minSdk 29 and targetSdk 36. [Certain] |
+| compileSdk | 36 | **37.2** (`release(37) { minorApiLevel = 2 }`) | Compose 1.13, Navigation 2.10 and Hilt Navigation 1.4 refuse to build against less. This is only the SDK the code compiles against; the phones it runs on are still minSdk 29. targetSdk was 36 until 12 Dec 2026 and is now 37 (branch `chore-target-sdk-37`; known issue #2 lists each Android 17 change checked). [Certain] |
 | Hilt | 2.61 | 2.61 **plus** `kotlin-metadata-jvm` 2.5.0 on its processor path | Hilt 2.61 can't read Kotlin 2.5 class metadata on its own. Remove once a Hilt release reads it (docs/ANDROID_KNOWN_ISSUES.md). [Certain] |
 | Modules | app, core/rulebook, core/data, core/platform | **app and core/rulebook only** | core/data and core/platform arrive with the first slice that needs them (Firebase sign-in), so no empty modules. |
 | Engine threading | not specified | The engine does all its work on its own dispatcher (`Dispatchers.Default`) | Its timeouts must use real time whoever calls it. Found by the tests: under the test clock a 60-second wait passed instantly and left a half-made connection. [Certain] |

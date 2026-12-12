@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,12 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +56,13 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.dates.DateOverviewCalendar
+import us.projectplanner.android.ui.dates.DayPickerBounds
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -65,10 +78,22 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
     val ui by viewModel.selected.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val dateOverview by viewModel.dateOverview.collectAsStateWithLifecycle()
+    val historic by viewModel.historic.collectAsStateWithLifecycle()
     val siteSurvey = stringResource(R.string.overview_site_survey)
+    val nav = LocalNavigator.current
+    // "Open project →" / "Open small works →" (iOS `openCataloguePage`): Daily Overview closes and the job opens on its
+    // tab (iOS posts `openWorkCatalogueDetail`; `HomeView` closes Daily overview, `ContentView` selects the Projects or
+    // Small works tab and opens the job there). Navigation only.
+    val openJob: (String, String) -> Unit = { id, collection ->
+        viewModel.closeDateOverview()
+        val tab = if (collection == SMALL_WORKS) MainTab.SmallWorks else MainTab.Projects
+        nav.showTab(tab.name, Page(Routes.JOB, mapOf("id" to id, "kind" to collection)))
+    }
     Box(Modifier.fillMaxSize()) {
-        // While Edit booking is open the day underneath is hidden from TalkBack (the editor also takes every touch).
-        Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+        // While Edit booking or Date Overview is open the day underneath is hidden from TalkBack (they take every touch).
+        val covered = editor != null || dateOverview != null
+        Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
             DailyOverviewContent(
                 ui,
                 onClose = onClose,
@@ -76,9 +101,27 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
                 onBack = { viewModel.shift(-1) },
                 onNext = { viewModel.shift(1) },
                 onEditRow = { viewModel.openEditor(it, siteSurvey) },
-                notice = notice,
+                // Date Overview shows its own notices while it is open.
+                notice = notice.takeIf { dateOverview == null },
                 onNoticeShown = viewModel::noticeShown,
+                onViewByDate = viewModel::openDateOverview,
+                onOpenJob = openJob,
             )
+        }
+        // Date Overview over the day (iOS presents `HistoricDailyOverviewView` as a sheet); Back or Done closes it.
+        dateOverview?.let { bounds ->
+            Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                DateOverviewContent(
+                    bounds = bounds,
+                    ui = historic,
+                    onPick = viewModel::pickHistoricDay,
+                    onDone = viewModel::closeDateOverview,
+                    onEditRow = { viewModel.openEditor(it, siteSurvey, historic = true) },
+                    onOpenJob = openJob,
+                    notice = notice,
+                    onNoticeShown = viewModel::noticeShown,
+                )
+            }
         }
         // Edit booking over the day (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
@@ -98,6 +141,10 @@ internal fun DailyOverviewContent(
     onEditRow: (String) -> Unit = {},
     notice: BookingEditRouting.Notice? = null,
     onNoticeShown: (Long) -> Unit = {},
+    /** "View by date" and the day caption: open Date Overview (iOS `showingPastBookings = true`). */
+    onViewByDate: () -> Unit = {},
+    /** A job card's "Open project →" / "Open small works →": the job's id and collection. */
+    onOpenJob: (String, String) -> Unit = { _, _ -> },
 ) {
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -123,9 +170,11 @@ internal fun DailyOverviewContent(
                         Text(stringResource(R.string.overview_today), color = Color.White)
                     }
                 }
+                // iOS `topActionsRow`: the "View by date" pill opens Date Overview.
+                ViewByDatePill(onViewByDate)
             }
             Spacer(Modifier.height(12.dp))
-            DayNavigator(ui, onBack = onBack, onNext = onNext)
+            DayNavigator(ui, onBack = onBack, onNext = onNext, onPick = onViewByDate)
             when (val state = ui) {
                 is OverviewUi.Ready -> GlanceCard(state.view, Modifier.padding(top = 18.dp))
                 else -> Unit
@@ -147,7 +196,7 @@ internal fun DailyOverviewContent(
                     stringResource(R.string.engine_failed),
                     modifier = Modifier.padding(top = 24.dp).testTag("dailyOverview.rulesUnavailable"),
                 )
-                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow)
+                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob)
             }
         }
     }
@@ -157,11 +206,16 @@ internal fun DailyOverviewContent(
 }
 
 @Composable
-private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit) {
+private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit, onPick: () -> Unit) {
     val view = (ui as? OverviewUi.Ready)?.view
     Row(verticalAlignment = Alignment.CenterVertically) {
         NavyCircleButton(R.drawable.ic_chevron_left, stringResource(R.string.overview_previous_day), "dailyOverview.back", onBack)
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+        // "TODAY · TAP TO CHANGE" and the day open Date Overview (iOS `dateDayNavigatorCard`, `dailyOverview.calendar`).
+        Column(
+            Modifier.weight(1f).padding(horizontal = 10.dp).heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClick = onPick).testTag("dailyOverview.calendar"),
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text(
                 stringResource(if (view?.isToday == true) R.string.overview_today_caps else R.string.overview_day_caps),
                 style = MaterialTheme.typography.labelSmall,
@@ -169,15 +223,19 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit)
                 color = PPColor.OnNavySecondary,
                 letterSpacing = 1.1.sp,
             )
-            Text(
-                view?.dayLabel.orEmpty(),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("dailyOverview.dayLabel"),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    view?.dayLabel.orEmpty(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).testTag("dailyOverview.dayLabel"),
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(16.dp))
+            }
         }
         NavyCircleButton(R.drawable.ic_chevron_right, stringResource(R.string.overview_next_day), "dailyOverview.chevronRight", onNext)
     }
@@ -197,7 +255,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
                     letterSpacing = 1.1.sp,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${hoursText(view.labourHours)}h", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("dailyOverview.hours"))
+                    Text("${view.labourHoursText}h", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("dailyOverview.hours"))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         pluralStringResource(R.plurals.overview_people, view.peopleCount),
@@ -222,7 +280,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
             }
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(hoursText(view.standardHours), view.standardLabel, Modifier.weight(1f))
+            Stat(view.standardHoursText, view.standardLabel, Modifier.weight(1f))
             Stat(view.overtimeText ?: "—", stringResource(R.string.overview_overtime), Modifier.weight(1f))
             Stat(view.jobsCount.toString(), pluralStringResource(R.plurals.overview_jobs_active_label, view.jobsCount), Modifier.weight(1f))
         }
@@ -278,12 +336,13 @@ private fun Legend(count: Int, label: String, colour: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(colour.copy(alpha = dim)))
         Spacer(Modifier.width(5.dp))
-        Text("$count $label", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f * dim))
+        // A zero count is dimmed to white at 60 % (5.8:1 on the header card), not 40 % (3.5:1): known issue #23.
+        Text("$count $label", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = if (count == 0) 0.6f else 0.9f))
     }
 }
 
 @Composable
-private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
+private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, onOpenJob: (String, String) -> Unit = { _, _ -> }) {
     if (view.offline || view.fromCache) {
         Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"))
     }
@@ -291,7 +350,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
         Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
     }
     if (view.unbookedNames.isNotEmpty()) {
-        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.DangerLight.copy(alpha = 0.35f)) {
+        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.Danger.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size))
             view.unbookedNames.forEach { name ->
                 HorizontalDivider()
@@ -300,7 +359,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
         }
     }
     if (view.leaveCover.isNotEmpty()) {
-        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = Color(0xFFFF9500).copy(alpha = 0.35f)) {
+        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = PPSystem.Orange.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size))
             view.leaveCover.forEach { row ->
                 HorizontalDivider()
@@ -359,6 +418,10 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}) {
                         pending = pendingLabel(view, row),
                     )
                 }
+                // iOS `liveProjectRevampCard`: "Open project →" / "Open small works →" under a loaded job's rows.
+                val jobId = job.jobId
+                val collection = jobId?.let { view.jobCollections[it] }
+                if (jobId != null && collection != null) OpenJobButton(job.isSmallWorks, "dailyOverview.job.${job.key}.open") { onOpenJob(jobId, collection) }
             }
         }
     }
@@ -452,6 +515,157 @@ private fun PersonLine(
     }
 }
 
+/** "Open project →" / "Open small works →" (iOS: brand text and arrow on a light brand capsule, 40 pt high). */
+@Composable
+private fun OpenJobButton(smallWorks: Boolean, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)
+            .clip(CircleShape)
+            .background(PPColor.Brand.copy(alpha = 0.1f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .height(40.dp)
+            .testTag(tag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(if (smallWorks) R.string.overview_open_small_works else R.string.overview_open_project),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = PPColor.Brand,
+        )
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(14.dp))
+    }
+}
+
+/** iOS `PPOnNavyPill(text: "View by date", symbol: "calendar")`. */
+@Composable
+private fun ViewByDatePill(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(PPColor.OnNavyFill)
+            .border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("dailyOverview.viewByDate"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.overview_view_by_date), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
+    }
+}
+
+/**
+ * Date Overview (iOS `HistoricDailyOverviewView`): "Date Overview" with Done, the "Select date" calendar a year either
+ * side of today ([DateOverviewCalendar], the rulebook's days), then the picked day as Daily Overview shows it, under a
+ * caption ("Today" or "Daily overview" over the day) instead of the day picker, as iOS `historicDateCaption`. Rows the
+ * rulebook lets this person edit open Edit booking, and loaded jobs show "Open project →", as on the day screen.
+ */
+@Composable
+internal fun DateOverviewContent(
+    bounds: DayPickerBounds,
+    ui: OverviewUi,
+    onPick: (Long) -> Unit,
+    onDone: () -> Unit,
+    onEditRow: (String) -> Unit = {},
+    onOpenJob: (String, String) -> Unit = { _, _ -> },
+    notice: BookingEditRouting.Notice? = null,
+    onNoticeShown: (Long) -> Unit = {},
+) {
+    BackHandler(onBack = onDone)
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Over Daily Overview: every touch lands here, so nothing underneath is tapped while it is open (a sibling
+            // under a hit gets no share of it). Not consumed: a consumed move cancels the tap of every day and button
+            // inside (Compose's tap detector checks it), so a tap with any movement did nothing.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent()
+                }
+            }
+            .background(MaterialTheme.colorScheme.background)
+            .testTag("dateOverview"),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(Modifier.width(64.dp))
+                Text(
+                    stringResource(R.string.overview_date_overview_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDone, modifier = Modifier.width(64.dp).testTag("dateOverview.done")) {
+                    Text(stringResource(R.string.day_picker_done))
+                }
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Card(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
+                    Column(Modifier.padding(vertical = 16.dp)) {
+                        Text(
+                            stringResource(R.string.overview_select_date),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        DateOverviewCalendar(bounds, onPick, Modifier.testTag("dateOverview.picker"))
+                    }
+                }
+                val view = (ui as? OverviewUi.Ready)?.view
+                Column(
+                    Modifier
+                        .padding(top = 12.dp)
+                        .fillMaxWidth()
+                        .background(PPColor.Navy)
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 16.dp, bottom = 32.dp),
+                ) {
+                    Text(
+                        stringResource(if (view?.isToday == true) R.string.overview_historic_today else R.string.overview_historic_daily_overview).uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPColor.OnNavySecondary,
+                        letterSpacing = 1.1.sp,
+                    )
+                    Text(
+                        view?.dayLabel.orEmpty(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.testTag("dateOverview.dayLabel"),
+                    )
+                    if (view != null) GlanceCard(view, Modifier.padding(top = 18.dp))
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
+                    when (ui) {
+                        OverviewUi.Loading -> Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(stringResource(R.string.overview_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OverviewUi.RulesUnavailable -> Text(
+                            stringResource(R.string.engine_failed),
+                            modifier = Modifier.padding(top = 24.dp).testTag("dateOverview.rulesUnavailable"),
+                        )
+                        is OverviewUi.Ready -> OverviewBody(ui.view, onEditRow, onOpenJob)
+                    }
+                }
+            }
+        }
+        BookingEditNotice(notice, onNoticeShown, tag = "dateOverview.notice", modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
 @Composable
 private fun NavyCircleButton(icon: Int, description: String, tag: String, onClick: () -> Unit) {
     IconButton(
@@ -465,3 +679,6 @@ private fun NavyCircleButton(icon: Int, description: String, tag: String, onClic
 
 @Composable
 private fun pluralStringResource(id: Int, count: Int): String = androidx.compose.ui.res.pluralStringResource(id, count, count)
+
+/** `parseJobDocument`'s collection for a small works job (the job page's `kind`). */
+private const val SMALL_WORKS = "smallWorks"

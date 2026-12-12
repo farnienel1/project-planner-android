@@ -10,13 +10,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageSubcontractors
 import us.projectplanner.android.rulebook.mergeJobTypeCatalogues
 import us.projectplanner.android.rulebook.parseClients
@@ -39,8 +39,11 @@ sealed interface CatalogueState<out T> {
 /** One client (`parseClientDocument`) and the jobs of theirs this person sees (`visibleJobs`). */
 data class ClientEntry(val client: JsonObject, val jobs: List<JsonObject>)
 
-/** The sub contractors page: the firms (`parseSubcontractorDocument`) and `canManageSubcontractors`. */
-data class SubcontractorsPage(val firms: List<JsonObject>, val canManage: Boolean)
+/**
+ * The sub contractors page: the firms (`parseSubcontractorDocument`) and `canManageSubcontractors`. [stored] are the
+ * firm documents as stored, for a firm's Insurance and RAMS documents (`parseSubcontractorDocuments`).
+ */
+data class SubcontractorsPage(val firms: List<JsonObject>, val canManage: Boolean, val stored: List<StoredDocument> = emptyList())
 
 /**
  * Clients, Job types and Sub contractors, read only. iOS: `ClientsView` / `ClientDetailsView` (`ProjectStore.clients`
@@ -85,11 +88,16 @@ class WorkCatalogueData(
 
     private val clientQueries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
 
-    // Recorded for the data check (RULEBOOK §27).
-    private val clientRows: Flow<Live> = org.parity
+    // Recorded for the data check (RULEBOOK §27). Client documents that arrived but none could be read keep the clients
+    // held (iOS ProjectStore.swift:564-568 passes `rowCount`; known issue #85).
+    internal val clientRows: Flow<Live> = org.parity
         .track("clients", ParityQuery.Plan(session.organizationId, clientQueries, null)) { listener.listen(session.organizationId, clientQueries) }
         .distinctUntilChanged()
-        .map { rows -> engine.parseClients(rows.documents)?.let { Live.Rows(it, rows.fromCache, rows.failedSources) } ?: Live.RulesUnavailable }
+        .readLive(
+            refuseUnread = true,
+            rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
+            parse = { engine.parseClients(it) },
+        ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -157,7 +165,7 @@ class WorkCatalogueData(
             if (firms is Live.RulesUnavailable) return@mapLatest CatalogueState.RulesUnavailable
             firms as Live.Rows
             val manage = engine.canManageSubcontractors(session.userDocument) ?: return@mapLatest CatalogueState.RulesUnavailable
-            CatalogueState.Ready(SubcontractorsPage(firms.items, manage), firms.fromCache, firms.failedSources)
+            CatalogueState.Ready(SubcontractorsPage(firms.items, manage, firms.stored), firms.fromCache, firms.failedSources)
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)

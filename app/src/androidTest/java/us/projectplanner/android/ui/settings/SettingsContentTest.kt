@@ -2,13 +2,21 @@ package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -37,6 +45,43 @@ class SettingsContentTest {
     }
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("settings.page").performScrollToNode(hasTestTag(tag))
+
+    /**
+     * A12, A17: Back is iOS's 36-point glass chevron (`PPOnNavyCircleButtonStyle(size: 36)`), labelled "Back". The
+     * screen passes it on both ways in: the pushed page closes, the tab shows Home (`SettingsScreen`).
+     */
+    @Test fun backIsTheGlassChevron() {
+        var back = 0
+        rule.setContent {
+            SettingsContent(AccountLoad.Ready(hub(admin = false)), ThemeChoice.System, null, onOpen = { _, _ -> }, onSignOut = {}, onBack = { back++ })
+        }
+        rule.onNodeWithTag("settings.back").assertWidthIsEqualTo(36.dp).assertHeightIsEqualTo(36.dp)
+        rule.onNodeWithContentDescription("Back").assertIsDisplayed()
+        rule.onNodeWithTag("settings.back").performClick()
+        assertEquals(1, back)
+    }
+
+    @Test fun withoutABackActionThereIsNoChevron() {
+        show(AccountLoad.Ready(hub(admin = false)))
+        rule.onNodeWithTag("settings.back").assertDoesNotExist()
+    }
+
+    /** A17: iOS `ppContentSheet()` under the profile header. */
+    @Test fun theRowsSitOnTheContentSheet() {
+        show(AccountLoad.Ready(hub(admin = false)))
+        rule.onNodeWithTag("settings.contentSheet").assertExists()
+    }
+
+    /** A17: iOS `PPSignOutButtonStyle` ("Sign out", 52 tall at least); a tap asks first (A7). */
+    @Test fun signOutIsTheRedCardAndAsksFirst() {
+        show(AccountLoad.Ready(hub(admin = false)))
+        scrollTo("settings.signOut")
+        rule.onNodeWithTag("settings.signOut").assertTextEquals("Sign out")
+        rule.onNodeWithTag("settings.signOut").assertHeightIsAtLeast(52.dp).performClick()
+        assertTrue(!signedOut)
+        rule.onNodeWithTag("settings.signOutConfirm").performClick()
+        assertTrue(signedOut)
+    }
 
     @Test fun personalRowsOpenTheirPages() {
         show(AccountLoad.Ready(hub(admin = false)))
@@ -92,13 +137,19 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.rulesUnavailable").assertIsDisplayed()
     }
 
-    @Test fun appearanceOffersLightOnlyForNow() {
-        rule.setContent { AppearanceContent(onBack = {}) }
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark").assertIsDisplayed()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}").assertIsNotEnabled()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsNotEnabled()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertDoesNotExist()
-        rule.onNodeWithTag("appearanceSettings.darkLater").assertIsDisplayed()
+    @Test fun appearanceOffersLightDarkAndSystem() {
+        var selected by mutableStateOf(ThemeChoice.Light)
+        val chosen = mutableListOf<ThemeChoice>()
+        rule.setContent { AppearanceContent(selected = selected, onChoose = { chosen += it; selected = it }, onBack = {}) }
+        // The checkmark is inside the row's selectable, which merges it: its tag is only in the unmerged tree.
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}").assertIsEnabled().performClick()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsEnabled().performClick()
+        assertEquals(listOf(ThemeChoice.Dark, ThemeChoice.System), chosen)
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertTextEquals("System")
         rule.onNodeWithTag("appearanceSettings.footer").assertTextEquals(
             "Light keeps the usual white screens. Dark uses black and white. Match system follows your phone appearance setting.",
         )

@@ -26,7 +26,7 @@ import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
 import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.normalizeDocumentIds
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
@@ -149,7 +149,7 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
 
     /** `homeUpNextRows` with each row's words. Null when the engine had no answer. */
     private suspend fun upNext(inputs: HomeOverviewInputs): List<HomeUpNextDay>? {
-        val roster = engine.rosterPeopleRows(inputs.users) ?: return null
+        val roster = engine.rosterPeople(inputs.users)?.people ?: return null
         val me = roster.firstOrNull { it.text("id") == session.uid }
         val email = inputs.viewer.email ?: session.email
         val viewer = JsonObject(mapOf(
@@ -265,7 +265,7 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
 /**
  * Home's overview, live: the header's date line, "N active projects", Up next and the admin cards' gates. iOS:
  * `HomeView` (`homeNavyHeader`, `upNextSection`, `siteMapHomeCard`, `maintenanceTeaserCompact`). Shares the session's
- * [OrganizationData] listeners; the tasks listener is Home's own (known issue #18), as the lists have theirs.
+ * [OrganizationData] listeners, the tasks listener included ([OrganizationData.tasks], known issue #18).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeOverviewData(
@@ -275,14 +275,14 @@ class HomeOverviewData(
     private val session: Session,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
-    taskSource: Flow<Live?> = organizationTasks(engine, listener, session, org.parity),
+    taskSource: Flow<Live?> = org.tasks,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)
     private val builder = HomeOverviewBuilder(engine, session)
     // Each starts with null ("not yet"): `combine` waits for a first value from every flow, and Up next and the cards
     // must not wait for these two. Only the active count does.
-    private val tasks: Flow<Live?> = taskSource.shareIn(scope, sharing, 1).onStart { emit(null) }
+    internal val tasks: Flow<Live?> = taskSource.onStart { emit(null) }
     private val deadlineJobs: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, org.viewer, org.jobs)
         .shareIn(scope, sharing, 1).onStart { emit(null) }
 

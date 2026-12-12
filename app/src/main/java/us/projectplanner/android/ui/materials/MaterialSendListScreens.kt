@@ -265,7 +265,7 @@ internal fun MaterialSendListContent(
             item {
                 Text(
                     stringResource(R.string.materials_send_wholesalers, selection.contactIds.size),
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3,
+                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
                     modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("materialsSendList.wholesalersTitle"),
                 )
             }
@@ -293,7 +293,7 @@ internal fun MaterialSendListContent(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         stringResource(R.string.materials_send_whatsapp_note),
-                        fontSize = 11.sp, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                        fontSize = 11.sp, color = PPInk.Ink2, textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("materialsSendList.whatsAppNote"),
                     )
                 }
@@ -330,14 +330,14 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                 )
             }
             if (list.siteAddress.isNotBlank()) {
-                Text(list.siteAddress, fontSize = 10.sp, color = PPInk.Ink3, modifier = Modifier.testTag("materialsSendList.address"))
+                Text(list.siteAddress, fontSize = 10.sp, color = PPInk.Ink2, modifier = Modifier.testTag("materialsSendList.address"))
             }
             if (list.lines.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 6.dp).clickable(role = Role.Button, onClick = onToggleOpen).testTag("materialsSendList.materialsInThisSend"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.materials_send_in_this_send), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.materials_send_in_this_send), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
                     Icon(if (linesOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(16.dp))
                 }
             }
@@ -356,13 +356,13 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                             CheckMark(selected, "materialsSendList.line.${line.id}.check")
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(line.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (selected) PPInk.Ink else PPInk.Ink3)
+                                Text(line.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (selected) PPInk.Ink else PPInk.Ink2)
                                 Text(line.quantity, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.Primary)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     StatusPill(line.status, "materialsSendList.line.${line.id}.status")
                                     line.sentAt?.let {
                                         Spacer(Modifier.width(6.dp))
-                                        Text(it, fontSize = 10.sp, color = PPInk.Ink3)
+                                        Text(it, fontSize = 10.sp, color = PPInk.Ink2)
                                     }
                                 }
                             }
@@ -400,7 +400,7 @@ private fun WholesalerGroup(w: WholesalerUi, open: Boolean, ticked: Set<String>,
             Text(w.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             Text(
                 if (w.contacts.size == 1) stringResource(R.string.wholesalers_contacts_one) else stringResource(R.string.wholesalers_contacts_many, w.contacts.size),
-                fontSize = 10.sp, color = PPInk.Ink3,
+                fontSize = 10.sp, color = PPInk.Ink2,
             )
         }
         if (selectedHere > 0) {
@@ -421,7 +421,7 @@ private fun WholesalerGroup(w: WholesalerUi, open: Boolean, ticked: Set<String>,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(contact.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                    Text(contact.email, fontSize = 10.sp, color = PPInk.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(contact.email, fontSize = 10.sp, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 CheckMark(selected, "materialsSendList.contact.${contact.id}.check")
             }
@@ -461,9 +461,9 @@ internal fun MaterialsWhatsAppContent(
                         val reason = row.row.reason
                         val digits = row.row.digits
                         if (!row.row.ok && reason != null) {
-                            Text(reason, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("materialsWhatsApp.reason"))
+                            Text(reason, fontSize = 12.sp, color = PPInk.RedText, modifier = Modifier.testTag("materialsWhatsApp.reason"))
                         } else if (digits != null) {
-                            Text(stringResource(R.string.materials_whatsapp_opens_chat, digits), fontSize = 11.sp, color = PPInk.Ink3, modifier = Modifier.testTag("materialsWhatsApp.number"))
+                            Text(stringResource(R.string.materials_whatsapp_opens_chat, digits), fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.testTag("materialsWhatsApp.number"))
                         }
                         Spacer(Modifier.height(8.dp))
                         SelectionContainer {
@@ -485,7 +485,7 @@ internal fun MaterialsWhatsAppContent(
                         WhatsAppHint.OpenFailed -> stringResource(R.string.materials_whatsapp_open_failed)
                         is WhatsAppHint.Reason -> hint.text
                     },
-                    fontSize = 12.sp, color = PPInk.Ink3,
+                    fontSize = 12.sp, color = PPInk.Ink2,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("materialsWhatsApp.hint"),
                 )
             }
@@ -506,7 +506,7 @@ internal fun MaterialsWhatsAppContent(
                     onClick = onOpen,
                     enabled = ready?.ok == true,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialsTheme.Success),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
                     modifier = Modifier.weight(1f).testTag("materialsWhatsApp.open"),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -567,7 +567,7 @@ private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone
             } else if (active != null) {
                 Text(active.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("materialsWhatsApp.name"))
                 active.wholesalerName?.takeIf { it.isNotEmpty() }?.let {
-                    Text(it, fontSize = 12.sp, color = PPInk.Ink3, modifier = Modifier.testTag("materialsWhatsApp.firm"))
+                    Text(it, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("materialsWhatsApp.firm"))
                 }
             }
             Spacer(Modifier.height(8.dp))

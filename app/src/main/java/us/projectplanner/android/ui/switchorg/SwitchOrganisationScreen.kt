@@ -39,6 +39,7 @@ import us.projectplanner.android.data.MembershipRow
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -72,6 +73,8 @@ fun SwitchOrganisationContent(
         title = stringResource(R.string.switch_org_title),
         tag = "switchOrganisation",
         onBack = onBack,
+        // iOS `.refreshable { await reloadMemberships() }`: the memberships are read again (no outbox pass, as iOS).
+        refresh = PageRefresh(ui.refreshing, onRefresh),
         actions = {
             onClose?.let {
                 TextButton(onClick = it, modifier = Modifier.testTag("switchOrganisation.close")) {
@@ -90,7 +93,7 @@ fun SwitchOrganisationContent(
                 Row(Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("switchOrganisation.loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.switch_org_loading), color = PPInk.Ink3)
+                    Text(stringResource(R.string.switch_org_loading), color = PPInk.Ink2)
                 }
             }
             rows.isEmpty() -> item { EmptyState(onRefresh) }
@@ -106,7 +109,7 @@ fun SwitchOrganisationContent(
                 }
                 ui.offlineMessage?.let { message ->
                     item {
-                        Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("switchOrganisation.offline"))
+                        Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("switchOrganisation.offline"))
                     }
                 }
             }
@@ -115,7 +118,7 @@ fun SwitchOrganisationContent(
             Text(
                 stringResource(R.string.switch_org_web_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
             )
@@ -126,7 +129,7 @@ fun SwitchOrganisationContent(
                     stringResource(error),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
-                    color = PPColor.DangerLight,
+                    color = PPInk.RedText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("switchOrganisation.error"),
                 )
             }
@@ -140,19 +143,19 @@ private fun IntroCard() {
         Column(Modifier.padding(14.dp)) {
             Text(stringResource(R.string.switch_org_intro_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.switch_org_intro_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.switch_org_intro_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
 
 @Composable
 private fun EmptyState(onRefresh: () -> Unit) {
-    // iOS refreshes by pulling down; here a tap on the card reloads.
+    // iOS refreshes by pulling down (the page has that too); a tap on the card also reloads, as before.
     SettingsCard(modifier = Modifier.padding(top = 16.dp), tag = "switchOrganisation.empty") {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onRefresh).padding(14.dp)) {
             Text(stringResource(R.string.switch_org_empty_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.switch_org_empty_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.switch_org_empty_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
@@ -172,11 +175,11 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(row.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-            Text(roleLabel(row.role), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+            Text(roleLabel(row.role), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
             if (!row.subscriptionHasAccess) {
-                Text(stringResource(R.string.switch_org_subscription_inactive), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
+                Text(stringResource(R.string.switch_org_subscription_inactive), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
             } else if (row.opensOnAndroid == false && !row.isOpen) {
-                Text(stringResource(R.string.switch_org_not_on_android), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.notOnAndroid"))
+                Text(stringResource(R.string.switch_org_not_on_android), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.notOnAndroid"))
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -186,12 +189,12 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
                 stringResource(R.string.switch_org_active),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = PPColor.BrandLight,
-                modifier = Modifier.clip(CircleShape).background(PPColor.BrandLight.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp)
+                color = PPColor.Brand,
+                modifier = Modifier.clip(CircleShape).background(PPColor.Brand.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("switchOrganisation.row.${row.id}.active"),
             )
             !row.subscriptionHasAccess -> Unit
-            row.opensOnAndroid == false -> Icon(Icons.Rounded.Lock, contentDescription = null, tint = PPColor.DangerLight.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+            row.opensOnAndroid == false -> Icon(Icons.Rounded.Lock, contentDescription = null, tint = PPColor.Danger.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
             else -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
         }
     }

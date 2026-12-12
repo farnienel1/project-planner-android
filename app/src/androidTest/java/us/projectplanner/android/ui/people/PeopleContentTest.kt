@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,6 +82,87 @@ class PeopleContentTest {
         rule.onNodeWithText("Manage Operatives").assertIsDisplayed()
         rule.onNodeWithTag("manageUsers.tab.admins").assertDoesNotExist()
         rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertDoesNotExist()
+    }
+
+    // Parity A55: the partly saved user type notice (iOS `manageUsers.accountTypeOutOfSync`).
+    private val syncMessage = "This person's user type was only partly saved. Press Save to finish it on every record."
+
+    @Test fun aPartlySavedUserTypeIsListed() {
+        val ui = manage().copy(accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf("Sam Stale", "una@example.test")))
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertIsDisplayed()
+        rule.onNodeWithText(syncMessage).assertIsDisplayed()
+        rule.onNodeWithText("Sam Stale").assertIsDisplayed()
+        rule.onNodeWithText("una@example.test").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
+    }
+
+    @Test fun noRulesForThePartlySavedNoticeSaysSo() {
+        val ui = manage().copy(accountTypeSync = AccountTypeSyncUi.RulesUnavailable)
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText(syncMessage).assertDoesNotExist()
+        // The rest of the page still shows.
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+    }
+
+    @Test fun whileLoadingOrWithNobodyOutOfSyncThereIsNoNotice() {
+        var sync by mutableStateOf<AccountTypeSyncUi>(AccountTypeSyncUi.Loading)
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(accountTypeSync = sync)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+        sync = AccountTypeSyncUi.Hidden
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
+    }
+
+    // Parity A55: the pay-rate notice (iOS `manageUsers.usersMissingPayRate`).
+    private val payMessage = "Set a day rate or hourly rate — self-employed people are paid from it."
+
+    @Test fun selfEmployedPeopleWithNoRateAreListed() {
+        val ui = manage().copy(
+            payRate = PayRateUi.Shown(payMessage, listOf("Sam Self", "una@example.test")),
+            accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf("Sam Stale")),
+        )
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertIsDisplayed()
+        rule.onNodeWithText("2 self-employed people need a pay rate").assertIsDisplayed()
+        rule.onNodeWithText(payMessage).assertIsDisplayed()
+        rule.onNodeWithText("Sam Self").assertIsDisplayed()
+        rule.onNodeWithText("una@example.test").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
+        // iOS order: line manager, pay rate, partly saved user type.
+        val top = { tag: String -> rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue(top("manageUsers.usersMissingLineManager") < top("manageUsers.usersMissingPayRate"))
+        assertTrue(top("manageUsers.usersMissingPayRate") < top("manageUsers.accountTypeOutOfSync"))
+    }
+
+    @Test fun onePersonWithNoRateIsSingular() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.Shown(payMessage, listOf("Sam Self")))), {}, {}, {}, {}) }
+        rule.onNodeWithText("1 self-employed person needs a pay rate").assertIsDisplayed()
+    }
+
+    @Test fun noRulesForThePayRateNoticeSaysSo() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.RulesUnavailable)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText(payMessage).assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+    }
+
+    @Test fun untilThePayIsKnownOrWithNobodyMissingThereIsNoPayRateNotice() {
+        var pay by mutableStateOf<PayRateUi>(PayRateUi.Loading)
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = pay)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+        pay = PayRateUi.Hidden
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
     }
 
     @Test fun anEmptySegmentSaysWhatIsMissing() {

@@ -3,16 +3,21 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -61,6 +66,12 @@ sealed interface Live {
          * other list.
          */
         val stored: List<StoredDocument> = emptyList(),
+        /**
+         * For the booking lists only: the download these rows came from (`bookingLoadStart`'s start; `From(null)` is the
+         * whole collection). Null for every other list. Lets a screen tell rows that cover the days it asked for from
+         * the earlier download still shown while the new one starts.
+         */
+        val window: DownloadStart.From? = null,
     ) : Live
 }
 
@@ -130,13 +141,15 @@ class OrganizationData(
 
     /**
      * A plan's rows, live, through [parity] when the plan reads one collection. [notesReader]: the reader's kept ids are
-     * noted for the data check (projects and small works, as iOS passes its store's list).
+     * noted for the data check (projects and small works, as iOS passes its store's list). [refuseUnread]: the lists
+     * whose iOS store passes `rowCount` to `LiveSnapshotMerge.apply` ([readLive]).
      */
     private fun read(
         queries: List<PlannedQuery>?,
         dateFromMs: Long? = null,
         keepStored: Boolean = false,
         notesReader: Boolean = false,
+        refuseUnread: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live> {
         if (queries == null) return flowOf(Live.RulesUnavailable)
@@ -145,8 +158,11 @@ class OrganizationData(
         else parity.track(key, ParityQuery.Plan(org, queries, dateFromMs)) { listener.listen(org, queries, dateFromMs) }
         return source
             .distinctUntilChanged()
-            .map { rows ->
-                val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
+            .readLive(
+                refuseUnread = refuseUnread,
+                rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
+                parse = parse,
+            ) { rows, items ->
                 if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
                 Live.Rows(items, rows.fromCache, rows.failedSources, if (keepStored) rows.documents else emptyList())
             }
@@ -155,15 +171,45 @@ class OrganizationData(
 
     // MARK: Lists every staff member reads whole (iOS OperativeStore, ManagerStore, SubcontractorStore, UserStore)
 
-    val operatives: Flow<Live> = read(all("operatives")) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
-    val managers: Flow<Live> = read(all("managers")) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
-    val subcontractors: Flow<Live> = read(all("subcontractors")) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
+    // A reader that turns a non-empty snapshot into no record keeps the list held (iOS OperativeStore.swift:322-328 and
+    // :344-350, SubcontractorStore.swift:55).
+    val operatives: Flow<Live> = read(all("operatives"), refuseUnread = true) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
+    val managers: Flow<Live> = read(all("managers"), refuseUnread = true) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
+    /** Kept as stored too: a firm's Insurance and RAMS documents are read from it (`parseSubcontractorDocuments`, wave 6 slice 4a). */
+    val subcontractors: Flow<Live> = read(all("subcontractors"), keepStored = true, refuseUnread = true) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
 
-    /** Top-level `users` where `organizationId == org` (iOS `UserStore` roster). */
-    val users: Flow<Live> = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
+    /** The organisation's leave defaults map, or null when it stores none (a value, so "no map" is told from "no document"). */
+    private data class LeaveDefaultsMap(val map: JsonObject?)
+
+    /**
+     * The organisation's `annualLeaveDefaults` map (the document's top-level field, as stored), for the users reader:
+     * the session's copy first, then the live organisation document's (iOS `OrganizationRulebookContext.annualLeaveDefaults`,
+     * updated from `currentOrganization`). A snapshot with no document (missing, refused, or nothing cached yet) keeps the
+     * last map, as iOS keeps `currentOrganization`. Known issue #119.
+     */
+    private val leaveDefaults: Flow<LeaveDefaultsMap> = listener.listenOrganization(org)
+        .map { rows -> rows.documents.firstOrNull()?.let { LeaveDefaultsMap(organizationAnnualLeaveDefaultsMap(it.data)) } }
+        .filterNotNull()
+        .onStart { emit(LeaveDefaultsMap(session.annualLeaveDefaults)) }
         .distinctUntilChanged()
-        .map { rows ->
-            val items = engine.parseUsers(rows.documents, zone) ?: return@map Live.RulesUnavailable
+
+    /**
+     * Top-level `users` where `organizationId == org` (iOS `UserStore` roster), each read by `parseUserDocument` with the
+     * organisation's leave defaults ([leaveDefaults]). When the defaults change the roster is read again, as iOS reads
+     * its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People documents that arrived
+     * but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster
+     * document (no placeholder rule for people).
+     */
+    val users: Flow<Live> = combine(
+        parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged(),
+        leaveDefaults,
+    ) { rows, defaults -> rows to defaults.map }
+        .readLiveOf(
+            rowsOf = { it.first },
+            refuseUnread = true,
+            rowCount = { it.size },
+            parse = { (rows, defaults) -> engine.parseUsers(rows.documents, defaults, zone) },
+        ) { rows, items ->
             Live.Rows(items, rows.fromCache, rows.failedSources)
         }
         .distinctUntilChanged()
@@ -227,6 +273,24 @@ class OrganizationData(
         .map { now -> engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) }
         .distinctUntilChanged()
 
+    /** Bumped by [retryDownloadStart]: the days needed are put to the rulebook again. */
+    private val downloadStartAttempts = MutableStateFlow(0)
+
+    private val downloadStartUnansweredState = MutableStateFlow(false)
+
+    /**
+     * True while the screens need a day the download does not hold and the rulebook gave no answer for where it should
+     * start (`bookingLoadStart`, or `organizationDayStartMs` for its start): the earlier download stays, as on iOS
+     * (`noteScheduleNeedsDate` leaves it as it is), but a screen waiting for that day can say "Couldn't load the rules —
+     * try again" instead of loading for ever (known issue #97 a). False again once an answer comes.
+     */
+    val downloadStartUnanswered: StateFlow<Boolean> = downloadStartUnansweredState.asStateFlow()
+
+    /** "Try again" for [downloadStartUnanswered]: asks `bookingLoadStart` again for the days the screens need. */
+    fun retryDownloadStart() {
+        downloadStartAttempts.update { it + 1 }
+    }
+
     /**
      * `bookingLoadStart` over the days the screens need, and always today: a list (Projects, Small works) opened before
      * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
@@ -235,25 +299,32 @@ class OrganizationData(
     val downloadStart: Flow<DownloadStart> = flow {
         var loadedFrom: String? = null
         var started = false
+        downloadStartUnansweredState.value = false
         emit(DownloadStart.Loading)
-        combine(neededDayKeys, today) { needed, today -> (needed + listOfNotNull(today)).distinct().sorted() }
+        combine(neededDayKeys, today, downloadStartAttempts) { needed, today, attempt ->
+            (needed + listOfNotNull(today)).distinct().sorted() to attempt
+        }
             .distinctUntilChanged()
-            .filter { it.isNotEmpty() }
-            .collect { needed ->
+            .filter { (needed, _) -> needed.isNotEmpty() }
+            .collect { (needed, _) ->
             val start = engine.bookingLoadStart(loadedFrom, needed)
             if (start == null) {
-                if (!started) emit(DownloadStart.RulesUnavailable)
+                if (!started) emit(DownloadStart.RulesUnavailable) else downloadStartUnansweredState.value = true
                 return@collect
             }
-            if (started && !start.reload) return@collect
+            if (started && !start.reload) {
+                downloadStartUnansweredState.value = false
+                return@collect
+            }
             val key = start.startDayKey
             val ms = if (key == null) null else engine.organizationDayStartMs(key, zone)
             if (key != null && ms == null) {
-                if (!started) emit(DownloadStart.RulesUnavailable)
+                if (!started) emit(DownloadStart.RulesUnavailable) else downloadStartUnansweredState.value = true
                 return@collect
             }
             loadedFrom = key
             started = true
+            downloadStartUnansweredState.value = false
             emit(DownloadStart.From(ms))
         }
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
@@ -280,27 +351,35 @@ class OrganizationData(
         filter: (PlannedQuery) -> Boolean,
         keepStored: Boolean = false,
         notesReader: Boolean = false,
+        refuseUnread: Boolean = false,
+        windowed: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
         flatMapLatest { planned ->
             when (planned) {
                 Planned.Loading -> flowOf(null)
                 Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
-                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, notesReader, parse)
+                is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, notesReader, refuseUnread, parse)
+                    .map { if (windowed && it is Live.Rows) it.copy(window = DownloadStart.From(planned.dateFromMs)) else it }
             }
         }
 
     private fun bookingsOf(
         collection: String,
         keepStored: Boolean = false,
+        refuseUnread: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, keepStored, parse = parse).shareIn(scope, sharing, 1)
+        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, parse = parse).shareIn(scope, sharing, 1)
 
-    /** Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading. */
+    /**
+     * Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading.
+     * Only subcontractor bookings keep the list when the reader makes nothing of a snapshot (iOS SubcontractorStore.swift:67);
+     * iOS `BookingStore.liveBookingsMerge` and `ManagerScheduleStore` pass no `rowCount`.
+     */
     val bookings: Flow<Live?> = bookingsOf("bookings", keepStored = true) { engine.parseBookings(it, zone) }
     val managerBookings: Flow<Live?> = bookingsOf("managerSiteBookings", keepStored = true) { engine.parseManagerSiteBookings(it, zone) }
-    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true) { engine.parseSubcontractorBookings(it, zone) }
+    val subcontractorBookings: Flow<Live?> = bookingsOf("subcontractorBookings", keepStored = true, refuseUnread = true) { engine.parseSubcontractorBookings(it, zone) }
 
     // MARK: Jobs (iOS ProjectStore)
 
@@ -322,9 +401,10 @@ class OrganizationData(
         }
     }.distinctUntilChanged()
 
+    /** Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691). */
     val jobs: Flow<Live?> = combine(
-        jobPlan.rows({ it.collection == "projects" }, notesReader = true) { engine.parseJobs(it, "projects", zone) },
-        jobPlan.rows({ it.collection == "smallWorks" }, notesReader = true) { engine.parseJobs(it, "smallWorks", zone) },
+        jobPlan.rows({ it.collection == "projects" }, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "projects", zone) },
+        jobPlan.rows({ it.collection == "smallWorks" }, notesReader = true, refuseUnread = true) { engine.parseJobs(it, "smallWorks", zone) },
     ) { a, b ->
         when {
             a is Live.RulesUnavailable || b is Live.RulesUnavailable -> Live.RulesUnavailable
@@ -345,7 +425,19 @@ class OrganizationData(
         }
     }.distinctUntilChanged()
 
-    val leave: Flow<Live?> = leavePlan.rows({ true }) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+    /** Leave documents that arrived but none could be read keep the leave held (iOS HolidayStore.swift:452-460). */
+    val leave: Flow<Live?> = leavePlan.rows({ true }, refuseUnread = true) { engine.parseHolidays(it, zone) }.shareIn(scope, sharing, 1)
+
+    // MARK: Tasks (iOS ProjectTaskStore: one store for the session)
+
+    /**
+     * The organisation's tasks (`organizationTasks`: the rulebook's `liveCollection("tasks")` register, each document
+     * through `parseTaskDocument`), one listener for the session: Home's active count, the Projects and Small works
+     * lists, the Tasks hub, a job's Tasks page, a task's page and the data check all share it (known issue #18). Each
+     * screen still asks the rulebook for its own view of them. It ends with this [OrganizationData], so a sign-out or a
+     * company switch never keeps another company's tasks.
+     */
+    val tasks: Flow<Live> = organizationTasks(engine, listener, session, parity).shareIn(scope, sharing, 1)
 
     // MARK: Data check (RULEBOOK §27)
 
@@ -354,12 +446,53 @@ class OrganizationData(
     /**
      * The lists of `DATA_PARITY_CHECKS` this session listens to, which [DataParityMonitor] collects while a check runs:
      * with a page open the tabs are not composed and their lists have stopped, while iOS stores stay attached. Each is
-     * recorded in [parity] under its collection (projects and small works through [jobs]; clients and tasks open the
-     * same queries their screens run). Plumbing only: collecting them reads, never writes.
+     * recorded in [parity] under its collection (projects and small works through [jobs]; clients opens the same query
+     * its screen runs; tasks is the session's shared [tasks]). Plumbing only: collecting them reads, never writes.
      */
     val parityHolds: List<Flow<*>> = listOf(
         users, operatives, managers, bookings, managerBookings, jobs, leave,
         parity.track("clients", ParityQuery.Plan(org, clientQueries, null)) { listener.listen(org, clientQueries) },
-        organizationTasks(engine, listener, session, parity),
+        tasks,
     )
+}
+
+/**
+ * Each snapshot's rows through the rulebook reader [parse], made into a [Live] by [rows]. With [refuseUnread], a snapshot
+ * whose documents the reader made into no record while rows are held is not passed on, so the list held stays (iOS
+ * `LiveSnapshotMerge.apply` with `rowCount`, OrgLiveListeners.swift:147-155, [LiveSnapshotMerge.refusesUnreadSnapshot]).
+ * [rowCount] is asked only then, so a list never pays for it otherwise. The reader's "no answer" (null) is still
+ * [Live.RulesUnavailable], never a guess. Per collector: the listener's rows ([PlannedSourceStates]) already carry the
+ * cache-snapshot rule.
+ */
+internal fun Flow<PlannedRows>.readLive(
+    refuseUnread: Boolean,
+    rowCount: suspend (List<StoredDocument>) -> Int,
+    parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
+    rows: (PlannedRows, List<JsonObject>) -> Live.Rows,
+): Flow<Live> = readLiveOf({ it }, refuseUnread, rowCount, { parse(it.documents) }, rows)
+
+/** [readLive] over a snapshot that carries more than the rows (the users' leave defaults): [rowsOf] gives the rows. */
+internal fun <T> Flow<T>.readLiveOf(
+    rowsOf: (T) -> PlannedRows,
+    refuseUnread: Boolean,
+    rowCount: suspend (List<StoredDocument>) -> Int,
+    parse: suspend (T) -> List<JsonObject>?,
+    rows: (PlannedRows, List<JsonObject>) -> Live.Rows,
+): Flow<Live> = flow {
+    var held = 0
+    collect { value ->
+        val snapshot = rowsOf(value)
+        val items = parse(value)
+        if (items == null) {
+            // The rows last read stay held (as an iOS store keeps its list): an unread snapshot next leaves this
+            // "Couldn't load the rules" on screen rather than an empty list.
+            emit(Live.RulesUnavailable)
+            return@collect
+        }
+        if (refuseUnread && items.isEmpty() && snapshot.documents.isNotEmpty() && held > 0 &&
+            LiveSnapshotMerge.refusesUnreadSnapshot(rowCount(snapshot.documents), parsedCount = 0, existingCount = held)
+        ) return@collect
+        held = items.size
+        emit(rows(snapshot, items))
+    }
 }

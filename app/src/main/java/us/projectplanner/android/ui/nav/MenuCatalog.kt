@@ -29,6 +29,9 @@ import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.ui.graphics.vector.ImageVector
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.tabs.MainTab
@@ -112,6 +115,8 @@ object Routes {
     const val PERSONAL_SITE_AUDITS = "personalSiteAudits"
     /** One personal site audit: arg `id`. */
     const val PERSONAL_SITE_AUDIT = "personalSiteAudit"
+    /** Create Personal Site Audit (no args). */
+    const val PERSONAL_SITE_AUDIT_CREATE = "personalSiteAuditCreate"
     /** A job's Health & Safety (`JobTile.HealthSafety`): args `id` and `kind`. */
     const val JOB_HEALTH_SAFETY = "jobHealthSafety"
     /** A job's Materials (the job page's Materials tile): args `id` (stored job id) and `kind` (`projects` or `smallWorks`). */
@@ -137,6 +142,8 @@ object Routes {
     const val DATA_HEALTH = "dataHealth"
     /** The Home avatar's profile page (iOS `HomeProfileCardSheet`): My Profile with a gear to Settings. */
     const val HOME_PROFILE = "homeProfile"
+    /** Settings pushed over the Home profile page by its gear (iOS `SettingsView(popsNavigationOnBack: true)`), with Back. */
+    const val SETTINGS = "settingsPage"
     /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
     const val HELP_TOPIC = "helpTopic"
     /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
@@ -155,10 +162,22 @@ object Routes {
     const val JOB_VISIBILITY = "jobVisibility"
 }
 
-/** Where a menu row goes: a page, or a main tab (by `MainTab` name). */
+/**
+ * Where a menu row goes: a page, a main tab (by `MainTab` name), or one of iOS `MainMenuRowAction`'s own actions
+ * (`editTabBar`, `resetPassword`, `signOut`).
+ */
 sealed interface MenuTarget {
     data class Open(val route: String) : MenuTarget
     data class Tab(val name: String) : MenuTarget
+
+    /** "Edit main menu bar": the bar's icons jiggle and can be dragged (iOS `.mainMenuEditTabBar`). */
+    data object EditTabBar : MenuTarget
+
+    /** "Reset password": Firebase Auth's reset email to the signed-in address (iOS `.mainMenuResetPassword`). */
+    data object ResetPassword : MenuTarget
+
+    /** "Sign out": the app's sign-out question (iOS `.mainMenuSignOut`). */
+    data object SignOut : MenuTarget
 }
 
 /**
@@ -183,15 +202,31 @@ data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
  * Small Works, Operatives, Managers, Annual Leave, Wholesalers, Sub Contractors, Settings, Help) show only when the
  * rulebook gives the person that page (RULEBOOK §35, known issue #16). The other rows have no rulebook page rule yet
  * and always show; each page still applies the rulebook's own read and permission rules to what it shows.
+ *
+ * Projects, Small Works, Operatives, Managers, Annual Leave, Sub Contractors, Settings and Help select their tab, as
+ * iOS `.selectTab`; Wholesalers opens its page (iOS `.openSurface(.wholesalers)`). Reset password (shown to everyone,
+ * iOS `reset_password`) ends the App & account card; [editBar] and [signOut] are drawn on their own, above and below
+ * the cards, as iOS `MainMenuMoreSheet`.
  */
 object MenuCatalog {
+    /**
+     * iOS `edit_tab_bar` ("Edit main menu bar", `MainMenuCatalog.swift` :130–141): its own card at the top of More,
+     * hidden in operative mode ([MenuState.Ready.operativeMode]).
+     */
+    val editBar = MenuEntry(
+        R.string.menu_edit_bar, Icons.Rounded.VerticalAlignBottom, MenuTarget.EditTabBar, "menu.editTabBar", R.string.menu_edit_bar_detail,
+    )
+
+    /** iOS `sign_out` (shown to everyone): the button under the cards (`MainMenuMoreSheet.signOutButton`). */
+    val signOut = MenuEntry(R.string.menu_sign_out, Icons.AutoMirrored.Rounded.Logout, MenuTarget.SignOut, "menu.signOut")
+
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
             MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients"),
             MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects"),
             MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks"),
-            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Open(Routes.OPERATIVES), "menu.operatives", page = "operatives"),
-            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Open(Routes.MANAGERS), "menu.managers", page = "managers"),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives"),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers"),
             MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave"),
             MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview"),
             MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule"),
@@ -209,7 +244,7 @@ object MenuCatalog {
             MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes"),
             MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers"),
             MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle),
-            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Open(Routes.SUBCONTRACTORS), "menu.subcontractors", page = "subContractors"),
+            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Tab(MainTab.SubContractors.name), "menu.subcontractors", page = "subContractors"),
         )),
         MenuSection(R.string.menu_section_team, listOf(
             MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser"),
@@ -219,7 +254,8 @@ object MenuCatalog {
             MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications"),
             MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings"),
             MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings"),
-            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Open(Routes.HELP), "menu.help", page = "help"),
+            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Tab(MainTab.Help.name), "menu.help", page = "help"),
+            MenuEntry(R.string.menu_reset_password, Icons.Rounded.Key, MenuTarget.ResetPassword, "menu.resetPassword"),
         )),
     )
 

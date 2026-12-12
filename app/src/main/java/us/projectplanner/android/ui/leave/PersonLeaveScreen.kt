@@ -74,13 +74,16 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
             when (page) {
                 PersonLeavePage.NotOnTeam -> item { EmptyCard(stringResource(R.string.person_leave_not_on_team), "personLeave.notOnTeam") }
                 is PersonLeavePage.Shown -> {
+                    // iOS: the balance hero first, under the header (`OperativeAnnualLeaveCalendarView` body).
+                    balanceItems(page.balance, BalanceWording.Person, tag = "personLeave")
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title)) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
                     item { LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave") }
+                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     item {
                         Text(
-                            stringResource(R.string.person_leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3,
+                            stringResource(R.string.person_leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("personLeave.readOnly"),
                         )
                     }
@@ -165,6 +168,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                 LeaveReportPage.NotOnTeam -> item { EmptyCard(stringResource(R.string.leave_report_not_on_team), "leaveReport.notOnTeam") }
                 is LeaveReportPage.Shown -> {
                     val yearTitle = page.selected?.title
+                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "leaveReport.holidaysMissing") }
                     item { GroupTitle(stringResource(R.string.leave_report_summary)) }
                     item {
                         PPCard(tag = "leaveReport.summary") {
@@ -188,7 +192,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                                     Spacer(Modifier.width(13.dp))
                                     Text(
                                         stringResource(R.string.leave_report_empty, yearTitle ?: stringResource(R.string.leave_report_this_year)),
-                                        style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3,
+                                        style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
                                     )
                                 }
                             }
@@ -201,7 +205,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                                     Spacer(Modifier.width(13.dp))
                                     Column {
                                         Text(row.dates, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                                        Text(daysText(row.days), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                        Text(daysText(row.days), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     }
                                 }
                             }

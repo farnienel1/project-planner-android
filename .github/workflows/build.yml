@@ -25,11 +25,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: No device time zone in app code
         run: bash scripts/check-no-device-zone.sh
+      - name: Firestore writes only in the write layer
+        # The self-test first proves each kind of write is still caught (and File.delete(), store.set(…) aren't).
+        run: |
+          bash scripts/check-write-path.sh --self-test
+          bash scripts/check-write-path.sh
+      - name: No business rules written outside the rulebook
+        # Raw engine calls, hours/pay sums, day counting, weekday and clock-hour rules, zone literals, role toggles and
+        # email matching outside core/rulebook. The self-test first proves each check still fires on a bad sample and
+        # passes a good one; scripts/rulebook-bypass-allowlist.txt lists the reviewed exceptions.
+        run: |
+          bash scripts/test-check-no-rulebook-bypass.sh
+          bash scripts/check-no-rulebook-bypass.sh
+      - name: No small text in the faint grey Ink3
+        # Ink3 is under 4.5:1 as small text in light mode (known issue #23). The self-test first proves Ink3 text is
+        # caught and icon tints, comments and "// ink3-ok: <reason>" lines are not.
+        run: |
+          bash scripts/test-check-no-faint-small-text.sh
+          bash scripts/check-no-faint-small-text.sh
       - name: Build, Lint and unit tests
         run: ./gradlew --console=plain assembleDebug lintDebug testDebugUnitTest
       - name: Compile the app's screen tests
-        # The emulator job runs core:rulebook and core:data only; this catches compile errors in the app's
-        # androidTest sources before the owner runs them on his Mac.
+        # A fast compile check for the app's androidTest sources; app-ui-tests.yml then runs them on an emulator.
         run: ./gradlew --console=plain :app:assembleDebugAndroidTest
       - name: Keep the reports
         if: always()
@@ -39,4 +56,36 @@ jobs:
           path: |
             **/build/reports/
             **/build/test-results/
+          retention-days: 14
+
+  release-build:
+    # Wave 8 slice 1: the shrunk (R8) release build, so a shrinking problem shows here and not on a tester's phone.
+    # No signing secret: with no PP_UPLOAD_* set, app/build.gradle.kts builds release unsigned. Runs beside
+    # build-and-test; R8 twice makes it the slowest job (about 15 minutes).
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Release build (unsigned), its lint, and the shrunk emulator build (releaseCheck)
+        run: ./gradlew --console=plain assembleRelease lintRelease :app:assembleReleaseCheck
+      - name: The release build is unsigned (CI holds no signing key)
+        run: ls app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Release manifest has only approved permissions, no advertising ID, backups off
+        run: bash scripts/check-release-manifest.sh
+      - name: Keep the release reports and the manifest merger report
+        if: always()
+        # A GitHub artifact-storage outage must not fail the release checks on its own.
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-reports
+          path: |
+            **/build/reports/lint-results-release.*
+            app/build/outputs/logs/
+            app/build/outputs/mapping/release/missing_rules.txt
           retention-days: 14

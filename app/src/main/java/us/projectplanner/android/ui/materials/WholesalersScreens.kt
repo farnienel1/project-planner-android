@@ -64,15 +64,18 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** iOS `WholesalersTheme` (light). */
+/**
+ * iOS `WholesalersTheme`, light and dark (Settings → Appearance). iOS's fixed `tradeInk` (#B45309: 4.4:1 on the light
+ * amber tint, 2.6:1 on the dark one) is not used: the trade capsule's text is [PPInk.AmberText] (known issue #23).
+ */
 private object WholesalersColors {
-    val TradeInk = Color(0xFFB45309)
-    val AmberTint = Color(0xFFFDEEDB)
-    val GreenTint = Color(0xFFE1F7ED)
-    val BlueTint = Color(0xFFE6F0FC)
+    val AmberTint: Color get() = ppDynamic(Color(0xFFFDEEDB), Color(0xFF3D2E17))
+    val GreenTint: Color get() = ppDynamic(Color(0xFFE1F7ED), Color(0xFF17382A))
+    val BlueTint: Color get() = ppDynamic(Color(0xFFE6F0FC), Color(0xFF1C2C3F))
 }
 
 /** iOS `WholesalerFormatting.monogram`: the first letters of the first two words, else the first two letters. */
@@ -94,7 +97,7 @@ private fun Monogram(name: String, size: Dp) {
 @Composable
 private fun PrimaryTag() {
     Text(
-        stringResource(R.string.wholesalers_primary), fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = PPInk.Green,
+        stringResource(R.string.wholesalers_primary), fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = PPInk.GreenText,
         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(WholesalersColors.GreenTint).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
@@ -144,7 +147,7 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
                             Spacer(Modifier.height(14.dp))
                             Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                             Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -174,10 +177,10 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     w.trade?.let {
-                        Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = WholesalersColors.TradeInk, modifier = Modifier.clip(CircleShape).background(WholesalersColors.AmberTint).padding(horizontal = 10.dp, vertical = 3.dp))
+                        Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PPInk.AmberText, modifier = Modifier.clip(CircleShape).background(WholesalersColors.AmberTint).padding(horizontal = 10.dp, vertical = 3.dp))
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(contactsText(w.contacts.size), fontSize = 11.5.sp, color = PPInk.Ink3, modifier = Modifier.testTag("wholesalers.row.${w.id}.contacts"))
+                    Text(contactsText(w.contacts.size), fontSize = 11.5.sp, color = PPInk.Ink2, modifier = Modifier.testTag("wholesalers.row.${w.id}.contacts"))
                 }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
@@ -199,12 +202,12 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                                 Text(c.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                                 if (c.primary) { Spacer(Modifier.width(6.dp)); PrimaryTag() }
                             }
-                            Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink3, maxLines = 1)
+                            Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink2, maxLines = 1)
                         }
                     }
                 }
                 if (w.contacts.size > 2) {
-                    Text(stringResource(R.string.wholesalers_more_contacts, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.BrandLight, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
+                    Text(stringResource(R.string.wholesalers_more_contacts, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.Brand, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
                 }
             }
         }
@@ -260,7 +263,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
             item {
                 PPCard(tag = "wholesaler.contactList") {
                     if (row.contacts.isEmpty()) {
-                        Text(stringResource(R.string.wholesaler_no_contacts), fontSize = 13.sp, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
+                        Text(stringResource(R.string.wholesaler_no_contacts), fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(16.dp))
                     }
                     row.contacts.forEachIndexed { i, c ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.contact.${c.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -275,7 +278,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                                     Text(c.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                                     if (c.primary) { Spacer(Modifier.width(6.dp)); PrimaryTag() }
                                 }
-                                Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink3)
+                                Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink2)
                             }
                             if (c.email.isNotEmpty()) {
                                 val label = stringResource(R.string.wholesaler_email, c.name)
@@ -283,8 +286,8 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                                 // one URI part, never joined into a string. The rulebook has no address check to gate this on
                                 // (no `looksLikeEmail` export; known issue P27), so it shows for any stored address, as before.
                                 Icon(
-                                    Icons.Rounded.Email, contentDescription = null, tint = PPColor.BrandLight,
-                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.BrandLight.copy(alpha = 0.12f))
+                                    Icons.Rounded.Email, contentDescription = null, tint = PPColor.Brand,
+                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.Brand.copy(alpha = 0.12f))
                                         .clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
                                         .semantics { contentDescription = label }.padding(7.dp).testTag("wholesaler.contact.${c.id}.email"),
                                 )
@@ -300,10 +303,10 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                     PPCard(tag = "wholesaler.details") {
                         row.address?.let { address ->
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.address"), verticalAlignment = Alignment.Top) {
-                                IconTile(Icons.Rounded.Place, PPColor.BrandLight, WholesalersColors.BlueTint)
+                                IconTile(Icons.Rounded.Place, PPColor.Brand, WholesalersColors.BlueTint)
                                 Spacer(Modifier.width(12.dp))
                                 Column {
-                                    Text(stringResource(R.string.wholesaler_address), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(stringResource(R.string.wholesaler_address), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     Text(address, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                                 }
                             }
@@ -314,7 +317,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                                 IconTile(Icons.Rounded.Inventory, Color.White, PPFamily.System.bottom)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.wholesaler_account_number), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(stringResource(R.string.wholesaler_account_number), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     Text(account, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                                 }
                                 val copy = stringResource(R.string.wholesaler_copy)

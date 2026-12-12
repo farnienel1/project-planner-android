@@ -116,7 +116,7 @@ class PayrunSnapshotRulesTest {
             id,
             obj("organizationId" to s("orgA"), "email" to s("$id@x.test"), "role" to s(role), "firstName" to s(first), "surname" to s(last), "passwordSet" to JsonPrimitive(true), "employmentType" to s(employment)),
         )
-        val users = engine.parseUsers(listOf(user("ada", "admin", "Ada", "Admin", "paye"), user("ollie", "operative", "Ollie", "Op", "self_employed"), user("pat", "operative", "Pat", "Paye", "paye")), zone)!!
+        val users = engine.parseUsers(listOf(user("ada", "admin", "Ada", "Admin", "paye"), user("ollie", "operative", "Ollie", "Op", "self_employed"), user("pat", "operative", "Pat", "Paye", "paye")), null, zone)!!
         return users.map { JsonObject(it + ("sameEmailUserIds" to JsonArray(emptyList()))) }
     }
 

@@ -126,6 +126,14 @@ interface TransactionScope {
      */
     fun update(path: String, fields: Map<String, Any?>)
 
+    /**
+     * A merge-`set` of [fields] at [path] (nested maps, never dotted keys): creates the document when it is missing and
+     * leaves its other fields as they are. For a list a rulebook builder rebuilds from the stored copy inside the same
+     * transaction (the organisation's insurance & accreditations section, iOS `transaction.setData(…, merge: true)` in
+     * `FirebaseBackend+OrgCompliance.swift`).
+     */
+    fun setMerge(path: String, fields: Map<String, Any?>)
+
     fun delete(path: String)
 }
 
@@ -283,7 +291,8 @@ class FirestoreWriter(
      * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
      * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
-     * The parameters are [setMerge]'s.
+     * The parameters are [setMerge]'s. [onSending] is called just before the sink gets the write (no suspension point
+     * after it), so a caller knows from then on that the write is sent even if it is cancelled while waiting.
      */
     suspend fun create(
         path: String,
@@ -295,10 +304,12 @@ class FirestoreWriter(
         tokens: Map<String, Any?> = emptyMap(),
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+        onSending: (() -> Unit)? = null,
     ): WriteResult {
         return writeSet(
             path = path, fields = fields, merge = false, uid = uid, trigger = trigger, withMetadata = withMetadata,
             serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
+            onSending = onSending,
         )
     }
 
@@ -511,6 +522,8 @@ class FirestoreWriter(
         tokens: Map<String, Any?>,
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
+        /** Called with no suspension point before the sink gets the write: from here on the write is sent. */
+        onSending: (() -> Unit)? = null,
     ): WriteResult {
         // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
         // new booking or leave request reaches Firestore through setMerge / setDocument either (known issue #49).
@@ -527,6 +540,7 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+            onSending?.invoke()
             sink.set(path, out, merge, done)
         }
     }
@@ -678,6 +692,18 @@ class TransactionWriter internal constructor(
     }
 
     /**
+     * A whole-document `set` at [path] that may replace a stored document (iOS `transaction.setData`): an overtime review
+     * `overtimeReviews/{userId}_{bookingId}` written again by a later Return. The same fields, metadata and guard as
+     * [create].
+     */
+    fun set(
+        path: String,
+        fields: JsonObject,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+    ) = create(path, fields, withMetadata, serverTimeFields)
+
+    /**
      * A partial update of the existing document at [path] with [write] (a rulebook builder's fields; dotted keys are field
      * paths, `remove` paths are deleted). [serverTimeFields] are written as the server time, as [FirestoreWriter.update]
      * does. With [withMetadata], `writeMetadataFields(uid, 'android')` and the server `updatedAt` are added. An empty
@@ -699,6 +725,33 @@ class TransactionWriter internal constructor(
             out["updatedAt"] = sink.serverTimestamp
         }
         scope.update(path, out)
+    }
+
+    /**
+     * A merge-`set` of [fields] at [path] ([TransactionScope.setMerge]): a rulebook payload of nested maps (for example
+     * `orgComplianceMergePayload`'s `{ documents: { section: list } }`), so it works whether or not the document exists
+     * yet. [serverTimeFields] are written as the server time; with [withMetadata], `writeMetadataFields(uid, 'android')`
+     * and the server `updatedAt` are added. A dotted key ends the transaction with nothing written (a dotted key in a
+     * merge is a literal field name, RULEBOOK §1). An empty [fields] with no [serverTimeFields] writes nothing.
+     */
+    fun setMerge(
+        path: String,
+        fields: JsonObject,
+        withMetadata: Boolean,
+        serverTimeFields: List<String> = emptyList(),
+        tokens: Map<String, Any?> = emptyMap(),
+    ) {
+        // A merge creates the document when it is missing, so it passes the create guard as every set does.
+        if (!guard.allows(path) || (fields.keys + serverTimeFields).any { '.' in it }) stop(Stop.NOT_ALLOWED)
+        if (fields.isEmpty() && serverTimeFields.isEmpty()) return
+        val out = LinkedHashMap<String, Any?>()
+        fields.forEach { (key, value) -> out[key] = FirestoreValues.convert(value, tokens) }
+        serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        if (withMetadata) {
+            metadata.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        scope.setMerge(path, out)
     }
 
     fun delete(path: String) = scope.delete(path)

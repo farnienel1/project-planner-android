@@ -48,7 +48,7 @@ class BookingLeaveCheckTest {
         val users = engine.parseUsers(listOf(
             StoredDocument("u-1", obj("firstName" to "Ollie", "surname" to "Op", "email" to "ollie@x.test", "organizationId" to "org1")),
             StoredDocument("u-2", obj("firstName" to "Mia", "surname" to "Manager", "email" to "mia@x.test", "organizationId" to "org1")),
-        ), zone)!!
+        ), null, zone)!!
         val operatives = engine.parseOperatives(listOf(StoredDocument("op-1", obj("name" to "Ollie Op", "email" to "ollie@x.test"))), zone)!!
         val leave = engine.parseHolidays(listOf(
             // Ollie's leave is filed under his account; his booking under his Operatives row (same email).

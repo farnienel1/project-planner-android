@@ -146,23 +146,52 @@ suspend fun RulebookEngine.hasAccess(billing: JsonObject?, nowMs: Long): Boolean
 suspend fun RulebookEngine.parseOrganizationName(organizationDocument: JsonObject): String? =
     call("parseOrganizationName", args(organizationDocument)).valueOrNull().asText()
 
-/** `parseCompanyDetails(orgDoc).countryCode`. iOS: `CanonicalBusinessEngine.parseCompanyDetails`. */
-suspend fun RulebookEngine.companyCountryCode(organizationDocument: JsonObject): String? =
-    (call("parseCompanyDetails", args(organizationDocument)).valueOrNull() as? JsonObject)?.get("countryCode").asText()
+// The organisation's country is `parseCompanyDetails(...)["countryCode"]` (OrganisationSettingsRules.kt): one wrapper
+// per rule (known issue #120).
 
 /** `organizationTimeZone(countryCode)`: the IANA zone every date uses. iOS: `organizationTimeZoneIdentifier`. */
 suspend fun RulebookEngine.organizationTimeZone(countryCode: String?): String? =
     call("organizationTimeZone", args(str(countryCode)), memo = true).valueOrNull().asText()
 
 /**
- * `parseUserDocument(docId, data, { timeZone })`: the person as every app reads them, or null without an answer.
- * iOS: `CanonicalBusinessEngine.parseUserDocument`.
+ * `parseUserDocument(docId, data, { timeZone, annualLeaveDefaults })`: the person as every app reads them, or null
+ * without an answer. The one Kotlin wrapper of the users reader (known issue #119); [parseUsers] is the same call over
+ * a list. iOS: `CanonicalBusinessEngine.parseUserDocument(documentId:data:annualLeaveDefaults:timeZone:)`
+ * (`Rulebook+PeopleDocuments.swift`), in the same argument order.
+ *
+ * [annualLeaveDefaults] is the organisation document's top-level `annualLeaveDefaults` map as stored (RULEBOOK §4.4;
+ * the reader parses it with `parseAnnualLeaveDefaults`), and resolves the leave year of a person who stores none of
+ * their own. Null when the organisation (or its map) is not loaded: no key is sent and the rulebook's default year
+ * applies with `annualLeaveDefaultsPending` true, as iOS sends none while `OrganizationRulebookContext.annualLeaveDefaults`
+ * is nil. Android has no global organisation context, so there is no default value here: every caller passes the
+ * organisation's map it holds.
  */
-suspend fun RulebookEngine.parseUserDocument(documentId: String, data: JsonObject, timeZone: String): JsonObject? =
-    call(
-        "parseUserDocument",
-        args(JsonPrimitive(documentId), data, JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))),
-    ).valueOrNull() as? JsonObject
+suspend fun RulebookEngine.parseUserDocument(
+    documentId: String,
+    data: JsonObject,
+    annualLeaveDefaults: JsonObject?,
+    timeZone: String,
+): JsonObject? =
+    call("parseUserDocument", args(JsonPrimitive(documentId), data, userReaderOptions(annualLeaveDefaults, timeZone)))
+        .valueOrNull() as? JsonObject
+
+/**
+ * [parseUserDocument] over the roster, in one trip ([readEach]): the same options for every document. A document the
+ * reader rejects is left out; null when the engine had no answer. iOS reads each with the same wrapper (the roster
+ * listener in `FirebaseBackend`).
+ */
+suspend fun RulebookEngine.parseUsers(
+    documents: List<StoredDocument>,
+    annualLeaveDefaults: JsonObject?,
+    timeZone: String,
+): List<JsonObject>? =
+    readEach("parseUserDocument", documents, listOf(userReaderOptions(annualLeaveDefaults, timeZone)))
+
+/** The users reader's options, as iOS builds them: `timeZone`, and `annualLeaveDefaults` only when there is a map. */
+private fun userReaderOptions(annualLeaveDefaults: JsonObject?, timeZone: String) = JsonObject(buildMap<String, JsonElement> {
+    put("timeZone", JsonPrimitive(timeZone))
+    if (annualLeaveDefaults != null) put("annualLeaveDefaults", annualLeaveDefaults)
+})
 
 /** `permissionLevelOf(user)`: "admin", "manager" or "operative". iOS: `CanonicalBusinessEngine.permissionLevelOf`. */
 suspend fun RulebookEngine.permissionLevelOf(user: JsonObject): String? =

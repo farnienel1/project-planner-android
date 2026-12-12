@@ -24,7 +24,7 @@ private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: Js
 
 private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
 
-// MARK: - Job keys and the week (§1)
+// MARK: - Job keys (§1)
 
 /**
  * `jobIdQueryValues(ids)`: the values a `projectId` filter must match (the stored id and its other-case spelling older
@@ -34,21 +34,16 @@ suspend fun RulebookEngine.jobIdQueryValues(ids: List<String>): List<String>? =
     (call("jobIdQueryValues", args(JsonArray(ids.map(::JsonPrimitive))), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.asText() ?: return null }
 
-/**
- * `organizationWeekDayKeys(dayKey, zone).dayKeys`: Monday to Sunday of the organisation's week that holds [dayKey].
- * iOS: `MaterialsWeekHelpers.weekDays` over `OrganizationRulebookContext.calendar` (rulebook §1: weeks start on Monday).
- */
-suspend fun RulebookEngine.organizationWeekDays(dayKey: String, timeZone: String): List<String>? =
-    ((call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject)
-        ?.get("dayKeys") as? JsonArray)?.map { it.asText() ?: return null }?.takeIf { it.size == 7 }
-
 // MARK: - Who sees what (§16)
 
 /** `canViewMaterialOrderHistory(role)`: the job's Quote & order history. iOS: same name, with `UserStore.staffAccountRole`. */
 suspend fun RulebookEngine.canViewMaterialOrderHistory(role: JsonElement): Boolean? =
     call("canViewMaterialOrderHistory", args(role)).valueOrNull().asBool()
 
-/** `canManageMaterialCatalogue(role)`: add, edit and delete catalogue items. iOS: same name (`Rulebook+MaterialOrderAccess`). */
+/**
+ * `canManageMaterialCatalogue(role)`: add, edit and delete catalogue items. iOS: same name (`Rulebook+MaterialOrderAccess`),
+ * which `UserStore.canManageMaterialCatalogue` calls. The only wrapper of this rule (known issue #110).
+ */
 suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonElement): Boolean? =
     call("canManageMaterialCatalogue", args(role)).valueOrNull().asBool()
 
@@ -77,7 +72,7 @@ suspend fun RulebookEngine.materialOrderUnitDetails(): JsonObject? =
     constant("MATERIAL_ORDER_UNIT_DETAILS").valueOrNull() as? JsonObject
 
 /**
- * The texts one stored row needs, answered in one trip: `materialSizeText(size)`, `materialBrandText(brand)` and
+ * The texts one stored row needs, answered in trips of [READ_EACH_PER_TRIP] calls: `materialSizeText(size)`, `materialBrandText(brand)` and
  * `materialContentText(row)` for each row. Null when any answer is missing.
  */
 data class MaterialTexts(val size: String, val brand: String, val content: String)
@@ -91,7 +86,8 @@ suspend fun RulebookEngine.materialTexts(rows: List<JsonObject>): List<MaterialT
             RuleCall("materialContentText", args(row)),
         )
     }
-    val answers = batch(calls).map { it.valueOrNull().asText() ?: return null }
+    val answers = batchInTrips(calls).map { it.valueOrNull().asText() ?: return null }
+    if (answers.size != calls.size) return null
     return answers.chunked(3).map { (size, brand, content) -> MaterialTexts(size, brand, content) }
 }
 
@@ -101,7 +97,7 @@ suspend fun RulebookEngine.materialTexts(rows: List<JsonObject>): List<MaterialT
  */
 suspend fun RulebookEngine.materialSendLineTexts(lines: List<JsonObject>): List<String>? {
     if (lines.isEmpty()) return emptyList()
-    return batch(lines.map { RuleCall("materialSendLineText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
+    return batchInTrips(lines.map { RuleCall("materialSendLineText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
 }
 
 /** `materialOrderIncludesDeliveryRequired(requestType)`. iOS: same name (inside `orderDeliveryRequiredLabel`). */
@@ -110,10 +106,10 @@ suspend fun RulebookEngine.materialOrderIncludesDeliveryRequired(requestType: St
 
 // MARK: - Search (§28)
 
-/** `catalogueRecordFromItem(item)` for each catalogue item, in one trip. iOS: same name. */
+/** `catalogueRecordFromItem(item)` for each catalogue item, in trips of [READ_EACH_PER_TRIP]. iOS: same name. */
 suspend fun RulebookEngine.catalogueSearchRecords(items: List<JsonObject>): List<JsonObject>? {
     if (items.isEmpty()) return emptyList()
-    return batch(items.map { RuleCall("catalogueRecordFromItem", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+    return batchInTrips(items.map { RuleCall("catalogueRecordFromItem", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 /**

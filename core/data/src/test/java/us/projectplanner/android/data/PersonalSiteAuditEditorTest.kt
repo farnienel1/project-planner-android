@@ -1,0 +1,307 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+import java.io.File
+
+/**
+ * Create Personal Site Audit's plumbing (parity A53, wave 7 slice 1) against hand-canned rulebook answers: online only
+ * (`offlineAvailability`), the shape and field-limit checks before any upload, each photo uploaded to the path
+ * `siteAuditPhotoObjectPath` gives for its index and the audit's one created moment, the document written once as
+ * `personalSiteAuditWriteFields` gave it with server `createdAt` and write metadata, and the uploads deleted (only where
+ * `fileDeletePermission` allows) when the save is refused or fails. The real answers: `PersonalSiteAuditRulesTest`
+ * (emulator); the real security rules: `PersonalSiteAuditEmulatorTest`.
+ */
+class PersonalSiteAuditEditorTest {
+    private class FakeStore : ObjectStore {
+        val puts = mutableListOf<String>()
+        val deletes = mutableListOf<String>()
+        var failPut: Int? = null
+        override suspend fun put(path: String, file: File, contentType: String) {
+            if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
+            puts += path
+        }
+        override suspend fun delete(path: String) { deletes += path }
+    }
+
+    private fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to element(v) })
+    private fun element(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map(::element))
+        else -> error("bad value $v")
+    }
+
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to "u1"), obj("role" to "operative"))
+    private var shapeError: String? = null
+    private var limitError: String? = null
+    private var builds = true
+    private var deletable = true
+    private val validations = mutableListOf<JsonArray>()
+    private val built = mutableListOf<JsonObject>()
+
+    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+        "offlineAvailability" to { _ -> JsonPrimitive(online) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "PERSONAL_SITE_AUDITS_COLLECTION" to { _ -> JsonPrimitive("personalSiteAudits") },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "imageDimensionsFromHeader" to { _ -> JsonNull },
+        "photoPrepareRefusal" to { _ -> JsonNull },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "detectUploadContentType" to { _ -> JsonPrimitive("image/jpeg") },
+        "uploadAllowed" to { a ->
+            if (a[0].jsonObject["kind"]?.jsonPrimitive?.content != "personal_site_audit") obj("allowed" to false, "reason" to "kind", "message" to "wrong kind")
+            else obj("allowed" to true, "contentType" to "image/jpeg")
+        },
+        "uploadFileExtension" to { _ -> JsonPrimitive("jpg") },
+        "siteAuditPhotoObjectPath" to { a ->
+            val i = a[0].jsonObject
+            val ms = i["createdAtMs"]!!.jsonPrimitive.long + i["index"]!!.jsonPrimitive.long
+            JsonPrimitive("organizations/${i["organizationId"]!!.jsonPrimitive.content}/personalSiteAudits/${i["userId"]!!.jsonPrimitive.content}/${i["auditId"]!!.jsonPrimitive.content}/u1_$ms.${i["extension"]!!.jsonPrimitive.content}")
+        },
+        "personalSiteAuditValidationError" to { a -> validations += a; (if (a[1] is JsonNull) shapeError else null)?.let(::JsonPrimitive) ?: JsonNull },
+        "siteAuditFieldLimitError" to { a -> if (a[0].jsonObject.containsKey("title")) limitError?.let(::JsonPrimitive) ?: JsonNull else JsonNull },
+        "personalSiteAuditWriteFields" to { a ->
+            built += a[0].jsonObject
+            if (!builds) JsonNull
+            else obj("ownerUserId" to a[0].jsonObject["ownerUserId"], "jobName" to "Shop", "type" to "General", "items" to a[0].jsonObject["draft"]!!.jsonObject["items"])
+        },
+        "taskViewerRole" to { _ -> obj("isAdmin" to false) },
+        "fileDeletePermission" to { _ -> obj("allowed" to deletable) },
+    )
+
+    private class Rig(val editor: PersonalSiteAuditEditor, val sink: FakeSink, val store: FakeStore, val engine: CannedEngine)
+
+    private fun rig(online: Boolean = true, io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO): Rig {
+        val engine = CannedEngine(answers())
+        val sink = FakeSink()
+        val store = FakeStore()
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, io),
+            OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "audit1" },
+        )
+        return Rig(editor, sink, store, engine)
+    }
+
+    private fun photo(id: String, title: String = "Door"): PersonalAuditPhoto {
+        val file = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+        return PersonalAuditPhoto(id, UploadSource(file, "camera.jpg", null, photo = true), title, "Front", "Sticks", takenAtMs = 1_796_000_000_000L)
+    }
+
+    private val draft = PersonalAuditDraft("J-1", "Shop", "", "2026-12-11", "Pat Paye", listOf(photo("p1"), photo("p2", "Window")))
+
+    @Test
+    fun offlineNothingIsUploadedOrWritten() = runTest {
+        val r = rig(online = false)
+        assertEquals(PersonalAuditOutcome.Offline("Connect to the internet to change this"), r.editor.save(session, draft))
+        assertTrue(r.store.puts.isEmpty())
+        assertTrue(r.sink.written.isEmpty())
+    }
+
+    @Test
+    fun theShapeIsCheckedBeforeAnyUpload() = runTest {
+        shapeError = "Each photo needs a title before the audit can be saved."
+        val r = rig()
+        assertEquals(PersonalAuditOutcome.Refused("Each photo needs a title before the audit can be saved."), r.editor.save(session, draft))
+        assertTrue(r.store.puts.isEmpty())
+        // The shape check had no path context and items as { id, title } only, as iOS `submit`.
+        val shape = validations.first()
+        assertEquals(JsonNull, shape[1])
+        assertEquals(listOf("id", "title"), shape[0].jsonObject["items"]!!.jsonArray.first().jsonObject.keys.toList())
+        assertEquals("", shape[0].jsonObject["type"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aPhotoFieldOverItsLimitIsRefusedBeforeAnyUpload() = runTest {
+        limitError = "Title can be up to 120 characters (130 now)."
+        val r = rig()
+        assertEquals(PersonalAuditOutcome.Refused("Title can be up to 120 characters (130 now)."), r.editor.save(session, draft))
+        assertTrue(r.store.puts.isEmpty())
+    }
+
+    @Test
+    fun eachPhotoGoesToItsOwnPathThenTheBuildersDocumentIsWrittenWithServerCreatedAt() = runTest {
+        val r = rig()
+        val progress = mutableListOf<PersonalAuditProgress>()
+        val outcome = r.editor.save(session, draft) { progress += it }
+        assertEquals(PersonalAuditOutcome.Saved("audit1"), outcome)
+        assertEquals(
+            listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg", "organizations/org1/personalSiteAudits/u1/audit1/u1_1001.jpg"),
+            r.store.puts,
+        )
+        assertEquals(listOf(PersonalAuditProgress.Uploading(1, 2), PersonalAuditProgress.Uploading(2, 2), PersonalAuditProgress.Saving), progress)
+        // The final check ran with the owner's context.
+        assertEquals(obj("organizationId" to "org1", "ownerUserId" to "u1"), validations.last()[1])
+        val input = built.single()
+        assertEquals("u1", input["ownerUserId"]!!.jsonPrimitive.content)
+        assertEquals("org1", input["organizationId"]!!.jsonPrimitive.content)
+        val items = input["draft"]!!.jsonObject["items"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg", items[0]["imagePath"]!!.jsonPrimitive.content)
+        assertEquals(1_796_000_000_000L, items[0]["takenAtMs"]!!.jsonPrimitive.long)
+        val (path, fields, merge) = r.sink.sets.single()
+        assertEquals("organizations/org1/personalSiteAudits/audit1", path)
+        assertEquals(false, merge)
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertEquals("u1", fields["updatedBy"])
+        assertEquals("General", fields["type"])
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun noDocumentFromTheBuilderWritesNothingAndDeletesTheUploads() = runTest {
+        builds = false
+        val r = rig()
+        assertEquals(PersonalAuditOutcome.NotSaveable, r.editor.save(session, draft))
+        assertTrue(r.sink.written.isEmpty())
+        assertEquals(r.store.puts, r.store.deletes)
+    }
+
+    @Test
+    fun aServerRefusalDeletesTheUploadsTheRulebookAllows() = runTest {
+        val r = rig()
+        r.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertTrue(r.editor.save(session, draft) is PersonalAuditOutcome.Failed)
+        assertEquals(r.store.puts, r.store.deletes)
+        assertTrue("fileDeletePermission asked", "fileDeletePermission" in r.engine.calls)
+    }
+
+    @Test
+    fun anUploadThatFailsStopsAndKeepsWhatTheRulebookDoesNotLetItDelete() = runTest {
+        deletable = false
+        val r = rig()
+        r.store.failPut = 2
+        assertEquals(PersonalAuditOutcome.Failed("Storage refused"), r.editor.save(session, draft))
+        assertTrue(r.sink.written.isEmpty())
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    /** `onStarting` recorded the second photo's path before its bytes were sent, so the half-sent object is deleted too. */
+    @Test
+    fun anUploadThatFailsPartWayIsDeletedBecauseOnStartingRecordedIt() = runTest {
+        deletable = true
+        val r = rig()
+        r.store.failPut = 2
+        assertEquals(PersonalAuditOutcome.Failed("Storage refused"), r.editor.save(session, draft))
+        assertTrue(r.sink.written.isEmpty())
+        assertEquals(listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg"), r.store.puts)
+        assertEquals(
+            listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg", "organizations/org1/personalSiteAudits/u1/audit1/u1_1001.jpg"),
+            r.store.deletes,
+        )
+    }
+
+    /** Holds `writeMetadataFields` (a suspension point inside `FirestoreWriter.create`, before the sink has the write). */
+    private class HeldEngine(private val inner: CannedEngine) : RulebookEngine by inner {
+        val reached = CompletableDeferred<Unit>()
+        private val never = CompletableDeferred<Unit>()
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (function == "writeMetadataFields") {
+                reached.complete(Unit)
+                never.await()
+            }
+            return inner.call(function, args, memo)
+        }
+    }
+
+    /** Cancelled after "Saving" but before the sink got the write: nothing was sent, so the photos are discarded. */
+    @Test
+    fun aCancelBeforeTheSinkHasTheWriteDiscardsThePhotos() = runTest {
+        val canned = CannedEngine(answers())
+        val engine = HeldEngine(canned)
+        val sink = FakeSink()
+        val store = FakeStore()
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, Dispatchers.Unconfined),
+            OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "audit1" },
+        )
+        val saving = backgroundScope.async(Dispatchers.Unconfined) { editor.save(session, draft) }
+        engine.reached.await()
+        saving.cancel()
+        runCatching { saving.await() }
+        assertTrue(sink.written.isEmpty())
+        assertEquals(2, store.puts.size)
+        assertEquals(store.puts, store.deletes)
+    }
+
+    /** Once the sink has the write, a cancel keeps the photos: the document that names them is on its way. */
+    @Test
+    fun aCancelAfterTheSinkHasTheWriteKeepsThePhotos() = runTest {
+        // Everything runs in place up to the wait for the server's answer, which never comes.
+        val r = rig(io = Dispatchers.Unconfined)
+        r.sink.answerAtOnce = null
+        val saving = backgroundScope.async(Dispatchers.Unconfined) { r.editor.save(session, draft) }
+        saving.cancel()
+        runCatching { saving.await() }
+        assertEquals(1, r.sink.sets.size)
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun noRulebookAnswerIsRulesUnavailable() = runTest {
+        val engine = CannedEngine(answers() - "personalSiteAuditValidationError")
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, FakeSink(), PendingWrites()), StorageUploader(engine, FakeStore()),
+            OfflineGate(engine), MutableStateFlow(true),
+        )
+        assertEquals(PersonalAuditOutcome.RulesUnavailable, editor.save(session, draft))
+    }
+
+    @Test
+    fun takenTextsAreTheOrganisationsDaysOfUtcMoments() = runTest {
+        val asked = mutableListOf<Pair<String, String>>()
+        val engine = CannedEngine(
+            mapOf(
+                "dayKeyInOrganizationZone" to { a -> asked += a[0].jsonPrimitive.content to a[1].jsonPrimitive.content; JsonPrimitive("2026-12-11") },
+                "taskDateText" to { a -> JsonPrimitive("day " + a[0].jsonPrimitive.content) },
+            ),
+        )
+        val texts = personalAuditTakenTexts(engine, listOf(1_000L, null), "Europe/London")
+        assertEquals(listOf("day 2026-12-11", ""), texts)
+        // The moment goes in as ISO-8601 UTC with the organisation's zone, never the phone's.
+        assertEquals(listOf("1970-01-01T00:00:01Z" to "Europe/London"), asked)
+    }
+
+    /**
+     * Known issue #117: a moment the rulebook answers without a day is no answer (null, "Couldn't load the rules"), not a
+     * blank "Taken" text. Before the fix the day was sent to `taskDateText` as "".
+     */
+    @Test
+    fun aMomentWithoutADayIsNoAnswerNotABlankTakenText() = runTest {
+        val engine = CannedEngine(
+            mapOf(
+                "dayKeyInOrganizationZone" to { _ -> JsonNull },
+                "taskDateText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content) },
+            ),
+        )
+        assertNull(personalAuditTakenTexts(engine, listOf(1_000L, null), "Europe/London"))
+        assertTrue("taskDateText" !in engine.calls)
+    }
+}

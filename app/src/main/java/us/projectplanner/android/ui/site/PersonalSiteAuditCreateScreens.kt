@@ -1,0 +1,452 @@
+package us.projectplanner.android.ui.site
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import us.projectplanner.android.R
+import us.projectplanner.android.data.PersonalAuditDraft
+import us.projectplanner.android.data.PersonalAuditPhoto
+import us.projectplanner.android.data.PersonalAuditProgress
+import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+import javax.inject.Inject
+
+/**
+ * Create Personal Site Audit's form ([PersonalAuditFormController]), kept here so the form and a save in progress
+ * outlive a rotation or the camera recreating the activity. One per page (or per claim page, for "Add site audit").
+ */
+@HiltViewModel
+class PersonalSiteAuditCreateViewModel @Inject constructor(
+    private val editor: PersonalSiteAuditEditor,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
+    private var form: PersonalAuditFormController? = null
+    private var opened: String? = null
+
+    init {
+        // Picks left by a process that was killed mid-form (a day old or more).
+        viewModelScope.launch(Dispatchers.IO) {
+            val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            folder().listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
+        }
+    }
+
+    /** The online state the Save gate follows. */
+    val online get() = editor.online
+
+    /** The form for [session], made once per session. */
+    fun form(session: Session, engine: RulebookEngine): PersonalAuditFormController {
+        val key = "${session.uid}/${session.organizationId}"
+        val current = form
+        if (current != null && opened == key) return current
+        current?.close()
+        opened = key
+        return PersonalAuditFormController(
+            engine, editor, session, viewModelScope,
+            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+            locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+        ).also { form = it }
+    }
+
+    /**
+     * The photos picked but not uploaded yet (`cache/personalAudits`): their own folder, so the viewer's one-hour sweep
+     * of `cache/viewer` never removes a pick while the form is open. The form deletes its picks when it closes.
+     */
+    fun folder(): File = File(context.cacheDir, "personalAudits").apply { mkdirs() }
+
+    override fun onCleared() {
+        // viewModelScope is already cancelled here, so the picked copies are deleted in place.
+        form?.close(synchronously = true)
+    }
+}
+
+/** The Create Personal Site Audit page (Site audits › Personal › Create Personal Site Audit). */
+@Composable
+fun PersonalSiteAuditCreateScreen(viewModel: PersonalSiteAuditCreateViewModel, session: Session, engine: RulebookEngine, onBack: () -> Unit) {
+    val form = remember(session) { viewModel.form(session, engine) }
+    LaunchedEffect(form) { form.open() }
+    PersonalAuditForm(viewModel, form, onClose = {
+        form.close()
+        onBack()
+    })
+}
+
+/**
+ * Create Personal Site Audit over a claim's "Choose a personal site audit" list (wave 5 Q36: "Add site audit" can make
+ * one). Once saved it closes, and the new audit is in the list to pick.
+ */
+@Composable
+fun PersonalSiteAuditCreateDialog(session: Session, engine: RulebookEngine, onClose: () -> Unit) {
+    val viewModel: PersonalSiteAuditCreateViewModel = hiltViewModel(key = "personalAuditCreate.claim")
+    val form = remember(session) { viewModel.form(session, engine) }
+    LaunchedEffect(form) { form.open() }
+    val close = {
+        form.close()
+        onClose()
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize()) { PersonalAuditForm(viewModel, form, onClose = close) }
+    }
+}
+
+/** The form with its camera and photo library pickers. */
+@Composable
+private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form: PersonalAuditFormController, onClose: () -> Unit) {
+    val ui by form.ui.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    LaunchedEffect(online) { form.refreshGate() }
+    LaunchedEffect(ui?.savedId) { if (ui?.savedId != null) onClose() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val unreadable = stringResource(R.string.pay_claims_file_unreadable)
+    val noCamera = stringResource(R.string.pay_claims_no_camera)
+    // The camera's file is kept across the activity being recreated while the camera is open.
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val shot = cameraPath?.let(::File)
+        cameraPath = null
+        if (shot == null) return@rememberLauncherForActivityResult
+        if (!taken) {
+            shot.delete()
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            // Out of the viewer's swept folder into the form's own (the form removes its location once checked).
+            val file = withContext(Dispatchers.IO) {
+                if (shot.length() <= 0) null
+                else File(viewModel.folder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+            }
+            // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
+            if (file == null) form.photoRefused(unreadable)
+            else form.addPhoto(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true))
+        }
+    }
+    fun adopt(uri: Uri?) {
+        uri ?: return
+        scope.launch {
+            val picked = pickedFacts(context, uri)
+            if (picked == null) {
+                form.photoRefused(unreadable)
+                return@launch
+            }
+            // The picker's size first: a photo over the cap is refused before it is copied (never shrunk: P92, Q92).
+            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
+            val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
+            if (copied == null) form.photoRefused(unreadable)
+            else form.addPhoto(UploadSource(copied, picked.name, picked.type, photo = true))
+        }
+    }
+    val library = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
+
+    PersonalSiteAuditCreateContent(
+        ui = ui,
+        onClose = onClose,
+        onEdit = form::edit,
+        onEditPhoto = form::editPhoto,
+        onRemovePhoto = form::removePhoto,
+        onTakePhoto = {
+            // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
+            val file = File(File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER).apply { mkdirs() }, "audit-photo-${UUID.randomUUID()}.jpg")
+            cameraPath = file.path
+            try {
+                camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
+            } catch (e: ActivityNotFoundException) {
+                cameraPath = null
+                form.photoRefused(noCamera)
+            }
+        },
+        onChoosePhoto = { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onSave = form::save,
+    )
+}
+
+/**
+ * The form as iOS `PersonalSiteAuditCreateView` lays it out: the privacy note, Details (job number, job name, title,
+ * author, date), Photos (each with its "Taken" day, title, location and comments, with the rulebook's counters), Take
+ * photo / Photo library, the error, and Save audit ("Uploading photo i of n", "Saving audit" while saving). No type
+ * tiles (owner Q91, P130 (b)).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PersonalSiteAuditCreateContent(
+    ui: PersonalAuditFormUi?,
+    onClose: () -> Unit,
+    onEdit: ((PersonalAuditDraft) -> PersonalAuditDraft) -> Unit,
+    onEditPhoto: (String, (PersonalAuditPhoto) -> PersonalAuditPhoto) -> Unit,
+    onRemovePhoto: (String) -> Unit,
+    onTakePhoto: () -> Unit,
+    onChoosePhoto: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val words = ui?.words
+    PPPage(title = words?.title ?: "", tag = "personalAuditCreate", onBack = onClose) {
+        if (ui == null) return@PPPage
+        if (words == null) {
+            item { AuditNotice(ui.notice) }
+            return@PPPage
+        }
+        val enabled = ui.canEdit
+        item {
+            Text(
+                "${words.note} ${stringResource(R.string.personal_audit_not_linked)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("personalAuditCreate.note"),
+            )
+        }
+        item { SectionTitle(stringResource(R.string.personal_audit_details)) }
+        item {
+            PPCard(tag = "personalAuditCreate.details") {
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    AuditField(words.label("jobNumber"), ui.draft.jobNumber, stringResource(R.string.personal_audit_job_number_hint), ui.counters[PersonalAuditFormUi.counterKey("jobNumber")], "personalAuditCreate.jobNumber", enabled) { v -> onEdit { it.copy(jobNumber = v) } }
+                    AuditField(words.label("jobName"), ui.draft.jobName, stringResource(R.string.personal_audit_job_name_hint), ui.counters[PersonalAuditFormUi.counterKey("jobName")], "personalAuditCreate.jobName", enabled) { v -> onEdit { it.copy(jobName = v) } }
+                    AuditField(words.label("customTitle"), ui.draft.customTitle, stringResource(R.string.personal_audit_title_hint), ui.counters[PersonalAuditFormUi.counterKey("customTitle")], "personalAuditCreate.customTitle", enabled) { v -> onEdit { it.copy(customTitle = v) } }
+                    LabelledValue(stringResource(R.string.site_audit_author), ui.draft.authorName.ifBlank { "—" }, "personalAuditCreate.author")
+                    AuditDayField(stringResource(R.string.site_audit_date), ui.draft.date, ui.dateText, "personalAuditCreate.date", enabled) { day -> onEdit { it.copy(date = day) } }
+                }
+            }
+        }
+        item {
+            SectionTitle(
+                if (ui.draft.photos.isEmpty()) stringResource(R.string.personal_audit_photos)
+                else stringResource(R.string.personal_audit_photos_count, ui.draft.photos.size),
+            )
+        }
+        ui.draft.photos.forEach { photo ->
+            item(key = "photo-${photo.id}") {
+                PPCard(tag = "personalAuditCreate.photo.${photo.id}") {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PhotoPreview(photo.source.file, "personalAuditCreate.photo.${photo.id}.preview")
+                        ui.taken[photo.id]?.takeIf { it.isNotBlank() }?.let {
+                            Text(stringResource(R.string.site_audit_photo_taken, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personalAuditCreate.photo.${photo.id}.taken"))
+                        }
+                        AuditField(words.label("title"), photo.title, null, ui.counters[PersonalAuditFormUi.counterKey("title", photo.id)], "personalAuditCreate.photo.${photo.id}.title", enabled) { v -> onEditPhoto(photo.id) { it.copy(title = v) } }
+                        AuditField(words.label("location"), photo.location, null, ui.counters[PersonalAuditFormUi.counterKey("location", photo.id)], "personalAuditCreate.photo.${photo.id}.location", enabled) { v -> onEditPhoto(photo.id) { it.copy(location = v) } }
+                        AuditField(words.label("comments"), photo.comments, null, ui.counters[PersonalAuditFormUi.counterKey("comments", photo.id)], "personalAuditCreate.photo.${photo.id}.comments", enabled, singleLine = false) { v -> onEditPhoto(photo.id) { it.copy(comments = v) } }
+                        TextButton(onClick = { onRemovePhoto(photo.id) }, enabled = enabled, modifier = Modifier.testTag("personalAuditCreate.photo.${photo.id}.remove")) {
+                            Text(stringResource(R.string.personal_audit_remove), color = PPInk.RedText)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onTakePhoto, enabled = enabled, modifier = Modifier.weight(1f).testTag("personalAuditCreate.takePhoto")) {
+                    Text(stringResource(R.string.personal_audit_take_photo))
+                }
+                OutlinedButton(onClick = onChoosePhoto, enabled = enabled, modifier = Modifier.weight(1f).testTag("personalAuditCreate.choosePhoto")) {
+                    Text(stringResource(R.string.personal_audit_photo_library))
+                }
+            }
+        }
+        ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
+        ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
+        ui.notice?.let { item { AuditNotice(it) } }
+        item {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("personalAuditCreate.cancel")) {
+                    Text(stringResource(R.string.personal_audit_cancel))
+                }
+                Button(onClick = onSave, enabled = ui.canSave, modifier = Modifier.weight(1f).testTag("personalAuditCreate.save")) {
+                    Text(
+                        when (val progress = ui.progress) {
+                            is PersonalAuditProgress.Uploading -> stringResource(R.string.personal_audit_uploading, progress.number, progress.total)
+                            PersonalAuditProgress.Saving -> stringResource(R.string.personal_audit_saving)
+                            null -> stringResource(R.string.personal_audit_save)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuditField(
+    label: String,
+    value: String,
+    hint: String?,
+    counter: SiteAuditFieldCounter?,
+    tag: String,
+    enabled: Boolean,
+    singleLine: Boolean = true,
+    onChange: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
+            placeholder = hint?.let { { Text(it) } },
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 2,
+            maxLines = if (singleLine) 1 else 5,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag(tag),
+        )
+        // iOS `PersonalSiteAuditFieldCounter`: "34 / 120", red when over.
+        counter?.let {
+            Text(
+                it.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (it.over) PPInk.RedText else PPInk.Ink2,
+                modifier = Modifier.align(Alignment.End).testTag("$tag.counter"),
+            )
+        }
+    }
+}
+
+/** The picked photo, drawn small (display only: what is uploaded is the picked file as it is). */
+@Composable
+private fun PhotoPreview(file: File, tag: String) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, file) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= PREVIEW_EDGE_PX || bounds.outHeight / (sample * 2) >= PREVIEW_EDGE_PX) sample *= 2
+                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull()
+        }
+    }
+    bitmap?.let {
+        Image(
+            it.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)).testTag(tag),
+        )
+    }
+}
+
+/** The longest side a preview is decoded at (display only). */
+private const val PREVIEW_EDGE_PX = 1024
+
+@Composable
+private fun LabelledValue(label: String, value: String, tag: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        Text(value, color = PPInk.Ink)
+    }
+}
+
+/** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as the claim form). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuditDayField(label: String, dayKey: String, shown: String, tag: String, enabled: Boolean, onPicked: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        Text(shown.ifBlank { dayKey }, color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("$tag.value"))
+    }
+    if (open) {
+        val initial = runCatching { LocalDate.parse(dayKey).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+        val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    picker.selectedDateMillis?.let { ms -> onPicked(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                    open = false
+                }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.pay_claims_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.personal_audit_cancel)) } },
+        ) { DatePicker(picker) }
+    }
+}
+
+@Composable
+private fun AuditLine(text: String, tag: String, colour: Color) {
+    Text(text, color = PPInk.textFor(colour), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+}
+
+@Composable
+private fun AuditNotice(notice: PersonalAuditNotice?) {
+    when (notice) {
+        is PersonalAuditNotice.Text -> AuditLine(notice.message, "personalAuditCreate.notice", PPInk.Red)
+        is PersonalAuditNotice.RulesUnavailable -> Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("personalAuditCreate.rulesUnavailable"))
+            TextButton(onClick = notice.retry, modifier = Modifier.testTag("personalAuditCreate.retry")) { Text(stringResource(R.string.try_again)) }
+        }
+        PersonalAuditNotice.NotSaveable -> AuditLine(stringResource(R.string.personal_audit_cannot_save), "personalAuditCreate.notice", PPInk.Red)
+        PersonalAuditNotice.Failed -> AuditLine(stringResource(R.string.personal_audit_failed), "personalAuditCreate.notice", PPInk.Red)
+        null -> Unit
+    }
+}

@@ -42,9 +42,28 @@ suspend fun RulebookEngine.canOpenWeeklyReport(userDocument: JsonObject): Boolea
 
 // MARK: - Days and weeks (§1)
 
-/** `organizationWeekDayKeys(dayKey, timeZone)`: `{ startDayKey, endDayKey, dayKeys }`, Monday to Sunday. */
+/**
+ * `organizationWeekDayKeys(dayKey, timeZone)`: `{ startDayKey, endDayKey, dayKeys }`, Monday to Sunday (memoised). The one
+ * wrapper of this rule (known issue #122); a caller that needs one field reads it with [organizationWeekDayKeysOf] or
+ * [organizationWeekStartDayKeyOf]. iOS reads the same answer in `OrganizationWeekSupport.weekDayKeys(containing:)` and
+ * `CanonicalBusinessEngine.organizationWeekStartDayKey(containing:)` (`Rulebook+OrganizationWeek.swift`).
+ */
 suspend fun RulebookEngine.organizationWeek(dayKey: String, timeZone: String): JsonObject? =
     call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject
+
+/**
+ * The [organizationWeek] answer's `dayKeys`, only when they are seven texts; null otherwise. Asks nothing. iOS:
+ * `OrganizationWeekSupport.weekDayKeys(containing:)` takes `dayKeys` only when there are seven (else it falls back to a
+ * Swift Monday-first calendar; Android has no fallback, so its caller says "Couldn't load the rules").
+ */
+fun organizationWeekDayKeysOf(week: JsonObject): List<String>? =
+    (week["dayKeys"] as? JsonArray)?.map { it.asText() ?: return null }?.takeIf { it.size == 7 }
+
+/**
+ * The [organizationWeek] answer's `startDayKey` (the organisation's Monday), only when it is non-empty text; null
+ * otherwise. Asks nothing. iOS: `CanonicalBusinessEngine.organizationWeekStartDayKey(containing:)`.
+ */
+fun organizationWeekStartDayKeyOf(week: JsonObject): String? = week["startDayKey"].asText()?.takeIf { it.isNotEmpty() }
 
 /** `formatClockMinutes(minutes)`: "07:30". */
 suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =
@@ -54,12 +73,10 @@ suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =
 suspend fun RulebookEngine.normalizeDocumentId(id: String): String? =
     call("normalizeDocumentId", args(JsonPrimitive(id)), memo = true).valueOrNull().asText()
 
-/** `normalizeDocumentId` for many ids in one trip, in [ids] order. Null when any had no answer. */
+/** `normalizeDocumentId` for many ids in trips of [READ_EACH_PER_TRIP] ([batchInTrips]), in [ids] order. Null when any had no answer. */
 suspend fun RulebookEngine.normalizeDocumentIds(ids: List<String>): List<String>? {
     if (ids.isEmpty()) return emptyList()
-    val answers = ids.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("normalizeDocumentId", args(JsonPrimitive(it))) })
-    }
+    val answers = batchInTrips(ids.map { RuleCall("normalizeDocumentId", args(JsonPrimitive(it))) })
     if (answers.size != ids.size) return null
     return answers.map { it.valueOrNull().asText() ?: return null }
 }
@@ -69,15 +86,16 @@ suspend fun RulebookEngine.bookingOccupiesDay(status: JsonElement?): Boolean? =
     call("bookingOccupiesDay", args(status ?: JsonNull), memo = true).valueOrNull().asBool()
 
 /**
- * `dayKeyInOrganizationZone` for many instants in one trip (each booking's organisation day). Null when any had no
- * answer. iOS: `CanonicalBusinessEngine.dayKeyInOrganizationZone`.
+ * `dayKeyInOrganizationZone(iso, timeZone)` for each of [isoInstants] (each booking's organisation day), in [isoInstants]
+ * order and in trips of [READ_EACH_PER_TRIP]. Null when any instant had no answer or its answer was not text: never a
+ * list with a gap or a guessed day. No instants, no trip. The only list wrapper of this rule (known issue #117).
+ * iOS: `CanonicalBusinessEngine.dayKeyInOrganizationZone(_:timeZone:)`, one instant at a time, nil without an answer.
  */
-suspend fun RulebookEngine.dayKeysInOrganizationZone(isoInstants: List<String>, timeZone: String): List<String?>? {
+suspend fun RulebookEngine.dayKeysInOrganizationZone(isoInstants: List<String>, timeZone: String): List<String>? {
     if (isoInstants.isEmpty()) return emptyList()
-    val answers = isoInstants.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
-    }
-    return answers.map { answer -> (answer as? RuleAnswer.Value ?: return null).json.asText() }
+    val answers = batchInTrips(isoInstants.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
+    if (answers.size != isoInstants.size) return null
+    return answers.map { answer -> (answer as? RuleAnswer.Value ?: return null).json.asText() ?: return null }
 }
 
 // MARK: - Hours (§6, §8, §10)
@@ -93,6 +111,24 @@ suspend fun RulebookEngine.payrollHoursResult(booking: JsonObject, dayKey: Strin
         memo = true,
     ).valueOrNull() as? JsonObject
 
+/**
+ * [payrollHoursResult] for many bookings on the same [dayKey], [policy] and [timeZone], in trips of [READ_EACH_PER_TRIP] and in the
+ * order given (the same JSON per booking as the single call). Null when any answer is missing or not an object: never a
+ * partial list. No bookings, no trip. iOS has no batch form: it calls `CanonicalBusinessEngine.payrollHoursResult` once
+ * per booking.
+ */
+suspend fun RulebookEngine.payrollHoursResultEach(bookings: List<JsonObject>, dayKey: String, policy: JsonElement, timeZone: String): List<JsonObject>? {
+    if (bookings.isEmpty()) return emptyList()
+    val answers = batchInTrips(bookings.map { booking ->
+        RuleCall(
+            "payrollHoursResult",
+            args(JsonObject(mapOf("booking" to booking, "dayKey" to JsonPrimitive(dayKey), "policy" to policy, "timeZone" to JsonPrimitive(timeZone)))),
+        )
+    })
+    if (answers.size != bookings.size) return null
+    return answers.map { it.valueOrNull() as? JsonObject ?: return null }
+}
+
 /** `bookingHoursLabel(result)`: `{ hours, label }`, e.g. "13.25h (8h + 3.5h × 1.5)". iOS: `PayrollHoursResult.paidHoursLabel`. */
 suspend fun RulebookEngine.bookingHoursLabel(result: JsonObject): JsonObject? =
     call("bookingHoursLabel", args(result), memo = true).valueOrNull() as? JsonObject
@@ -101,6 +137,22 @@ suspend fun RulebookEngine.bookingHoursLabel(result: JsonObject): JsonObject? =
 suspend fun RulebookEngine.payrollMultipliedHours(result: JsonObject): Maybe<JsonObject>? {
     val value = call("payrollMultipliedHours", args(result), memo = true).valueOrNull() ?: return null
     return if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
+}
+
+/**
+ * [payrollMultipliedHours] for many results in trips of [READ_EACH_PER_TRIP], in the order given (the same JSON per result as the single
+ * call). [Maybe.value] null is the rulebook's own "none" for that result; the wrapper's null is a missing or malformed
+ * answer anywhere: never a partial list. No results, no trip. iOS has no batch form: it reads
+ * `PayrollHoursResult.multipliedHours` once per result.
+ */
+suspend fun RulebookEngine.payrollMultipliedHoursEach(results: List<JsonObject>): List<Maybe<JsonObject>>? {
+    if (results.isEmpty()) return emptyList()
+    val answers = batchInTrips(results.map { RuleCall("payrollMultipliedHours", args(it)) })
+    if (answers.size != results.size) return null
+    return answers.map { answer ->
+        val value = answer.valueOrNull() ?: return null
+        if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
+    }
 }
 
 /**
@@ -114,12 +166,12 @@ suspend fun RulebookEngine.slotInterval(booking: JsonObject, standardDay: JsonEl
 }
 
 /**
- * `dailyOverviewSettings(input)` for several days in one trip to the engine (the same call as
+ * `dailyOverviewSettings(input)` for several days in trips of [READ_EACH_PER_TRIP] (the same call as
  * [dailyOverviewSettings], one per input, in order). Null when any one had no answer.
  */
 suspend fun RulebookEngine.dailyOverviewSettingsBatch(inputs: List<JsonObject>): List<JsonObject>? {
     if (inputs.isEmpty()) return emptyList()
-    return batch(inputs.map { RuleCall("dailyOverviewSettings", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+    return batchInTrips(inputs.map { RuleCall("dailyOverviewSettings", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 // MARK: - Clashes and warnings (§5, §10, §17)

@@ -68,15 +68,16 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** iOS `MaterialsOrderingTheme` (light). */
+/** iOS `MaterialsOrderingTheme`, light and dark (Settings → Appearance). */
 internal object MaterialsTheme {
-    val Primary = PPColor.BrandLight
-    val PrimaryTint = Color(0xFFE3F2FE)
-    val Success = PPInk.Green
-    val Well = PPInk.SlateTint
+    val Primary: Color get() = PPColor.Brand
+    val PrimaryTint: Color get() = ppDynamic(Color(0xFFE3F2FE), Color(0xFF1C2C3F))
+    val Success: Color get() = PPInk.Green
+    val Well: Color get() = PPInk.SlateTint
 }
 
 // MARK: - A job's materials
@@ -157,7 +158,7 @@ internal fun JobMaterialsContent(
                     if (m.operativeMode) {
                         Text(
                             stringResource(R.string.materials_empty_operative),
-                            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp).testTag("materials.empty"),
                         )
                     } else {
@@ -167,7 +168,7 @@ internal fun JobMaterialsContent(
                                 Spacer(Modifier.height(14.dp))
                                 Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Spacer(Modifier.height(6.dp))
-                                Text(stringResource(R.string.materials_empty_admin_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                                Text(stringResource(R.string.materials_empty_admin_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                             }
                         }
                     }
@@ -234,7 +235,7 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
+                        subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -249,7 +250,7 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                     Spacer(Modifier.width(6.dp))
                     val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                     else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
-                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, maxLines = 1, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
+                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
                 }
             }
         }
@@ -283,13 +284,17 @@ private fun subtitle(line: MaterialLineUi): String? {
     }
 }
 
-/** iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. */
+/**
+ * iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. The
+ * quote and order fills are the deep fills ([PPInk.BrandFill], [PPInk.GreenFill]) so the white words read at 4.5:1
+ * (iOS's green was 3.0:1 light / 2.1 dark, its dark brand 3.2; known issue #23).
+ */
 @Composable
 internal fun StatusPill(status: String, tag: String) {
     val (label, fg, bg) = when (status) {
-        "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, MaterialsTheme.Primary)
-        "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, MaterialsTheme.Success)
-        else -> Triple(stringResource(R.string.materials_status_draft), PPInk.Ink3, MaterialsTheme.Well)
+        "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, PPInk.BrandFill)
+        "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, PPInk.GreenFill)
+        else -> Triple(stringResource(R.string.materials_status_draft), PPInk.Ink2, MaterialsTheme.Well)
     }
     Text(
         label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg,
@@ -325,7 +330,7 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.materials_history_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.materials_history_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -355,12 +360,12 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                         modifier = Modifier.clip(CircleShape).background(family.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag("materialsHistory.send.${send.id}.kind"),
                     )
                     Spacer(Modifier.weight(1f))
-                    Text(send.sentAt, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+                    Text(send.sentAt, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
                 }
                 Spacer(Modifier.height(4.dp))
                 val count = if (send.itemCount == 1) stringResource(R.string.materials_history_one_item) else stringResource(R.string.materials_history_items, send.itemCount)
                 Text(stringResource(R.string.materials_history_sent_by, count, send.sentBy), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = if (open) Int.MAX_VALUE else 2, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
+                Text(recipients(send.recipients), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (open) Int.MAX_VALUE else 2, modifier = Modifier.testTag("materialsHistory.send.${send.id}.to"))
                 if (!open && send.lines.isNotEmpty()) {
                     Text(send.lines.joinToString(" · ") { it.name }, fontSize = 12.sp, color = PPInk.Ink, maxLines = 2)
                 }
@@ -369,18 +374,18 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
         }
         if (open) {
             Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
-                Text(stringResource(R.string.materials_history_sent_to), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                Text(stringResource(R.string.materials_history_sent_to), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                 send.recipients.forEach { r ->
                     Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialsTheme.Well).padding(10.dp)) {
                         Text(r.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(r.email, fontSize = 12.sp, color = PPInk.Ink3)
+                        Text(r.email, fontSize = 12.sp, color = PPInk.Ink2)
                         r.firm?.let { Text(it, fontSize = 11.sp, color = MaterialsTheme.Primary) }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     stringResource(if (send.isQuote) R.string.materials_history_on_quote else R.string.materials_history_on_order),
-                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3,
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
                 )
                 send.lines.forEachIndexed { i, line ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("materialsHistory.send.${send.id}.line.$i"), verticalAlignment = Alignment.CenterVertically) {
@@ -476,10 +481,10 @@ internal fun MaterialCatalogueContent(
             val matches = c.matches
             when {
                 matches != null && matches.isEmpty() -> item {
-                    Text(stringResource(R.string.catalogue_no_match), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("catalogue.noMatch"))
+                    Text(stringResource(R.string.catalogue_no_match), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("catalogue.noMatch"))
                 }
                 matches != null -> {
-                    item { Text(stringResource(R.string.catalogue_matches, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
+                    item { Text(stringResource(R.string.catalogue_matches, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
                     items(matches, key = { "m.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
                 }
                 c.total == 0 -> item {
@@ -489,7 +494,7 @@ internal fun MaterialCatalogueContent(
                             Spacer(Modifier.height(12.dp))
                             Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                            Text(stringResource(R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
                     }
                 }
@@ -506,7 +511,7 @@ internal fun MaterialCatalogueContent(
                             Text(group.category.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
                             Text(
                                 if (group.rows.size == 1) stringResource(R.string.catalogue_one_item) else stringResource(R.string.catalogue_n_items, group.rows.size),
-                                style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3,
+                                style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
                             )
                             Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink3)
                         }
@@ -545,12 +550,12 @@ private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(row.brand, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("catalogue.row.${row.id}.brand"))
+                Text(row.brand, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("catalogue.row.${row.id}.brand"))
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.code?.let { Chip(it, MaterialsTheme.Primary, MaterialsTheme.PrimaryTint, mono = true) }
-                    Chip(unitSummary(row), PPInk.Ink3, MaterialsTheme.Well, tag = "catalogue.row.${row.id}.unit")
-                    if (row.size.isNotEmpty()) Chip(stringResource(R.string.materials_size, row.size), PPInk.Ink3, MaterialsTheme.Well)
+                    Chip(unitSummary(row), PPInk.Ink2, MaterialsTheme.Well, tag = "catalogue.row.${row.id}.unit")
+                    if (row.size.isNotEmpty()) Chip(stringResource(R.string.materials_size, row.size), PPInk.Ink2, MaterialsTheme.Well)
                 }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
@@ -561,7 +566,7 @@ private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
 @Composable
 private fun Chip(text: String, fg: Color, bg: Color, mono: Boolean = false, tag: String? = null) {
     Text(
-        text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = fg, fontFamily = if (mono) FontFamily.Monospace else null,
+        text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(fg), fontFamily = if (mono) FontFamily.Monospace else null,
         modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }
@@ -636,7 +641,7 @@ internal fun CatalogueItemContent(
                 PPCard(tag = "catalogueItem.head") {
                     Column(Modifier.padding(14.dp)) {
                         Text(row.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                        Text(row.brand, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        Text(row.brand, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                         row.code?.let { Text(stringResource(R.string.catalogue_code, it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialsTheme.Primary) }
                     }
                 }

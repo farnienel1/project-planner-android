@@ -43,4 +43,16 @@
     <string name="variation_history_status">%1$s by %2$s on %3$s</string>
     <string name="variation_removed_by">Removed by %1$s</string>
     <string name="variation_removed_by_on">Removed by %1$s on %2$s</string>
+    <!-- Excel export (A52, iOS VariationsListView toolbar). -->
+    <string name="variations_export">Export variations to Excel</string>
+    <string name="variations_export_preparing">Preparing the Excel file…</string>
+    <!-- The workbook's header words: iPhone/web app code (VariationWorkbookBuilder.swift :102–108, :122, :158), copied until
+         web adds them to the rulebook (P140, owner answer Q93, known issue #79). Never translated apart from iOS. -->
+    <string name="variations_workbook_title" translatable="false">Variations</string>
+    <string name="variations_workbook_company" translatable="false">Company</string>
+    <string name="variations_workbook_job" translatable="false">Job</string>
+    <string name="variations_workbook_generated" translatable="false">Generated</string>
+    <string name="variations_workbook_generated_by" translatable="false">by %1$s</string>
+    <string name="variations_workbook_totals" translatable="false">Totals (%1$s)</string>
+    <string name="variations_workbook_line_items" translatable="false">Line items</string>
 </resources>

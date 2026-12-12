@@ -158,7 +158,7 @@ class PayrunSnapshotBuilderTest {
     @Test fun everyInputIosPassesGoesInAndNoBookingsChangeUntilP84() = runTest {
         val engine = Canned(rules)
         val builder = PayrunSnapshotBuilder(engine, zone)
-        val people = builder.people(listOf(ollie, pat, ada), null, "orgA", "ada")!!
+        val people = builder.people(listOf(ollie, pat, ada), null, "orgA", "ada", null)!!
         val organization = obj("invoicing" to obj("paymentRunMode" to s("recurring_timeframe")))
         val input = builder.input(organization, people, people[2], listOf("ollie", "pat"), stored, labour, site, jobs, operatives, "orgA")!!
         assertEquals(
@@ -201,7 +201,7 @@ class PayrunSnapshotBuilderTest {
     }
 
     @Test fun theRosterCarriesEmploymentAsIosPassesIt() = runTest {
-        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie, pat), null, "orgA", "ada")!!
+        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie, pat), null, "orgA", "ada", null)!!
         // `privatePay` off: the users rows as read, with `sameEmailUserIds` and the effective date as ISO-8601 UTC.
         assertEquals(strs(), people[0]["sameEmailUserIds"])
         assertEquals(s("self_employed"), people[0]["employmentType"])
@@ -214,7 +214,8 @@ class PayrunSnapshotBuilderTest {
 
     @Test fun whilePrivatePayIsOnAPayProfileUnderAFormerIdIsLaidOver() = runTest {
         val engine = Canned(rules)
-        val people = PayrunSnapshotBuilder(engine, zone).people(listOf(ollie, pat), mapOf("inv-ollie" to ollieProfile), "orgA", "ada")!!
+        val april = obj("daysPerYear" to JsonPrimitive(28), "startMonth" to JsonPrimitive(4), "endMonth" to JsonPrimitive(3))
+        val people = PayrunSnapshotBuilder(engine, zone).people(listOf(ollie, pat), mapOf("inv-ollie" to ollieProfile), "orgA", "ada", april)!!
         assertEquals(s("paye"), people[0]["employmentType"])
         assertEquals(s("self_employed"), people[0]["employmentTypeTransitionFrom"])
         assertEquals(s("2026-12-01T00:00:00Z"), people[0]["employmentTypeEffectiveAt"])
@@ -223,6 +224,8 @@ class PayrunSnapshotBuilderTest {
             obj("employmentType" to s("self_employed"), "employmentTypeTransitionFrom" to JsonNull, "employmentTypeEffectiveAt" to JsonNull),
             engine.argsOf("overlayPayProfile")[0],
         )
+        // The laid-over row is read back with the organisation's leave defaults, as iOS (known issue #119).
+        assertEquals(obj("timeZone" to s(zone), "annualLeaveDefaults" to april), engine.argsOf("parseUserDocument")[2])
         // Pat has no profile: his users row stands.
         assertEquals(s("paye"), people[1]["employmentType"])
         assertEquals(1, engine.calls.count { it.first == "overlayPayProfile" })
@@ -277,12 +280,12 @@ class PayrunSnapshotBuilderTest {
 
     @Test fun withoutARulebookAnswerThereIsNoSnapshot() = runTest {
         val period = PayrunPeriod("paye", "2026-11-26", "2026-12-25", "PAYE payrun")
-        assertNull(PayrunSnapshotBuilder(Canned(rules - "rosterPeople"), zone).people(listOf(ollie), null, "orgA", "ada"))
-        assertNull(PayrunSnapshotBuilder(Canned(rules - "isOrganizationSuperAdmin"), zone).people(listOf(ollie), null, "orgA", "ada"))
-        assertNull(PayrunSnapshotBuilder(Canned(rules - "overlayPayProfile"), zone).people(listOf(ollie), mapOf("ollie" to ollieProfile), "orgA", "ada"))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "rosterPeople"), zone).people(listOf(ollie), null, "orgA", "ada", null))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "isOrganizationSuperAdmin"), zone).people(listOf(ollie), null, "orgA", "ada", null))
+        assertNull(PayrunSnapshotBuilder(Canned(rules - "overlayPayProfile"), zone).people(listOf(ollie), mapOf("ollie" to ollieProfile), "orgA", "ada", null))
         assertNull(PayrunSnapshotBuilder(Canned(rules - "payrunSnapshotRows"), zone).rows(obj(), period))
         assertNull(PayrunSnapshotBuilder(Canned(rules - "timesheetDocumentId"), zone).rows(obj(), period))
-        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie), null, "orgA", "ada")!!
+        val people = PayrunSnapshotBuilder(Canned(rules), zone).people(listOf(ollie), null, "orgA", "ada", null)!!
         for (missing in listOf("parseOvertimeReportDocument", "parsePayeClaimReportDocument", "parsePayrunSnapshotSheet", "dayKeyInOrganizationZone")) {
             assertNull(missing, PayrunSnapshotBuilder(Canned(rules - missing), zone).input(obj(), people, null, emptyList(), stored, labour, site, jobs, operatives, "orgA"))
         }
@@ -290,7 +293,7 @@ class PayrunSnapshotBuilderTest {
 
     @Test fun noViewerGivesNoLinksAsNull() = runTest {
         val builder = PayrunSnapshotBuilder(Canned(rules), zone)
-        val people = builder.people(listOf(ollie), null, "orgA", "ada")!!
+        val people = builder.people(listOf(ollie), null, "orgA", "ada", null)!!
         val input = builder.input(obj(), people, null, emptyList(), stored, emptyList(), emptyList(), emptyList(), emptyList(), "orgA")!!
         assertEquals(JsonNull, input["viewer"])
         assertEquals(JsonArray(emptyList()), input["bookings"])

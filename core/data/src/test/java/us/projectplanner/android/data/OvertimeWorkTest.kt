@@ -1,0 +1,432 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+
+/**
+ * The overtime page and its writes (wave 5 slice 3, parity A68) against the rulebook's own answers
+ * ([OvertimeCanned]). Nothing here decides a rule: the tests check that each write is the builder's answer, written
+ * where and how iOS `FirebaseBackend+Overtime.swift` writes it (one batch for Send, one transaction for Return, server
+ * times, write metadata or none), that the notices go to the rulebook's recipients with its words, and that no answer
+ * writes nothing.
+ */
+class OvertimeWorkTest {
+    private val zone = "Europe/London"
+    private val start = "2026-11-26"
+    private val end = "2026-12-25"
+
+    private val userDocs = mapOf(
+        "sam" to """{"email":"sam@test.example","firstName":"Sam","lastName":"Smith","role":"operative","employmentType":"paye","assignedManagerUserIds":["lee"],"isActive":true,"organizationId":"o1"}""",
+        "lee" to """{"email":"lee@test.example","firstName":"Lee","lastName":"Jones","role":"manager","isActive":true,"organizationId":"o1"}""",
+        "ann" to """{"email":"ann@test.example","firstName":"Ann","lastName":"Admin","role":"admin","isActive":true,"organizationId":"o1"}""",
+    ).mapValues { Json.parseToJsonElement(it.value).jsonObject }
+
+    private fun booking(id: String, day: Long, startTime: String, endTime: String) = StoredDocument(id, Json.parseToJsonElement(
+        """{"operativeId":"sam","projectId":"j1","date":{"seconds":$day,"nanoseconds":0},"timeSlot":"CUSTOM_HOURS","workStartTime":"$startTime","workEndTime":"$endTime","status":"Confirmed","bookedBy":"lee"}""",
+    ).jsonObject)
+
+    /** Mon 7 Dec 07:30–19:00 (overtime after the working day: a ✕ trims it). */
+    private val b1 = booking("b1", 1796601600, "07:30", "19:00")
+    /** Sun 6 Dec 08:00–12:00 (all overtime: a ✕ removes the booking). */
+    private val b2 = booking("b2", 1796515200, "08:00", "12:00")
+    private val job = StoredDocument("j1", Json.parseToJsonElement("""{"id":"j1","jobNumber":"P-1","siteName":"Acme House"}""").jsonObject)
+
+    /** Pending, sent before b1 changed (its line's fingerprint is 07:30–18:00). Made by `overtimeRequestWriteFields`. */
+    private val r0 = StoredDocument("r0", Json.parseToJsonElement(
+        """{"userId":"sam","rangeStart":"2026-11-26","rangeEnd":"2026-12-25","status":"pending","lines":[{"bookingId":"b1","collection":"bookings","dayKey":"2026-12-07","jobId":"j1","fingerprint":"2026-12-07|CUSTOM HOURS|07:30|18:00|||confirmed","action":"keep","proposedStart":null,"proposedEnd":null,"proposedMultiplier":null,"cancel":false,"overtimeHoursBefore":3,"overtimeHoursAfter":3}],"createdAt":{"seconds":1765440000,"nanoseconds":0}}""",
+    ).jsonObject)
+
+    /** Pending: b1 kept, b2 not worked (an all-overtime day). Made by `overtimeRequestWriteFields`. */
+    private val r1 = StoredDocument("r1", Json.parseToJsonElement(
+        """{"userId":"sam","rangeStart":"2026-11-26","rangeEnd":"2026-12-25","status":"pending","lines":[{"bookingId":"b1","collection":"bookings","dayKey":"2026-12-07","jobId":"j1","fingerprint":"2026-12-07|CUSTOM HOURS|07:30|19:00|||confirmed","action":"keep","proposedStart":null,"proposedEnd":null,"proposedMultiplier":null,"cancel":false,"overtimeHoursBefore":4.5,"overtimeHoursAfter":4.5},{"bookingId":"b2","collection":"bookings","dayKey":"2026-12-06","jobId":"j1","fingerprint":"2026-12-06|CUSTOM HOURS|08:00|12:00|||confirmed","action":"strike","proposedStart":null,"proposedEnd":null,"proposedMultiplier":null,"cancel":true,"overtimeHoursBefore":8,"overtimeHoursAfter":0}],"createdAt":{"seconds":1765440000,"nanoseconds":0}}""",
+    ).jsonObject)
+
+    private object NoListener : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+    }
+
+    private class World(val engine: RulebookEngine, val session: Session, val roster: List<JsonObject>)
+
+    private suspend fun world(uid: String, engine: RulebookEngine = OvertimeCanned.engine()): World {
+        val roster = engine.parseUsers(userDocs.map { (id, data) -> StoredDocument(id, data) }, null, zone)!!
+        val user = roster.first { it.text("id") == uid }
+        return World(engine, Session(uid, user.text("email"), "o1", "TEST Electrical", zone, "operative", user, userDocs.getValue(uid)), roster)
+    }
+
+    private fun rows(vararg docs: StoredDocument) = PlannedRows(docs.toList(), fromCache = false, failedSources = 0)
+
+    /** The page as [OvertimeWork.build] makes it from the listeners' documents. */
+    private suspend fun page(w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2)): OvertimePage {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val org = OrganizationData(w.engine, NoListener, w.session, flowOf(null), flowOf(emptyList()), scope)
+        val pay = PayData(w.engine, org, NoListener, w.session, scope)
+        val work = OvertimeWork(w.engine, pay, org, NoListener, w.session, nowMs = { NOW })
+        val base = PayData.Base(
+            nowIso = "2026-12-11T10:00:00.000Z", today = "2026-12-11", organization = JsonObject(emptyMap()), organizationLoaded = true,
+            currency = "GBP", invoicing = JsonObject(emptyMap()), run = PayRun(start, end, ""), role = JsonObject(emptyMap()),
+            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), offline = false,
+        )
+        val person = w.roster.first { it.text("id") == personId }
+        val viewer = JsonObject(mapOf(
+            "role" to w.engine.taskViewerRole(w.session.userDocument)!!,
+            "toggles" to JsonObject(mapOf("projects" to JsonPrimitive(false), "smallWorks" to JsonPrimitive(false))),
+            "uid" to JsonPrimitive(w.session.uid),
+            "ids" to JsonArray(listOf(JsonPrimitive(w.session.uid))),
+            "email" to JsonPrimitive(w.session.email!!),
+        ))
+        val shell = OvertimePage(personId, person.text("displayName")!!, true, personId == w.session.uid, start, end, "26 Nov – 25 Dec")
+        val jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive("j1"), "jobNumber" to JsonPrimitive("P-1"), "siteName" to JsonPrimitive("Acme House"))))
+        val load = work.build(
+            base, shell, person, listOf(personId),
+            listOf(rows(*bookings.toTypedArray()), rows(), rows(*requests.toTypedArray()), rows(), rows(*reports.toTypedArray())),
+            jobs, emptyList(), viewer, "Total overtime", "There is no overtime in this range.", offline = false,
+        )
+        return (load as PayLoad.Ready).value
+    }
+
+    private class Writes(val sink: FakeSink, val actions: OvertimeActions)
+
+    private fun actions(w: World, online: Boolean = true, engine: RulebookEngine = w.engine): Writes {
+        val sink = FakeSink()
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
+        var id = 0
+        var notice = 0
+        val actions = OvertimeActions(
+            engine, w.session, writer, OfflineGate(engine), MutableStateFlow(online),
+            nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" },
+        )
+        return Writes(sink, actions)
+    }
+
+    private fun choice(mark: String) = JsonObject(mapOf("mark" to JsonPrimitive(mark), "edit" to kotlinx.serialization.json.JsonNull))
+
+    // MARK: - The page
+
+    @Test fun thePersonsOwnLinesAreRequestsWithALineManager() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        assertEquals(listOf("b1", "b2"), p.lines.map { it.bookingId }.sorted())
+        assertTrue(p.lines.all { it.mode == OvertimeWork.REQUEST })
+        assertTrue(p.hasLineManager)
+        assertFalse(p.canDecide)
+        assertTrue(p.pending.isEmpty())
+    }
+
+    @Test fun theLineManagerSeesThePendingRequestAndMayDecide() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        assertTrue(p.canDecide)
+        assertTrue(p.lines.all { it.mode == OvertimeWork.NONE })
+        val card = p.pending.single()
+        assertEquals("r1", card.id)
+        assertEquals(listOf("b1", "b2"), card.lines.map { it.bookingId })
+        assertTrue(card.lines.all { it.theirs && !it.stale })
+        assertTrue(card.skipBookingIds.isEmpty())
+    }
+
+    // MARK: - Choices
+
+    @Test fun choicesFollowTheRulebookAndSendIsReadyOnceEveryLineIsMarked() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val model = OvertimeChoices(w.engine)
+        val first = model.view(p, JsonObject(emptyMap()), JsonObject(emptyMap()))!!
+        assertFalse(first.submit!!.ready)
+        assertNotNull(first.submit!!.message)
+        val l1 = p.lines.first { it.bookingId == "b1" }
+        val l2 = p.lines.first { it.bookingId == "b2" }
+        val ticked = (model.tick(l1, JsonObject(emptyMap())) as OvertimeChoiceStep.Updated).choices
+        // A red ✕ on an all-overtime day asks first (`OVERTIME_DELETE_WARNING`).
+        val confirm = model.cross(p, l2, ticked) as OvertimeChoiceStep.Confirm
+        assertEquals("Remove this booking?", confirm.warning.text("title"))
+        val ready = model.view(p, confirm.choices, JsonObject(emptyMap()))!!
+        assertTrue(ready.submit!!.ready)
+        val crossed = ready.lines.first { it.item.bookingId == "b2" }
+        assertTrue(crossed.struck)
+        assertTrue(crossed.unsent)
+        // A ✕ that trims needs no warning.
+        assertTrue(model.cross(p, l1, JsonObject(emptyMap())) is OvertimeChoiceStep.Updated)
+    }
+
+    // MARK: - Send for approval
+
+    @Test fun sendWritesTheRequestInOneBatchThenTellsTheLineManagerAndAdmins() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("cross")))
+        val writes = actions(w)
+        val result = writes.actions.send(p, choices, null)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), result)
+        val batch = writes.sink.batches.single()
+        val create = batch.single() as SinkOp.SetDoc
+        assertEquals("organizations/o1/overtimeRequests/new-1", create.path)
+        assertFalse(create.merge)
+        assertEquals("sam", create.fields["userId"])
+        assertEquals("pending", create.fields["status"])
+        assertEquals("SERVER_TIME", create.fields["createdAt"])
+        assertEquals("android", create.fields["updatedFrom"])
+        assertEquals(2, (create.fields["lines"] as List<*>).size)
+        // `overtimeRequestRecipients`: the line manager and the admin; words `overtimeRequestSubmittedMessage`.
+        val notices = writes.sink.sets.filter { it.first.contains("/notifications/") }
+        assertEquals(listOf("organizations/o1/notifications/NOTICE-1", "organizations/o1/notifications/NOTICE-2"), notices.map { it.first })
+        assertEquals(listOf("lee", "ann"), notices.map { it.second["userId"] })
+        val first = notices.first().second
+        assertEquals("overtime_request_submitted", first["type"])
+        assertEquals("Overtime request from Sam Smith", first["title"])
+        assertEquals("new-1", first["relatedId"])
+        assertEquals("sam", first["deepLinkUserId"])
+        assertEquals("sam", first["actorUserId"])
+        assertEquals("2026-11-26", first["dayKey"])
+        assertEquals("SERVER_TIME", first["createdAt"])
+        assertNull(first["updatedFrom"])
+    }
+
+    @Test fun sendWithdrawsTheRequestItReplacesInTheSameBatch() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", listOf(r0))
+        assertEquals("changedSinceRequest", p.lines.first { it.bookingId == "b1" }.line.text("state"))
+        val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("tick")))
+        // The same request and marks the emulator test sends: the rulebook says Send is ready.
+        assertTrue(OvertimeChoices(w.engine).view(p, choices, JsonObject(emptyMap()))!!.submit!!.ready)
+        val writes = actions(w)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), writes.actions.send(p, choices, null))
+        val batch = writes.sink.batches.single()
+        val withdraw = batch.first() as SinkOp.UpdateDoc
+        assertEquals("organizations/o1/overtimeRequests/r0", withdraw.path)
+        assertEquals("withdrawn", withdraw.fields["status"])
+        assertEquals("SERVER_TIME", withdraw.fields["withdrawnAt"])
+        assertEquals("sam", withdraw.fields["updatedBy"])
+        val created = batch.last() as SinkOp.SetDoc
+        assertEquals("organizations/o1/overtimeRequests/new-1", created.path)
+        assertEquals(2, (created.fields["lines"] as List<*>).size)
+    }
+
+    @Test fun nothingMarkedSendsNothing() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val writes = actions(w)
+        assertTrue(writes.actions.send(p, JsonObject(emptyMap()), "Mark every line") is OvertimeWriteResult.Refused)
+        assertTrue(writes.sink.written.isEmpty())
+    }
+
+    @Test fun offlineSendIsOnlineOnly() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val writes = actions(w, online = false)
+        val result = writes.actions.send(p, JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("tick"))), null)
+        assertTrue(result is OvertimeWriteResult.OnlineOnly)
+        assertTrue(writes.sink.written.isEmpty())
+    }
+
+    // MARK: - Withdraw
+
+    @Test fun withdrawIsTheBuildersStatusWithTheServerTime() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w)
+        assertEquals(OvertimeWriteResult.Saved(), writes.actions.withdraw(p, "r1"))
+        val (path, fields) = writes.sink.written.single()
+        assertEquals("organizations/o1/overtimeRequests/r1", path)
+        assertEquals(setOf("status", "withdrawnAt", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+        assertEquals("withdrawn", fields["status"])
+    }
+
+    // MARK: - Return overtime
+
+    private fun stored(w: Writes) {
+        w.sink.docs["organizations/o1/overtimeRequests/r1"] = r1.data
+        w.sink.docs["organizations/o1/bookings/b1"] = b1.data
+        w.sink.docs["organizations/o1/bookings/b2"] = b2.data
+    }
+
+    @Test fun returnWritesEverythingInOneTransactionThenTellsThePerson() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        val model = OvertimeChoices(w.engine)
+        var choices = JsonObject(emptyMap())
+        choices = model.decide(choices, "b1", "tick")!!
+        choices = model.decide(choices, "b2", "tick")!!
+        val card = model.view(p, JsonObject(emptyMap()), choices)!!.cards.single()
+        assertTrue(card.ready)
+        val writes = actions(w)
+        stored(writes)
+        val result = writes.actions.returnRequest(p, "r1", card.decisions)
+        assertTrue(result is OvertimeWriteResult.Saved)
+        // Two reads first (each booking), then the Return itself.
+        assertEquals(3, writes.sink.transactionRuns)
+        val tx = writes.sink.committed.last().toMap()
+        // The approved red ✕ on the all-overtime day: the booking deleted and its tombstone naming the request.
+        assertTrue(tx.containsKey("organizations/o1/bookings/b2") && tx["organizations/o1/bookings/b2"] == null)
+        val tombstone = tx.getValue("organizations/o1/deletedBookings/b2")!!
+        assertEquals("r1", tombstone["overtimeRequestId"])
+        assertEquals("SERVER_TIME", tombstone["deletedAt"])
+        assertEquals("android", tombstone["deletedFrom"])
+        assertNull(tombstone["updatedBy"])
+        val review = tx.getValue("organizations/o1/overtimeReviews/sam_b1")!!
+        assertEquals("SERVER_TIME", review["reviewedAt"])
+        assertEquals("lee", review["reviewedBy"])
+        assertEquals("r1", review["requestId"])
+        // The request is a partial update in the same commit.
+        val request = writes.sink.committedUpdates.last { it.first == "organizations/o1/overtimeRequests/r1" }.second
+        assertEquals("approved", request["status"])
+        assertEquals("lee", request["decidedBy"])
+        assertEquals("SERVER_TIME", request["decidedAt"])
+        // `overtimeReturnedRecipients` → the person; `overtimeReturnedMessage` with the line manager's name.
+        val notice = writes.sink.sets.single { it.first.contains("/notifications/") }.second
+        assertEquals("sam", notice["userId"])
+        assertEquals("overtime_request_reviewed", notice["type"])
+        assertEquals("r1", notice["relatedId"])
+        assertTrue((notice["message"] as String).contains("Lee Jones"))
+    }
+
+    @Test fun aBookingTheDeciderCannotReadIsLeftOutAndNamed() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w)
+        stored(writes)
+        writes.sink.transactionErrors += Refusal("permission-denied")
+        val decisions = JsonObject(mapOf("b2" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
+        assertTrue(writes.actions.returnRequest(p, "r1", decisions) is OvertimeWriteResult.Saved)
+        val tx = writes.sink.committed.last().toMap()
+        assertFalse(tx.containsKey("organizations/o1/overtimeReviews/sam_b1"))
+        val dropped = writes.sink.committedUpdates.last { it.first == "organizations/o1/overtimeRequests/r1" }.second["droppedBookingIds"] as List<*>
+        assertEquals(listOf("b1"), dropped)
+    }
+
+    @Test fun anUndecidedLineIsRefusedAndNothingIsWritten() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w)
+        stored(writes)
+        val decisions = JsonObject(mapOf("b1" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
+        val result = writes.actions.returnRequest(p, "r1", decisions)
+        assertTrue(result is OvertimeWriteResult.Refused)
+        assertTrue(writes.sink.committed.all { it.isEmpty() })
+        assertTrue(writes.sink.sets.isEmpty())
+    }
+
+    @Test fun noRulebookAnswerReturnsNothing() = runTest {
+        val w = world("lee", OvertimeCanned.engine(silent = setOf("overtimeReturnWrites")))
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w)
+        stored(writes)
+        val decisions = JsonObject(mapOf("b1" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
+        assertEquals(OvertimeWriteResult.RulesUnavailable, writes.actions.returnRequest(p, "r1", decisions))
+        assertTrue(writes.sink.committed.all { it.isEmpty() })
+    }
+
+    /** A booking whose organisation day the rulebook did not answer (`dayKeysInOrganizationZone`) is not "gone": the whole Return stops. */
+    @Test fun noDayAnswerForABookingReturnsNothing() = runTest {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        val asked = mutableListOf<String>()
+        val silent = OvertimeCanned.engine(silent = setOf("dayKeyInOrganizationZone"))
+        val recording = object : RulebookEngine by silent {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                silent.call(function, args, memo).also { asked += function }
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+                silent.batch(calls).also { asked += calls.map { it.function } }
+        }
+        val writes = actions(w, engine = recording)
+        stored(writes)
+        val decisions = JsonObject(mapOf("b1" to JsonObject(mapOf("action" to JsonPrimitive("approve"))), "b2" to JsonObject(mapOf("action" to JsonPrimitive("approve")))))
+        assertEquals(OvertimeWriteResult.RulesUnavailable, writes.actions.returnRequest(p, "r1", decisions))
+        assertTrue(writes.sink.committed.all { it.isEmpty() })
+        assertTrue(writes.sink.committedUpdates.isEmpty())
+        // It stopped at the missing day: the plan was never asked for (the old code went on and dropped the booking).
+        assertTrue("dayKeyInOrganizationZone" in asked)
+        assertFalse("overtimeReturnWrites" in asked)
+    }
+
+    @Test fun thePersonMayNotReturnTheirOwnRequest() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w)
+        assertEquals(OvertimeWriteResult.NotAllowed, writes.actions.returnRequest(p, "r1", JsonObject(emptyMap())))
+        assertEquals(0, writes.sink.transactionRuns)
+    }
+
+    // MARK: - Generate overtime report
+
+    @Test fun generateSavesTheSnapshotOnceWithTheServerTimeAndGivesItsRows() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val writes = actions(w)
+        val generated = writes.actions.generateReport(p)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), generated.result)
+        val (path, fields, merge) = writes.sink.sets.single()
+        assertEquals("organizations/o1/overtimeReports/new-1", path)
+        assertFalse(merge)
+        assertEquals("overtime", fields["kind"])
+        assertEquals("Sam Smith", fields["userName"])
+        assertEquals("sam", fields["generatedBy"])
+        assertEquals("SERVER_TIME", fields["generatedAt"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("Overtime report", generated.rows!!.text("documentTitle"))
+        assertEquals(listOf("Day", "Job", "Start–Finish", "Overtime"), (generated.rows!!["columns"] as JsonArray).map { (it as JsonPrimitive).content })
+    }
+
+    @Test fun onlySavedReportsOfThisRangeAreListedWithTheRulebooksOutOfDate() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val writes = actions(w)
+        writes.actions.generateReport(p)
+        val fields = writes.sink.sets.single().second.filterKeys { it != "generatedAt" && !it.startsWith("updated") }
+        val saved = StoredDocument("new-1", JsonObject(fields.mapValues { Json.parseToJsonElement(JsonEncode.encode(it.value)) }))
+        val other = StoredDocument("old-1", JsonObject(saved.data + ("rangeStart" to JsonPrimitive("2026-10-26")) + ("rangeEnd" to JsonPrimitive("2026-11-25"))))
+        val listed = page(w, "sam", emptyList(), reports = listOf(saved, other)).reports
+        assertEquals(listOf("new-1"), listed.map { it.id })
+        // `overtimeReportOutOfDate`: lines still waiting to be marked make any saved copy out of date.
+        assertTrue(listed.single().outOfDate)
+        assertEquals("Total overtime", listed.single().rows.text("totalLabel"))
+    }
+
+    private companion object {
+        const val NOW = 1796990400000L
+    }
+}
+
+/** The values a [FakeSink] write holds back as JSON (lists, maps, numbers, text, booleans). */
+private object JsonEncode {
+    fun encode(value: Any?): String = when (value) {
+        null -> "null"
+        is String -> JsonPrimitive(value).toString()
+        is Number, is Boolean -> value.toString()
+        is List<*> -> value.joinToString(",", "[", "]") { encode(it) }
+        is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (k, v) -> JsonPrimitive(k.toString()).toString() + ":" + encode(v) }
+        else -> JsonPrimitive(value.toString()).toString()
+    }
+}

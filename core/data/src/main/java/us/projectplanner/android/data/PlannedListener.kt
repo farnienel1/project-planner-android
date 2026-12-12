@@ -13,10 +13,14 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import java.util.Date
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /** Every document a plan's listeners hold now, merged by document id, first source first. */
@@ -46,6 +50,11 @@ data class PlannedRows(
  * - A failed query source counts as answered (from cache, no rows) and is attached again after 2, 4, 8 … 60 seconds.
  *   A single job document that fails is not listed and not retried (an operative may not read it), as on iOS.
  * - With no source at all, one empty server answer.
+ * - Each time [reattachNow] emits (the ID token was refreshed with new claims, [AuthClaimsRefreshes]), every source
+ *   waiting to be attached again is attached at once, its wait starting again from 2 seconds: iOS
+ *   `reloadOpenOrganizationData(claimsRefreshed: true)` → `PlannerStoreWiring.startOrgLiveListeners`
+ *   (`ProjectPlannerRootView.swift` :90–112: a listener already attached is kept, one that failed is attached again,
+ *   retries start afresh). A refused job document stays unlisted, as before.
  */
 interface PlannedListener {
     /** Live rows of a plan's queries under `organizations/{organizationId}`. */
@@ -65,7 +74,11 @@ interface PlannedListener {
 }
 
 /** [PlannedListener] on Firestore. */
-class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListener {
+class FirestorePlannedListener(
+    private val db: FirebaseFirestore,
+    /** Attach every failed source again now (see the class comment). */
+    private val reattachNow: Flow<Any?> = emptyFlow(),
+) : PlannedListener {
 
     override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
         val base = db.collection("organizations").document(organizationId)
@@ -95,6 +108,8 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
 
         val state = PlannedSourceStates(sources.size)
         val registrations = arrayOfNulls<ListenerRegistration>(sources.size)
+        // The pending retry of each failed source (null when it is attached), so a re-attach now can replace it.
+        val retries = arrayOfNulls<ScheduledFuture<*>>(sources.size)
         // Every callback, retry and the close run on this one background thread: the state has one owner, and turning a
         // large collection into JSON never blocks the screen.
         val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "planned-listener").apply { isDaemon = true } }
@@ -105,6 +120,8 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
         }
 
         fun attach(index: Int, query: Query, fallback: Query?, attempt: Int) {
+            retries[index]?.cancel(false)
+            retries[index] = null
             registrations[index]?.remove()
             state.attached(index)
             registrations[index] = query.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
@@ -115,7 +132,7 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
                     }
                     state.failed(index)
                     emit()
-                    worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                    retries[index] = worker.schedule({ if (!closed) attach(index, query, null, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
@@ -130,6 +147,8 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
         }
 
         fun attachDocument(index: Int, source: PlannedSource.Doc, attempt: Int) {
+            retries[index]?.cancel(false)
+            retries[index] = null
             registrations[index]?.remove()
             state.attached(index)
             registrations[index] = source.ref.addSnapshotListener(worker, MetadataChanges.INCLUDE) { snapshot, error ->
@@ -138,7 +157,7 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
                         // The organisation document: offline or refused for now; keep what we had and try again.
                         state.failed(index)
                         emit()
-                        worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
+                        retries[index] = worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     } else {
                         // A job document: answered (refused or gone), simply not listed.
                         state.refused(index)
@@ -152,17 +171,34 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
                     if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList(),
                     fromCache = snapshot.metadata.isFromCache,
                     pendingWrites = snapshot.metadata.hasPendingWrites(),
+                    // A job document (an operative's read plan) is a row of the jobs list: RULEBOOK §27's cache rule, as
+                    // iOS `ProjectStore` merges the whole slice (`liveWorkSliceResult`). The organisation and settings
+                    // documents are not lists: each snapshot replaces, as before.
+                    liveMerge = !source.retry,
                 )
                 emit()
             }
         }
 
-        worker.execute { if (!closed) sources.forEachIndexed { index, source ->
-            when (source) {
-                is PlannedSource.Q -> attach(index, source.query, source.withoutDateBound, attempt = 0)
-                is PlannedSource.Doc -> attachDocument(index, source, attempt = 0)
+        fun attachSource(index: Int) = when (val source = sources[index]) {
+            is PlannedSource.Q -> attach(index, source.query, source.withoutDateBound, attempt = 0)
+            is PlannedSource.Doc -> attachDocument(index, source, attempt = 0)
+        }
+
+        worker.execute { if (!closed) sources.indices.forEach(::attachSource) }
+        // New claims on the ID token: the sources waiting for a retry are attached again now, from their first query.
+        // A query source restarts from its bounded query (attempt 0), not the unbounded fallback it may have been retrying,
+        // so while Firestore is still building that index a re-attach can cost one extra FAILED_PRECONDITION before the
+        // fallback is attached again.
+        launch {
+            reattachNow.collect {
+                try {
+                    worker.execute { if (!closed) sources.indices.filter { retries[it] != null }.forEach(::attachSource) }
+                } catch (_: RejectedExecutionException) {
+                    // Closed meanwhile: nothing to attach.
+                }
             }
-        } }
+        }
         awaitClose {
             worker.execute {
                 closed = true

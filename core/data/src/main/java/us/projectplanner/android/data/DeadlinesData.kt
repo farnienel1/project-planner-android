@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDisplays
+import us.projectplanner.android.rulebook.deadlineMovedNotes
 import us.projectplanner.android.rulebook.deadlineSummaryLine
 import us.projectplanner.android.rulebook.deadlineTabCounts
 import us.projectplanner.android.rulebook.deadlinesDocumentId
@@ -32,6 +33,17 @@ data class DeadlineRow(
     val dueDay: String,
     /** `deadlineDayText(startDayKey, withYear = true)`; empty with no start day. */
     val startDay: String,
+    /**
+     * `deadlineMovedNote(originalDueMs, dueMs, timeZone)`: "Moved 1 day from 27 Nov"; empty when it never moved (iOS
+     * `DLDeadline.movedNote`). Both from the reader (`parseDeadlineItem`), never parsed here.
+     */
+    val movedNote: String,
+    /**
+     * The attached file's reference the document viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link,
+     * or a Storage object `storedFileKind` knows), null when there is no `fileURL` or the rulebook refuses it. The
+     * stored `fileURL` itself stays in [item] (for "Report a problem with this file", as iOS passes it).
+     */
+    val fileLink: String? = null,
 )
 
 /** A job's deadlines. */
@@ -62,7 +74,7 @@ sealed interface DeadlinesState {
  * A job's Deadlines (RULEBOOK §23), read only. iOS: `ProjectDeadlinesView` / `DLDeadlinesScreen`. The document is the
  * one the rulebook names (`deadlinesDocumentId` under `settings`, the listen register's `deadlines` entry), read by
  * `parseDeadlineDocument`; every status, tab, count, group and word is `deadlineDisplay` / `deadlineTabCounts` /
- * `deadlineSummaryLine` / `deadlineDayText`.
+ * `deadlineSummaryLine` / `deadlineDayText` / `deadlineMovedNote`.
  *
  * People in operative mode get "Couldn't load the rules": iOS shows them only the deadlines assigned to them, and it
  * picks those in Swift (`DLStore.scopedItems`); the rulebook has no rule for it yet (proposal). Showing every deadline
@@ -115,13 +127,19 @@ class DeadlinesData(
         val displays = engine.deadlineDisplays(items, now, zone) ?: return no
         val counts = engine.deadlineTabCounts(items, now, zone) ?: return no
         val summary = engine.deadlineSummaryLine(items, now, zone) ?: return no
+        val moved = engine.deadlineMovedNotes(items, zone) ?: return no
         val tabs = engine.keyLabelList("DEADLINE_TABS") ?: return no
         val groups = engine.keyLabelList("DEADLINE_GROUPS") ?: return no
+        // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
+        val fileRefs = items.map { it.text("fileURL") }
+        val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
+        val fileLinks = engine.openableStoredFileRefs(fileRefs, safe) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
-        for ((item, display) in items.zip(displays)) {
+        for ((index, item) in items.withIndex()) {
+            val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(item, display, due, start)
+            deadlineRows += DeadlineRow(item, display, due, start, moved[index], fileLinks.getOrNull(index))
         }
         return DeadlinesState.Ready(
             job = job,

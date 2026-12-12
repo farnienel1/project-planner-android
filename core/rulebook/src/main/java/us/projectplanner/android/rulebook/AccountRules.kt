@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 // Settings, My Profile, My notifications, the notifications inbox and Organisation settings (RULEBOOK §2, §4, §8, §12,
 // §13, §15, §27). Each wrapper names the iOS `CanonicalBusinessEngine` wrapper it mirrors. Kotlin only passes inputs and
@@ -78,11 +79,21 @@ suspend fun RulebookEngine.readStoredRates(person: JsonObject): JsonObject? =
         "hourlyRate" to (person["hourlyRate"] ?: JsonNull),
     ))) as? JsonObject
 
-/** `formatMoney(amount, currencyCode)`. iOS: `OrgMoney.format` through `CanonicalBusinessEngine.formatMoney`. */
-suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String?): String? =
-    answer("formatMoney", JsonPrimitive(amount), str(currencyCode)).asText()
+/**
+ * `formatMoney(amount, currencyCode, { decimals: 2 })`. iOS: `OrgMoney.format` (`RulebookFoundation.swift` :100–103),
+ * which always sends `{ decimals }` (2 unless asked) and the organisation's code; `formatMoneyEach` (Variations) sends
+ * the same JSON per amount (known issue #124). [currencyCode] is the organisation's (`resolveOrganizationCurrency`),
+ * never null: iOS falls back to `OrganizationRulebookContext.currencyCode` for a nil code, and every Android caller
+ * already holds the organisation's code, so a null would only make the rulebook print pounds (as #118 for PAYE rows).
+ */
+suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String): String? =
+    answer("formatMoney", JsonPrimitive(amount), JsonPrimitive(currencyCode), JsonObject(mapOf("decimals" to JsonPrimitive(2)))).asText()
 
-/** `resolveOrganizationCurrency(orgDocument)`. iOS: `CanonicalBusinessEngine.resolveOrganizationCurrency`. */
+/**
+ * `resolveOrganizationCurrency(orgDocument)`: the organisation's currency code (`{}` when there is no document). iOS:
+ * `CanonicalBusinessEngine.resolveOrganizationCurrency(orgDocument:)`, held as `OrganizationRulebookContext.currencyCode`.
+ * The one wrapper for this rule (known issue #112): Pay, People, Organisation settings, Compliance, Account and Variations.
+ */
 suspend fun RulebookEngine.resolveOrganizationCurrency(organization: JsonObject?): String? =
     answer("resolveOrganizationCurrency", organization ?: JsonObject(emptyMap())).asText()
 
@@ -101,12 +112,7 @@ suspend fun RulebookEngine.employmentTypeOnDay(user: JsonObject, dateIso: String
 suspend fun RulebookEngine.employmentLabels(): JsonObject? =
     constant("PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS").valueOrNull() as? JsonObject
 
-/** `personQualifications({ rows, preferredRowId })`: the person's qualifications `{ id, name, … }`. */
-suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferredRowId: String): List<JsonObject>? =
-    answer("personQualifications", JsonObject(mapOf(
-        "rows" to JsonArray(rows),
-        "preferredRowId" to JsonPrimitive(preferredRowId),
-    ))).objects()
+// `personQualifications` is in QualificationsRules.kt (known issue #110: one wrapper per rule).
 
 /** `canViewSensitiveProfile({ viewerUserId, subjectUserId, viewerRole })`. iOS: `CanonicalBusinessEngine.canViewSensitiveProfile`. */
 suspend fun RulebookEngine.canViewSensitiveProfile(viewerUserId: String, subjectUserId: String, viewerRole: JsonObject): Boolean? =
@@ -147,15 +153,24 @@ suspend fun RulebookEngine.parsePayProfileDocument(id: String, data: JsonObject)
 suspend fun RulebookEngine.overlayPayProfile(person: JsonObject, profile: JsonObject?): JsonObject? =
     answer("overlayPayProfile", person, profile ?: JsonNull) as? JsonObject
 
+/**
+ * [overlayPayProfile] for each `(person, profile)` pair, in order, in trips ([batchInTrips]); each call sends the same
+ * JSON as the single form. Null when any pair had no answer. iOS: `FirebaseBackend.overlayRosterPayIfPrivateResult`
+ * (each roster user through `CanonicalBusinessEngine.overlayPayProfile`).
+ */
+suspend fun RulebookEngine.overlayPayProfiles(pairs: List<Pair<JsonObject, JsonObject?>>): List<JsonObject>? {
+    if (pairs.isEmpty()) return emptyList()
+    return batchInTrips(pairs.map { (person, profile) -> RuleCall("overlayPayProfile", args(person, profile ?: JsonNull)) })
+        .map { it.valueOrNull() as? JsonObject ?: return null }
+}
+
 /** `safeExternalUrl(url)`: the URL when it is safe to load, else null. iOS: `CanonicalBusinessEngine.safeExternalURL`. */
 suspend fun RulebookEngine.safeExternalUrl(url: String?): Answered<String>? =
     optionalText("safeExternalUrl", str(url))
 
 // MARK: - My notifications (iOS SettingsNotificationsHubView)
 
-/** `canManageMaterialCatalogue(role)`. iOS: `UserStore.canManageMaterialCatalogue`. */
-suspend fun RulebookEngine.canManageMaterialCatalogue(role: JsonObject): Boolean? =
-    answer("canManageMaterialCatalogue", role).asBool()
+// `canManageMaterialCatalogue` is in MaterialsRules.kt (known issue #110: one wrapper per rule).
 
 /** `visibleNotificationPreferenceKeys(audience)`. iOS: `CanonicalBusinessEngine.visibleNotificationPreferenceKeys`. */
 suspend fun RulebookEngine.visibleNotificationPreferenceKeys(audience: JsonObject): List<String>? =
@@ -184,18 +199,45 @@ suspend fun RulebookEngine.parseNotifications(documents: List<StoredDocument>, t
  * (`Rulebook+NotificationRecipients.swift`), asked per row with the person's ids (`personIdSet`).
  */
 suspend fun RulebookEngine.inboxNotificationVisibleToUser(row: JsonObject, ids: List<String>, nowMs: Long): Boolean? =
-    answer("inboxNotificationVisibleToUser", JsonObject(mapOf(
-        "userId" to (row["userId"] ?: JsonNull),
-        "createdAt" to (row["createdAtMs"] ?: JsonNull),
-        "type" to (row["type"] ?: JsonNull),
-    )), JsonArray(ids.map(::JsonPrimitive)), JsonPrimitive(nowMs)).asBool()
+    call("inboxNotificationVisibleToUser", inboxVisibleArgs(row, ids, nowMs)).valueOrNull().asBool()
+
+private fun inboxVisibleArgs(row: JsonObject, ids: List<String>, nowMs: Long) = args(JsonObject(mapOf(
+    "userId" to (row["userId"] ?: JsonNull),
+    "createdAt" to (row["createdAtMs"] ?: JsonNull),
+    "type" to (row["type"] ?: JsonNull),
+)), JsonArray(ids.map(::JsonPrimitive)), JsonPrimitive(nowMs))
 
 /**
- * `compareInboxNotificationsByCreatedAt(left, right)` (iOS `visibleSortedInboxNotifications` sorts with it). Asked as
- * `compare({}, row)` for each row, which is that row's place in the rulebook's order: a larger answer sorts first.
+ * The inbox rows `inboxNotificationVisibleToUser` keeps, newest first by `compareInboxNotificationsByCreatedAt`, in trips
+ * of [READ_EACH_PER_TRIP] calls ([batchInTrips], known issue #125). iOS: `CanonicalBusinessEngine.visibleSortedInboxNotifications`
+ * (`rows.filter(inboxNotificationVisibleToUser).sort(compareInboxNotificationsByCreatedAt)` in one script). The trips
+ * hold each row's [inboxNotificationVisibleToUser] call (the same call) and, last of all, one sort of every row's
+ * `{ createdAt, at }` (`at` is its place in [rows]) with the comparator itself, inside the script ([RuleCall.sortWith]).
+ * JavaScript's sort is stable, so keeping the visible rows of the sorted list gives the order of sorting the visible
+ * rows, as iOS. Kotlin only applies the answers. Null when any answer is missing or unreadable: no order is guessed.
+ * Known issue #120 (was `inboxOrderKey`, a per-row key sorted in Kotlin).
  */
-suspend fun RulebookEngine.inboxOrderKey(row: JsonObject): Double? =
-    answer("compareInboxNotificationsByCreatedAt", JsonObject(emptyMap()), JsonObject(mapOf("createdAt" to (row["createdAtMs"] ?: JsonNull)))).asNumber()
+suspend fun RulebookEngine.visibleSortedInboxNotifications(rows: List<JsonObject>, ids: List<String>, nowMs: Long): List<JsonObject>? {
+    if (rows.isEmpty()) return emptyList()
+    val sort = RuleCall(
+        "compareInboxNotificationsByCreatedAt",
+        args(JsonArray(rows.mapIndexed { at, row ->
+            JsonObject(mapOf("createdAt" to (row["createdAtMs"] ?: JsonNull), "at" to JsonPrimitive(at)))
+        })),
+        sortWith = true,
+    )
+    // In trips of READ_EACH_PER_TRIP (known issue #125): the inbox query is every notification of the person, unbounded.
+    // The sort is the last call, so it rides in the last trip with the whole list, as before.
+    val answers = batchInTrips(rows.map { RuleCall("inboxNotificationVisibleToUser", inboxVisibleArgs(it, ids, nowMs)) } + sort)
+    if (answers.size != rows.size + 1) return null
+    val visible = answers.take(rows.size).map { it.valueOrNull().asBool() ?: return null }
+    val order = (answers.last().valueOrNull() as? JsonArray)
+        ?.map { ((it as? JsonObject)?.get("at") as? JsonPrimitive)?.takeUnless { p -> p.isString }?.intOrNull ?: return null }
+        ?: return null
+    // The engine's answer must be every row once; anything else is unreadable.
+    if (order.sorted() != rows.indices.toList()) return null
+    return order.filter { visible[it] }.map { rows[it] }
+}
 
 /**
  * `notificationDestination({ type, relatedId, dayKey, catalogue, role, deepLinkUserId })`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`.
@@ -232,6 +274,14 @@ suspend fun RulebookEngine.unreadNotificationBadgeCount(rows: List<JsonObject>, 
         JsonArray(ids.map(::JsonPrimitive)),
         JsonPrimitive(nowMs),
     ).asNumber()?.toInt()
+
+/**
+ * `NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND` (§13, 1.79.0): whether the app-icon number clears while the app is open.
+ * False today: the icon is the unread inbox count, always. iOS: `CanonicalBusinessEngine.notificationIconBadgeClearsOnForeground`
+ * (read by `NotificationService.clearAppIconBadgeIfNeeded` / `syncAppIconBadgeToUnreadCount`). Null: no answer.
+ */
+suspend fun RulebookEngine.notificationIconBadgeClearsOnForeground(): Boolean? =
+    constant("NOTIFICATION_ICON_BADGE_CLEARS_ON_FOREGROUND").valueOrNull().asBool()
 
 /** What `notificationReadWriteFields` says for one row. */
 sealed interface NotificationReadWrite {

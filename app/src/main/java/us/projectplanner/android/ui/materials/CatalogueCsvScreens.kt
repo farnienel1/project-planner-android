@@ -276,7 +276,7 @@ internal fun CatalogueCsvContent(
         }
         item {
             Text(
-                stringResource(R.string.catalogue_csv_footer), fontSize = 11.sp, color = PPInk.Ink3,
+                stringResource(R.string.catalogue_csv_footer), fontSize = 11.sp, color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
             )
         }
@@ -301,9 +301,9 @@ private fun InfoBanner() {
         Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(9.dp))
         Column {
-            Text(stringResource(R.string.catalogue_csv_info), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary)
+            Text(stringResource(R.string.catalogue_csv_info), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(MaterialsTheme.Primary))
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.catalogue_csv_info_matching), fontSize = 11.sp, color = MaterialsTheme.Primary.copy(alpha = 0.85f))
+            Text(stringResource(R.string.catalogue_csv_info_matching), fontSize = 11.sp, color = PPInk.textFor(MaterialsTheme.Primary))
         }
     }
 }
@@ -311,7 +311,7 @@ private fun InfoBanner() {
 @Composable
 private fun Step(text: String) {
     Text(
-        text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3,
+        text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
         modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
     )
 }
@@ -321,7 +321,7 @@ private fun DownloadCard(title: String, detail: String, primary: Boolean, enable
     val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape)
-            .background(if (primary) MaterialsTheme.Primary else PPInk.Card)
+            .background(if (primary) PPInk.BrandFill else PPInk.Card)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(if (primary) 16.dp else 14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -333,7 +333,7 @@ private fun DownloadCard(title: String, detail: String, primary: Boolean, enable
         Spacer(Modifier.width(8.dp))
         Column {
             Text(title, fontSize = if (primary) 14.sp else 13.sp, fontWeight = FontWeight.SemiBold, color = if (primary) Color.White else PPInk.Ink)
-            Text(detail, fontSize = 11.sp, color = if (primary) Color.White.copy(alpha = 0.9f) else PPInk.Ink3)
+            Text(detail, fontSize = 11.sp, color = if (primary) Color.White else PPInk.Ink2)
         }
     }
 }
@@ -360,8 +360,8 @@ private fun UploadZone(
     ) {
         Icon(icon, contentDescription = null, tint = if (enabled) accent else PPInk.Ink3, modifier = Modifier.size(26.dp))
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.catalogue_csv_browse), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (enabled) accent else PPInk.Ink3)
-        Text(detail, fontSize = 11.sp, color = PPInk.Ink3, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.catalogue_csv_browse), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (enabled) PPInk.textFor(accent) else PPInk.Ink3) // ink3-ok: disabled control
+        Text(detail, fontSize = 11.sp, color = if (enabled) PPInk.Ink2 else PPInk.Ink3, textAlign = TextAlign.Center) // ink3-ok: disabled control
     }
 }
 
@@ -391,14 +391,14 @@ private fun ProgressOverlay(progress: CatalogueUploadProgress, onLeave: () -> Un
             Row(Modifier.fillMaxWidth()) {
                 Text(
                     stringResource(R.string.catalogue_csv_progress_count, progress.completed, progress.total), fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.weight(1f).testTag("catalogueCsv.progress.count"),
+                    fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("catalogueCsv.progress.count"),
                 )
                 Text(
                     stringResource(R.string.catalogue_csv_progress_percent, Math.round(fraction * 100)), fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.testTag("catalogueCsv.progress.percent"),
+                    fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("catalogueCsv.progress.percent"),
                 )
             }
-            Text(stringResource(R.string.catalogue_csv_keep_open), fontSize = 11.sp, color = PPInk.Ink3)
+            Text(stringResource(R.string.catalogue_csv_keep_open), fontSize = 11.sp, color = PPInk.Ink2)
         }
     }
 }
@@ -466,8 +466,8 @@ private fun Count(label: String, value: Int, tint: Color, tag: String) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 13.sp, color = PPInk.Ink3, modifier = Modifier.weight(1f))
-        Text("$value", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.testTag(tag))
+        Text(label, fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+        Text("$value", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(tint), modifier = Modifier.testTag(tag))
     }
 }
 

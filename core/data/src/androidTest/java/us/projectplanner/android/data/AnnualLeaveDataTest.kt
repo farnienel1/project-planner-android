@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -149,6 +150,8 @@ class AnnualLeaveDataTest {
         assertEquals("none", kind(s, "2026-12-21"))
         // Mia's leave is not on Ollie's calendar.
         assertEquals("none", kind(s, "2026-12-22"))
+        // Cell shading for both months (known issue #116): the rulebook's `isWeekendDayKey`, not Kotlin's.
+        assertEquals(setOf("2026-12-05", "2026-12-06", "2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-26", "2026-12-27"), s.weekendDayKeys)
     }
 
     @Test fun theMonthMovesFromTheOrganisationsToday() = runTest(timeout = 120.seconds) {
@@ -159,8 +162,15 @@ class AnnualLeaveDataTest {
 
     @Test fun theLeaveYearIsTheOrganisations() = runTest(timeout = 120.seconds) {
         assertEquals("2026-01-01" to "2026-12-31", state("ollie").let { it.yearStartKey to it.yearEndKey })
-        val april = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)))
+        // The organisation document's top-level `annualLeaveDefaults`, as iOS and web read it (known issue #103).
+        val april = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3))
         assertEquals("2026-04-01" to "2027-03-31", state("ollie", stored(april)).let { it.yearStartKey to it.yearEndKey })
+    }
+
+    /** Known issue #103: a map under `settings` is read by neither iOS nor web, so the leave year stays the default. */
+    @Test fun nestedSettingsLeaveDefaultsAreNotRead() = runTest(timeout = 120.seconds) {
+        val nested = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)))
+        assertEquals("2026-01-01" to "2026-12-31", state("ollie", stored(nested)).let { it.yearStartKey to it.yearEndKey })
     }
 
     @Test fun anOperativeHasNoTeam() = runTest(timeout = 120.seconds) {
@@ -266,6 +276,25 @@ class AnnualLeaveDataTest {
         assertEquals(HolidayStatus.Loaded, s.bankHolidayStatus)
     }
 
+    /** Parity A61: the manager's decision note, as `parseHolidayDecisionNote` reads it (iOS `HolidayRowView`). */
+    @Test fun myRecordsCarryTheDecisionNote() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings").map { stored ->
+            when (stored.id) {
+                "h-rejected" -> StoredDocument(stored.id, JsonObject(stored.data + ("decisionNote" to JsonPrimitive("  Too many off that week  "))))
+                // The reader also takes a `note` field; a blank one is no note.
+                "h-approved" -> StoredDocument(stored.id, JsonObject(stored.data + ("note" to JsonPrimitive("   "))))
+                // A pending request's note is passed through too: the data layer adds no status check.
+                "h-pending" -> StoredDocument(stored.id, JsonObject(stored.data + ("decisionNote" to JsonPrimitive("Asked again"))))
+                else -> stored
+            }
+        })
+        val s = state("ollie", docs)
+        assertEquals("Too many off that week", s.mine.first { it.record.text("id") == "h-rejected" }.note)
+        assertEquals(null, s.mine.first { it.record.text("id") == "h-approved" }.note)
+        assertEquals("Asked again", s.mine.first { it.record.text("id") == "h-pending" }.note)
+    }
+
     @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {
         val nager = FakeNagerDate()
         val s = state("ollie", christmas(), nager = nager)
@@ -282,6 +311,19 @@ class AnnualLeaveDataTest {
         assertTrue(nager.asked.any { it.first == 2026 })
     }
 
+    /**
+     * Known issue #103: the allowance is the organisation document's top-level `annualLeaveDefaults.daysPerYear` (30),
+     * not a stray `settings.annualLeaveDefaults` (99). Ollie stores no allowance of his own.
+     */
+    @Test fun theAllowanceIsTheTopLevelLeaveDefaults() = runTest(timeout = 120.seconds) {
+        val org = doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
+            "annualLeaveDefaults" to mapOf("daysPerYear" to 30, "startMonth" to 1, "endMonth" to 12),
+            "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 99, "startMonth" to 1, "endMonth" to 12)))
+        val shown = state("ollie", christmas(org)).balance as LeaveBalance.Shown
+        // 30 − 5 taken − 0.5 waiting.
+        assertEquals(24.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
+    }
+
     @Test fun anAdjustmentIsInTheBalance() = runTest(timeout = 120.seconds) {
         val docs = christmas() + ("annualLeaveAdjustments" to listOf(
             doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada"),
@@ -290,6 +332,65 @@ class AnnualLeaveDataTest {
         // 25 + 2 adjusted − 5 taken − 0.5 waiting.
         assertEquals(21.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0)
         assertEquals("+2 days", shown.adjustmentLabel)
+    }
+
+    /**
+     * The read rule lets a person read only adjustments filed under their own id: a query under any other id is refused
+     * (no rows, one failed source). Records every adjustments query.
+     */
+    private class OwnIdOnly(private val inner: PlannedListener, private val uid: String) : PlannedListener by inner {
+        val adjustmentQueries = ConcurrentLinkedQueue<PlannedQuery>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            val mine = queries.filter { it.collection == "annualLeaveAdjustments" }
+            adjustmentQueries += mine
+            if (mine.any { it !is PlannedQuery.Where || it.values != listOf(uid) }) return flowOf(PlannedRows(emptyList(), false, 1))
+            return inner.listen(organizationId, queries, dateFromMs)
+        }
+    }
+
+    /**
+     * Ollie went by "ollie-old" before (`formerUserIds`). My leave reads his adjustments under his own id only, as iOS
+     * `HolidayView` and web `PersonalLeave`: a query under the former id would be refused and hide his balance. The
+     * balance shows, with his adjustment.
+     */
+    @Test fun myAdjustmentsAreReadUnderMyOwnIdOnly() = runTest(timeout = 120.seconds) {
+        val base = christmas()
+        val docs = base + mapOf(
+            "users" to base.getValue("users").map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("ollie-old")))))) else it },
+            "annualLeaveAdjustments" to listOf(
+                doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada"),
+            ),
+        )
+        val listener = OwnIdOnly(Listener(docs), "ollie")
+        val result = data("ollie", docs, listener = listener).state(0).first(::settled)
+        val shown = (result as AnnualLeaveState.Ready).balance
+        assertTrue("got $shown", shown is LeaveBalance.Shown)
+        assertEquals("+2 days", (shown as LeaveBalance.Shown).adjustmentLabel)
+        assertEquals(listOf("adj-1"), shown.adjustments.map { it.id })
+        assertEquals(setOf(PlannedQuery.Where("annualLeaveAdjustments", "userId", "==", listOf("ollie"))), listener.adjustmentQueries.toSet())
+    }
+
+    /**
+     * My leave's adjustments card (iOS `HolidayView` → `AnnualLeaveAdjustmentsCard(showAuthor: false)`): the person sees
+     * this leave year's adjustments (amount, reason, the organisation's day), oldest first, never who made them; last
+     * year's are left out.
+     */
+    @Test fun myAdjustmentsCardHasNoAuthor() = runTest(timeout = 120.seconds) {
+        val docs = christmas() + ("annualLeaveAdjustments" to listOf(
+            doc("adj-2", "userId" to "ollie", "days" to -1, "reason" to "Correction", "yearKey" to "2026-01-01", "createdBy" to "ada",
+                "createdAt" to Timestamp(Instant.parse("2026-10-05T08:00:00Z").epochSecond, 0)),
+            doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada",
+                "createdAt" to Timestamp(Instant.parse("2026-09-01T08:00:00Z").epochSecond, 0)),
+            doc("adj-old", "userId" to "ollie", "days" to 3, "reason" to "Last year", "yearKey" to "2025-01-01", "createdBy" to "ada"),
+        ))
+        val shown = state("ollie", docs).balance as LeaveBalance.Shown
+        assertEquals(
+            listOf(
+                LeaveAdjustmentRow("adj-1", "Long service", "+2 days", 2.0, "1 Sept 2026", null),
+                LeaveAdjustmentRow("adj-2", "Correction", "−1 day", -1.0, "5 Oct 2026", null),
+            ),
+            shown.adjustments,
+        )
     }
 
     @Test fun withoutTheBankHolidaysTheBalanceIsHidden() = runTest(timeout = 120.seconds) {
@@ -396,5 +497,22 @@ class AnnualLeaveDataTest {
         assertEquals("2028-02", s.monthKey)
         assertEquals(HolidayStatus.Missing, s.bankHolidayStatus)
         assertTrue(s.balance is LeaveBalance.Shown)
+    }
+
+    /** Pull to refresh (iOS `reloadBankHolidays(forceRefresh: true)`): years that could not be had are asked for again. */
+    @Test fun aPullAsksForMissingBankHolidaysAgain() = runTest(timeout = 120.seconds) {
+        val nager = object : NagerDateSource {
+            @Volatile var down = true
+            private val real = FakeNagerDate()
+            override suspend fun publicHolidays(year: Int, country: String): JsonArray? =
+                if (down) null else real.publicHolidays(year, country)
+        }
+        val data = data("ollie", christmas(), nager = nager)
+        val before = data.state(0).first(::settled) as AnnualLeaveState.Ready
+        assertEquals(HolidayStatus.Missing, before.bankHolidayStatus)
+        nager.down = false
+        data.askBankHolidaysAgain()
+        val after = data.state(0).first { it is AnnualLeaveState.Ready && it.bankHolidayStatus == HolidayStatus.Loaded } as AnnualLeaveState.Ready
+        assertEquals("Christmas Day", after.bankHolidays["2026-12-25"])
     }
 }

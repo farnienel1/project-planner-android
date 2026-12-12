@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -135,10 +137,12 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
     Box(
         Modifier
             .fillMaxSize()
-            // Over Daily Overview: every touch stops here, so nothing underneath changes while editing.
+            // Over Daily Overview: every touch lands here, so nothing underneath changes while editing (a sibling under
+            // a hit gets no share of it). Not consumed: a consumed move cancels the tap of every button inside the
+            // editor (Compose's tap detector checks it), so a tap with any movement did nothing.
             .pointerInput(Unit) {
                 awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    while (true) awaitPointerEvent()
                 }
             }
             .background(MaterialTheme.colorScheme.background)
@@ -193,7 +197,7 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
             text = { Text(stringResource(R.string.booking_delete_message)) },
             confirmButton = {
                 TextButton(onClick = actions.onConfirmDelete, modifier = Modifier.testTag("bookingEditor.deleteConfirm")) {
-                    Text(stringResource(R.string.booking_delete_confirm), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.booking_delete_confirm), color = PPInk.RedText)
                 }
             },
             dismissButton = {
@@ -340,7 +344,7 @@ private fun TheDayCard(ui: BookingEditorUi) {
             // A solid bar (subcontractor bookings) has no legend.
             if (!ui.solidTimeline) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LegendDot(stringResource(R.string.booking_edit_legend_standard), PPColor.BrandLight)
+                    LegendDot(stringResource(R.string.booking_edit_legend_standard), PPColor.Brand)
                     LegendDot(stringResource(R.string.booking_edit_legend_overtime), PPColor.WarningAmber)
                     if (ui.legendShowsBreak) LegendDot(stringResource(R.string.booking_edit_legend_break), Color.White.copy(alpha = 0.55f))
                 }
@@ -363,7 +367,7 @@ private fun TimelineBar(timeline: Timeline, onNavy: Boolean) {
                         .offset(x = width * (s.start / DAY_MINUTES))
                         .width(width * ((s.end - s.start).coerceAtLeast(0) / DAY_MINUTES))
                         .fillMaxHeight()
-                        .background(if (s.overtime) PPColor.WarningAmber else PPColor.BrandLight),
+                        .background(if (s.overtime) PPColor.WarningAmber else PPColor.Brand),
                 )
             }
             val bs = timeline.breakStart
@@ -436,7 +440,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error)
+                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText)
                     }
                 }
             }
@@ -460,7 +464,7 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
-                    .background(if (selected) PPColor.BrandLight else MaterialTheme.colorScheme.surface)
+                    .background(if (selected) PPInk.BrandFill else MaterialTheme.colorScheme.surface)
                     .semantics { this.selected = selected }
                     .clickable(role = Role.Tab) { actions.onSlot(slot) }
                     .testTag("bookingEditor.slot.$slot"),
@@ -533,7 +537,7 @@ private fun TimeTile(title: String, value: String, active: Boolean, tag: String,
     Row(
         modifier
             .clip(shape)
-            .background(if (active) PPColor.BrandLight.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background)
+            .background(if (active) PPColor.Brand.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
@@ -585,7 +589,7 @@ private fun WheelItem(text: String, selected: Boolean, tag: String, onClick: () 
             .fillMaxWidth()
             .height(WHEEL_ROW)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) PPColor.BrandLight else Color.Transparent)
+            .background(if (selected) PPInk.BrandFill else Color.Transparent)
             .semantics { this.selected = selected }
             .clickable(onClick = onClick)
             .testTag(tag),
@@ -638,7 +642,7 @@ private fun RemovedNote() {
     ) {
         Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFD2760B), modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.booking_edit_break_removed_note), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = Color(0xFF8A5300))
+        Text(stringResource(R.string.booking_edit_break_removed_note), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = ppDynamic(Color(0xFF8A5300), Color(0xFFFFC56B)))  // iOS `PPChipTone.amber.ink`
     }
 }
 
@@ -649,7 +653,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
             Text(stringResource(R.string.booking_edit_overtime_rate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
                 stringResource(R.string.booking_edit_more_rates),
-                color = PPColor.BrandLight,
+                color = PPColor.Brand,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
             )
@@ -670,7 +674,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (chip.selected) PPColor.BrandLight else MaterialTheme.colorScheme.background)
+                        .background(if (chip.selected) PPInk.BrandFill else MaterialTheme.colorScheme.background)
                         .semantics {
                             selected = chip.selected
                             contentDescription = description
@@ -682,7 +686,8 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                 ) {
                     val ink = if (chip.selected) Color.White else MaterialTheme.colorScheme.onSurface
                     Text(stringResource(R.string.booking_edit_rate_title, chip.title), fontWeight = FontWeight.Bold, color = ink)
-                    Text(caption, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.alpha(0.85f), maxLines = 1)
+                    // Full white on the brand fill: at 85 % it is 3.8:1 in dark mode (known issue #23).
+                    Text(caption, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.alpha(if (chip.selected) 1f else 0.85f), maxLines = 1)
                 }
             }
         }
@@ -701,10 +706,10 @@ private fun BreakdownCard(breakdown: Breakdown) {
             val total = row.kind == "total"
             Row(Modifier.padding(top = if (index == 0) 8.dp else 0.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(row.label, fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold, color = if (overtime) Color(0xFFD2760B) else MaterialTheme.colorScheme.onSurface)
+                    Text(row.label, fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold, color = if (overtime) PPInk.AmberText else MaterialTheme.colorScheme.onSurface)
                     row.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Text(row.value, fontWeight = FontWeight.Bold, color = if (overtime) Color(0xFFD2760B) else MaterialTheme.colorScheme.onSurface)
+                Text(row.value, fontWeight = FontWeight.Bold, color = if (overtime) PPInk.AmberText else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -760,8 +765,8 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(if (orgSelected) PPColor.BrandLight.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
-                .border(if (orgSelected) 1.5.dp else 0.dp, if (orgSelected) PPColor.BrandLight else Color.Transparent, shape)
+                .background(if (orgSelected) PPColor.Brand.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
+                .border(if (orgSelected) 1.5.dp else 0.dp, if (orgSelected) PPColor.Brand else Color.Transparent, shape)
                 .semantics { selected = orgSelected }
                 .clickable { actions.onRateSheetPick(null) }
                 .padding(14.dp)
@@ -776,7 +781,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
             Icon(
                 if (orgSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = null,
-                tint = if (orgSelected) PPColor.BrandLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (orgSelected) PPColor.Brand else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(stringResource(R.string.booking_edit_rate_custom_header), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.8.sp)
@@ -788,7 +793,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) PPColor.BrandLight else MaterialTheme.colorScheme.surfaceVariant)
+                            .background(if (selected) PPInk.BrandFill else MaterialTheme.colorScheme.surfaceVariant)
                             .semantics { this.selected = selected }
                             .clickable { actions.onRateSheetPick(option.value) }
                             .padding(vertical = 10.dp)
@@ -797,7 +802,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
                     ) {
                         val ink = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
                         Text(stringResource(R.string.booking_edit_rate_title, option.title), fontWeight = FontWeight.Bold, color = ink)
-                        Text(figureLine(option), fontSize = 11.sp, color = ink, modifier = Modifier.alpha(0.85f), maxLines = 1)
+                        Text(figureLine(option), fontSize = 11.sp, color = ink, modifier = Modifier.alpha(if (selected) 1f else 0.85f), maxLines = 1)
                     }
                 }
                 repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
@@ -847,7 +852,7 @@ private fun BreakWarningHost(ui: BookingEditorUi, warning: BreakWarning, actions
 @Composable
 fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFFD2760B), letterSpacing = 1.1.sp)
+        Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)
         Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(warning.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.breakWarning.message"))
         ui.timeline?.let { TimelineBar(it, onNavy = false) }
@@ -880,7 +885,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (prominent) PPColor.BrandLight else MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (prominent) PPInk.BrandFill else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(14.dp)
             .testTag(tag),
@@ -889,7 +894,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         val ink = if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, color = ink)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.8f))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (prominent) ink else ink.copy(alpha = 0.8f))
         }
         Text(stringResource(R.string.booking_edit_choice_hours, hours), fontWeight = FontWeight.Bold, color = ink)
     }

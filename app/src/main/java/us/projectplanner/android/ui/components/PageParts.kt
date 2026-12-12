@@ -1,8 +1,13 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,16 +31,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -47,31 +61,159 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.filereport.FileReportMenuState
+import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
  * The shared page parts, after iOS `PPDesign` (`PPTheme`, `PPMenuComponents`, `ppContentSheet`, grouped cards).
  * Drawing only: no rule is decided here. Every new page uses these so the app looks like one app.
+ *
+ * [PPInk] is iOS `WorksDashboardPalette` (`WorksDashboardCard.swift`), each token with iOS's light and dark value (the
+ * mode is Settings → Appearance, [ppDynamic]). Four light values are near, not equal, to iOS's: `Page` (iOS bg
+ * `#F2F5FA`), `RedTint` (`#FBE8E7`), `Violet` (`#7A5BF0`) and `VioletTint` (`#EEEAFE`); their dark values are that iOS
+ * token's. `Red` is iOS `PPColor.danger`.
  */
 object PPInk {
+    val Ink: Color get() = ppDynamic(PPInkLight.Ink, Color(0xFFEAF0F8))
+    /**
+     * Secondary text, and every small text that should look quiet (captions, notes, "Last updated", empty-state
+     * lines). At least 6.3:1 on every page, card and tint surface in light mode and 7.0:1 in dark (WCAG AA 4.5:1 for
+     * normal text; `InkContrastTest`).
+     */
+    val Ink2: Color get() = ppDynamic(PPInkLight.Ink2, Color(0xFFAFBBCE))
+
+    /**
+     * Icons, chevrons and large text only (18sp+, or 14sp+ bold). Never small text: in light mode it is 3.6:1 on a
+     * card and 3.3:1 on the page, under the 4.5:1 normal-text target (known issue #23); use [Ink2]. It meets the 3:1
+     * target for icons and large text on every surface (`InkContrastTest`).
+     */
+    val Ink3: Color get() = ppDynamic(PPInkLight.Ink3, Color(0xFF7E8CA5))
+    val Line: Color get() = ppDynamic(PPInkLight.Line, Color(0xFF24314B))
+    val Page: Color get() = ppDynamic(Color(0xFFF2F4F8), Color(0xFF0B1220))
+    val Card: Color get() = ppDynamic(Color.White, Color(0xFF131C2E))
+    val Green: Color get() = ppDynamic(Color(0xFF0EA97C), Color(0xFF3BCB98))
+    val GreenTint: Color get() = ppDynamic(Color(0xFFE1F7EF), Color(0xFF11322A))
+    val Amber: Color get() = ppDynamic(Color(0xFFC98400), Color(0xFFF5B93A))
+    val AmberTint: Color get() = ppDynamic(Color(0xFFFCF3DA), Color(0xFF3A2C0C))
+    val Red: Color get() = PPColor.Danger
+    val RedTint: Color get() = ppDynamic(Color(0xFFFDE8E8), Color(0xFF3D1717))
+    val Blue: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF4C8BE6))
+    val BlueTint: Color get() = ppDynamic(Color(0xFFE6EFFC), Color(0xFF172C4D))
+    val Slate: Color get() = ppDynamic(Color(0xFF64748B), Color(0xFF94A3B8))
+    val SlateTint: Color get() = ppDynamic(Color(0xFFEDF1F6), Color(0xFF1B2436))
+    val Violet: Color get() = ppDynamic(Color(0xFF7C4DDB), Color(0xFFA78BFF))
+    val VioletTint: Color get() = ppDynamic(Color(0xFFEFE8FC), Color(0xFF241C4A))
+
+    // Status text (known issue #23). The tones above stay on icons, dots, stripes, fills and large text (3:1). As small
+    // text (under 18sp, or under 14sp bold) several are under 4.5:1, so small status text uses the variant below: the
+    // same hue, darker in light mode (lighter in dark mode where the tone was short). Each is at least 4.5:1 on Page,
+    // Card, every tint here and iOS's grouped backgrounds, in both modes (`InkContrastTest`). Slate has no variant: its
+    // small text is [Ink2] (the same blue-grey, 6.4:1+).
+
+    /** #855800 light: 5.2:1 on the worst tint, 5.6 page, 6.2 card ([Amber] 2.6 / 2.8 / 3.1). Dark: [Amber]'s own, 7.7+. */
+    val AmberText: Color get() = ppDynamic(PPInkLight.AmberText, Color(0xFFF5B93A))
+
+    /** #04704F light: 5.1:1 on the worst tint, 5.6 page, 6.1 card ([Green] 2.5 / 2.7 / 3.0). Dark: [Green]'s own, 6.6+. */
+    val GreenText: Color get() = ppDynamic(PPInkLight.GreenText, Color(0xFF3BCB98))
+
+    /** #B3262B light: 5.5:1 on the worst tint, 5.9 page, 6.5 card ([Red] 3.8 / 4.1 / 4.5). Dark: [Red]'s own, 4.7+. */
+    val RedText: Color get() = ppDynamic(PPInkLight.RedText, Color(0xFFFF6369))
+
+    /**
+     * #1F58B8 light: 5.6:1 on the worst tint and 4.8 on a 16 % blue capsule ([Blue] 4.75 / 4.1). #6B9FEF dark: 5.1:1 on
+     * the worst tint ([Blue] 4.0).
+     */
+    val BlueText: Color get() = ppDynamic(Color(0xFF1F58B8), Color(0xFF6B9FEF))
+
+    /** #6A3FD0 light: 5.4:1 on the worst tint, 5.9 page ([Violet] 4.47 on its own tint). Dark: [Violet]'s own, 5.0+. */
+    val VioletText: Color get() = ppDynamic(Color(0xFF6A3FD0), Color(0xFFA78BFF))
+
+    // Fills under white text (known issue #23). A solid status fill with white words on it (a pill, a badge, a selected
+    // chip, a filled button) needs the words at 4.5:1 too. Several base tones are too light for that (white on [Green]
+    // 3.0:1 light / 2.1 dark, on [PPColor.Brand] 3.2 dark, on [Red] 2.9 dark, on [Violet] 2.7 dark, on [Blue] 3.4 dark),
+    // so such a fill uses the token below: the same hue, deep enough for white. The base tones stay for dots, stripes,
+    // icons and fills with no words on them. Ratios are for white words, with Compose's 8-bit colour (`InkContrastTest`).
+
+    /** #2457D6 light ([PPColor.Brand]'s own, 6.2:1). #2A69FF dark: 4.6:1 ([PPColor.Brand] #5A8BFF 3.2). */
+    val BrandFill: Color get() = ppDynamic(PPColor.BrandLight, Color(0xFF2A69FF))
+
+    /** #2563C9 light ([Blue]'s own, 5.7:1). #2571E1 dark: 4.6:1 ([Blue] #4C8BE6 3.4). */
+    val BlueFill: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF2571E1))
+
+    /**
+     * #0B8562 light: 4.6:1 ([Green] #0EA97C 3.0). #20795A dark: 5.3:1 ([Green] #3BCB98 2.1), and 4.6:1 for dark mode's
+     * light ink (#EAF0F8), so one dark-mode fill serves white and ink words.
+     */
+    val GreenFill: Color get() = ppDynamic(Color(0xFF0B8562), Color(0xFF20795A))
+
+    /** #D93A3F in both modes ([PPColor.DangerLight], 4.5:1). Dark mode's [Red] #FF6369 is 2.9 under white. */
+    val RedFill: Color get() = PPColor.DangerLight
+
+    /** #7C4DDB light ([Violet]'s own, 5.3:1). #7D53FF dark: 4.6:1 ([Violet] #A78BFF 2.7). */
+    val VioletFill: Color get() = ppDynamic(Color(0xFF7C4DDB), Color(0xFF7D53FF))
+
+    /**
+     * Words on a solid amber fill (amber is too light for white in either mode: white on [Amber] is 3.1:1 light, 1.8
+     * dark; on [PPColor.WarningAmber] 1.8): the light ink, fixed, 5.8:1 or better on every amber the app fills with.
+     */
+    val OnAmberFill: Color get() = PPInkLight.Ink
+
+    /**
+     * The text variant of a status tone, for helpers that take one colour for a dot or icon and its label (pills,
+     * badges, notes, counts): the icon keeps the tone, the words get this. A tone that already reads at 4.5:1 in this
+     * mode, or is not a status hue (white on a fill, the ink greys), is returned as it is. Look only, not a rule: the
+     * tone itself still comes from the caller.
+     */
+    fun textFor(tone: Color): Color {
+        val dark = PPAppearance.isDark
+        return when {
+            !dark && tone in LightAmbers -> AmberText
+            !dark && tone in LightGreens -> GreenText
+            !dark && tone in LightReds -> RedText
+            !dark && tone in LightViolets -> VioletText
+            !dark && tone in LightBlues -> BlueText
+            !dark && tone == LightSlate -> Ink2
+            dark && tone in DarkBlues -> BlueText
+            dark && tone in DarkGreens -> GreenText
+            dark && tone in DarkPurples -> VioletText
+            dark && tone in DarkReds -> RedText
+            else -> tone
+        }
+    }
+
+    // The light values of the amber/orange, green/teal, red, violet and blue tones the app draws (PPInk, PPColor, iOS's
+    // system colours, the screens' own palettes), and the dark values that are under 4.5:1 on a tint. Internal so
+    // `InkContrastTest` checks that every tone listed here maps to a colour that reads at 4.5:1; a tone the app draws
+    // that is missing from these lists is checked by the test's own list of tones.
+    internal val LightAmbers = setOf(Color(0xFFC98400), Color(0xFFFFB547), Color(0xFFFF9500), Color(0xFFE08600), Color(0xFFE08A1E), Color(0xFFD97706), Color(0xFFE07B22))
+    internal val LightGreens = setOf(Color(0xFF0EA97C), Color(0xFF34C759), Color(0xFF15A34A), Color(0xFF12A46A), Color(0xFF12A39A))
+    internal val LightReds = setOf(Color(0xFFD93A3F), Color(0xFFD3453F), Color(0xFFFF3B30))
+    internal val LightViolets = setOf(Color(0xFF7C4DDB), Color(0xFF7A5BF0), Color(0xFFAF52DE), Color(0xFF6D5AE6), Color(0xFF7C3AED))
+    internal val LightBlues = setOf(Color(0xFF2563C9), Color(0xFF2457D6), Color(0xFF007AFF), Color(0xFF2F6BFF))
+    internal val LightSlate = Color(0xFF64748B)
+    internal val DarkBlues = setOf(Color(0xFF4C8BE6), Color(0xFF0A84FF), Color(0xFF5A8BFF))
+    internal val DarkGreens = setOf(Color(0xFF15A34A))
+    internal val DarkPurples = setOf(Color(0xFFBF5AF2), Color(0xFF9585F5))
+    internal val DarkReds = setOf(Color(0xFFFF453A))
+}
+
+/**
+ * [PPInk]'s light text and line colours, fixed: for text on a white capsule that stays white in both modes (a selected
+ * chip on the navy header, which is the same in both modes).
+ */
+object PPInkLight {
     val Ink = Color(0xFF0E1726)
     val Ink2 = Color(0xFF46556B)
     val Ink3 = Color(0xFF7A879B)
     val Line = Color(0xFFE2E8F2)
-    val Page = Color(0xFFF2F4F8)
-    val Card = Color.White
-    val Green = Color(0xFF0EA97C)
-    val GreenTint = Color(0xFFE1F7EF)
-    val Amber = Color(0xFFC98400)
-    val AmberTint = Color(0xFFFCF3DA)
-    val Red = Color(0xFFD93A3F)
-    val RedTint = Color(0xFFFDE8E8)
-    val Blue = Color(0xFF2563C9)
-    val BlueTint = Color(0xFFE6EFFC)
-    val Slate = Color(0xFF64748B)
-    val SlateTint = Color(0xFFEDF1F6)
-    val Violet = Color(0xFF7C4DDB)
-    val VioletTint = Color(0xFFEFE8FC)
+
+    /** [PPInk.AmberText], [PPInk.GreenText] and [PPInk.RedText]'s light values; also for capsules whose tint stays light in dark mode (People's badges). */
+    val AmberText = Color(0xFF855800)
+    val GreenText = Color(0xFF04704F)
+    val RedText = Color(0xFFB3262B)
 }
 
 /** The three states every live page has before its data: waiting, no rules, or ready. */
@@ -84,6 +226,10 @@ sealed interface PageState<out T> {
 /**
  * A pushed page: the navy header (back chevron, title, optional subtitle and header content) over a scrolling body.
  * [tag] prefixes the test tags (`$tag.page`, `$tag.back`, `$tag.title`), as the iOS accessibility identifiers.
+ *
+ * [glassBack] draws the back chevron as iOS `PPOnNavyCircleButtonStyle(size: 36)` (a glass circle on the navy) instead
+ * of the bare chevron. [contentSheet] is iOS `ppContentSheet()`: the body sits on a sheet in the page colour whose top
+ * corners (radius 28) are rounded over the navy, 20 below the header ([PPContentSheetTop]).
  */
 @Composable
 fun PPPage(
@@ -95,29 +241,106 @@ fun PPPage(
     header: @Composable ColumnScope.() -> Unit = {},
     /** iOS inline title (Settings): the title sits small in the bar, as the header below shows something else large. */
     inlineTitle: Boolean = false,
+    glassBack: Boolean = false,
+    contentSheet: Boolean = false,
+    /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
+    refresh: PageRefresh? = null,
     body: LazyListScope.() -> Unit,
 ) {
+    if (refresh != null) {
+        PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, body = body)
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
-            Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                    if (onBack != null) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
-                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+            // One column: an item's root children would otherwise be laid over each other.
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                        if (onBack != null && glassBack) {
+                            OnNavyCircleButton(36.dp, "$tag.back", onBack)
+                        } else if (onBack != null) {
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                                    .semantics { contentDescription = "Back" }.testTag("$tag.back"),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
+                        actions()
                     }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
-                    actions()
+                    if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
+                    header()
                 }
-                if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
-                header()
+                if (contentSheet) PPContentSheetTop(tag)
             }
         }
         body()
         item { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+/**
+ * iOS `PPOnNavyCircleButtonStyle` with `chevron.left`: a [size] circle of white at 12 % (20 % pressed) with a 0.5
+ * hairline of white at 22 %, the glyph white, and iOS's press-in to 95 % (`ppPressEffect`). Labelled "Back".
+ */
+@Composable
+private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "press")
+    Box(
+        Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+            .background(Color.White.copy(alpha = if (pressed) 0.2f else 0.12f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Back" }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        // iOS: the glyph at 42 % of the button, semibold; the rounded chevron's arrow fills half of its 24 box.
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.67f))
+    }
+}
+
+/**
+ * The top of iOS `ppContentSheet()`: 20 of navy under the header, then the sheet's rounded top (radius 28) in the page
+ * colour. It is only 6 tall (iOS's 6 of sheet padding above the content); the corners are drawn on into the first
+ * rows' 22 of top space, as iOS lays the sheet 24 over the navy. So the first row must leave that space clear (the
+ * group titles do: 22 above), or it hides the corners.
+ */
+@Composable
+private fun PPContentSheetTop(tag: String) {
+    val navy = PPColor.Navy
+    val page = PPInk.Page
+    Box(
+        Modifier.fillMaxWidth().height(6.dp).testTag("$tag.contentSheet").drawBehind {
+            val radius = 28.dp.toPx()
+            drawRect(navy, size = Size(size.width, radius))
+            drawRoundRect(page, size = Size(size.width, radius * 2), cornerRadius = CornerRadius(radius))
+        },
+    )
+}
+
+/**
+ * iOS `PPSignOutButtonStyle` (Settings, the More sheet): full width, at least 52 tall, the card colour with the card
+ * radius (22), the label body semibold in [PPColor.Danger] with `rectangle.portrait.and.arrow.right`. The caller adds
+ * iOS's 22 above. Drawing only: the question before signing out is the caller's.
+ */
+@Composable
+fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(PPInk.Card)
+            .clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = PPColor.Danger, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Danger)
     }
 }
 
@@ -136,7 +359,7 @@ fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, ready: LazyLi
         }
         is PageState.Ready -> {
             if (state.offline) item {
-                Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
+                Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
             }
             ready(state.value)
         }
@@ -148,7 +371,7 @@ fun LoadingRow(tag: String) {
     Row(Modifier.padding(24.dp).testTag("$tag.loading"), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.loading), color = PPInk.Ink3)
+        Text(stringResource(R.string.loading), color = PPInk.Ink2)
     }
 }
 
@@ -157,14 +380,14 @@ fun LoadingRow(tag: String) {
 fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = null) {
     Column(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
         Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
     }
 }
 
 /** A small caps group title ("NAVIGATE", "PERSONAL"). */
 @Composable
 fun GroupTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink3, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
 }
 
 /** A white rounded card on the page (iOS grouped card, radius 16). */
@@ -210,7 +433,7 @@ fun MenuRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     detail: String? = null,
-    tint: Color = PPColor.BrandLight,
+    tint: Color = PPColor.Brand,
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
 ) {
@@ -222,9 +445,9 @@ fun MenuRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 8.dp)) }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp)) }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
     }
 }
@@ -239,9 +462,41 @@ fun RowDivider(start: Dp = 60.dp) {
 @Composable
 fun InfoRow(label: String, value: String?, tag: String? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
         Spacer(Modifier.width(12.dp))
         Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * One file or link row (iOS `DLFieldRow` on the deadline's Attached card; the task's attachment and completion-proof
+ * rows): icon, an optional small label, the value, and a chevron (tagged `<tag>.chevron`) on a row that opens something. With [menu] a long
+ * press offers "Report a problem with this file" (iOS `.fileReportContextMenu`); the caller places the menu itself.
+ */
+@Composable
+fun AttachedRow(
+    icon: ImageVector,
+    tint: Color,
+    label: String?,
+    value: String,
+    chevron: Boolean,
+    tag: String,
+    menu: FileReportMenuState?,
+    onClick: (() -> Unit)?,
+) {
+    val tap = when {
+        menu != null -> Modifier.reportableClickable(menu, onClick)
+        onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+        else -> Modifier
+    }
+    Row(tap.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
+        }
+        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp).testTag("$tag.chevron"))
     }
 }
 
@@ -251,7 +506,7 @@ fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Mo
     Row(modifier.clip(CircleShape).background(tint).padding(horizontal = 11.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour)
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
     }
 }
 
@@ -261,17 +516,20 @@ fun EmptyCard(text: String, tag: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(18.dp).testTag(tag),
     )
 }
 
-/** A white stat tile on the navy header (count over label), as the iPhone's hero tiles. */
+/**
+ * A stat tile on the navy header (count over label), as the iPhone's hero tiles: white in light mode, the dark card in
+ * dark mode (iOS draws its navy header in dark mode).
+ */
 @Composable
 fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier.height(IntrinsicSize.Min).clip(shape).background(Color.White)
+        modifier.height(IntrinsicSize.Min).clip(shape).background(PPInk.Card)
             .then(if (onClick != null) Modifier.clickable(role = Role.Tab, onClick = onClick) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
     ) {
@@ -283,14 +541,14 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
     }
 }
 
-/** A filter chip on the navy header (selected = white on accent). */
+/** A filter chip on the navy header (selected = a white capsule with dark text, in both modes). */
 @Composable
-fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.BrandLight, onClick: () -> Unit) {
+fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
-        color = if (selected) PPInk.Ink else Color.White,
+        color = if (selected) PPInkLight.Ink else Color.White,
         modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
     )

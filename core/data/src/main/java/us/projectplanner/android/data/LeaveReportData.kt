@@ -4,7 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -15,12 +17,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.NullableAnswer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.annualLeaveReportYearMonths
@@ -29,6 +32,7 @@ import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveReportRows
 import us.projectplanner.android.rulebook.leaveReportYears
+import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.personIdSet
@@ -56,6 +60,11 @@ sealed interface LeaveReportState {
         val report: JsonObject?,
         val fromCache: Boolean,
         val failedSources: Int,
+        /**
+         * Some bank holidays of [selected] could not be loaded: [report] was counted without them (as iOS counts with
+         * what `BankHolidayService` has), and the page says so (known issue #95).
+         */
+        val holidaysMissing: Boolean = false,
     ) : LeaveReportState
 }
 
@@ -70,8 +79,13 @@ sealed interface LeaveReportState {
  * - The rows: `leaveReportRows` under every id the person goes by (`personIdSet` and `bookingIdsForAccount`).
  *
  * Only an account whose leave history `canViewAnnualLeaveAdjustments` lets the viewer see is reported (the subject
- * themself, an admin, or their line manager), as web `OperativeAnnualLeaveCalendar`. Bank holidays come from
- * [bankHolidayDayKeys] (empty until proposal P18, known issue #9), so a range over a bank holiday counts it.
+ * themself, an admin, or their line manager), as web `OperativeAnnualLeaveCalendar`.
+ *
+ * Bank holidays: the organisation region's (`bankHolidaysForRegion`, through [bankHolidays]) for the calendar years of
+ * the chosen leave year are `leaveReportRows`' non-working days, as iOS passes `OrganizationBankHolidays.dayKeys`. iOS
+ * has them loaded when the organisation opens; Android loads them here, so the report waits while they load (it is
+ * only figures: a total that drops a day a moment later would mislead), and when one could not be had it is counted
+ * without it and says so ([LeaveReportState.Ready.holidaysMissing]; known issue #95, owner question Q149).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LeaveReportData(
@@ -81,7 +95,7 @@ class LeaveReportData(
     private val session: Session,
     /** `platformConfig/app` with where each answer came from ([PlatformConfigRepository.configSnapshots]). */
     platformConfig: Flow<PlatformConfigSnapshot>,
-    private val bankHolidayDayKeys: Flow<List<String>>,
+    bankHolidays: BankHolidays,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
     /**
@@ -98,6 +112,14 @@ class LeaveReportData(
         .shareIn(scope, sharing, 1)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
+
+    /** The calendar years whose bank holidays the report has asked for (the leave years chosen so far). */
+    private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** The region's bank holidays, loaded on their own. */
+    private val holidays: StateFlow<BankHolidayYears> = bankHolidays
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        .stateIn(scope, sharing, BankHolidayYears())
 
     /**
      * The config as read, or [Unread] until it is (then, after [switchWaitMs], as missing: the switches read as off).
@@ -129,12 +151,15 @@ class LeaveReportData(
 
     private data object Waiting
 
-    /** The pay profile read: `On(read, fields)` while private pay is on, [Off] when it is off. */
+    /**
+     * The pay profile read: `On(read, profile)` while private pay is on, [Off] when it is off. [On.profile] is the
+     * rulebook reader's answer (`parsePayProfileDocument`: `{ subjectId, fields }`), null when no document was found.
+     */
     private sealed interface PayRead {
         data object Loading : PayRead
         data object RulesUnavailable : PayRead
         data object Off : PayRead
-        data class On(val read: Boolean, val fields: JsonObject?) : PayRead
+        data class On(val read: Boolean, val profile: JsonObject?) : PayRead
     }
 
     /** iOS `AnnualLeaveEmploymentModel.load`: `payProfiles/{id}` for the person's id then each former id, first found. */
@@ -150,16 +175,36 @@ class LeaveReportData(
                 ) { rows, waited ->
                     // Read only once the server answered a path (iOS reads `.server`); a refused read counts as not read
                     // (iOS `read: false`). While every path has only the phone's cache and none failed, wait up to
-                    // [switchWaitMs] for the server, then read as not read. The first document found gives the fields.
+                    // [switchWaitMs] for the server, then read as not read. The first document found is read by the
+                    // rulebook's `parsePayProfileDocument`, as Annual leave and My Profile (AGENTS.md Rule 0); with no
+                    // answer from the reader, "Couldn't load the rules" (known issue #111). Stricter than iOS, whose
+                    // `AnnualLeaveEmploymentModel` passes the raw document (`readPayProfileForLeave`) as `fields`
+                    // (proposal P167); the figures agree, since the rule reads only the three employment fields the
+                    // reader keeps.
                     val read = rows.any { it.failedSources == 0 && !it.fromCache }
                     val cacheOnly = rows.all { it.failedSources == 0 && it.fromCache }
                     if (!read && cacheOnly && !waited) PayRead.Loading
-                    else PayRead.On(read, rows.firstNotNullOfOrNull { it.documents.firstOrNull()?.data })
+                    else {
+                        val stored = rows.firstNotNullOfOrNull { it.documents.firstOrNull() }
+                        if (stored == null) PayRead.On(read, null)
+                        else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayRead.On(read, it) } ?: PayRead.RulesUnavailable
+                    }
                 }
             }
             else -> flowOf(PayRead.RulesUnavailable)
         }
     }
+
+    /**
+     * The input of `annualLeaveEmploymentInput({ person, payProfile, privatePay, payProfileRead })`; [profile] is
+     * `parsePayProfileDocument`'s answer or null. Only passes values in: the rule decides what counts.
+     */
+    private fun employmentInput(person: JsonObject, profile: JsonObject?, privatePay: Boolean, payProfileRead: Boolean) = JsonObject(mapOf(
+        "person" to person,
+        "payProfile" to (profile ?: JsonNull),
+        "privatePay" to JsonPrimitive(privatePay),
+        "payProfileRead" to JsonPrimitive(payProfileRead),
+    ))
 
     /** The person's own id and former ids, from the users list, for the pay-profile read. */
     private fun payIds(userId: String): Flow<List<String>> = org.users.map { live ->
@@ -171,7 +216,7 @@ class LeaveReportData(
     fun state(userId: String, selectedYearStart: String?): Flow<LeaveReportState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.leave,
-            payIds(userId).flatMapLatest { payProfile(it) }, privatePay, bankHolidayDayKeys, midnight,
+            payIds(userId).flatMapLatest { payProfile(it) }, privatePay, holidays, midnight,
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(userId, selectedYearStart, values) }
@@ -183,11 +228,11 @@ class LeaveReportData(
         val lists = values.subList(1, 5).map { it as Live? }
         val pay = values[5] as PayRead
         val privatePayOn = values[6]
-        @Suppress("UNCHECKED_CAST")
-        val nonWorking = values[7] as List<String>
+        val holidays = values[7] as BankHolidayYears
         val now = values[8] as Long
         val unavailable = LeaveReportState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || pay is PayRead.RulesUnavailable) return unavailable
+        if (holidays.rulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null } || pay is PayRead.Loading) return LeaveReportState.Loading
         val (orgDoc, users, operatives, leave) = lists.map { it as Live.Rows }
         val zone = session.timeZone
@@ -208,15 +253,17 @@ class LeaveReportData(
             "employmentTypeTransitionFrom" to (user["employmentTypeTransitionFrom"] ?: JsonNull),
             "employmentTypeEffectiveAt" to (user["employmentTypeEffectiveAtMs"] ?: JsonNull),
         ))
-        val employment = when (pay) {
-            PayRead.Off -> engine.annualLeaveEmploymentInput(stored, null, privatePay = false, payProfileRead = false)
-            is PayRead.On -> engine.annualLeaveEmploymentInput(stored, pay.fields, privatePay = privatePayOn == true, payProfileRead = pay.read)
+        // `annualLeaveEmploymentInput` (LeaveRules.kt), with the pay profile as the reader gave it, as Annual leave does.
+        val employmentInput = when (pay) {
+            PayRead.Off -> employmentInput(stored, null, privatePay = false, payProfileRead = false)
+            is PayRead.On -> employmentInput(stored, pay.profile, privatePay = privatePayOn == true, payProfileRead = pay.read)
             else -> return unavailable
         }
-        if (employment !is NullableAnswer.Value) return unavailable
+        val employment = engine.annualLeaveEmploymentInput(employmentInput) ?: return unavailable
 
-        // iOS: `currentOrganization?.settings.annualLeaveDefaults ?? .default`.
-        val defaultsData = ((orgDoc.items.firstOrNull()?.get("settings") as? JsonObject)?.get("annualLeaveDefaults")) as? JsonObject
+        // iOS: `currentOrganization?.settings.annualLeaveDefaults ?? .default`, filled from the document's top-level
+        // `annualLeaveDefaults` (`organizationSettingsFromOrgDocument`, known issue #103).
+        val defaultsData = organizationAnnualLeaveDefaultsMap(orgDoc.items.firstOrNull())
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
         val monthsInput = buildMap<String, JsonElement> {
             put("onDayKey", JsonPrimitive(today))
@@ -226,7 +273,7 @@ class LeaveReportData(
             user["annualLeaveYearEndMonth"]?.let { put("endMonth", it) }
             defaults["startMonth"]?.let { put("orgStartMonth", it) }
             defaults["endMonth"]?.let { put("orgEndMonth", it) }
-            employment.json?.let { put("employment", it) }
+            employment.value?.let { put("employment", it) }
         }
         val months = engine.annualLeaveReportYearMonths(JsonObject(monthsInput)) ?: return unavailable
         val startMonth = months["startMonth"] ?: return unavailable
@@ -247,6 +294,18 @@ class LeaveReportData(
             "aliasIds" to JsonArray(ownerIds.map(::JsonPrimitive)),
         ))
         val personIds = engine.bookingIdsForAccount(account, JsonArray(team.operativeRows)) ?: return unavailable
+        // The chosen leave year's bank holidays: every calendar year from its first to its last day (the rulebook's
+        // `leaveReportYears` bounds). Asked for here; the report waits for them, then counts with what loaded.
+        val neededYears = selected?.let { year ->
+            val first = year.text("startDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
+            val last = year.text("endDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
+            (first..maxOf(first, last)).toSet()
+        }.orEmpty()
+        holidayYears.update { it + neededYears }
+        val holidayStatus = holidays.status(neededYears)
+        if (holidayStatus == HolidayStatus.Loading) return LeaveReportState.Loading
+        val nonWorking = holidays.dayKeys
+
         val report = selected?.let { year ->
             val start = year.text("startDayKey") ?: return unavailable
             engine.leaveReportRows(leave.items, personIds, start, startMonth, zone, nonWorking) ?: return unavailable
@@ -260,6 +319,7 @@ class LeaveReportData(
             report = report,
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
+            holidaysMissing = holidayStatus == HolidayStatus.Missing,
         )
     }
 }

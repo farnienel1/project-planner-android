@@ -1,9 +1,8 @@
 package us.projectplanner.android.ui.settings
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -75,19 +74,27 @@ class ChangePasswordContentTest {
     }
 
     // iOS `CustomSecureField`: each field hides what was typed until its eye is tapped, then shows it; tapped again,
-    // hidden again. The other fields stay hidden.
+    // hidden again. The other fields stay hidden. Checked on the text the field draws: the field keeps the Password
+    // semantics either way (it is a password field, KeyboardType.Password), so those can't tell shown from hidden.
     @Test fun theEyeShowsAndHidesOneField() {
         rule.setContent {
             ChangePasswordContent("Sign-in & password", PasswordForm(current = "old", new = "secret12"), blocked = null, onBack = {})
         }
-        val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
-        val shown = SemanticsMatcher.keyNotDefined(SemanticsProperties.Password)
-        rule.onNodeWithTag("changePassword.new").assert(hidden)
+        val dots = "\u2022".repeat(8)
+        assertEquals(dots, drawnText("changePassword.new"))
         rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Show password").performClick()
-        rule.onNodeWithTag("changePassword.new").assert(shown)
+        assertEquals("secret12", drawnText("changePassword.new"))
         rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Hide password")
-        rule.onNodeWithTag("changePassword.current").assert(hidden)
+        assertEquals("\u2022".repeat(3), drawnText("changePassword.current"))
         rule.onNodeWithTag("changePassword.new.eye").performClick()
-        rule.onNodeWithTag("changePassword.new").assert(hidden)
+        assertEquals(dots, drawnText("changePassword.new"))
+    }
+
+    /** The text a field draws, after its visual transformation (dots while hidden). */
+    private fun drawnText(tag: String): String {
+        val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.runOnIdle { node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts) }
+        return layouts.first().layoutInput.text.text
     }
 }

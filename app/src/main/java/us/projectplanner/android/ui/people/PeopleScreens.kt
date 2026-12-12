@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
@@ -60,15 +62,20 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -80,9 +87,11 @@ internal object PeopleColors {
     val OrangeTint = Color(0xFFFFF5E6)
     val Green = Color(0xFF15A34A)
     val GreenTint = Color(0xFFE9F9EF)
-    val Rose = Color(0xFFE11D48)
+    // The badges' tints stay light in dark mode, so their words are PPInkLight's fixed text colours (4.6:1+ on them),
+    // not iOS's orange #E08600, green #15A34A and rose #E11D48 (2.4–4.0:1): known issue #23.
     val RoseTint = Color(0xFFFDECF1)
-    val NoticeTint = Color(0xFFFF9500).copy(alpha = 0.12f)
+    /** iOS `Color.orange.opacity(0.12)`: system orange at 12%, light or dark with the app. */
+    val NoticeTint: Color get() = PPSystem.Orange.copy(alpha = 0.12f)
 }
 
 @Composable
@@ -97,15 +106,33 @@ internal fun segmentTitle(segment: RosterSegment): String = stringResource(
 // MARK: Managers and Operatives pages (iOS ManagersView, OperativesView)
 
 @Composable
-fun RosterScreen(session: Session, shared: SessionDataViewModel, viewModel: RosterViewModel, kind: String, onBack: () -> Unit, onPerson: (String) -> Unit) {
+fun RosterScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: RosterViewModel,
+    kind: String,
+    onBack: () -> Unit,
+    onPerson: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "$kind.refresh"),
+) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson)
+    // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
+    // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() })
 }
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
 @Composable
-internal fun RosterContent(ui: PageState<RosterUi>, kind: String, onBack: () -> Unit, onSegment: (RosterSegment) -> Unit, onPerson: (String) -> Unit) {
+internal fun RosterContent(
+    ui: PageState<RosterUi>,
+    kind: String,
+    onBack: () -> Unit,
+    onSegment: (RosterSegment) -> Unit,
+    onPerson: (String) -> Unit,
+    refresh: PageRefresh? = null,
+) {
     val managers = kind == "managers"
     val tag = if (managers) "managers" else "operatives"
     val ready = (ui as? PageState.Ready)?.value
@@ -113,6 +140,7 @@ internal fun RosterContent(ui: PageState<RosterUi>, kind: String, onBack: () -> 
         title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
         tag = tag,
         onBack = onBack,
+        refresh = refresh,
         header = {
             if (ready != null) {
                 StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
@@ -215,7 +243,7 @@ internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, ba
         text,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = colour,
+        color = PPInk.textFor(colour),
         maxLines = 1,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
     )
@@ -238,13 +266,13 @@ private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onCl
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
-                else if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
-                row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                else if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                 row.mobile?.let {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Phone, null, tint = PPInk.Ink3, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
                 }
                 Pill(segmentTitle(row.segment), segmentColour(row.segment), modifier = Modifier.padding(top = 2.dp).testTag("$tag.row.${row.id}.segment"))
@@ -257,10 +285,23 @@ private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onCl
 // MARK: Manage Users (iOS ManageUsersView), read only
 
 @Composable
-fun ManageUsersScreen(session: Session, shared: SessionDataViewModel, viewModel: ManageUsersViewModel, onBack: () -> Unit, onPerson: (String) -> Unit) {
+fun ManageUsersScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: ManageUsersViewModel,
+    onBack: () -> Unit,
+    onPerson: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    ManageUsersContent(ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson)
+    // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): live listeners here, kept (known issue
+    // #85); a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    ManageUsersContent(
+        ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
+        refresh = PageRefresh(refreshing) { refresher.refresh() },
+    )
 }
 
 @Composable
@@ -280,6 +321,7 @@ internal fun ManageUsersContent(
     onTab: (RoleTab) -> Unit,
     onSegment: (RosterSegment) -> Unit,
     onPerson: (String) -> Unit,
+    refresh: PageRefresh? = null,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
@@ -288,6 +330,7 @@ internal fun ManageUsersContent(
         title = title,
         tag = tag,
         onBack = onBack,
+        refresh = refresh,
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
@@ -310,14 +353,17 @@ internal fun ManageUsersContent(
                     if (value.missingLineManager.isNotEmpty()) item {
                         Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager")
                     }
+                    // iOS order: line manager, pay rate, partly saved user type, no user level.
+                    payRateItem(value.payRate, tag)
+                    accountTypeSyncItem(value.accountTypeSync, tag)
                     if (value.missingLevel.isNotEmpty()) item {
                         Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel")
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
-                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                             Spacer(Modifier.weight(1f))
-                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.listCount"))
+                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.listCount"))
                         }
                     }
                     if (value.rows.isEmpty()) item {
@@ -330,7 +376,7 @@ internal fun ManageUsersContent(
                                 Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
                                     stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
-                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
                                 )
                             }
                         }
@@ -406,20 +452,61 @@ private fun AccessDenied(tag: String) {
         Spacer(Modifier.height(18.dp))
         Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * iOS `accountTypeOutOfSyncNotice`: the rulebook's `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE` with a warning triangle, then the
+ * names. Nothing while the `members` map loads or when nobody is out of sync (as iOS); "Couldn't load the rules — try
+ * again" when the engine had no answer.
+ */
+private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: String) {
+    when (sync) {
+        is AccountTypeSyncUi.Shown -> item { Notice(sync.message, null, sync.names, "$tag.accountTypeOutOfSync", Icons.Rounded.Warning) }
+        AccountTypeSyncUi.RulesUnavailable -> item {
+            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.accountTypeOutOfSync.rulesUnavailable", Icons.Rounded.Warning)
+        }
+        AccountTypeSyncUi.Loading, AccountTypeSyncUi.Hidden -> Unit
+    }
+}
+
+/**
+ * iOS `usersMissingPayRateNotice`: "N self-employed people need a pay rate" with a banknote (`Payments`), the rulebook's
+ * `PAY_RATE_REQUIRED_MESSAGE`, then the names. Nothing until the pay the people show is known (the private-pay
+ * overlay read) or when nobody is missing a rate; "Couldn't load the rules — try again" when the engine had no answer.
+ * iOS opens Edit user from a name; Edit user is not built here, so the names are text, as on the other notices.
+ */
+private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String) {
+    when (pay) {
+        is PayRateUi.Shown -> item {
+            Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.names.size, pay.names.size), pay.message, pay.names, "$tag.usersMissingPayRate", Icons.Rounded.Payments)
+        }
+        PayRateUi.RulesUnavailable -> item {
+            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.usersMissingPayRate.rulesUnavailable", Icons.Rounded.Payments)
+        }
+        PayRateUi.Loading, PayRateUi.Hidden -> Unit
     }
 }
 
 /** An admin notice (orange 0.12, radius 10). The names are listed; opening Edit user comes with the write slice. */
 @Composable
-private fun Notice(title: String, message: String?, names: List<String>, tag: String) {
+private fun Notice(title: String, message: String?, names: List<String>, tag: String, icon: ImageVector? = null) {
     Column(
         Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
-        names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Blue) }
+        if (icon == null) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        } else {
+            // iOS `Label(…, systemImage:)`: the icon before the title.
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(icon, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.padding(top = 1.dp, end = 8.dp).size(18.dp))
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            }
+        }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+        names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.BlueText) }
     }
 }
 
@@ -437,18 +524,18 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (tab) {
-                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PeopleColors.Rose, background = PeopleColors.RoseTint)
+                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint)
                         RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint)
-                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PeopleColors.Green, background = PeopleColors.GreenTint)
+                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint)
                     }
                     row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint) }
                     if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
                     when (row.segment) {
                         RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint)
-                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PeopleColors.Orange, background = PeopleColors.OrangeTint)
+                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint)
                         RosterSegment.Active -> Unit
                     }
                 }
@@ -482,7 +569,7 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCe
                 PersonUi.NotFound -> item {
                     Column(Modifier.fillMaxWidth().padding(top = 60.dp).testTag("$tag.notFound"), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.person_not_found), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(stringResource(R.string.person_not_found_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        Text(stringResource(R.string.person_not_found_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                         Text(
                             stringResource(R.string.person_go_back),
                             color = PPInk.Blue,
@@ -529,7 +616,7 @@ private fun CardTitle(text: String) {
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.4.sp,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
     )
 }
@@ -570,7 +657,7 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                 IconChip(row.icon, PPInk.Blue, PPInk.BlueTint)
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                    Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
                     Text(row.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 }
             }
@@ -585,7 +672,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
             Text(
                 stringResource(if (rows == null) R.string.person_qualifications_unavailable else R.string.person_no_qualifications),
                 fontSize = 13.sp,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.noQualifications"),
             )
         } else rows.forEachIndexed { index, row ->
@@ -603,7 +690,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                     val (fg, bg) = when (row.tone) {
                         "expired" -> PPInk.Red to PPInk.RedTint
                         "expiringSoon" -> PPInk.Amber to PPInk.AmberTint
-                        else -> PPInk.Ink3 to PPInk.SlateTint
+                        else -> PPInk.Ink2 to PPInk.SlateTint
                     }
                     Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg)
                 }
@@ -615,7 +702,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                         modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.padding(6.dp).testTag("$tag.viewCertificate"),
                     )
                 } else {
-                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink3)
+                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
                 }
             }
         }

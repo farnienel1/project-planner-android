@@ -60,7 +60,6 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.PPColor
 import java.util.UUID
 import javax.inject.Inject
 
@@ -309,7 +308,7 @@ internal fun DeleteMyAccountContent(
                 Text(
                     text,
                     style = SettingsText.Footnote,
-                    color = PPInk.Ink3,
+                    color = PPInk.Ink2,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.offline"),
                 )
             }
@@ -325,7 +324,7 @@ private fun RedLine(text: String, tag: String) {
     Text(
         text,
         style = SettingsText.Subheadline,
-        color = PPColor.DangerLight,
+        color = PPInk.RedText,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
     )
 }
@@ -340,7 +339,7 @@ private fun DeleteButton(deleting: Boolean, enabled: Boolean, onClick: () -> Uni
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled || deleting) PPColor.DangerLight else PPColor.DangerLight.copy(alpha = 0.45f))
+            .background(if (enabled || deleting) PPInk.RedFill else PPInk.RedFill.copy(alpha = 0.45f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag("deleteMyAccount.submit"),
         contentAlignment = Alignment.Center,
@@ -371,7 +370,7 @@ private fun PlainRow(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
                 value = value,
                 onValueChange = onChange,

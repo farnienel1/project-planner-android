@@ -39,6 +39,8 @@ data class DeadlineCardUi(
     /** `deadlineDayText(due, withYear)`. */
     val dueDay: String,
     val startDay: String,
+    /** `deadlineMovedNote`: "Moved 1 day from 27 Nov"; empty when it never moved (iOS `DLDeadline.movedNote`). */
+    val movedNote: String,
     val critical: Boolean,
     val location: String?,
     val trade: String?,
@@ -46,7 +48,21 @@ data class DeadlineCardUi(
     val company: String?,
     val reminderDays: Int?,
     val scope: String?,
+    /**
+     * The attached file (iOS `attachmentCard`), from `parseDeadlineDocument`: [fileRef] is the stored `fileURL` as written
+     * (for "Report a problem with this file"), [fileLink] what the viewer may open (`openableStoredFileRefs`; null: no
+     * link), [fileName] the stored name. [hasFile] is true when either the link or the name is set, as iOS shows the row.
+     */
+    val fileRef: String? = null,
+    val fileLink: String? = null,
+    val fileName: String? = null,
+    /** The linked site audit's id and stored title (`siteAuditId`, `siteAuditTitle`). */
+    val siteAuditId: String? = null,
+    val siteAuditTitle: String? = null,
 ) {
+    val hasFile: Boolean get() = fileRef != null || fileName != null
+    val hasAttachment: Boolean get() = hasFile || siteAuditId != null
+
     companion object {
         private fun JsonObject.int(name: String) = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toInt()
         private fun JsonObject.strings(name: String) = (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
@@ -67,6 +83,7 @@ data class DeadlineCardUi(
                 paceText = view.text("paceText"),
                 dueDay = row.dueDay,
                 startDay = row.startDay,
+                movedNote = row.movedNote,
                 critical = (item["isCritical"] as? JsonPrimitive)?.booleanOrNull == true,
                 location = floors.joinToString(", ").ifBlank { null },
                 trade = item.text("trade")?.takeIf { it.isNotBlank() },
@@ -74,6 +91,11 @@ data class DeadlineCardUi(
                 company = item.text("company")?.takeIf { it.isNotBlank() },
                 reminderDays = item.int("reminderDaysBefore"),
                 scope = item.text("detail")?.takeIf { it.isNotBlank() },
+                fileRef = item.text("fileURL")?.takeIf { it.isNotEmpty() },
+                fileLink = row.fileLink,
+                fileName = item.text("fileName")?.takeIf { it.isNotEmpty() },
+                siteAuditId = item.text("siteAuditId")?.takeIf { it.isNotEmpty() },
+                siteAuditTitle = item.text("siteAuditTitle")?.takeIf { it.isNotEmpty() },
             )
         }
     }

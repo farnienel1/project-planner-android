@@ -1,0 +1,301 @@
+package us.projectplanner.android.ui.pay.claims
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.data.PayeClaimActions
+import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.PayeClaimKinds
+import us.projectplanner.android.data.PayeClaims
+import us.projectplanner.android.data.PendingClaimEvidence
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.formatPayePayrunDay
+import us.projectplanner.android.rulebook.payeClaimEditDraft
+import us.projectplanner.android.rulebook.payeClaimEvidenceMax
+import us.projectplanner.android.rulebook.priceWorkApproverCandidates
+import us.projectplanner.android.rulebook.text
+import java.io.File
+
+/** One approver the form offers (`priceWorkApproverCandidates`): id, name and level (`admin` / `manager`). */
+data class Approver(val id: String, val name: String, val level: String)
+
+/** What is typed into the Add / Edit form (iOS `AddPayeClaimSheet`'s fields). Days are `YYYY-MM-DD`. */
+data class ClaimFields(
+    val title: String = "",
+    val details: String = "",
+    val jobNumber: String = "",
+    val from: String = "",
+    val to: String = "",
+    val approver: String = "",
+    val amount: String = "",
+)
+
+/** The form's state. Null [approvers] or [evidenceMax]: the rulebook gave no answer. */
+data class ClaimFormUi(
+    val editing: JsonObject?,
+    val fields: ClaimFields,
+    /** Saved evidence kept on an edit. */
+    val kept: List<JsonObject>,
+    /** Picked, uploaded on Add / Save. */
+    val pending: List<PendingClaimEvidence>,
+    val approvers: List<Approver>?,
+    val evidenceMax: Int?,
+    /** `priceWorkValidationError` / `expenseValidationError` before upload; null when the draft may be saved. */
+    val draftError: String? = null,
+    /** The draft check had no answer. */
+    val draftUnavailable: Boolean = false,
+    /** A photo or file that could not be added (the rulebook's words), shown on the Evidence card. */
+    val evidenceError: String? = null,
+    /** Upload progress while saving: (done, total); (total, total) while the document is written. */
+    val saving: Pair<Int, Int>? = null,
+    val notice: ClaimNotice? = null,
+    val done: Boolean = false,
+    /** `formatPayePayrunDay` of the From and To days ("Tue 1 Dec"). */
+    val fromText: String = "",
+    val toText: String = "",
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("paye_claims.save")` blocks Add / Save. */
+    val offlineMessage: String? = null,
+) {
+    /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
+    val shownError: String? get() = if (fields.title.isEmpty() && fields.amount.isEmpty()) null else draftError
+    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null
+    val evidenceCount: Int get() = kept.size + pending.size
+    val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax && saving == null
+}
+
+/**
+ * Add Price Work / Add Expense and Edit (iOS `AddPayeClaimSheet`, `ClaimEvidenceEditor`). It keeps what is typed and
+ * picked; the approver list, the checks, the stored fields and the evidence checks are the rulebook's, asked through
+ * [PayeClaimEditor]. Nothing is uploaded until Add / Save.
+ *
+ * Every picked file (not a site audit copy, which Android draws itself) has its location removed by [stripLocation]
+ * once the rulebook has read its type; a JPEG, PNG or WebP whose location could not be removed is refused with
+ * [locationRefused] and never uploaded (HEIC is left as it is: known issue #71).
+ */
+class ClaimFormController(
+    private val engine: RulebookEngine,
+    private val editor: PayeClaimEditor,
+    private val session: Session,
+    private val scope: CoroutineScope,
+    private val kind: String,
+    claims: PayeClaims,
+    /** [stripPhotoLocation] off the main thread in the app; a fake in tests. Given the file and its detected type. */
+    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
+    /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
+    private val locationRefused: String,
+) {
+    /**
+     * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
+     * save in progress outlive a rotation or the camera recreating the activity; the screen passes each update.
+     */
+    var claims: PayeClaims = claims
+
+    private val _ui = MutableStateFlow<ClaimFormUi?>(null)
+    /** Null while the form is closed (or still loading the rulebook's answers). */
+    val ui: StateFlow<ClaimFormUi?> = _ui
+    private var checking: Job? = null
+    private var saving: Job? = null
+
+    private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
+
+    /** Opens the form: empty for Add (from today when the range holds it), or [editing]'s values (`payeClaimEditDraft`). */
+    fun open(editing: JsonObject?) {
+        scope.launch {
+            val approvers = if (priceWork) {
+                engine.priceWorkApproverCandidates(claims.subject, claims.approverRoster, session.organizationId)
+                    ?.map { Approver(it.text("id").orEmpty(), it.text("name").orEmpty(), it.text("level").orEmpty()) }
+            } else {
+                emptyList()
+            }
+            val max = engine.payeClaimEvidenceMax()
+            var fields = ClaimFields(from = claims.defaultDay, to = claims.defaultDay)
+            var kept = emptyList<JsonObject>()
+            if (editing != null) {
+                val draft = engine.payeClaimEditDraft(editing)
+                if (draft == null) {
+                    _ui.value = ClaimFormUi(editing, fields, kept, emptyList(), null, null)
+                    return@launch
+                }
+                val start = draft.text("startDate") ?: draft.text("date").orEmpty()
+                fields = ClaimFields(
+                    title = draft.text("title").orEmpty(),
+                    details = draft.text("details").orEmpty(),
+                    jobNumber = draft.text("jobNumber").orEmpty(),
+                    from = start,
+                    to = draft.text("endDate") ?: start,
+                    approver = draft.text("approvedByUserId").orEmpty(),
+                    // The stored number as text, as the rulebook reads a typed amount.
+                    amount = (draft["amount"] as? JsonPrimitive)?.content.orEmpty(),
+                )
+                kept = (draft["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+            }
+            _ui.value = ClaimFormUi(editing, fields, kept, emptyList(), approvers, max)
+            recheck()
+            refreshGate()
+        }
+    }
+
+    /**
+     * Closes the form. A save still uploading is cancelled with it (the editor deletes what it uploaded); once the
+     * document write is sent it may still land, as Firestore keeps it.
+     */
+    fun close() {
+        saving?.cancel()
+        saving = null
+        _ui.value?.pending?.let(::deletePicks)
+        _ui.value = null
+    }
+
+    /** The picked files are the form's own temporary copies (camera, picker, audit copy): gone once not needed. */
+    private fun deletePicks(pieces: List<PendingClaimEvidence>) {
+        if (pieces.isEmpty()) return
+        scope.launch(Dispatchers.IO) { pieces.forEach { it.source.file.delete() } }
+    }
+
+    /** Asks `offlineAvailability("paye_claims.save")` again (call when the connection changes). */
+    fun refreshGate() {
+        scope.launch {
+            val message = (editor.gate(PayeClaimActions.SAVE) as? ActionGate.Disabled)?.message
+            _ui.update { it?.copy(offlineMessage = message) }
+        }
+    }
+
+    fun edit(change: (ClaimFields) -> ClaimFields) {
+        _ui.update { it?.copy(fields = change(it.fields)) }
+        recheck()
+    }
+
+    /**
+     * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), removes its
+     * location and keeps it. A file whose location could not be removed is deleted and refused with [locationRefused].
+     */
+    fun addEvidence(piece: PendingClaimEvidence) {
+        scope.launch {
+            when (val checked = editor.checkEvidence(piece.source)) {
+                is UploadCheckResult.Allowed -> {
+                    val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
+                    if (strip == LocationStrip.Failed) {
+                        deletePicks(listOf(piece))
+                        _ui.update { it?.copy(evidenceError = locationRefused) }
+                    } else {
+                        _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
+                    }
+                }
+                is UploadCheckResult.Refused -> {
+                    deletePicks(listOf(piece))
+                    _ui.update { it?.copy(evidenceError = checked.message) }
+                }
+                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { addEvidence(piece) }) }
+            }
+            recheck()
+        }
+    }
+
+    /**
+     * Before copying a picked file whose size the picker gave: false (with the rulebook's refusal shown) when
+     * `uploadAllowed` already refuses it, e.g. over 10 MB.
+     */
+    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+        when (val checked = editor.checkEvidenceBeforeCopy(fileName, declaredType, sizeBytes)) {
+            null, is UploadCheckResult.Allowed -> true
+            is UploadCheckResult.Refused -> {
+                _ui.update { it?.copy(evidenceError = checked.message) }
+                false
+            }
+            UploadCheckResult.RulesUnavailable -> {
+                _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { dismissNotice() }) }
+                false
+            }
+        }
+
+    /** A refusal found before a file existed (a site audit copy that could not be drawn). */
+    fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
+
+    fun removeKept(entry: JsonObject) {
+        _ui.update { it?.copy(kept = it.kept - entry) }
+        recheck()
+    }
+
+    fun removePending(piece: PendingClaimEvidence) {
+        _ui.update { it?.copy(pending = it.pending - piece) }
+        deletePicks(listOf(piece))
+        recheck()
+    }
+
+    fun dismissNotice() = _ui.update { it?.copy(notice = null) }
+
+    /** The draft as the rulebook reads it (iOS `AddPayeClaimSheet.submit`'s `draft`), without its evidence. */
+    private fun draft(f: ClaimFields): JsonObject = JsonObject(
+        if (priceWork) {
+            mapOf(
+                "title" to JsonPrimitive(f.title), "details" to JsonPrimitive(f.details), "jobNumber" to JsonPrimitive(f.jobNumber),
+                "startDate" to JsonPrimitive(f.from), "endDate" to JsonPrimitive(f.to),
+                "approvedByUserId" to JsonPrimitive(f.approver), "amount" to JsonPrimitive(f.amount),
+            )
+        } else {
+            mapOf(
+                "title" to JsonPrimitive(f.title), "details" to JsonPrimitive(f.details), "jobNumber" to JsonPrimitive(f.jobNumber),
+                "date" to JsonPrimitive(f.from), "amount" to JsonPrimitive(f.amount),
+            )
+        },
+    )
+
+    private fun recheck() {
+        val ui = _ui.value ?: return
+        checking?.cancel()
+        checking = scope.launch {
+            val answer = editor.draftError(kind, draft(ui.fields), ui.evidenceCount, claims.subject, claims.approverRoster, session.organizationId)
+            val fromText = ui.fields.from.takeIf(String::isNotBlank)?.let { engine.formatPayePayrunDay(it) }.orEmpty()
+            val toText = ui.fields.to.takeIf(String::isNotBlank)?.let { engine.formatPayePayrunDay(it) }.orEmpty()
+            _ui.update { current ->
+                if (current == null || current.fields != ui.fields || current.evidenceCount != ui.evidenceCount) current
+                else current.copy(draftError = answer?.value, draftUnavailable = answer == null, fromText = fromText, toText = toText)
+            }
+        }
+    }
+
+    /** Add / Save changes: uploads the picked evidence, then writes. The form closes once the server has it. */
+    fun save() {
+        val ui = _ui.value ?: return
+        if (!ui.canSave) return
+        val currency = claims.currency ?: return
+        _ui.update { it?.copy(saving = 0 to ui.pending.size, notice = null) }
+        val claims = claims
+        saving = scope.launch {
+            val outcome = try {
+                editor.save(
+                    session, kind, ui.editing, draft(ui.fields), ui.kept, ui.pending, claims.subject, claims.approverRoster, currency,
+                ) { done, total -> _ui.update { it?.copy(saving = done to total) } }
+            } finally {
+                // A cancelled or failed save never leaves the form stuck on "Uploading…".
+                _ui.update { it?.copy(saving = null) }
+            }
+            if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
+            _ui.update {
+                it?.copy(
+                    saving = null,
+                    done = outcome == ClaimOutcome.Saved,
+                    notice = when (outcome) {
+                        ClaimOutcome.Saved -> null
+                        is ClaimOutcome.Offline -> ClaimNotice.Text(outcome.message)
+                        is ClaimOutcome.Refused -> ClaimNotice.Text(outcome.message)
+                        ClaimOutcome.RulesUnavailable -> ClaimNotice.RulesUnavailable { save() }
+                        is ClaimOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank)?.let { m -> ClaimNotice.Text(m) } ?: ClaimNotice.Failed
+                        is ClaimOutcome.SavedWithMessage -> ClaimNotice.Text(outcome.message)
+                    },
+                )
+            }
+        }
+    }
+}

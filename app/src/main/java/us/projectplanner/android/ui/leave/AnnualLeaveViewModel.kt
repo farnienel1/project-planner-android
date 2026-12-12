@@ -50,6 +50,12 @@ data class LeaveRow(
     /** The rulebook's status (`pending`, `approved`, `rejected`), or `cancellation` when one was asked for. */
     val status: String,
     val days: Double?,
+    /**
+     * The manager's decision note as `parseHolidayDecisionNote` gives it, shown as "Note: …" on My leave (iOS
+     * `HolidayRowView`), whatever the status: iOS's Swift-only "not pending" check is not copied (known issue #96, P159).
+     * Null when there is none.
+     */
+    val note: String? = null,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -85,9 +91,30 @@ data class BalanceHero(
     val notes: List<String>,
 )
 
+/**
+ * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), display only. [reason] null shows "No reason
+ * given", [date] null "Saving…" (iOS's words for a row with no creation time); [author] only on a Team person's page.
+ */
+data class AdjustmentRowUi(
+    val id: String,
+    val reason: String?,
+    val amount: String,
+    /** The amount takes days off (red), else adds them (green), as iOS colours it by the sign of the days. */
+    val takesOff: Boolean,
+    val date: String?,
+    val author: String?,
+)
+
+/**
+ * The adjustments card under the balance (iOS `AnnualLeaveAdjustmentsCard`): this leave year's adjustments, oldest first.
+ * [notCounted] when the person has no paid allowance (iOS "Kept, but not counted while there is no paid allowance.").
+ */
+data class AdjustmentsCardUi(val notCounted: Boolean, val rows: List<AdjustmentRowUi>)
+
 /** The balance part of My leave. */
 sealed interface BalanceUi {
-    data class Shown(val hero: BalanceHero) : BalanceUi
+    /** [adjustments] null: no card (none this leave year, or not the viewer's to see), as iOS draws nothing. */
+    data class Shown(val hero: BalanceHero, val adjustments: AdjustmentsCardUi? = null) : BalanceUi
     data object HolidaysMissing : BalanceUi
     data object AdjustmentsFailed : BalanceUi
 
@@ -154,6 +181,11 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
         data.value = AnnualLeaveData(shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope)
     }
 
+    /** Pull to refresh: the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]). */
+    fun askBankHolidaysAgain() {
+        data.value?.askBankHolidaysAgain()
+    }
+
     fun show(next: LeavePage) {
         page.value = next
     }
@@ -178,30 +210,15 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 waitingCount = state.waiting.size,
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays),
+                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys),
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
-                mine = state.mine.map { row(it.record, null, it.days) },
+                mine = state.mine.map { row(it.record, null, it.days, it.note) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
                 teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),
                 teamLeadingBlanks = YearMonth.parse(state.teamMonthKey).atDay(1).dayOfWeek.value - 1,
-                teamDays = state.teamDays.map { (key, entries) ->
-                    val date = LocalDate.parse(key)
-                    TeamDayCell(
-                        dayKey = key,
-                        day = date.dayOfMonth,
-                        title = date.format(dayFormat),
-                        off = entries.map { entry ->
-                            val full = entry.kind == "approvedFull" || entry.kind == "pendingFull"
-                            // As iOS: a half day shows its record's own slot, PM or else AM.
-                            TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.kind.startsWith("pending"))
-                        },
-                        isToday = key == state.todayKey,
-                        isWeekend = date.dayOfWeek.value >= 6,
-                        bankHoliday = state.bankHolidays[key],
-                    )
-                },
+                teamDays = teamCells(state),
                 awayToday = state.awayToday,
                 offline = state.failedSources > 0,
                 balance = balance(state.balance),
@@ -249,6 +266,14 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
             val allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: return null) else null
             val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
             val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
+            val card = balance.adjustments.takeIf { it.isNotEmpty() }?.let { rows ->
+                AdjustmentsCardUi(
+                    notCounted = !hasAllowance,
+                    rows = rows.map { row ->
+                        AdjustmentRowUi(row.id, row.reason.ifBlank { null }, row.label, takesOff = row.days < 0, date = row.dayText, author = row.author)
+                    },
+                )
+            }
             return BalanceUi.Shown(BalanceHero(
                 yearLabel = "$start – $end",
                 hasAllowance = hasAllowance,
@@ -260,17 +285,19 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 carried = if (hasAllowance && carried > 0.001) days(carried) else null,
                 adjusted = if (hasAllowance) balance.adjustmentLabel else null,
                 notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
-            ))
+            ), card)
         }
 
         internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
 
-        /** The month's cells for `leaveDayKind`'s answers (display only: weekday from the day key). */
+        /** The month's cells for `leaveDayKind`'s answers (display only: the day of the month from the day key). */
         internal fun dayCells(
             dayKinds: Map<String, JsonObject>,
             todayKey: String,
             /** The region's bank holidays (day key → name), for the day's label. */
             bankHolidays: Map<String, String> = emptyMap(),
+            /** The days the rulebook calls a weekend (`isWeekendDayKey`, [AnnualLeaveState.Ready.weekendDayKeys]): shading only. */
+            weekendDayKeys: Set<String> = emptySet(),
         ): List<LeaveDayCell> = dayKinds.map { (key, answer) ->
             val date = LocalDate.parse(key)
             LeaveDayCell(
@@ -278,12 +305,30 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 day = date.dayOfMonth,
                 kind = answer.text("kind") ?: "none",
                 isToday = key == todayKey,
-                isWeekend = date.dayOfWeek.value >= 6,
+                isWeekend = key in weekendDayKeys,
                 bankHoliday = bankHolidays[key],
             )
         }
 
-        internal fun row(record: JsonObject, name: String?, days: Double?): LeaveRow {
+        /** The Team month's cells: who is off each day, and the rulebook's weekend days ([AnnualLeaveState.Ready.weekendDayKeys]) for shading. */
+        internal fun teamCells(state: AnnualLeaveState.Ready): List<TeamDayCell> = state.teamDays.map { (key, entries) ->
+            val date = LocalDate.parse(key)
+            TeamDayCell(
+                dayKey = key,
+                day = date.dayOfMonth,
+                title = date.format(dayFormat),
+                off = entries.map { entry ->
+                    val full = entry.kind == "approvedFull" || entry.kind == "pendingFull"
+                    // As iOS: a half day shows its record's own slot, PM or else AM.
+                    TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.kind.startsWith("pending"))
+                },
+                isToday = key == state.todayKey,
+                isWeekend = key in state.weekendDayKeys,
+                bankHoliday = state.bankHolidays[key],
+            )
+        }
+
+        internal fun row(record: JsonObject, name: String?, days: Double?, note: String? = null): LeaveRow {
             val start = day(record.text("startDayKey"))
             val end = day(record.text("endDayKey"))
             val cancellation = (record["cancellationRequested"] as? JsonPrimitive)?.content == "true"
@@ -294,6 +339,8 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 timeSlot = record.text("timeSlot").orEmpty(),
                 status = if (cancellation) "cancellation" else record.text("status").orEmpty(),
                 days = days,
+                // The rulebook's note as given; no status check in Kotlin (known issue #96, P159).
+                note = note,
             )
         }
     }

@@ -21,7 +21,7 @@ import us.projectplanner.android.rulebook.qualificationFilterAll
 import us.projectplanner.android.rulebook.qualificationLibraryFilterChips
 import us.projectplanner.android.rulebook.qualificationSearchRecords
 import us.projectplanner.android.rulebook.rankQualificationRecords
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 
 // MARK: - The organisation's qualification library (iOS `QualificationsManagementView` organisation mode)
@@ -131,7 +131,7 @@ class MyQualificationsData(
         .distinctUntilChanged()
 
     private suspend fun build(users: List<JsonObject>, operatives: List<JsonObject>): MyQualifications? {
-        val people = engine.rosterPeopleRows(users) ?: return null
+        val people = engine.rosterPeople(users)?.people ?: return null
         val sameEmail = people.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         // The roster as iOS `operativeRowsForPerson` passes it: `{ id, email, formerUserIds, sameEmailUserIds, ghost }`.
         val roster = users.map { user ->

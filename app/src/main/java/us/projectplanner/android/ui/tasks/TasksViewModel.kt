@@ -11,16 +11,22 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.FilteredTasks
 import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDetailState
 import us.projectplanner.android.data.TaskHubState
+import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -92,25 +98,40 @@ sealed interface TasksHubUi {
         val tab: String,
         val tasks: List<TaskCardUi>,
         val offline: Boolean,
+        /** Filters (n), the sort menu, the chips and the sheet; null only in tests that leave them out. */
+        val filter: TaskFilterUi? = null,
     ) : TasksHubUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TasksHubViewModel @Inject constructor() : ViewModel() {
+class TasksHubViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel() {
     private val data = MutableStateFlow<TasksData?>(null)
+    private val filtering = MutableStateFlow<TaskListFilters?>(null)
     private val scope = MutableStateFlow<String?>(null)
     /** Null: `TASK_DEFAULT_TAB` (the first of `TASK_TABS`, Active). */
     private val tab = MutableStateFlow<String?>(null)
+    private val choices = TaskFilterChoices(TaskFilterPreference.MAIN)
 
     val ui: StateFlow<TasksHubUi> = data
         .flatMapLatest { it?.hub(scope) ?: flowOf(TaskHubState.Loading) }
-        .let { hub -> combine(hub, tab) { h, t -> present(h, t) } }
+        .let { hub -> combine(hub, choices.state, tab, filtering) { h, r, t, f -> Inputs(h, r, t, f) } }
+        .mapLatest { build(it.hub, it.remembered, it.tab, it.filtering) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksHubUi.Loading)
+
+    private data class Inputs(val hub: TaskHubState, val remembered: RememberedTaskFilters, val tab: String?, val filtering: TaskListFilters?)
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = TasksData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        data.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope)
+        filtering.value = TaskListFilters(shared.engine, session.timeZone)
+        viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
+    }
+
+    fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
+
+    fun chooseSort(key: String) {
+        viewModelScope.launch { choices.setSort(key) }
     }
 
     fun chooseScope(key: String) {
@@ -122,19 +143,38 @@ class TasksHubViewModel @Inject constructor() : ViewModel() {
     }
 
     companion object {
-        internal fun present(state: TaskHubState, chosenTab: String?): TasksHubUi = when (state) {
+        /** The hub with the remembered filters and sort on ([TaskListFilters.apply]); loading until both are known. */
+        internal suspend fun build(state: TaskHubState, remembered: RememberedTaskFilters, chosenTab: String?, filtering: TaskListFilters?): TasksHubUi =
+            when (state) {
+                TaskHubState.Loading -> TasksHubUi.Loading
+                TaskHubState.RulesUnavailable -> TasksHubUi.RulesUnavailable
+                is TaskHubState.Ready -> when (remembered) {
+                    RememberedTaskFilters.Loading -> TasksHubUi.Loading
+                    RememberedTaskFilters.RulesUnavailable -> TasksHubUi.RulesUnavailable
+                    is RememberedTaskFilters.Ready -> if (filtering == null) TasksHubUi.Loading else {
+                        val filtered = filtering.apply(state.board, state.tasks, remembered.filters, remembered.sort, location = false)
+                        if (filtered == null) TasksHubUi.RulesUnavailable else present(state, chosenTab, filtered)
+                    }
+                }
+            }
+
+        /** [filtered]: the scope's tasks with the filters and sort on (tab counts follow the filters); null: as listed. */
+        internal fun present(state: TaskHubState, chosenTab: String?, filtered: FilteredTasks? = null): TasksHubUi = when (state) {
             TaskHubState.Loading -> TasksHubUi.Loading
             TaskHubState.RulesUnavailable -> TasksHubUi.RulesUnavailable
             is TaskHubState.Ready -> {
                 val board = state.board
+                val slice = filtered?.slice ?: state.slice
                 val tab = chosenTab?.takeIf { key -> board.tabLabels.any { it.first == key } } ?: board.tabLabels.first().first
-                TasksHubUi.Ready(
+                val filter = filtered?.let { TaskFilterUi.from(it.panel, tab) }
+                if (filtered != null && filter == null) TasksHubUi.RulesUnavailable else TasksHubUi.Ready(
                     scopes = if (board.access["seesEveryone"] == true) board.scopes else emptyList(),
                     scope = state.scope,
-                    tabs = board.tabLabels.map { (key, label) -> Triple(key, label, state.slice.counts[key] ?: 0) },
+                    tabs = board.tabLabels.map { (key, label) -> Triple(key, label, slice.counts[key] ?: 0) },
                     tab = tab,
-                    tasks = TaskCardUi.list(board, state.slice.tabs[tab].orEmpty()),
+                    tasks = TaskCardUi.list(board, slice.tabs[tab].orEmpty()),
                     offline = board.failedSources > 0,
+                    filter = filter,
                 )
             }
         }
@@ -145,6 +185,9 @@ class TasksHubViewModel @Inject constructor() : ViewModel() {
 sealed interface JobTasksUi {
     data object Loading : JobTasksUi
     data object RulesUnavailable : JobTasksUi
+
+    /** The job isn't among the loaded jobs: "Project unavailable", as the job's own page (known issue #19). */
+    data object NotFound : JobTasksUi
     data class Ready(
         /** `taskTabCounts` over the job's tasks, with `TASK_TABS` labels. */
         val counts: List<Triple<String, String, Int>>,
@@ -152,40 +195,81 @@ sealed interface JobTasksUi {
         val pill: String,
         val tasks: List<TaskCardUi>,
         val offline: Boolean,
+        /** Filters (n), the sort menu, the chips and the sheet (no project / small works filter here); null only in tests. */
+        val filter: TaskFilterUi? = null,
     ) : JobTasksUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobTasksViewModel @Inject constructor() : ViewModel() {
+class JobTasksViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel() {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
+    private val filtering = MutableStateFlow<TaskListFilters?>(null)
     /** iOS default: Active. */
     private val pill = MutableStateFlow("active")
+    private val choices = TaskFilterChoices(TaskFilterPreference.LOCATION)
 
     val ui: StateFlow<JobTasksUi> = source
         .flatMapLatest { it?.first?.job(it.second) ?: flowOf(JobTasksState.Loading) }
-        .let { job -> combine(job, pill) { j, p -> present(j, p) } }
+        .let { job -> combine(job, choices.state, pill, filtering) { j, r, p, f -> Inputs(j, r, p, f) } }
+        .mapLatest { build(it.job, it.remembered, it.pill, it.filtering) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobTasksUi.Loading)
+
+    private data class Inputs(val job: JobTasksState, val remembered: RememberedTaskFilters, val pill: String, val filtering: TaskListFilters?)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
         if (source.value != null) return
-        source.value = TasksData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope) to jobId
+        source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to jobId
+        filtering.value = TaskListFilters(shared.engine, session.timeZone)
+        viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
     }
 
     fun choose(next: String) {
         pill.value = next
     }
 
+    fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
+
+    fun chooseSort(key: String) {
+        viewModelScope.launch { choices.setSort(key) }
+    }
+
     companion object {
-        internal fun present(state: JobTasksState, pill: String): JobTasksUi = when (state) {
+        /** iOS `jobTaskTab`: "Assigned to me" sorts and labels as Active. */
+        internal fun tabOf(pill: String): String = if (pill == "mine") "active" else pill
+
+        /** The job's page with the remembered filters (project / small works never apply here) and sort on. */
+        internal suspend fun build(state: JobTasksState, remembered: RememberedTaskFilters, pill: String, filtering: TaskListFilters?): JobTasksUi =
+            when (state) {
+                is JobTasksState.Ready -> when (remembered) {
+                    RememberedTaskFilters.Loading -> JobTasksUi.Loading
+                    RememberedTaskFilters.RulesUnavailable -> JobTasksUi.RulesUnavailable
+                    is RememberedTaskFilters.Ready -> if (filtering == null) JobTasksUi.Loading else {
+                        val filtered = filtering.apply(state.board, state.tasks, remembered.filters, remembered.sort, location = true)
+                        if (filtered == null) JobTasksUi.RulesUnavailable else present(state, pill, filtered)
+                    }
+                }
+                else -> present(state, pill)
+            }
+
+        /** [filtered]: the job's tasks with the filters and sort on (counts follow the filters); null: as listed. */
+        internal fun present(state: JobTasksState, pill: String, filtered: FilteredTasks? = null): JobTasksUi = when (state) {
             JobTasksState.Loading -> JobTasksUi.Loading
             JobTasksState.RulesUnavailable -> JobTasksUi.RulesUnavailable
-            is JobTasksState.Ready -> JobTasksUi.Ready(
-                counts = state.board.tabLabels.map { (key, label) -> Triple(key, label, state.slice.counts[key] ?: 0) },
-                pill = pill,
-                tasks = TaskCardUi.list(state.board, if (pill == "mine") state.mine else state.slice.tabs[pill].orEmpty()),
-                offline = state.board.failedSources > 0,
-            )
+            JobTasksState.NotFound -> JobTasksUi.NotFound
+            is JobTasksState.Ready -> {
+                val slice = filtered?.slice ?: state.slice
+                // iOS "Assigned to me": the filtered Active tasks assigned to the viewer, in the Active order chosen.
+                val mine = if (filtered == null) state.mine else slice.tabs["active"].orEmpty().filter { it.text("id") in state.board.mineIds }
+                val filter = filtered?.let { TaskFilterUi.from(it.panel, tabOf(pill)) }
+                if (filtered != null && filter == null) JobTasksUi.RulesUnavailable else JobTasksUi.Ready(
+                    counts = state.board.tabLabels.map { (key, label) -> Triple(key, label, slice.counts[key] ?: 0) },
+                    pill = pill,
+                    tasks = TaskCardUi.list(state.board, if (pill == "mine") mine else slice.tabs[pill].orEmpty()),
+                    offline = state.board.failedSources > 0,
+                    filter = filter,
+                )
+            }
         }
     }
 }
@@ -209,8 +293,12 @@ sealed interface TaskDetailUi {
         val completedBy: String?,
         val completedDay: String?,
         val completionNotes: String?,
-        val completionPhotos: Int,
-        val completionFiles: Int,
+        /**
+         * The completion proof photos and files (`parseTaskDocument`'s `completionImages`, `completionFiles`), each with
+         * `safeExternalUrl`'s link (null: refused, no link shows). iOS `CompletedTaskDetailView.completionSummarySection`.
+         */
+        val completionPhotos: List<StoredLink>,
+        val completionFiles: List<StoredLink>,
         val offline: Boolean,
         /**
          * The stored attachment links as the task holds them (`attachedFileURL`, `attachedImageURLs`), for the attachment
@@ -233,7 +321,7 @@ class TaskDetailViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel, taskId: String) {
         if (source.value != null) return
-        source.value = TasksData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope) to taskId
+        source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to taskId
     }
 
     companion object {
@@ -259,8 +347,8 @@ class TaskDetailViewModel @Inject constructor() : ViewModel() {
                         completedBy = task.text("completedBy")?.takeIf { it.isNotBlank() },
                         completedDay = state.completedDay,
                         completionNotes = task.text("completionNotes")?.takeIf { it.isNotBlank() },
-                        completionPhotos = count(task, "completionImages"),
-                        completionFiles = count(task, "completionFiles"),
+                        completionPhotos = state.completionImages,
+                        completionFiles = state.completionFiles,
                         offline = state.board.failedSources > 0,
                         fileUrl = task.text("attachedFileURL")?.takeIf { it.isNotBlank() },
                         imageUrls = (task["attachedImageURLs"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() }.orEmpty(),

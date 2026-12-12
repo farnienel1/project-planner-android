@@ -59,11 +59,14 @@ import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.addCalendarDayKeysEach
 import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.leaveHalfDayLabel
+import us.projectplanner.android.rulebook.pageDayKey
+import us.projectplanner.android.rulebook.leaveHalfDayLabelEach
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.dates.DayPickerBounds
 import us.projectplanner.android.rulebook.siteMapLeavePeople
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -104,14 +107,33 @@ class DailyOverviewViewModel @Inject constructor(
     private val selectedKey = MutableStateFlow<String?>(null)
     private var needDays: (List<String>) -> Unit = {}
 
-    /** The day shown on the Daily Overview screen as last built, for Edit booking (iOS `RowDocuments`). */
+    /** Which day flow a day is built for: Home's card (read only), the screen's day, or Date Overview's day. */
+    private enum class Slot { TODAY, SELECTED, HISTORIC }
+
+    /**
+     * The day shown on the Daily Overview screen (and on Date Overview) as last built, for Edit booking (iOS
+     * `RowDocuments`): each screen edits from its own day.
+     */
     @Volatile private var shown: Pair<Session, DailyOverviewState.Ready>? = null
+    @Volatile private var shownHistoric: Pair<Session, DailyOverviewState.Ready>? = null
+
+    /** Date Overview's days (iOS `HistoricDailyOverviewView`): its calendar's ends and the day it shows. */
+    private val dateDays = DateOverviewDays(engine)
+
+    /**
+     * Date Overview while it is open, with the days its calendar offers (the rulebook's: today in the organisation's
+     * zone and `addCalendarDayKeys(today, ∓365)`, `PickedDay.dateOverviewBounds`). Null: closed.
+     */
+    val dateOverview: StateFlow<DayPickerBounds?> = dateDays.bounds
 
     /** Today, always (Home's card). */
-    val today: StateFlow<OverviewUi> = dayFlow(todayKey, withEdits = false)
+    val today: StateFlow<OverviewUi> = dayFlow(todayKey, Slot.TODAY)
 
     /** The day the Daily Overview screen shows. */
-    val selected: StateFlow<OverviewUi> = dayFlow(selectedKey, withEdits = true)
+    val selected: StateFlow<OverviewUi> = dayFlow(selectedKey, Slot.SELECTED)
+
+    /** Date Overview's day (iOS `DailyOverviewView(displayDate:)` under the calendar). */
+    val historic: StateFlow<OverviewUi> = dayFlow(dateDays.day, Slot.HISTORIC)
 
     private val _editor = MutableStateFlow<BookingEditorController?>(null)
 
@@ -178,8 +200,12 @@ class DailyOverviewViewModel @Inject constructor(
             val org = shared.organization(session)
             needDays = { days -> shared.need("dailyOverview", days) }
             // Bank holidays: the region's, from Nager.Date through `bankHolidaysForRegion` (known issue #9).
-            data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
-            days.withLock { goToTodayNow() }
+            days.withLock {
+                // Inside the lock, so a page's day asked for meanwhile ([showDay]) is applied here, never overwritten.
+                data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
+                showDayNow(pendingDay)
+                pendingDay = null
+            }
             followMidnight(session)
         }
     }
@@ -204,6 +230,36 @@ class DailyOverviewViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** The day a page asked for before the day was set up ([showDay]); null: today. Read and written under [days]. */
+    private var pendingDay: String? = null
+
+    /**
+     * Shows the page's `dayKey` argument (Not synced's "Open day", a notification's day), or today when there is none or
+     * the rulebook does not read it as a day ([pageDayKey]). iOS: `HomeView` `.dailyOverview` sets `dailyOverviewDay`
+     * from `date(fromDayKey:)`, nil (today) otherwise. Called once per visit of the page.
+     */
+    fun showDay(dayKey: String?) {
+        viewModelScope.launch {
+            days.withLock {
+                // A new visit starts with Date Overview closed (this view model outlives the page: Home's card shares it).
+                dateDays.close()
+                if (data.value == null) {
+                    pendingDay = dayKey
+                    return@withLock
+                }
+                showDayNow(dayKey)
+            }
+        }
+    }
+
+    private suspend fun showDayNow(dayKey: String?) {
+        goToTodayNow()
+        val day = engine.pageDayKey(dayKey) ?: return
+        if (day == selectedKey.value) return
+        selectedKey.value = day
+        need()
     }
 
     /** Back to today, in the organisation's zone. */
@@ -233,26 +289,67 @@ class DailyOverviewViewModel @Inject constructor(
         }
     }
 
+    // MARK: - Date Overview (iOS DailyOverviewView `showingPastBookings`, `HistoricDailyOverviewView`)
+
+    /**
+     * "View by date" and the day caption open Date Overview (iOS: both set `showingPastBookings`). It opens on today in
+     * the organisation's zone, its calendar bounded by the rulebook's days (`PickedDay.dateOverviewBounds`). No answer
+     * from the engine: it stays closed and the screen says "Couldn't load the rules — try again".
+     */
+    fun openDateOverview() {
+        viewModelScope.launch {
+            days.withLock {
+                val session = data.value?.first ?: return@withLock
+                if (!dateDays.open(Instant.now().toString(), session.timeZone)) {
+                    post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
+                    return@withLock
+                }
+                need()
+            }
+        }
+    }
+
+    /**
+     * A day picked on Date Overview's calendar: the picker's UTC-midnight millis read as a `YYYY-MM-DD` day in UTC only,
+     * then the rulebook's `pageDayKey` (`PickedDay.pick`), kept only inside the calendar's days. Its bookings are added
+     * to the download ([need], `bookingLoadStart`; iOS `coverOverviewDay` → `noteScheduleNeedsDate`).
+     */
+    fun pickHistoricDay(utcMillis: Long) {
+        viewModelScope.launch {
+            days.withLock {
+                if (dateDays.pick(utcMillis)) need()
+            }
+        }
+    }
+
+    /** Done (iOS `historicDailyOverview.done`): Date Overview closes; the Daily Overview day underneath is unchanged. */
+    fun closeDateOverview() {
+        viewModelScope.launch {
+            days.withLock {
+                dateDays.close()
+                need()
+            }
+        }
+    }
+
     /** The bookings to download: the day before to the day after each day shown (`bookingLoadStart` picks the start). */
     private suspend fun need() {
-        val keys = listOfNotNull(todayKey.value, selectedKey.value).flatMap { key ->
-            listOfNotNull(engine.addCalendarDayKeys(key, -1), key, engine.addCalendarDayKeys(key, 1))
-        }.distinct().sorted()
+        val keys = engine.overviewDaysToLoad(listOfNotNull(todayKey.value, selectedKey.value, dateDays.day.value))
         if (keys.isNotEmpty()) needDays(keys)
     }
 
-    private fun dayFlow(key: StateFlow<String?>, withEdits: Boolean): StateFlow<OverviewUi> =
+    private fun dayFlow(key: StateFlow<String?>, slot: Slot): StateFlow<OverviewUi> =
         combine(data, key) { d, k -> if (d == null || k == null) null else Triple(d.first, d.second, k) }
             .flatMapLatest { triple ->
                 if (triple == null) return@flatMapLatest flowOf<OverviewUi>(OverviewUi.Loading)
                 val (session, overview, dayKey) = triple
                 // The screen's rows show "Pending sync" (iOS `PendingSyncIndicator`); Home's card does not.
-                val marks = if (withEdits) pending else flowOf(BookingPendingSync.NONE)
-                combine(overview.day(dayKey), marks) { state, queued -> present(session, state, withEdits, queued) }
+                val marks = if (slot != Slot.TODAY) pending else flowOf(BookingPendingSync.NONE)
+                combine(overview.day(dayKey), marks) { state, queued -> present(session, state, slot, queued) }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUi.Loading)
 
-    private suspend fun present(session: Session, state: DailyOverviewState, withEdits: Boolean, queued: BookingPendingSync): OverviewUi = when (state) {
+    private suspend fun present(session: Session, state: DailyOverviewState, slot: Slot, queued: BookingPendingSync): OverviewUi = when (state) {
         DailyOverviewState.Loading -> OverviewUi.Loading
         DailyOverviewState.RulesUnavailable -> OverviewUi.RulesUnavailable
         is DailyOverviewState.Ready -> {
@@ -263,43 +360,18 @@ class DailyOverviewViewModel @Inject constructor(
                 "loaded" to JsonPrimitive(true),
             )))
             // No leave answer: the day still shows, with iOS's "could not be worked out" line in Annual leave.
-            val leave = leaveRows(session, state)
+            val leave = engine.overviewLeaveRows(state, session.timeZone)
+            val withEdits = slot != Slot.TODAY
             val editable = if (withEdits) {
-                shown = session to state
+                if (slot == Slot.HISTORIC) shownHistoric = session to state else shown = session to state
                 editableRows(session, state)
             } else emptySet()
             val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptySet()
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
             val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
-            if (label == null) OverviewUi.RulesUnavailable
-            else OverviewUi.Ready(OverviewView.from(state, label, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel))
-        }
-    }
-
-    /**
-     * The day's annual leave rows: the records `dailyOverviewDay` lists (`holidayIds`), each with the person's name from
-     * `siteMapLeaveSummary` (the readers' names) and the slot from `leaveHalfDayLabel` under the day's working hours.
-     */
-    private suspend fun leaveRows(session: Session, state: DailyOverviewState.Ready): List<LeaveRow>? {
-        val ids = state.day.strings("holidayIds")
-        if (ids.isEmpty()) return emptyList()
-        val records = state.holidays.filter { it.text("id") in ids }
-        // The reader's row whole (former and same-email ids included, for `personIdSet`), with its name as `name`.
-        val roster = state.users.map { user -> JsonObject(user + ("name" to (user["displayName"] ?: JsonNull))) }
-        val people = engine.siteMapLeavePeople(JsonObject(mapOf(
-            "records" to JsonArray(records),
-            "dayKey" to JsonPrimitive(state.dayKey),
-            "timeZone" to JsonPrimitive(session.timeZone),
-            "nonWorkingDayKeys" to JsonArray(state.bankHolidayDayKeys.map(::JsonPrimitive)),
-            "roster" to JsonArray(roster),
-            "operatives" to JsonArray(state.operatives),
-        ))) ?: return null
-        val policy = state.settings["payrollPolicy"] ?: JsonNull
-        return ids.mapNotNull { id ->
-            val record = records.firstOrNull { it.text("id") == id } ?: return@mapNotNull null
-            val person = people.firstOrNull { p -> id in p.strings("recordIds") }
-            val slot = engine.leaveHalfDayLabel(record.text("timeSlot") ?: "", policy) ?: return null
-            LeaveRow(id = id, name = person?.text("name"), slot = slot)
+            // No label or no hours texts (`formatOverviewHours` inside `dailyOverviewDay`): "Couldn't load the rules".
+            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel) }
+            if (view == null) OverviewUi.RulesUnavailable else OverviewUi.Ready(view)
         }
     }
 
@@ -380,20 +452,20 @@ class DailyOverviewViewModel @Inject constructor(
      * Opens Edit booking for the row [rowId] of the day shown. [siteSurveyPlace] is the iPhone's place word for a Site
      * survey row ("Site survey").
      */
-    fun openEditor(rowId: String, siteSurveyPlace: String) {
+    fun openEditor(rowId: String, siteSurveyPlace: String, historic: Boolean = false) {
         // One step: only the first of two quick taps goes on, and never while an editor or the leave question is open.
         if (_editor.value != null || leaveGate.isOpen || !opening.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                open(rowId, siteSurveyPlace)
+                open(rowId, siteSurveyPlace, historic)
             } finally {
                 opening.set(false)
             }
         }
     }
 
-    private suspend fun open(rowId: String, siteSurveyPlace: String) {
-        val (session, state) = shown ?: return
+    private suspend fun open(rowId: String, siteSurveyPlace: String, historic: Boolean) {
+        val (session, state) = (if (historic) shownHistoric else shown) ?: return
         val edit = editRows(state).firstOrNull { it.row.text("id") == rowId } ?: return
         val viewer = state.viewer ?: return
         val access = BookingAccess(viewer, edit.job, state.managers)
@@ -426,7 +498,7 @@ class DailyOverviewViewModel @Inject constructor(
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
-        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request, historic) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {
@@ -450,7 +522,7 @@ class DailyOverviewViewModel @Inject constructor(
     }
 
     /** The editor closed (iOS sets `bookingEditTarget = nil` first), then the save or delete runs and its outcome shows. */
-    private fun finishEdit(controller: BookingEditorController, session: Session, target: BookingEditTarget, request: BookingEditRequest?) {
+    private fun finishEdit(controller: BookingEditorController, session: Session, target: BookingEditTarget, request: BookingEditRequest?, historic: Boolean) {
         // Only the open editor, once: a late second answer from it (or from one already closed) does nothing.
         if (!_editor.compareAndSet(controller, null)) return
         editorScopes.remove(controller)?.cancel()
@@ -466,7 +538,7 @@ class DailyOverviewViewModel @Inject constructor(
                     check = leaveCheck,
                     target = target,
                     request = request,
-                    people = leavePeople(session),
+                    people = leavePeople(session, historic),
                     timeZone = session.timeZone,
                     rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
                 ) {
@@ -489,7 +561,7 @@ class DailyOverviewViewModel @Inject constructor(
                     // a firm's booking the refusal sound with the sheet kept open, which Android cannot do, so it says why).
                     // A delete that went ahead on a day of a signed timesheet is iOS's "Booking deleted" alert with
                     // `bookingDeleteSignedTimesheetWarning` (known issue #57).
-                    val people = leavePeople(session)
+                    val people = leavePeople(session, historic)
                     post(BookingDeleteWarning.deleteOutcome(
                         delete = { bookingEditor.delete(session, target.access, target.booking, summary) },
                         outcome = { BookingEditRouting.deleteOutcome(it, labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE) },
@@ -507,8 +579,8 @@ class DailyOverviewViewModel @Inject constructor(
      * The organisation's leave, roster and catalogue as the day's live listeners last gave them (iOS `holidayStore.bookings`,
      * `userStore.organizationUsers`, `operativeStore.allOperatives` at Save). Null when no day of this session is loaded.
      */
-    private fun leavePeople(session: Session): LeavePeople? {
-        val (shownSession, state) = shown ?: return null
+    private fun leavePeople(session: Session, historic: Boolean): LeavePeople? {
+        val (shownSession, state) = (if (historic) shownHistoric else shown) ?: return null
         if (shownSession != session) return null
         return LeavePeople(leave = state.holidays, users = state.users, operatives = state.operatives)
     }
@@ -524,3 +596,45 @@ private const val SUB_ROW_PREFIX = "sub-"
 
 /** A rulebook answer's boolean field (true only when the rulebook said true). */
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
+
+/**
+ * The bookings to download for the days shown ([shown]: today, the day picked, Date Overview's day): each day and the day
+ * before and after it (`addCalendarDayKeys` ±1), sorted, each once. The steps go in one `addCalendarDayKeysEach` trip
+ * (the same JSON per step as the single call); with no answer only the days shown are loaded, as when every single call
+ * failed before.
+ */
+internal suspend fun RulebookEngine.overviewDaysToLoad(shown: List<String>): List<String> {
+    val days = shown.distinct()
+    val around = addCalendarDayKeysEach(days.flatMap { listOf(it to -1, it to 1) })
+    return days.flatMapIndexed { n, key -> if (around == null) listOf(key) else listOf(around[2 * n], key, around[2 * n + 1]) }
+        .distinct().sorted()
+}
+
+/**
+ * The day's annual leave rows: the records `dailyOverviewDay` lists (`holidayIds`), each with the person's name from
+ * `siteMapLeaveSummary` (the readers' names) and the slot from `leaveHalfDayLabel` under the day's working hours, every
+ * row's slot in one `leaveHalfDayLabelEach` trip. Null when any answer is missing (the day shows "could not be worked
+ * out").
+ */
+internal suspend fun RulebookEngine.overviewLeaveRows(state: DailyOverviewState.Ready, timeZone: String): List<LeaveRow>? {
+    val ids = state.day.strings("holidayIds")
+    if (ids.isEmpty()) return emptyList()
+    val records = state.holidays.filter { it.text("id") in ids }
+    // The reader's row whole (former and same-email ids included, for `personIdSet`), with its name as `name`.
+    val roster = state.users.map { user -> JsonObject(user + ("name" to (user["displayName"] ?: JsonNull))) }
+    val people = siteMapLeavePeople(JsonObject(mapOf(
+        "records" to JsonArray(records),
+        "dayKey" to JsonPrimitive(state.dayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+        "nonWorkingDayKeys" to JsonArray(state.bankHolidayDayKeys.map(::JsonPrimitive)),
+        "roster" to JsonArray(roster),
+        "operatives" to JsonArray(state.operatives),
+    ))) ?: return null
+    val policy = state.settings["payrollPolicy"] ?: JsonNull
+    val listed = ids.mapNotNull { id -> records.firstOrNull { it.text("id") == id }?.let { id to it } }
+    val slots = leaveHalfDayLabelEach(listed.map { (_, record) -> record.text("timeSlot") ?: "" }, policy) ?: return null
+    return listed.mapIndexed { n, (id, _) ->
+        val person = people.firstOrNull { p -> id in p.strings("recordIds") }
+        LeaveRow(id = id, name = person?.text("name"), slot = slots[n])
+    }
+}

@@ -1,0 +1,191 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import java.io.File
+
+/**
+ * The shared upload helper's plumbing ([StorageUploader]) against hand-canned rulebook answers: it asks
+ * `photoPrepareRefusal`, `detectUploadContentType` and `uploadAllowed` before a byte leaves the phone, uploads with the
+ * type `uploadAllowed` gives to the path the caller's export gives, refuses with the rulebook's words, never guesses
+ * without an answer, cancels with its caller and deletes best effort. The real answers are tested on the emulator
+ * (`PayeClaimRulesTest`), the real Storage rules by `PayeClaimRulesEmulatorTest`.
+ */
+class StorageUploaderTest {
+    private class FakeStore : ObjectStore {
+        val puts = mutableListOf<Triple<String, String, Long>>()
+        val deletes = mutableListOf<String>()
+        var hold: CompletableDeferred<Unit>? = null
+        var failDeletes = setOf<String>()
+        override suspend fun put(path: String, file: File, contentType: String) {
+            hold?.await()
+            puts += Triple(path, contentType, file.length())
+        }
+        override suspend fun delete(path: String) {
+            if (path in failDeletes) throw IllegalStateException("refused")
+            deletes += path
+        }
+    }
+
+    private val tooLarge = "This file is too large. Use a photo (JPEG, PNG, HEIC or WebP) or a PDF, up to 10 MB."
+
+    private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(8) },
+        "imageDimensionsFromHeader" to { a -> if ((a[0] as JsonArray).size >= 4) JsonObject(mapOf("width" to JsonPrimitive(4000), "height" to JsonPrimitive(3000))) else JsonNull },
+        "photoPrepareRefusal" to { a ->
+            val w = a[0].jsonObject["width"]?.jsonPrimitive?.int ?: 0
+            if (w > 9000) JsonObject(mapOf("reason" to JsonPrimitive("pixels"), "message" to JsonPrimitive("This photo is too large to use."))) else JsonNull
+        },
+        "detectUploadContentType" to { a -> if ((a[0] as JsonArray).firstOrNull()?.jsonPrimitive?.int == 0xFF) JsonPrimitive("image/jpeg") else JsonNull },
+        "uploadAllowed" to { a ->
+            val input = a[0].jsonObject
+            if (input["sizeBytes"]!!.jsonPrimitive.long > 10) {
+                JsonObject(mapOf("allowed" to JsonPrimitive(false), "reason" to JsonPrimitive("too_large"), "message" to JsonPrimitive(tooLarge)))
+            } else if (input["contentType"]!!.jsonPrimitive.content.isEmpty()) {
+                JsonObject(mapOf("allowed" to JsonPrimitive(false), "reason" to JsonPrimitive("type"), "message" to JsonNull))
+            } else {
+                JsonObject(mapOf("allowed" to JsonPrimitive(true), "reason" to JsonNull, "message" to JsonNull, "contentType" to input["contentType"]!!))
+            }
+        },
+        "uploadRefusalMessage" to { a -> JsonPrimitive("Refused: ${a[1].jsonPrimitive.content}") },
+        "uploadFileExtension" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.substringAfterLast('.', "").lowercase()) },
+    ) + extra
+
+    private fun file(vararg bytes: Int): File = File.createTempFile("upload", ".bin").apply {
+        deleteOnExit()
+        writeBytes(ByteArray(bytes.size) { bytes[it].toByte() })
+    }
+
+    private val jpeg = intArrayOf(0xFF, 0xD8, 0xFF, 0xE0, 1, 2)
+
+    @Test
+    fun aCameraPhotoIsCheckedThenUploadedWithTheDetectedTypeToTheExportsPath() = runTest {
+        val engine = CannedEngine(answers())
+        val store = FakeStore()
+        val asked = mutableListOf<String>()
+        val outcome = StorageUploader(engine, store).upload("paye_claim_evidence", UploadSource(file(*jpeg), "camera.jpg", null, photo = true)) { ext ->
+            asked += ext
+            "organizations/o/payeClaims/u/u_1.$ext"
+        }
+        assertEquals(UploadOutcome.Uploaded("organizations/o/payeClaims/u/u_1.jpg", "image/jpeg"), outcome)
+        assertEquals(listOf("jpg"), asked)
+        assertEquals(listOf(Triple("organizations/o/payeClaims/u/u_1.jpg", "image/jpeg", 6L)), store.puts)
+        // The photo was judged on its size and header dimensions before the kind's own check.
+        assertTrue(engine.calls.indexOf("photoPrepareRefusal") < engine.calls.indexOf("uploadAllowed"))
+    }
+
+    @Test
+    fun aPhotoOverThePixelLimitIsRefusedWithTheRulebooksWordsAndNothingIsUploaded() = runTest {
+        val engine = CannedEngine(answers(mapOf("imageDimensionsFromHeader" to { _ -> JsonObject(mapOf("width" to JsonPrimitive(10000), "height" to JsonPrimitive(6000))) })))
+        val store = FakeStore()
+        val outcome = StorageUploader(engine, store).upload("paye_claim_evidence", UploadSource(file(*jpeg), "a.jpg", "image/jpeg", true)) { "p" }
+        assertEquals(UploadOutcome.Refused("This photo is too large to use."), outcome)
+        assertTrue(store.puts.isEmpty())
+    }
+
+    @Test
+    fun aFileOverTheKindsCapIsRefusedByUploadAllowed() = runTest {
+        val store = FakeStore()
+        val big = file(*IntArray(11) { 0x25 })
+        val outcome = StorageUploader(CannedEngine(answers()), store).upload("paye_claim_evidence", UploadSource(big, "a.pdf", "application/pdf", false)) { "p" }
+        assertEquals(UploadOutcome.Refused(tooLarge), outcome)
+        assertTrue(store.puts.isEmpty())
+    }
+
+    @Test
+    fun aRefusalWithoutWordsTakesUploadRefusalMessage() = runTest {
+        val outcome = StorageUploader(CannedEngine(answers()), FakeStore()).check("paye_claim_evidence", UploadSource(file(0x41, 0x42), "a.txt", null, false))
+        assertEquals(UploadCheckResult.Refused("Refused: type"), outcome)
+    }
+
+    @Test
+    fun noRulebookAnswerIsRulesUnavailableAndNothingIsUploaded() = runTest {
+        val store = FakeStore()
+        val engine = CannedEngine(answers() - "uploadAllowed")
+        val outcome = StorageUploader(engine, store).upload("paye_claim_evidence", UploadSource(file(*jpeg), "a.jpg", "image/jpeg", false)) { "p" }
+        assertEquals(UploadOutcome.RulesUnavailable, outcome)
+        val noPath = StorageUploader(CannedEngine(answers()), store).upload("paye_claim_evidence", UploadSource(file(*jpeg), "a.jpg", "image/jpeg", false)) { null }
+        assertEquals(UploadOutcome.RulesUnavailable, noPath)
+        assertTrue(store.puts.isEmpty())
+    }
+
+    @Test
+    fun cancellingTheCallerCancelsTheUpload() = runTest {
+        val store = FakeStore().apply { hold = CompletableDeferred() }
+        val job = async { StorageUploader(CannedEngine(answers()), store).upload("paye_claim_evidence", UploadSource(file(*jpeg), "a.jpg", "image/jpeg", false)) { "p.jpg" } }
+        runCurrent()
+        job.cancel()
+        runCurrent()
+        assertTrue(job.isCancelled)
+        assertTrue(store.puts.isEmpty())
+    }
+
+    @Test
+    fun thePathIsHeardBeforeTheBytesAreSentAndNotForARefusal() = runTest {
+        val store = FakeStore().apply { hold = CompletableDeferred() }
+        val heard = mutableListOf<String>()
+        // The head bytes are read in place, so the test scheduler runs the whole check before the put.
+        val uploader = StorageUploader(CannedEngine(answers()), store, kotlinx.coroutines.Dispatchers.Unconfined)
+        val job = async { uploader.upload("paye_claim_evidence", UploadSource(file(*jpeg), "a.jpg", "image/jpeg", false), onStarting = { heard += it }) { "p.jpg" } }
+        runCurrent()
+        // Still uploading: the caller already knows the path, so a Cancel now can clean it up.
+        assertEquals(listOf("p.jpg"), heard)
+        assertTrue(store.puts.isEmpty())
+        job.cancel()
+        runCurrent()
+        val refused = uploader.upload("paye_claim_evidence", UploadSource(file(*IntArray(11) { 0xFF }), "a.jpg", "image/jpeg", false), onStarting = { heard += it }) { "q.jpg" }
+        assertEquals(UploadOutcome.Refused(tooLarge), refused)
+        assertEquals(listOf("p.jpg"), heard)
+    }
+
+    @Test
+    fun deletesAreBestEffort() = runTest {
+        val store = FakeStore().apply { failDeletes = setOf("b") }
+        val deleted = StorageUploader(CannedEngine(answers()), store).deleteEach(listOf("a", "b", "c"))
+        assertEquals(listOf("a", "c"), deleted)
+    }
+
+    @Test
+    fun aFileThatIsGoneIsRefusedWithTheRulebooksEmptyWordsNotThrown() = runTest {
+        val empty = "This file is empty. Use a photo (JPEG, PNG, HEIC or WebP) or a PDF, up to 10 MB."
+        val engine = CannedEngine(
+            answers(
+                mapOf(
+                    "uploadAllowed" to { a ->
+                        val input = a[0].jsonObject
+                        assertEquals(0L, input["sizeBytes"]!!.jsonPrimitive.long)
+                        JsonObject(mapOf("allowed" to JsonPrimitive(false), "reason" to JsonPrimitive("empty"), "message" to JsonPrimitive(empty)))
+                    },
+                ),
+            ),
+        )
+        val gone = File(file(*jpeg).path + ".gone")
+        val result = StorageUploader(engine, FakeStore()).check("paye_claim_evidence", UploadSource(gone, "photo.jpg", null, photo = true))
+        assertEquals(UploadCheckResult.Refused(empty), result)
+    }
+
+    @Test
+    fun beforeCopyingTheSizeAloneIsCheckedWithUploadAllowed() = runTest {
+        val engine = CannedEngine(answers())
+        val uploader = StorageUploader(engine, FakeStore())
+        assertEquals(UploadCheckResult.Refused(tooLarge), uploader.checkBeforeCopy("paye_claim_evidence", "big.pdf", "application/pdf", 11))
+        assertEquals(null, uploader.checkBeforeCopy("paye_claim_evidence", "small.pdf", "application/pdf", 5))
+        assertTrue("detectUploadContentType" !in engine.calls)
+    }
+}

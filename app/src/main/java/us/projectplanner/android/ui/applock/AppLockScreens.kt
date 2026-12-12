@@ -68,7 +68,6 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsText
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 /** The screens' handle on the one [AppLockService]; the checks run in this view model's scope. */
@@ -191,7 +190,7 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             Text(
                 appLockErrorText(error),
                 fontSize = 13.sp,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 32.dp).testTag("appLock.error"),
             )
@@ -202,9 +201,9 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             enabled = !state.authenticating && state.deviceCanLock,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = PPColor.BrandLight,
+                containerColor = PPInk.BrandFill,
                 contentColor = Color.White,
-                disabledContainerColor = PPColor.BrandLight,
+                disabledContainerColor = PPInk.BrandFill,
                 disabledContentColor = Color.White,
             ),
             modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 50.dp)
@@ -216,7 +215,7 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
         }
         Spacer(Modifier.weight(1f))
         TextButton(onClick = { askingSignOut = true }, modifier = Modifier.padding(bottom = 24.dp).testTag("appLock.signOut")) {
-            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
         }
     }
     if (askingSignOut) {
@@ -227,7 +226,7 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             text = { Text(stringResource(R.string.app_lock_sign_out_message)) },
             confirmButton = {
                 TextButton(onClick = { askingSignOut = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
-                    Text(stringResource(R.string.app_lock_sign_out_title), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.app_lock_sign_out_title), color = PPInk.RedText)
                 }
             },
             dismissButton = {
@@ -305,7 +304,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
         Text(
             stringResource(R.string.app_lock_offer_body, name),
             fontSize = 13.sp,
-            color = PPInk.Ink3,
+            color = PPInk.Ink2,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.body"),
         )
@@ -313,7 +312,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             Text(
                 appLockErrorText(error),
                 fontSize = 12.sp,
-                color = PPInk.Red,
+                color = PPInk.RedText,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.error"),
             )
@@ -322,13 +321,13 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             onClick = onTurnOn,
             enabled = !state.authenticating,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 50.dp).testTag("appLockOffer.turnOn"),
         ) {
             Text(stringResource(R.string.app_lock_offer_turn_on, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onNotNow, modifier = Modifier.testTag("appLockOffer.notNow")) {
-            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
         }
     }
 }
@@ -354,7 +353,7 @@ fun AppLockSettingsRow(state: AppLockState, onChange: (Boolean) -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(stringResource(R.string.app_lock_settings_title, name), style = SettingsText.Body, color = PPInk.Ink, modifier = Modifier.testTag("settings.appLockTitle"))
-            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.testTag("settings.appLockSubtitle"))
+            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("settings.appLockSubtitle"))
         }
         Spacer(Modifier.width(8.dp))
         Switch(

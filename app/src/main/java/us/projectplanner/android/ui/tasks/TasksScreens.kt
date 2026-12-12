@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
@@ -31,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.TaskFilterSet
+import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
@@ -71,8 +77,10 @@ import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
-import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.viewer.ViewerStyle
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -90,7 +98,7 @@ private fun Capsule(text: String, tone: String, tag: String? = null) {
         text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
-        color = ink,
+        color = PPInk.textFor(ink),
         maxLines = 1,
         modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 3.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
@@ -132,20 +140,20 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
                 task.dueLabel,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = toneColour(task.dueTone).first,
+                color = PPInk.textFor(toneColour(task.dueTone).first),
                 modifier = Modifier.testTag("$tag.${task.id}.due"),
             )
             Text(
                 if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
                 style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
             )
             Spacer(Modifier.weight(1f))
             Capsule(task.priorityLabel, task.priorityTone)
         }
         if (!showJob) task.createdBy?.let {
             Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(PPInk.Line))
-            Text(stringResource(R.string.task_created_by, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.task_created_by, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -155,7 +163,7 @@ private fun EmptyTasks(title: String, body: String, tag: String) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -169,10 +177,23 @@ private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
 }
 
 @Composable
-fun TasksHubScreen(session: Session, shared: SessionDataViewModel, viewModel: TasksHubViewModel, onBack: () -> Unit, onOpenTask: (String) -> Unit) {
+fun TasksHubScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: TasksHubViewModel,
+    onBack: () -> Unit,
+    onOpenTask: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "tasks.refresh"),
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    TasksHubContent(ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask)
+    // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`): both are live listeners
+    // here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    TasksHubContent(
+        ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
+        refresh = PageRefresh(refreshing) { refresher.refresh() },
+    )
 }
 
 @Composable
@@ -182,12 +203,18 @@ internal fun TasksHubContent(
     onScope: (String) -> Unit,
     onTab: (String) -> Unit,
     onOpenTask: (String) -> Unit,
+    onFilters: (TaskFilterSet) -> Unit = {},
+    onSort: (String) -> Unit = {},
+    refresh: PageRefresh? = null,
 ) {
     val ready = ui as? TasksHubUi.Ready
+    var showingFilters by rememberSaveable { mutableStateOf(false) }
+    ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
         title = stringResource(R.string.tasks_title),
         tag = "tasks",
         onBack = onBack,
+        refresh = refresh,
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -214,6 +241,8 @@ internal fun TasksHubContent(
         },
     ) {
         stateItems(ui.pageState(), "tasks") { hub ->
+            // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
+            hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }
             if (hub.tasks.isEmpty()) {
                 item {
                     val mine = hub.scope == "mine"
@@ -238,7 +267,8 @@ internal fun TasksHubContent(
 
 private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
-    JobTasksUi.RulesUnavailable -> PageState.RulesUnavailable
+    // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
+    JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
     is JobTasksUi.Ready -> PageState.Ready(this, offline)
 }
 
@@ -253,12 +283,21 @@ fun JobTasksScreen(
 ) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobTasksContent(ui, onBack, viewModel::choose, onOpenTask)
+    JobTasksContent(ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort)
 }
 
 @Composable
-internal fun JobTasksContent(ui: JobTasksUi, onBack: () -> Unit, onPill: (String) -> Unit, onOpenTask: (String) -> Unit) {
+internal fun JobTasksContent(
+    ui: JobTasksUi,
+    onBack: () -> Unit,
+    onPill: (String) -> Unit,
+    onOpenTask: (String) -> Unit,
+    onFilters: (TaskFilterSet) -> Unit = {},
+    onSort: (String) -> Unit = {},
+) {
     val ready = ui as? JobTasksUi.Ready
+    var showingFilters by rememberSaveable { mutableStateOf(false) }
+    ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
@@ -286,7 +325,17 @@ internal fun JobTasksContent(ui: JobTasksUi, onBack: () -> Unit, onPill: (String
             }
         },
     ) {
+        if (ui == JobTasksUi.NotFound) {
+            // iOS `ProjectsView.projectDetailDestination` for a job it can't find, the same words as the job's page.
+            item {
+                Spacer(Modifier.height(12.dp))
+                EmptyTasks(stringResource(R.string.job_unavailable), stringResource(R.string.job_unavailable_body), "jobTasks.notFound")
+            }
+            return@PPPage
+        }
         stateItems(ui.pageState(), "jobTasks") { job ->
+            // RULEBOOK 1.91.0 §34: the main screen's filters and sort, without project / small works (iOS `ProjectDetailView`).
+            job.filter?.let { filter -> item { TaskFilterSortBar(filter, "jobTasks", { showingFilters = true }, onSort, onFilters) } }
             if (job.tasks.isEmpty()) {
                 item {
                     val (title, body) = when (job.pill) {
@@ -376,7 +425,7 @@ internal fun TaskDetailContent(
                 Text(
                     note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Amber,
+                    color = PPInk.AmberText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.AmberTint).padding(12.dp).testTag("task.removedNote"),
                 )
             } }
@@ -394,7 +443,7 @@ internal fun TaskDetailContent(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(title, style = MaterialTheme.typography.bodyMedium, color = if (ticked) PPInk.Ink3 else PPInk.Ink, textDecoration = if (ticked) TextDecoration.LineThrough else null)
+                                Text(title, style = MaterialTheme.typography.bodyMedium, color = if (ticked) PPInk.Ink2 else PPInk.Ink, textDecoration = if (ticked) TextDecoration.LineThrough else null)
                             }
                         }
                     }
@@ -410,22 +459,42 @@ internal fun TaskDetailContent(
                             val url = task.imageUrls.getOrNull(number - 1)
                             // iOS passes no file name for an attached image (`reportFileName: ""`).
                             val report = url?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it) }
-                            AttachmentRow(url, label, "task.attachment.image.$number", onOpenAttachment, report, onReportFile) { InfoRow(label, null) }
+                            AttachmentRow(url, label, label, Icons.Rounded.Image, "task.attachment.image.$number", onOpenAttachment, report, onReportFile)
                         }
                         if (task.hasFile) {
                             val title = task.fileName ?: stringResource(R.string.task_file)
                             val report = task.fileUrl?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it, task.fileName.orEmpty()) }
-                            AttachmentRow(task.fileUrl, title, "task.attachment.file", onOpenAttachment, report, onReportFile) { InfoRow(stringResource(R.string.task_file), task.fileName) }
+                            AttachmentRow(task.fileUrl, title, title, Icons.Rounded.Description, "task.attachment.file", onOpenAttachment, report, onReportFile)
                         }
                     }
                 }
             }
-            if (task.completedBy != null || task.completedDay != null || task.completionNotes != null) {
+            val proof = task.completionPhotos.isNotEmpty() || task.completionFiles.isNotEmpty()
+            if (task.completedBy != null || task.completedDay != null || task.completionNotes != null || proof) {
                 item { GroupTitle(stringResource(R.string.task_completion_caps)) }
                 item {
                     PPCard(tag = "task.completion") {
-                        InfoRow(stringResource(R.string.task_completed_by), listOfNotNull(task.completedBy, task.completedDay).joinToString(" · "))
+                        // iOS draws "Completed by <name>" only when there is a name, and the completion date as its own line
+                        // only when there is one; neither shows an empty placeholder.
+                        task.completedBy?.let { InfoRow(stringResource(R.string.task_completed_by), it, tag = "task.completedBy") }
+                        task.completedDay?.let { InfoRow(stringResource(R.string.task_completed_on), it, tag = "task.completedDay") }
                         task.completionNotes?.let { InfoRow(stringResource(R.string.task_completion_notes), it) }
+                        // iOS `completionSummarySection`: each proof photo opens `TaskAttachmentViewerItem(url:, title: "Proof
+                        // photo")` and each file the viewer too, with `completionReportTarget(url)` (surface "task_attachment",
+                        // no file name). Only a link `safeExternalUrl` accepted opens; a refused one shows no link.
+                        val proofTitle = stringResource(R.string.task_proof_photo)
+                        task.completionPhotos.forEachIndexed { index, photo ->
+                            val label = stringResource(R.string.task_photo, index + 1)
+                            val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, photo.ref)
+                            AttachmentRow(photo.link, proofTitle, label, Icons.Rounded.Image, "task.completion.image.${index + 1}", onOpenAttachment, report, onReportFile)
+                        }
+                        // The rulebook's reader gives no file name for a completion file, so the row says the app's "File"
+                        // (iOS names it from the link's last part in Swift, `completionFileLabel`; not copied).
+                        val fileLabel = stringResource(R.string.task_file)
+                        task.completionFiles.forEachIndexed { index, file ->
+                            val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, file.ref)
+                            AttachmentRow(file.link, fileLabel, fileLabel, Icons.Rounded.Description, "task.completion.file.${index + 1}", onOpenAttachment, report, onReportFile)
+                        }
                     }
                 }
             }
@@ -434,22 +503,25 @@ internal fun TaskDetailContent(
 }
 
 /**
- * One attachment row: a tap opens the attachment viewer with the stored link (the viewer asks `safeExternalUrl`); a long
- * press offers "Report a problem with this file" when the rulebook allows it for [report] (iOS `.fileReportContextMenu`).
+ * One attachment row ([AttachedRow], as the deadline's Attached card): [label] with no value placeholder, and a chevron
+ * only when there is a link to open. A tap opens the attachment viewer with the stored link and [title] (the viewer asks
+ * `safeExternalUrl`); a long press offers "Report a problem with this file" when the rulebook allows it for [report]
+ * (iOS `.fileReportContextMenu`).
  */
 @Composable
 private fun AttachmentRow(
     url: String?,
     title: String,
+    label: String,
+    icon: ImageVector,
     tag: String,
     onOpen: (String, String) -> Unit,
     report: FileReportTarget?,
     onReport: (FileReportTarget) -> Unit,
-    content: @Composable () -> Unit,
 ) {
     val menu = rememberFileReportMenu(report)
     Box {
-        Box(Modifier.reportableClickable(menu, url?.let { { onOpen(it, title) } }).testTag(tag)) { content() }
+        AttachedRow(icon, PPInk.Blue, null, label, chevron = url != null, tag = tag, menu = menu, onClick = url?.let { { onOpen(it, title) } })
         FileReportMenu(menu, tag, onReport)
     }
 }

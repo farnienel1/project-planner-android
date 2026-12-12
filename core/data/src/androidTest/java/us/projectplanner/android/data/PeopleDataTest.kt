@@ -59,22 +59,24 @@ class PeopleDataTest {
         "userEmails" to listOf(doc(patMail)),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    /** [failing] collections whose reads fail (a refused or offline read: no documents, one failed source). */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val failing: Set<String> = emptySet()) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+            if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
+            else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null): PeopleData {
+    private suspend fun data(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PeopleData {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw)
-        val listener = Listener(docs)
+        val listener = Listener(docs, failing)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
         return PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
@@ -118,6 +120,99 @@ class PeopleDataTest {
         // Read from the level flags as stored: an operative document with none is listed.
         val bare = stored().getValue("users").map { if (it.id == "ollie") doc("ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true) else it }
         assertEquals(listOf("ollie"), people("ada", stored() + ("users" to bare)).missingLevel.map { it.text("id") })
+    }
+
+    /** The people state once the partly-saved user type notice has its answer (parity A55). */
+    private suspend fun syncNotice(uid: String, docs: Map<String, List<StoredDocument>>): AccountTypeSyncNotice =
+        data(uid, docs).people.first { it is PeopleState.RulesUnavailable || (it is PeopleState.Ready && it.accountTypeSync !is AccountTypeSyncNotice.Loading) }
+            .let { (it as PeopleState.Ready).accountTypeSync }
+
+    private fun withMembers(members: Map<String, String>?) =
+        stored() + ("organization" to listOf(if (members == null) doc("orgA", "name" to "Acme Build", "countryCode" to "GB") else doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "members" to members)))
+
+    @Test fun aPartlySavedUserTypeIsTheRulebooks() = runTest(timeout = 120.seconds) {
+        // Mia's users document says manager, `members.mia` still says admin: only she is listed (iOS
+        // `usersWithAccountTypeOutOfSync`). Pat is pending, so not asked.
+        val notice = syncNotice("ada", withMembers(mapOf("ada" to "admin", "mia" to "admin", "ollie" to "operative", "gus" to "operative")))
+        assertTrue("got $notice", notice is AccountTypeSyncNotice.Shown)
+        notice as AccountTypeSyncNotice.Shown
+        assertEquals(listOf("mia"), notice.people.map { it.text("id") })
+        assertEquals("This person's user type was only partly saved. Press Save to finish it on every record.", notice.message)
+    }
+
+    @Test fun everyoneInSyncHidesTheNotice() = runTest(timeout = 120.seconds) {
+        assertEquals(
+            AccountTypeSyncNotice.Hidden,
+            syncNotice("ada", withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "gus" to "operative"))),
+        )
+    }
+
+    @Test fun noMembersMapComparesWithAnEmptyOne() = runTest(timeout = 120.seconds) {
+        // As iOS: a document with no `members` is an empty map, so an admin with no entry is out of sync.
+        val notice = syncNotice("ada", withMembers(null)) as AccountTypeSyncNotice.Shown
+        assertEquals(listOf("ada"), notice.people.map { it.text("id") })
+    }
+
+    @Test fun noOrganisationDocumentOrANonAdminViewerShowsNothing() = runTest(timeout = 120.seconds) {
+        assertEquals(AccountTypeSyncNotice.Hidden, syncNotice("ada", stored() + ("organization" to emptyList())))
+        assertEquals(AccountTypeSyncNotice.Hidden, syncNotice("mia", withMembers(mapOf("mia" to "admin"))))
+    }
+
+    @Test fun theManagersAndOperativesListsWorkOutNoNotice() = runTest(timeout = 120.seconds) {
+        // Known issue #107: the Managers and Operatives pages read `rosterLists`, the same lists with neither Manage
+        // Users notice worked out, even for an admin with someone out of sync.
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "admin", "ollie" to "operative", "gus" to "operative"))
+        val lists = data("ada", docs).rosterLists.first { it !is PeopleState.Loading } as PeopleState.Ready
+        assertEquals(AccountTypeSyncNotice.Loading, lists.accountTypeSync)
+        assertEquals(PayRateNotice.Loading, lists.payRate)
+        assertEquals(people("ada", docs).lists, lists.lists)
+    }
+
+    // MARK: Parity A55, the pay-rate notice (`usersMissingPayRate` over the roster with its private-pay overlay)
+
+    private suspend fun payNotice(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PayRateNotice =
+        data(uid, docs, config, failing).people
+            .first { it is PeopleState.RulesUnavailable || (it is PeopleState.Ready && it.payRate !is PayRateNotice.Loading) }
+            .let { (it as PeopleState.Ready).payRate }
+
+    private fun PayRateNotice.ids() = (this as PayRateNotice.Shown).people.map { it.text("id") }
+
+    /** Ollie's users document with its pay stripped, as private pay keeps it; his rate is on his pay profile. */
+    private fun privatePayDocs(profiles: List<StoredDocument>) = stored().let { base ->
+        base + ("users" to base.getValue("users").map {
+            if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data - "payBasis" - "dayRate")) else it
+        }) + ("payProfiles" to profiles)
+    }
+
+    private val privatePay = FirestoreJson.document(mapOf("privatePay" to true))
+
+    @Test fun withPrivatePayOffTheUsersDocumentsHoldThePay() = runTest(timeout = 120.seconds) {
+        // Active people with no rate (a missing employment type reads as self-employed); Ollie's day rate covers him;
+        // Pat is a pending invite, not active. List order: admins, managers, operatives.
+        val notice = payNotice("ada")
+        assertEquals(listOf("ada", "mia", "gus"), notice.ids())
+        assertEquals("Set a day rate or hourly rate — self-employed people are paid from it.", (notice as PayRateNotice.Shown).message)
+        // Stripped and private pay off: nothing else holds his rate, so he is listed (operatives in list order: Gus, Ollie).
+        assertEquals(listOf("ada", "mia", "gus", "ollie"), payNotice("ada", privatePayDocs(emptyList())).ids())
+    }
+
+    @Test fun withPrivatePayOnTheProfilesAreLaidOverFirst() = runTest(timeout = 120.seconds) {
+        val profiles = listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25), doc("gus", "payBasis" to "day", "dayRate" to 90))
+        assertEquals(listOf("ada", "mia"), payNotice("ada", privatePayDocs(profiles), privatePay).ids())
+    }
+
+    @Test fun profilesThatCannotBeReadListNobody() = runTest(timeout = 120.seconds) {
+        // iOS drops only the people whose read failed; Android waits for the whole overlay and shows nothing.
+        assertEquals(PayRateNotice.Hidden, payNotice("ada", privatePayDocs(emptyList()), privatePay, failing = setOf("payProfiles")))
+        // The lists still show.
+        val s = data("ada", privatePayDocs(emptyList()), privatePay, setOf("payProfiles")).people.first { it is PeopleState.Ready && it.payRate !is PayRateNotice.Loading } as PeopleState.Ready
+        assertEquals(listOf("gus", "ollie", "pat"), s.ids("operatives"))
+    }
+
+    @Test fun onlyAdminsSeeThePayRateNotice() = runTest(timeout = 120.seconds) {
+        // Mia manages operatives (Manage Operatives mode): no pay-rate notice, as iOS `hasAdminAccess`.
+        assertEquals(PayRateNotice.Hidden, payNotice("mia"))
+        assertEquals(PayRateNotice.Hidden, payNotice("mia", privatePayDocs(emptyList()), privatePay))
     }
 
     @Test fun anOperativesManagerIsInManageOperativesMode() = runTest(timeout = 120.seconds) {

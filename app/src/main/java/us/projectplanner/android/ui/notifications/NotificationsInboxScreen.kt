@@ -66,6 +66,9 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.NotificationReadWriter
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** The notifications inbox (A14). The rows are [AccountData.inbox]'s; a tap marks a row read. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -151,11 +154,20 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
 }
 
 @Composable
-fun NotificationsInboxScreen(session: Session, shared: SessionDataViewModel, viewModel: NotificationsInboxViewModel, onBack: () -> Unit) {
+fun NotificationsInboxScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: NotificationsInboxViewModel,
+    onBack: () -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "notifications.refresh"),
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val inbox by viewModel.inbox.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    NotificationsInboxContent(inbox, session.timeZone, onBack) { row ->
+    // iOS `.refreshable { notificationService.loadNotifications() }`: the inbox is a live listener here and is kept
+    // (known issue #85), so a pull sends what is waiting (online only) and the rows stay.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }) { row ->
         // iOS: a tap marks the row read, then opens where it points.
         viewModel.markRead(row)
         when (val target = inboxTarget(row.destination)) {
@@ -168,9 +180,15 @@ fun NotificationsInboxScreen(session: Session, shared: SessionDataViewModel, vie
 
 /** iOS `NotificationsView` for one state (tests). Dates are shown in the organisation's zone. */
 @Composable
-internal fun NotificationsInboxContent(inbox: AccountLoad<List<InboxRow>>, timeZone: String, onBack: () -> Unit, onOpen: (InboxRow) -> Unit) {
+internal fun NotificationsInboxContent(
+    inbox: AccountLoad<List<InboxRow>>,
+    timeZone: String,
+    onBack: () -> Unit,
+    refresh: PageRefresh? = null,
+    onOpen: (InboxRow) -> Unit,
+) {
     val format = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.UK).withZone(ZoneId.of(timeZone))
-    PPPage(title = stringResource(R.string.inbox_title), tag = "notifications", onBack = onBack) {
+    PPPage(title = stringResource(R.string.inbox_title), tag = "notifications", onBack = onBack, refresh = refresh) {
         stateItems(inbox.asPageState(), "notifications") { rows ->
             if (rows.isEmpty()) {
                 item {
@@ -181,7 +199,7 @@ internal fun NotificationsInboxContent(inbox: AccountLoad<List<InboxRow>>, timeZ
                     ) {
                         FamilyTile(Icons.Rounded.NotificationsOff, PPFamily.System, 58.dp)
                         Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                     }
                 }
             } else {
@@ -215,11 +233,11 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
                     stringResource(if (expanded) R.string.inbox_show_less else R.string.inbox_show_more),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = PPColor.BrandLight,
+                    color = PPColor.Brand,
                     modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("notificationRow.showLess"),
                 )
             }
-            date?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3) }
+            date?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
         }
     }
 }

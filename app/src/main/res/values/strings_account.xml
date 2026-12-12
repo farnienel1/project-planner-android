@@ -40,8 +40,6 @@
     <string name="appearance_system">System</string>
     <!-- iOS SettingsHubChrome.footer under COLOUR MODE; "iPhone" reads "phone" on Android. -->
     <string name="appearance_footer">Light keeps the usual white screens. Dark uses black and white. Match system follows your phone appearance setting.</string>
-    <!-- Android only for now: the shared page colours are light, so Dark and System are shown disabled. -->
-    <string name="appearance_dark_later">Dark mode is coming later. For now the app always uses Light mode.</string>
 
     <!-- My Profile (iOS SettingsProfileDetailView) -->
     <string name="profile_section_image">Profile image</string>
@@ -66,6 +64,17 @@
     <string name="my_notifications_section">Notifications</string>
     <string name="my_notifications_empty">Notification options for this account are managed by your organisation.</string>
     <string name="my_notifications_footer">Turn off any reminder you do not want. Organisation cut-off time is set in organisation settings. My Schedule extra locations are managed in Organisation Settings Hub → Schedule options.</string>
+
+    <!-- My notifications › Notifications check (iOS NotificationsCheckCard): the permission row only (A19). The phone token,
+         account save, test notification and Check again wait on P41. -->
+    <string name="notifications_check_section">Notifications check</string>
+    <string name="notifications_check_permission">Permission</string>
+    <string name="notifications_check_allowed">Allowed</string>
+    <string name="notifications_check_not_asked">Not asked yet</string>
+    <string name="notifications_check_turned_off">Turned off in phone settings</string>
+    <string name="notifications_check_checking">Checking…</string>
+    <string name="notifications_check_open_settings">Open notification settings</string>
+    <string name="notifications_check_later">The phone token, its save to your account and Send test notification arrive in a later update.</string>
 
     <!-- Notifications inbox (iOS NotificationsView) -->
     <string name="inbox_title">Notifications</string>
@@ -151,6 +160,13 @@
     <string name="org_hours_saturday">Saturday</string>
     <string name="org_hours_sunday">Sunday</string>
     <string name="org_hours_scheduled">A change is scheduled from %1$s.</string>
+    <!-- Working hours history card (A72, iOS OrganisationWorkingHoursView workingHoursHistoryCard). The row texts are the rulebook's (payrollPolicyHistoryRows). -->
+    <string name="org_hours_history">Working hours history</string>
+    <string name="org_hours_history_in_effect">In effect today</string>
+    <string name="org_hours_history_scheduled">Scheduled</string>
+    <string name="org_hours_history_weekday">Monday–Friday: %1$s · %2$s</string>
+    <string name="org_hours_history_saturday">Saturday: %1$s</string>
+    <string name="org_hours_history_sunday">Sunday: %1$s</string>
 
     <!-- Annual leave defaults (iOS OrganisationAnnualLeaveDefaultsView, read only) -->
     <string name="org_leave_applies">Applies to new users only</string>

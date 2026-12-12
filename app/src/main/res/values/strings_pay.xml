@@ -99,4 +99,51 @@
     <string name="pay_claims_adds_themselves">%1$s adds these themselves.</string>
     <string name="pay_claims_empty_price_work">No price work in this range.</string>
     <string name="pay_claims_empty_expenses">No expenses in this range.</string>
+
+    <!-- A69 price work and expenses: the screen's own words, copied from iOS PayeClaimsViews / ClaimEvidenceEditor.
+         Rule words (labels, messages, evidence words, the report) come from the rulebook. -->
+    <string name="pay_claims_adds_themselves_review">%1$s adds these themselves. Tick or cross each item, then Approve.</string>
+    <string name="pay_claims_ticked">Ticked (not saved)</string>
+    <string name="pay_claims_crossed">Crossed (not saved)</string>
+    <string name="pay_claims_reject_item">Reject this item</string>
+    <string name="pay_claims_approve_item">Approve this item</string>
+    <string name="pay_claims_making_report">Making report…</string>
+    <string name="pay_claims_making_pdf">Making PDF…</string>
+    <string name="pay_claims_saved_reports">SAVED REPORTS</string>
+    <string name="pay_claims_failed">This could not be saved. Try again.</string>
+    <string name="pay_claims_close">Close</string>
+    <string name="pay_claims_cancel">Cancel</string>
+    <string name="pay_claims_keep_it">Keep it</string>
+    <string name="pay_claims_deleting">Deleting…</string>
+    <string name="pay_claims_add">Add</string>
+    <string name="pay_claims_save">Save</string>
+    <string name="pay_claims_adding">Adding…</string>
+    <string name="pay_claims_saving">Saving…</string>
+    <string name="pay_claims_uploading">Uploading %1$d of %2$d…</string>
+    <string name="pay_claims_edit_price_work">Edit Price Work</string>
+    <string name="pay_claims_edit_expense">Edit Expense</string>
+    <string name="pay_claims_details">Details</string>
+    <string name="pay_claims_price_work_name">Price work name</string>
+    <string name="pay_claims_expense_name">Expense name</string>
+    <string name="pay_claims_description">Description</string>
+    <string name="pay_claims_dates">Dates</string>
+    <string name="pay_claims_date">Date</string>
+    <string name="pay_claims_from">From</string>
+    <string name="pay_claims_to">To</string>
+    <string name="pay_claims_approved_by">Approved by</string>
+    <string name="pay_claims_choose_approver">Choose an admin or manager</string>
+    <string name="pay_claims_approver_row">%1$s (%2$s)</string>
+    <string name="pay_claims_saved_tap">Saved · tap to open</string>
+    <string name="pay_claims_audit_copy_saved">Personal site audit copy · saved</string>
+    <string name="pay_claims_remove">Remove</string>
+    <string name="pay_claims_photo_name">Photo %1$d</string>
+    <string name="pay_claims_choose_audit">Choose a personal site audit</string>
+    <string name="pay_claims_no_audits">No personal site audits yet.</string>
+    <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
+    <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
+    <!-- Android only (known issue #71): no rulebook words for a photo whose location could not be removed. -->
+    <string name="pay_claims_location_not_removed">This photo\'s location could not be removed, so it was not added. Try another photo.</string>
+    <!-- Android only: no app can take a photo (as job_maps_unavailable; known issue #71). -->
+    <string name="pay_claims_no_camera">No app on this phone can take photos.</string>
+    <string name="pay_claims_ok">OK</string>
 </resources>

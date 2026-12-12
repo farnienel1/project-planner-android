@@ -185,7 +185,7 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                         Icons.Rounded.Description,
                         PPInk.Slate to PPInk.SlateTint,
                         "job.details.description",
-                        valueColour = if (job.description == null) PPInk.Ink3 else PPInk.Ink,
+                        valueColour = if (job.description == null) PPInk.Ink2 else PPInk.Ink,
                         multiline = true,
                     )
                     RowDivider()
@@ -195,7 +195,7 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                         Icons.Rounded.LocationOn,
                         PPInk.Green to PPInk.GreenTint,
                         "job.location",
-                        valueColour = PPColor.BrandLight,
+                        valueColour = PPColor.Brand,
                         onClick = onOpenLocation,
                     )
                 }
@@ -225,7 +225,7 @@ private fun DetailRow(
         IconTile(icon, colours.first, colours.second)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             Text(
                 value,
                 style = MaterialTheme.typography.bodyLarge,
@@ -350,7 +350,7 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape)
-                    .background(if (tile.danger) PPColor.DangerLight else PPColor.BrandLight)
+                    .background(if (tile.danger) PPInk.RedFill else PPInk.BrandFill)
                     .padding(horizontal = 7.dp, vertical = 2.dp).testTag("job.tile.${tile.tile.name}.badge"),
             )
         }
@@ -369,14 +369,14 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
             item {
                 PPCard(tag = "jobLocation.card") {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = PPColor.BrandLight, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.job_site_location), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                     }
                     Text(
                         job.location ?: stringResource(R.string.job_site_location_unavailable),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (job.location == null) PPInk.Ink3 else PPInk.Ink,
+                        color = if (job.location == null) PPInk.Ink2 else PPInk.Ink,
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (job.location == null) 16.dp else 10.dp).testTag("jobLocation.address"),
                     )
                     job.location?.let { place ->
@@ -391,12 +391,12 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
     }
 }
 
-/** iOS's two map buttons: brand fill with white text, or a light grey fill with brand text; radius 8. */
+/** iOS's two map buttons: brand fill with white text ([PPInk.BrandFill], 4.6:1+), or a light grey fill with brand text; radius 8. */
 @Composable
 private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: String, onClick: () -> Unit) {
-    val colour = if (filled) Color.White else PPColor.BrandLight
+    val colour = if (filled) Color.White else PPColor.Brand
     Row(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (filled) PPColor.BrandLight else PPInk.SlateTint)
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (filled) PPInk.BrandFill else PPInk.SlateTint)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

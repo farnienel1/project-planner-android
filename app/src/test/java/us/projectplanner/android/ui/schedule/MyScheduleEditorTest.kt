@@ -37,6 +37,7 @@ import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.RateOption
 
 /**
  * My Schedule's Edit booking (wave 3 slice 3 part C3): the options iOS `MyScheduleView` passes, and the editor with
@@ -57,11 +58,20 @@ class MyScheduleEditorTest {
     /** The functions asked, in order. */
     private val asked = mutableListOf<String>()
 
+    /** The functions in each engine trip (one `call`, or one `batch` of many calls), in order. */
+    private val trips = mutableListOf<List<String>>()
+
     private inner class Canned : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            trips += listOf(function)
+            return answer(function, args)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            trips += calls.map { it.function }
+            return calls.map { answer(it.function, it.args) }
+        }
 
         private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.content
         private fun day(args: JsonArray, index: Int): String = when (val e = args[index]) {
@@ -98,6 +108,9 @@ class MyScheduleEditorTest {
                 "overtimeRateCreateControl" -> section("createControl")
                 "overtimeMultiplierMoveFields" -> section("moveKeep")
                 "overtimeRateControl" -> mine["rateControl"]!!
+                // Every eighth of an hour from 0 to 24, as the packed script answers it (the canned `overviewHours`).
+                "formatOverviewHours" -> section("overviewHours").jsonObject.entries
+                    .firstOrNull { it.key.toDouble() == (args[0] as JsonPrimitive).content.toDouble() }?.value ?: JsonNull
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(value)
@@ -223,6 +236,34 @@ class MyScheduleEditorTest {
         val save = requests.single() as BookingEditRequest.Save
         assertEquals(JsonObject(emptyMap()), save.next)
         assertEquals(null, save.rate)
+    }
+
+    /**
+     * One build of the editor with the rate sheet open (nine rate steps from `overtimeRateControl`): every hour text is
+     * one `formatOverviewHours` trip, and the booking's figures plus each rate's are one `payrollHoursResult` trip and one
+     * `payrollMultipliedHours` trip. Before, this build took 61 trips (32 for the hour texts, 22 for the figures).
+     */
+    @Test fun aBuildAsksItsHourTextsAndFiguresInOneTripEach() = runTest {
+        val c = editor(target("custom"))
+        advanceUntilIdle()
+        trips.clear()
+        c.openRateSheet()
+        advanceUntilIdle()
+        val sheet = c.ui.value.rateSheet!!
+        assertEquals(9, sheet.custom.size)
+        // The texts are still each figure's own answer (canned `overviewHours`): titles, overtime and paid hours.
+        assertEquals(RateOption(null, "1.5", "1.25", "1.88"), sheet.organization)
+        assertEquals(RateOption(3.0, "3", "1.25", "1.88"), sheet.custom.last())
+        assertEquals("1.25", sheet.overtimeClockHours)
+        assertEquals("8.5", c.ui.value.glance?.onSiteHours)
+        assertEquals(1, trips.count { "formatOverviewHours" in it })
+        assertEquals(1, trips.count { "payrollHoursResult" in it })
+        assertEquals(1, trips.count { "payrollMultipliedHours" in it })
+        // The booking itself, then the organisation rate (no override) and each of the nine steps.
+        assertEquals(11, trips.single { "payrollHoursResult" in it }.size)
+        // overtimeRateControl, the two figure trips, the hour texts, count, tiles, save label, break caption,
+        // the sheet's total and the breakdown.
+        assertEquals(10, trips.size)
     }
 
     @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {

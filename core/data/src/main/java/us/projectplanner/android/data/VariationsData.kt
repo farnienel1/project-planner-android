@@ -25,11 +25,11 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.mergeVariationSources
 import us.projectplanner.android.rulebook.openVariationCount
-import us.projectplanner.android.rulebook.organizationCurrencyCode
 import us.projectplanner.android.rulebook.parseVariationDocuments
 import us.projectplanner.android.rulebook.parseVariationLogDocument
 import us.projectplanner.android.rulebook.parseVariationTrackerDocument
 import us.projectplanner.android.rulebook.removedEvidenceHeading
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationDateTextEach
@@ -113,6 +113,15 @@ data class VariationsPage(
     val hours: Double,
     /** `variationListTotals.costTotal` in money; null unless costs may be seen and any cost line exists. */
     val cost: String?,
+    /**
+     * Every variation of the job as `mergeVariationSources` gave it, removed ones included: the input of the Excel export
+     * (`variationExportRows` leaves removed ones out), as iOS passes `store.variations.map(\.rulebookInput)`.
+     */
+    val exportRows: List<JsonObject> = emptyList(),
+    /** `canSeeVariationCosts(role)`: the export's `includeCost` (iOS `VariationsListView.canSeeCosts`). */
+    val canSeeCosts: Boolean = false,
+    /** `resolveOrganizationCurrency(organization)`: the export's currency (iOS `OrganizationRulebookContext.currencyCode`). */
+    val currency: String = "",
 )
 
 /**
@@ -221,7 +230,7 @@ class VariationsData(
 
         val canSeeCosts = engine.canSeeVariationCosts(role) ?: return SiteState.RulesUnavailable
         val canViewRemoved = engine.canViewRemovedEvidence(role) ?: return SiteState.RulesUnavailable
-        val currency = engine.organizationCurrencyCode(organizationRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
+        val currency = engine.resolveOrganizationCurrency(organizationRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
         val openCount = engine.openVariationCount(live) ?: return SiteState.RulesUnavailable
         val listTotals = engine.variationListTotals(live) ?: return SiteState.RulesUnavailable
         val totals = engine.variationTotalsEach(live) ?: return SiteState.RulesUnavailable
@@ -311,6 +320,9 @@ class VariationsData(
                 openCount = openCount,
                 hours = listTotals.siteNumber("labourHours") ?: 0.0,
                 cost = if (canSeeCosts && hasCostLines(listTotals)) money.getValue(listTotals.siteNumber("costTotal") ?: 0.0) else null,
+                exportRows = merged,
+                canSeeCosts = canSeeCosts,
+                currency = currency,
             ),
             offline,
         )

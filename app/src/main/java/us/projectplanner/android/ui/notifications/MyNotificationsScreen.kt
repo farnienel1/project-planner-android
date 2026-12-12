@@ -10,6 +10,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import java.util.UUID
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -175,10 +180,19 @@ fun MyNotificationsScreen(session: Session, shared: SessionDataViewModel, viewMo
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val toggles by viewModel.toggles.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
+    // Notifications check (iOS `NotificationsCheckCard`): read again each time the page comes back, so a change made in
+    // Android's Settings shows at once.
+    val context = LocalContext.current
+    var permission by remember { mutableStateOf<NotificationPermission?>(null) }
+    LifecycleResumeEffect(Unit) {
+        permission = readNotificationPermission(context)
+        onPauseOrDispose { }
+    }
     // Continue on "Unsaved changes" (and a clean Back) throws the drafts away before leaving.
     MyNotificationsContent(
         toggles, { viewModel.discard(); onBack() }, edit,
         NotificationActions(onFlip = viewModel::flip, onSave = viewModel::save, onDismissAlert = viewModel::dismissAlert),
+        check = NotificationsCheckUi(permission) { openNotificationSettings(context) },
     )
 }
 
@@ -192,6 +206,8 @@ internal fun MyNotificationsContent(
     onBack: () -> Unit,
     edit: NotificationsEdit = NotificationsEdit(),
     actions: NotificationActions = NotificationActions(),
+    /** The Notifications check card (A19); null leaves it out (a test of the switches alone). */
+    check: NotificationsCheckUi? = null,
 ) {
     val rows = (toggles as? AccountLoad.Ready)?.value
     // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while a switch is flipped and not saved.
@@ -209,7 +225,7 @@ internal fun MyNotificationsContent(
                     if (list.isEmpty()) {
                         item {
                             SettingsCard(tag = "settingsNotificationsHub.empty") {
-                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
+                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp))
                             }
                         }
                     } else {
@@ -237,6 +253,8 @@ internal fun MyNotificationsContent(
                         item { SettingsFooter(stringResource(R.string.my_notifications_footer)) }
                     }
                 }
+                // iOS draws the card under the switches whatever state they are in (`SettingsHubSupportViews.swift` :686).
+                check?.let { item { NotificationsCheckCard(it) } }
             }
         }
     }
@@ -259,14 +277,14 @@ private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, ena
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = on,
             onCheckedChange = onChange,
             enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = PPColor.BrandLight, checkedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(checkedTrackColor = PPColor.Brand, checkedThumbColor = Color.White),
             modifier = Modifier.testTag(tag),
         )
     }

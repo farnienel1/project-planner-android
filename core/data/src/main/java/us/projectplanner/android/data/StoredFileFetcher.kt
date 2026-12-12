@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.detectUploadContentType
 import us.projectplanner.android.rulebook.fileReportStoragePath
 import us.projectplanner.android.rulebook.safeExternalUrl
+import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.storedFileKind
 import java.io.File
 import java.io.IOException
@@ -144,11 +145,12 @@ class StoredFileFetcher(
 
     /**
      * Removes the viewer's temporary files older than an hour: a file someone shared (kept on close so the other app
-     * can still read it) or one left by a process that was killed. Runs at app start and before each download.
+     * can still read it) or one left by a process that was killed, and a compliance zip's own folder with what is in
+     * it. Runs at app start and before each download.
      */
     fun sweepStale() {
         val cutoff = now() - STALE_MS
-        folder().listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        folder().listFiles()?.forEach { if (it.lastModified() < cutoff) it.deleteRecursively() }
     }
 
     private suspend fun fromStorage(path: String): FetchOutcome {
@@ -195,7 +197,13 @@ class StoredFileFetcher(
         val contentType = if (head.isEmpty()) {
             null
         } else {
-            val answer = engine.detectUploadContentType(head) ?: run {
+            // Cancelled while the rulebook reads the type (the viewer closed, a row left the screen): delete the file.
+            val answer = try {
+                engine.detectUploadContentType(head)
+            } catch (e: CancellationException) {
+                target.delete()
+                throw e
+            } ?: run {
                 target.delete()
                 return FetchOutcome.RulesUnavailable
             }
@@ -205,6 +213,12 @@ class StoredFileFetcher(
     }
 
     companion object {
+        /**
+         * The viewers' temporary folder under the app's cache (`cache/viewer`): shared read-only through
+         * `ViewerFileProvider` (`res/xml/viewer_file_paths.xml`) and swept after an hour ([sweepStale]).
+         */
+        const val VIEWER_FOLDER = "viewer"
+
         const val LINK_TIMEOUT_MS = 15_000L
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
         private const val STALE_MS = 60 * 60 * 1000L
@@ -219,6 +233,31 @@ class StoredFileFetcher(
         fun nameOf(url: String): String =
             runCatching { URI(url).path }.getOrNull().orEmpty().substringAfterLast('/')
     }
+}
+
+/**
+ * `safeExternalUrl` of each reference, asking the rulebook only about the references that are there (through
+ * `safeExternalUrls`, which sends them in trips of 250 with `batchInTrips`): a missing one keeps null in its place, as
+ * the rulebook answers for it (`typeof url !== "string"` gives null). Null for the whole list when the engine had no
+ * answer, so the caller shows "Couldn't load the rules" rather than a partial list.
+ */
+suspend fun RulebookEngine.safeExternalUrlsOfPresent(refs: List<String?>): List<String?>? {
+    val present = refs.filterNotNull()
+    val answers = safeExternalUrls(present) ?: return null
+    return placeAnswersOfPresent(refs, answers)
+}
+
+/**
+ * Puts [answers] (one per non-null entry of [refs], in order) back in the rows they belong to; a null entry stays null.
+ * Null when the count does not match, so the all-or-nothing promise of [safeExternalUrlsOfPresent] holds here and does
+ * not rest on how `safeExternalUrls` batches its trips.
+ */
+internal fun placeAnswersOfPresent(refs: List<String?>, answers: List<String?>): List<String?>? {
+    val present = refs.withIndex().filter { it.value != null }
+    if (answers.size != present.size) return null
+    val safe = arrayOfNulls<String>(refs.size)
+    present.forEachIndexed { asked, (index, _) -> safe[index] = answers[asked] }
+    return safe.toList()
 }
 
 /**

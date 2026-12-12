@@ -76,7 +76,7 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         val org = shared.organization(session)
-        val tasks = TasksData(shared.engine, org, shared.listener, session, viewModelScope)
+        val tasks = TasksData(shared.engine, org, session, viewModelScope)
         data.value = JobDetailData(shared.engine, org, tasks, session, jobId, kind, viewModelScope)
     }
 

@@ -192,6 +192,20 @@ suspend fun RulebookEngine.isWeekendDayKey(dayKey: String, timeZone: String): Bo
     call("isWeekendDayKey", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull().asBool()
 
 /**
+ * [isWeekendDayKey] for every day of a range shown at once (the job grid's week, the leave calendars' months), in one
+ * engine trip: the days among [dayKeys] the rulebook calls a weekend in the organisation's zone [timeZone]. Null when
+ * any day has no answer (never a guess). Shading only (known issue #116). iOS: `CanonicalBusinessEngine.isWeekendDayKey`,
+ * per day; iOS's grid and leave calendar still decide it in Swift (P168).
+ */
+suspend fun RulebookEngine.isWeekendDayKeys(dayKeys: List<String>, timeZone: String): Set<String>? {
+    if (dayKeys.isEmpty()) return emptySet()
+    val zone = JsonPrimitive(timeZone)
+    val answers = batch(dayKeys.map { RuleCall("isWeekendDayKey", args(JsonPrimitive(it), zone)) })
+    if (answers.size != dayKeys.size) return null
+    return dayKeys.zip(answers).mapNotNullTo(LinkedHashSet()) { (day, answer) -> if (answer.valueOrNull().asBool() ?: return null) day else null }
+}
+
+/**
  * `allowedTimeSlotsOnDay(dayKey, null, timeZone)`: the slot words a new booking may take that day (`WEEKDAY_TIME_SLOTS`
  * Monday–Friday, `WEEKEND_TIME_SLOTS` on Saturday and Sunday). iOS: `CanonicalBusinessEngine.allowedTimeSlotsOnDay`
  * (the picker's `slotOffered` adds the slot the booking already stores, by [namedSlotKind]).
@@ -247,20 +261,8 @@ suspend fun RulebookEngine.timesheetChangeDayLabel(dayKey: String): String? =
 
 // MARK: - Overtime rate (§25)
 //
-// [booking] arguments are an `OvertimeBookingInput` (`{ id, collection, personId, dayKey, timeSlot, workStartTime,
-// workEndTime, isBreakRemoved, otMultiplierOverride, status, jobId, jobNumber, jobName }`, every key present), as iOS
-// `OvertimeBookingInput.json`; [organization] the organisation document.
-
-/**
- * `overtimeRateControl({ booking, organization, timeZone })` → `{ show, organizationMultiplier, organizationLabel,
- * customMultiplier, steps }`: Edit Booking's "Overtime rate". iOS: `CanonicalBusinessEngine.overtimeRateControl`.
- */
-suspend fun RulebookEngine.overtimeRateControl(booking: JsonObject, organization: JsonObject, timeZone: String): JsonObject? =
-    answer("overtimeRateControl", JsonObject(mapOf(
-        "booking" to booking,
-        "organization" to organization,
-        "timeZone" to JsonPrimitive(timeZone),
-    ))) as? JsonObject
+// [organization] arguments are the organisation document. `overtimeRateControl(booking, organization, timeZone)`, the
+// rate rows of Edit Booking's "Overtime rate", is in OvertimeRules.kt (known issue #110: one wrapper per rule).
 
 /**
  * `overtimeMultiplierWriteFields(stored, next)` → `{ set, remove }` for Edit Booking's rate ([next] null: the

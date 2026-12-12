@@ -21,6 +21,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.variationExportRows
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -137,6 +138,23 @@ class SiteDataTest {
         assertEquals(2, page.openCount)
     }
 
+    /** The Excel export's inputs (A52, iOS `VariationsListView.exportWorkbook`): every variation as read, costs, currency. */
+    @Test fun theExportGetsEveryVariationOfTheJob() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        val ids = page.exportRows.map { it.text("id") }
+        assertTrue(ids.containsAll(listOf("v1", "v2", "v4", "v5")))
+        assertTrue("vx" !in ids && "v9" !in ids)
+        assertTrue(page.canSeeCosts)
+        assertEquals("GBP", page.currency)
+        // `variationExportRows` leaves the removed one out and sorts by number.
+        val rows = engine.variationExportRows(page.exportRows, w.session.timeZone, page.currency, page.canSeeCosts)!!
+        assertEquals(
+            listOf("VO-001", "VO-002", "VO-004", "VO-005"),
+            rows.summaryRows.map { (it["voNumber"] as us.projectplanner.android.rulebook.VariationExportCell.Text).value },
+        )
+    }
+
     @Test fun aVariationsCardAndDetailComeFromTheRulebook() = runTest(timeout = 120.seconds) {
         val w = world(variations)
         val v1 = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page).variations.first()
@@ -221,9 +239,32 @@ class SiteDataTest {
         val page = ready(PersonalSiteAuditData(engine, w.listener, w.session, w.scope).page)
         assertEquals("Personal", page.label)
         assertEquals("Only you can see your personal site audits.", page.note)
+        assertEquals("Create Personal Site Audit", page.createLabel)
         assertEquals(listOf("pa1"), page.audits.map { it.id })
         assertEquals("Site audit (General) · J-1 Shop · Tue 8 Dec", page.audits.first().title)
         assertEquals("8 Dec 2026", page.audits.first().dayText)
+    }
+
+    /**
+     * Known issue #78 (8): each item's stored `imagePath` is checked by the rulebook (`safeExternalUrl`,
+     * `fileReportStoragePath`, `storedFileKind` through `openableStoredFileRefs`) before the page fetches it. The owner's
+     * private path is fetched as written; a link the rulebook refuses is never fetched and says it could not be read;
+     * an item with no photo has none.
+     */
+    @Test fun personalAuditPhotosAreCheckedByTheRulebook() = runTest(timeout = 120.seconds) {
+        val own = "organizations/orgA/personalSiteAudits/admin-uid/pa1/1796000000000.jpg"
+        val w = world(mapOf("personalSiteAudits" to listOf(
+            doc("pa1", "ownerUserId" to "admin-uid", "jobNumber" to "J-1", "jobName" to "Shop", "type" to "General", "date" to "2026-12-08", "authorName" to "Bo",
+                "items" to listOf(
+                    mapOf("id" to "i1", "title" to "Door", "imagePath" to own),
+                    mapOf("id" to "i2", "title" to "Window", "imagePath" to "http://elsewhere.test/x.jpg"),
+                    mapOf("id" to "i3", "title" to "Floor", "imagePath" to "../secret.jpg"),
+                    mapOf("id" to "i4", "title" to "Roof"),
+                )),
+        )))
+        val items = ready(PersonalSiteAuditData(engine, w.listener, w.session, w.scope).page).audits.single().items
+        assertEquals(listOf(own, null, null, null), items.map { it.photoRef })
+        assertEquals(listOf(false, true, true, false), items.map { it.photoRefused })
     }
 
     // MARK: Health & Safety

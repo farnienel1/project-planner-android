@@ -81,6 +81,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPSystem
 import java.io.File
 
 /** The app-wide [StoredFileFetcher] (DataModule), for viewers opened from any screen. */
@@ -138,7 +139,7 @@ fun FileViewerContent(
     onShare: (File, String) -> Unit,
 ) {
     val document = request.style == ViewerStyle.Document
-    Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = Color.White) {
+    Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp)) {
                 TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).testTag(if (document) "fileViewer.done" else "fileViewer.close")) {
@@ -165,7 +166,7 @@ fun FileViewerContent(
                 }
             }
             HorizontalDivider(color = PPInk.Line)
-            Box(Modifier.fillMaxSize().background(if (phase is ViewerPhase.Pdf) PPInk.Page else Color.White)) {
+            Box(Modifier.fillMaxSize().background(if (phase is ViewerPhase.Pdf) PPInk.Page else MaterialTheme.colorScheme.surface)) {
                 when (phase) {
                     ViewerPhase.Loading -> Column(
                         Modifier.align(Alignment.Center).testTag("fileViewer.loading"),
@@ -176,7 +177,7 @@ fun FileViewerContent(
                         Text(
                             if (document) stringResource(R.string.viewer_loading, request.noun) else stringResource(R.string.viewer_opening),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = PPInk.Ink3,
+                            color = PPInk.Ink2,
                         )
                     }
                     ViewerPhase.RulesUnavailable -> Retry(stringResource(R.string.engine_failed), "fileViewer.rulesUnavailable", onRetry)
@@ -222,7 +223,7 @@ private fun Failure(noun: String, reason: String) {
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.viewer_couldnt_open, noun), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(reason, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileViewer.reason"))
+        Text(reason, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileViewer.reason"))
     }
 }
 
@@ -234,8 +235,8 @@ private fun Retry(message: String, tag: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFF9500), modifier = Modifier.size(28.dp))
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileViewer.message"))
+        Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPSystem.Orange, modifier = Modifier.size(28.dp))
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileViewer.message"))
         Button(onClick = onRetry, modifier = Modifier.testTag("fileViewer.retry")) { Text(stringResource(R.string.try_again)) }
     }
 }
@@ -269,6 +270,7 @@ private fun PdfPages(file: File, pages: Int) {
                 }
                 val shown = page
                 val pageLabel = stringResource(R.string.viewer_page, index + 1)
+                // A page is paper: white in light and dark mode (the document itself never follows the app's mode).
                 if (shown != null) {
                     val image = remember(shown) { shown.bitmap.asImageBitmap() }
                     Image(

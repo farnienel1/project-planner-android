@@ -18,7 +18,7 @@ import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parsePayrunSnapshotSheet
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.resolveBookingPerson
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDocumentPrefix
 import us.projectplanner.android.rulebook.timesheetDocumentSubjectId
@@ -146,7 +146,7 @@ class SignedTimesheetSheets(private val engine: RulebookEngine, private val read
 
     /** Every users id the person goes by, then the stored id, each once (iOS / web order). Null without an answer. */
     private suspend fun personIds(stored: String, users: List<JsonObject>, operatives: List<JsonObject>): List<String>? {
-        val roster = engine.rosterPeopleRows(users) ?: return null
+        val roster = engine.rosterPeople(users)?.people ?: return null
         val resolved = engine.resolveBookingPerson(stored, bookingPersonInputFromRoster(roster, operatives)) ?: return null
         val accountId = resolved.text("accountId")?.takeIf(String::isNotBlank)
         val account = accountId?.let { id -> roster.firstOrNull { it.text("id") == id } } ?: return listOf(stored)

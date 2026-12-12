@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHost
@@ -114,7 +119,9 @@ internal fun WarningsContent(
             header = {
                 if (ready != null) {
                     val clashes = ready.active.count { it is ClashCard }
-                    val qualifications = ready.active.count { it is NoticeRow && it.kind == NoticeRow.QUALIFICATION }
+                    // iOS counts unverified accounts under Qualifications (`filterCounts`).
+                    val qualifications = ready.active.count { it is NoticeRow && it.kind in QUALIFICATION_KINDS }
+                    val materials = ready.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
                     Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroTile(
                             ready.active.size.toString(),
@@ -123,10 +130,11 @@ internal fun WarningsContent(
                             Modifier.weight(1f), tag = "warnings.hero",
                         )
                     }
-                    // iOS's filters for the kinds built so far (unbooked, annual leave and materials wait: known issue #23).
-                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // iOS's filters for the kinds built so far, in iOS's order (unbooked and annual leave wait: known issue #108).
+                    Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HeaderChip(stringResource(R.string.warnings_filter_all, ready.active.size), selected = filter == FILTER_ALL, tag = "warnings.filter.all") { filter = FILTER_ALL }
                         HeaderChip(stringResource(R.string.warnings_filter_clashes, clashes), selected = filter == FILTER_CLASHES, tag = "warnings.filter.clashes") { filter = FILTER_CLASHES }
+                        HeaderChip(stringResource(R.string.warnings_filter_materials, materials), selected = filter == FILTER_MATERIALS, tag = "warnings.filter.materials") { filter = FILTER_MATERIALS }
                         HeaderChip(stringResource(R.string.warnings_filter_qualifications, qualifications), selected = filter == FILTER_QUALIFICATIONS, tag = "warnings.filter.qualifications") { filter = FILTER_QUALIFICATIONS }
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,17 +147,18 @@ internal fun WarningsContent(
         ) {
             if (ui == WarningsUi.Loading) {
                 item {
-                    Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
+                    Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
                 }
             }
             stateItems(state, "warnings") { r ->
                 r.fallbackNotice?.let { text ->
-                    item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
+                    item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                 }
                 val rows = r.active.filter { row ->
                     when (filter) {
                         FILTER_CLASHES -> row is ClashCard
-                        FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind == NoticeRow.QUALIFICATION
+                        FILTER_MATERIALS -> row is NoticeRow && row.kind == NoticeRow.MATERIALS
+                        FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind in QUALIFICATION_KINDS
                         else -> true
                     }
                 }
@@ -164,10 +173,10 @@ internal fun WarningsContent(
                         is NoticeRow -> item(key = "n-${row.key}") { NoticeRowView(row) }
                     }
                 }
-                if (r.approved.isNotEmpty() && filter != FILTER_QUALIFICATIONS) {
+                if (r.approved.isNotEmpty() && (filter == FILTER_ALL || filter == FILTER_CLASHES)) {
                     item { SectionTitle(stringResource(R.string.warnings_approved_section)) }
                     item {
-                        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+                        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
                     }
                     for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
                 }
@@ -205,7 +214,7 @@ private fun WarningsMessageHost(message: WarningsMessage?, onShown: (Long) -> Un
 @Composable
 private fun GateReason(gate: ActionGate, tag: String) {
     if (gate is ActionGate.Disabled) {
-        Text(gate.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp).testTag(tag))
+        Text(gate.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp).testTag(tag))
     }
 }
 
@@ -219,7 +228,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
             }
             Text(
@@ -232,7 +241,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Column(Modifier.weight(1f)) {
                         Text(b.place, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         val (start, end) = b.start to b.end
-                        Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
                 }
             }
@@ -257,17 +266,31 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
     }
 }
 
-/** A qualification row: the rulebook's own title and message, and the day. No Dismiss yet (known issue #23). */
+/**
+ * A qualification, unverified-account or material cut-off row: the rulebook's own title and message, a material row's
+ * job (`projectLabel`), and the day when the row has one (an unverified account has none). No Dismiss yet (known issue
+ * #23); iOS's other card words are Swift (P64). TalkBack reads the card as one item.
+ */
 @Composable
 private fun NoticeRowView(row: NoticeRow) {
+    val icon = when (row.kind) {
+        NoticeRow.MATERIALS -> Icons.Rounded.Inventory2
+        NoticeRow.UNVERIFIED -> Icons.Rounded.Person
+        else -> Icons.Rounded.Badge
+    }
     StripeCard(PPInk.Amber, tag = "warnings.notice.${row.key}") {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.Badge, Color.White, PPFamily.Alert.bottom)
+        Row(Modifier.semantics(mergeDescendants = true) {}.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, Color.White, PPFamily.Alert.bottom)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                 Text(row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.message"))
-                Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.detail"))
+                }
+                if (row.dayKey.isNotEmpty()) {
+                    Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
+                }
             }
         }
     }
@@ -303,3 +326,7 @@ private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () ->
 private const val FILTER_ALL = "all"
 private const val FILTER_CLASHES = "clashes"
 private const val FILTER_QUALIFICATIONS = "qualifications"
+private const val FILTER_MATERIALS = "materials"
+
+/** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
+private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

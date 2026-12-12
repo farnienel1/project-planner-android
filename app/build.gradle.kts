@@ -8,10 +8,44 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+// Upload key (wave 8 slice 1, owner step O2). Read from the owner's own ~/.gradle/gradle.properties or the
+// environment, never from a file in this repo. All four set: release builds are signed with the upload key. None set:
+// release builds come out unsigned (what CI builds; CI holds no signing secret). Some set: the build stops and names
+// the missing ones. Values are never printed.
+val uploadKeyNames = listOf("PP_UPLOAD_STORE_FILE", "PP_UPLOAD_STORE_PASSWORD", "PP_UPLOAD_KEY_ALIAS", "PP_UPLOAD_KEY_PASSWORD")
+val repoPropertyFiles = listOf(rootProject.file("gradle.properties"), project.file("gradle.properties"))
+repoPropertyFiles.filter { it.isFile }.forEach { file ->
+    val names = file.readLines().map { it.trim().split(Regex("[=:\\s]"), limit = 2).first() }.filter { it in uploadKeyNames }
+    if (names.isNotEmpty()) {
+        throw GradleException(
+            "${names.joinToString()} must not be in ${file.relativeTo(rootDir)} (a file in the repo). " +
+                "Delete the line(s) and put them in ~/.gradle/gradle.properties instead (docs/release/RELEASE_GUIDE.md, section \"Signing\").",
+        )
+    }
+}
+val uploadKey: Map<String, String> = uploadKeyNames.mapNotNull { name ->
+    val value = providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull
+    value?.takeIf { it.isNotBlank() }?.let { name to it }
+}.toMap()
+val missingUploadKey = uploadKeyNames.filterNot { it in uploadKey }
+if (uploadKey.isNotEmpty() && missingUploadKey.isNotEmpty()) {
+    throw GradleException(
+        "The upload key setup is incomplete. Missing: ${missingUploadKey.joinToString()}. " +
+            "Add them to ~/.gradle/gradle.properties (owner step O2), or remove the others for an unsigned build.",
+    )
+}
+val hasUploadKey = missingUploadKey.isEmpty()
+val uploadStoreFile: File? = uploadKey["PP_UPLOAD_STORE_FILE"]?.let { path ->
+    val expanded = if (path.startsWith("~/")) System.getProperty("user.home") + path.substring(1) else path
+    File(expanded).also {
+        if (!it.isFile) throw GradleException("PP_UPLOAD_STORE_FILE does not point to an existing file (owner step O2).")
+    }
+}
+
 android {
     namespace = "us.projectplanner.android"
     // Compose 1.13 needs the Android 17 QPR2 platform (37.2) to compile. This is not the phones it runs on:
-    // that is minSdk (29) and targetSdk (36).
+    // that is minSdk (29). targetSdk (37) is the Android whose rules the app follows (known issue #2).
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -21,11 +55,25 @@ android {
         applicationId = "us.projectplanner.android"
         // Android 10: Android 8 and 9 no longer get WebView updates, so the rule engine can't run there.
         minSdk = 29
-        targetSdk = 36
-        // versionCode is the build number web's minimumAndroidBuild compares with (rulebook §18).
+        // Android 17. Each Android 17 change for apps that target it was checked: docs/ANDROID_KNOWN_ISSUES.md #2.
+        targetSdk = 37
+        // versionCode is the build number web's minimumAndroidBuild compares with (rulebook §18). Set by hand (Q115):
+        // raise it by one, in its own PR, before every build uploaded to Play (docs/release/RELEASE_GUIDE.md, "Version numbers").
         versionCode = 1
+        // Stays "0.x" while Android is behind the iPhone; takes the iPhone's marketing version at public launch (Q115).
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasUploadKey) {
+            create("upload") {
+                storeFile = uploadStoreFile
+                storePassword = uploadKey.getValue("PP_UPLOAD_STORE_PASSWORD")
+                keyAlias = uploadKey.getValue("PP_UPLOAD_KEY_ALIAS")
+                keyPassword = uploadKey.getValue("PP_UPLOAD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -33,8 +81,21 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasUploadKey) signingConfig = signingConfigs.getByName("upload")
+        }
+        // The shrunk release build signed with the debug key, only for the owner's emulator check (Q116). Never
+        // uploaded: Play refuses a debug-signed build. Same application id as debug, so it replaces a debug install.
+        create("releaseCheck") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            // core:rulebook and core:data have no releaseCheck variant; use their release one.
+            matchingFallbacks += "release"
         }
     }
+
+    // initWith copies only the build type's settings: releaseCheck also takes release's Play Integrity App Check.
+    // Only release's Kotlin is shared: src/release has no res or manifest, and releaseCheck gets none from it.
+    sourceSets.getByName("releaseCheck").kotlin.directories.add("src/release/java")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,6 +108,19 @@ android {
     }
 }
 
+// A local release build with no upload key comes out unsigned: say so loudly, so it is never taken for an upload.
+// CI builds unsigned on purpose and gets no warning. A warning only: the build still succeeds.
+if (uploadKey.isEmpty() && System.getenv("CI") != "true") {
+    tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+        doLast {
+            logger.warn(
+                "WARNING: UNSIGNED — not uploadable to Play. No PP_UPLOAD_* values are set " +
+                    "(docs/release/RELEASE_GUIDE.md, section \"Signing\").",
+            )
+        }
+    }
+}
+
 dependencies {
     implementation(project(":core:rulebook"))
     implementation(project(":core:data"))
@@ -56,12 +130,14 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     debugImplementation(libs.firebase.appcheck.debug)
     releaseImplementation(libs.firebase.appcheck.playintegrity)
+    "releaseCheckImplementation"(libs.firebase.appcheck.playintegrity)
     // Push (wave 1 slice 6): shows pushes on the default channel and hands a tapped push's data to the app.
     implementation(libs.firebase.messaging)
 
     implementation(libs.androidx.core.ktx)
     // App lock (parity A6, iOS `AppLockService`): BiometricPrompt with the screen lock as fallback.
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

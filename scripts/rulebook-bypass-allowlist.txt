@@ -1,0 +1,4 @@
+# Files that scripts/check-no-rulebook-bypass.sh lets through, with how many hits each may have and why.
+# One "check|path|count|reason" per line. Keep it short: every entry needs a reason a reviewer can challenge and a row
+# in docs/ANDROID_KNOWN_ISSUES.md. When a bypass is removed, lower the count (or delete the line) in the same change.
+hours-pay-math|app/src/main/java/us/projectplanner/android/ui/booking/BookingEditorController.kt|1|On site = finish minus start of the two times on screen, in hours, display only; iOS BookingHoursEditSheet.onSiteHours does the same (owner decision 2) and the rulebook's onSiteHoursText takes it as an input. Known issue #114.

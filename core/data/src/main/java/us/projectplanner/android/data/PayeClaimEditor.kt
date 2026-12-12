@@ -1,0 +1,402 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.canWritePayeClaim
+import us.projectplanner.android.rulebook.claimEvidenceRemoved
+import us.projectplanner.android.rulebook.expenseUpdateWriteFields
+import us.projectplanner.android.rulebook.expenseValidationError
+import us.projectplanner.android.rulebook.expenseWriteFields
+import us.projectplanner.android.rulebook.parsePayeClaimReports
+import us.projectplanner.android.rulebook.payeClaimEvidencePath
+import us.projectplanner.android.rulebook.payeClaimEvidenceToDelete
+import us.projectplanner.android.rulebook.payeClaimEvidenceWriteFields
+import us.projectplanner.android.rulebook.payeClaimReportSnapshot
+import us.projectplanner.android.rulebook.personalSiteAuditEvidence
+import us.projectplanner.android.rulebook.priceWorkUpdateWriteFields
+import us.projectplanner.android.rulebook.priceWorkValidationError
+import us.projectplanner.android.rulebook.priceWorkWriteFields
+import us.projectplanner.android.rulebook.rosterPersonName
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+import java.util.UUID
+
+/** The claim kinds as the rulebook names them (`PayeClaimKind`). */
+object PayeClaimKinds {
+    const val PRICE_WORK = "priceWork"
+    const val EXPENSE = "expense"
+}
+
+/** The stable offline action ids of claims (wave 5 plan A69). The rulebook does not list them yet: it answers online only (P91). */
+object PayeClaimActions {
+    const val SAVE = "paye_claims.save"
+    const val REVIEW = "paye_claims.review"
+    const val REPORT = "paye_claims.report"
+}
+
+/** The Storage upload kind of claim evidence (`STORED_FILE_KINDS`). */
+const val PAYE_CLAIM_EVIDENCE_KIND = "paye_claim_evidence"
+
+/**
+ * A piece of evidence picked but not uploaded yet (iOS `PendingPayeClaimEvidence`): [source] is uploaded on Add / Save
+ * into the person's claim folder. [label] is the name stored ("Photo 1", the file's name); [kind] is `photo`, `file` or
+ * `personalSiteAudit` (then [audit] is the parsed audit the frozen copy was made from).
+ */
+data class PendingClaimEvidence(val source: UploadSource, val label: String, val kind: String, val audit: JsonObject? = null)
+
+/** What a claim action came to. The screen words each one. */
+sealed interface ClaimOutcome {
+    data object Saved : ClaimOutcome
+
+    /** Saved; [message] is the rulebook's (Approve: "Approved 1 of 2."). */
+    data class SavedWithMessage(val message: String) : ClaimOutcome
+
+    /** Offline and online only: [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing written. */
+    data class Offline(val message: String) : ClaimOutcome
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
+    data object RulesUnavailable : ClaimOutcome
+
+    /** The rulebook refused it ([message] is its words: a validation error, an upload refusal). Nothing written. */
+    data class Refused(val message: String) : ClaimOutcome
+
+    /** The server refused it or it could not be sent; [message] is the platform's, if any. */
+    data class Failed(val message: String?) : ClaimOutcome
+}
+
+/** What Generate report came to: the saved report as read back ([report], parsed), or why not. */
+sealed interface ClaimReportOutcome {
+    data class Saved(val report: JsonObject) : ClaimReportOutcome
+
+    /** Saved, but it could not be read back: the list shows it, to be drawn again from there. */
+    data object SavedNotReadBack : ClaimReportOutcome
+
+    data class NotSaved(val outcome: ClaimOutcome) : ClaimReportOutcome
+}
+
+/**
+ * Adds, edits, deletes and reviews PAYE price work and expenses, uploads their evidence and saves the claim report
+ * (RULEBOOK §26, §24; parity A69). Every decision is the rulebook's; this class passes inputs and writes the answers.
+ * iOS: `FirebaseBackend+PayeClaims.swift` (`addPriceWork`, `addExpense`, `updatePayeClaim`, `removePayeClaim`,
+ * `discardPayeClaimEvidence`, `savePayeClaimReviews`, `savePayeClaimReport`, `uploadPayeClaimEvidence`).
+ *
+ * - Every action is gated with `offlineAvailability` (`paye_claims.save` / `.review` / `.report`) and
+ *   `OFFLINE_ONLINE_ONLY_MESSAGE`, and waits for the server as iOS awaits (never "Pending sync").
+ * - `createdAt`, `reviewedAt` and `generatedAt` are written as server time (owner Q28) beside
+ *   `writeMetadataFields(uid, 'android')`.
+ * - Evidence is uploaded with [StorageUploader] to `payeClaimEvidencePath`; a failed or refused save deletes what it
+ *   uploaded, and an edit deletes the files it removed, both best effort through `payeClaimEvidenceToDelete`.
+ * - No notices are sent (iOS sends none for claims).
+ */
+class PayeClaimEditor(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val reader: DocumentReader,
+    private val uploader: StorageUploader,
+    private val gate: OfflineGate,
+    val online: StateFlow<Boolean>,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) {
+    /** Whether [action] (a [PayeClaimActions] id) may be pressed now. */
+    suspend fun gate(action: String): ActionGate = gate.gate(action, online.value)
+
+    /** The pick-time check of one evidence file (`uploadAllowed` for `paye_claim_evidence`, `photoPrepareRefusal`). */
+    suspend fun checkEvidence(source: UploadSource): UploadCheckResult = uploader.check(PAYE_CLAIM_EVIDENCE_KIND, source)
+
+    /**
+     * Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes, so a file over the
+     * 10 MB cap is refused before it is copied. Null: go on and copy it.
+     */
+    suspend fun checkEvidenceBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
+        uploader.checkBeforeCopy(PAYE_CLAIM_EVIDENCE_KIND, fileName, declaredType, sizeBytes)
+
+    /**
+     * The rulebook's shape check before upload, as iOS `AddPayeClaimSheet.draftError`: price work without evidence;
+     * an expense with one placeholder per piece of evidence ([evidenceCount]), so "add evidence" is judged before upload.
+     */
+    suspend fun draftError(kind: String, draft: JsonObject, evidenceCount: Int, person: JsonObject, roster: List<JsonObject>, organizationId: String): Answered<String>? {
+        if (kind == PayeClaimKinds.PRICE_WORK) return engine.priceWorkValidationError(draft, person, roster, organizationId)
+        val placeholder = JsonObject(mapOf("path" to JsonPrimitive(""), "name" to JsonPrimitive(""), "kind" to JsonPrimitive("file")))
+        val withEvidence = JsonObject(draft + ("evidence" to JsonArray(List(evidenceCount) { placeholder })))
+        return engine.expenseValidationError(withEvidence, null, null)
+    }
+
+    /**
+     * Add (when [editing] is null) or Save changes. [draft] is the form without evidence; [kept] the saved evidence the
+     * person kept; [pending] is uploaded first, in order ([onUpload] hears "n of total"). [person] / [roster] are the
+     * approver rows (`organizationId` set, iOS `PayeClaimPeople.approverRow`).
+     */
+    suspend fun save(
+        session: Session,
+        kind: String,
+        editing: JsonObject?,
+        draft: JsonObject,
+        kept: List<JsonObject>,
+        pending: List<PendingClaimEvidence>,
+        person: JsonObject,
+        roster: List<JsonObject>,
+        currency: String,
+        onUpload: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): ClaimOutcome {
+        gateOutcome(PayeClaimActions.SAVE)?.let { return it }
+        val org = session.organizationId
+        val uid = session.uid
+        val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
+        // Every object this save may have put in Storage, recorded before its upload starts (an upload that finishes
+        // as Cancel lands can lose its success answer, so recording on success could leave a file behind).
+        val stored = mutableListOf<String>()
+        // Once the document write is sent it may land even if this coroutine is cancelled: then the files are kept.
+        var sent = false
+        var keep = false
+        try {
+            val uploaded = mutableListOf<JsonObject>()
+            for ((i, piece) in pending.withIndex()) {
+                onUpload(i, pending.size)
+                when (val step = upload(org, uid, piece, stored)) {
+                    is Step.Done -> uploaded += step.entry
+                    is Step.Stop -> return step.outcome
+                }
+            }
+            val after = kept + uploaded
+            val full = JsonObject(draft + ("evidence" to JsonArray(after)))
+            sent = true
+            val result = write(session, kind, collection, editing, full, person, roster, currency)
+            if (result !is ClaimOutcome.Saved) {
+                sent = false
+                return result
+            }
+            keep = true
+            if (editing != null) {
+                val before = (editing["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                engine.claimEvidenceRemoved(before, after)?.let { discard(session, it) }
+            }
+            return ClaimOutcome.Saved
+        } finally {
+            // A refused, failed or cancelled save deletes what it uploaded (best effort, `payeClaimEvidenceToDelete`),
+            // also when the person pressed Cancel mid-upload.
+            if (!keep && !sent && stored.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    discard(session, stored.map { JsonObject(mapOf("path" to JsonPrimitive(it))) })
+                }
+            }
+        }
+    }
+
+    /** Delete: the person's own item (`canWritePayeClaim`); its evidence goes too while Storage allows it (best effort). */
+    suspend fun delete(session: Session, kind: String, item: JsonObject): ClaimOutcome {
+        gateOutcome(PayeClaimActions.SAVE)?.let { return it }
+        val itemUserId = item.text("userId").orEmpty()
+        val allowed = engine.canWritePayeClaim(session.uid, itemUserId) ?: return ClaimOutcome.RulesUnavailable
+        if (!allowed) return ClaimOutcome.Failed(null)
+        val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
+        val id = item.text("id") ?: return ClaimOutcome.Failed(null)
+        val path = "organizations/${session.organizationId}/$collection/$id"
+        when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
+            is TransactionResult.Committed -> Unit
+            TransactionResult.RulesUnavailable -> return ClaimOutcome.RulesUnavailable
+            TransactionResult.NotAllowed -> return ClaimOutcome.Failed(null)
+            is TransactionResult.Failed -> return ClaimOutcome.Failed(result.message)
+        }
+        discard(session, (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty())
+        return ClaimOutcome.Saved
+    }
+
+    /**
+     * Approve: the review plan's writes (`payeClaimReviewWrites` → `writes: [{ docId, fields }]`) in one batch, each
+     * with `reviewedAt` as server time, then the plan's `message`. iOS: `savePayeClaimReviews`.
+     */
+    suspend fun approve(session: Session, plan: JsonObject): ClaimOutcome {
+        gateOutcome(PayeClaimActions.REVIEW)?.let { return it }
+        val collection = engine.textConstant("PAYE_CLAIM_REVIEWS_COLLECTION") ?: return ClaimOutcome.RulesUnavailable
+        val writes = (plan["writes"] as? JsonArray)?.map { it as? JsonObject ?: return ClaimOutcome.RulesUnavailable } ?: return ClaimOutcome.RulesUnavailable
+        val message = plan.text("message") ?: return ClaimOutcome.RulesUnavailable
+        val ops = writes.map { write ->
+            val docId = write.text("docId") ?: return ClaimOutcome.RulesUnavailable
+            val fields = write["fields"] as? JsonObject ?: return ClaimOutcome.RulesUnavailable
+            BatchWrite.SetDocument(
+                "organizations/${session.organizationId}/$collection/$docId", fields,
+                withMetadata = true, serverTimeFields = listOf("reviewedAt"),
+            )
+        }
+        if (ops.isEmpty()) return ClaimOutcome.SavedWithMessage(message)
+        return when (val outcome = outcomeOf(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null))) {
+            ClaimOutcome.Saved -> ClaimOutcome.SavedWithMessage(message)
+            else -> outcome
+        }
+    }
+
+    /**
+     * Generate report: saves the frozen copy (`payeClaimReportSnapshot`, written once, `generatedAt` server time) and
+     * reads it back from the server, so the PDF is drawn from the saved copy. The name is `rosterPersonName` of the
+     * person, else their email, until P79(a) (as `MaterialCatalogueEditor.creatorName`). iOS: `savePayeClaimReport`.
+     */
+    suspend fun saveReport(
+        session: Session,
+        kind: String,
+        subject: JsonObject,
+        currency: String,
+        rangeStart: String,
+        rangeEnd: String,
+        items: List<JsonObject>,
+    ): ClaimReportOutcome {
+        gateOutcome(PayeClaimActions.REPORT)?.let { return ClaimReportOutcome.NotSaved(it) }
+        val unavailable = ClaimReportOutcome.NotSaved(ClaimOutcome.RulesUnavailable)
+        val collection = engine.textConstant("PAYE_CLAIM_REPORTS_COLLECTION") ?: return unavailable
+        val userName = personName(subject) ?: return unavailable
+        val input = JsonObject(
+            mapOf(
+                "kind" to JsonPrimitive(kind),
+                "userId" to JsonPrimitive(subject.text("id").orEmpty()),
+                "userName" to JsonPrimitive(userName),
+                "companyName" to JsonPrimitive(session.organizationName),
+                "currency" to JsonPrimitive(currency),
+                "rangeStart" to JsonPrimitive(rangeStart),
+                "rangeEnd" to JsonPrimitive(rangeEnd),
+                "items" to JsonArray(items),
+                "generatedBy" to JsonPrimitive(session.uid),
+            ),
+        )
+        val snapshot = engine.payeClaimReportSnapshot(input) ?: return unavailable
+        val id = newId()
+        val path = "organizations/${session.organizationId}/$collection/$id"
+        val written = writer.create(
+            path, snapshot, session.uid, SyncWriteTrigger.USER_ACTION,
+            withMetadata = true, serverTimeFields = listOf("generatedAt"), wait = null,
+        )
+        outcomeOf(written).let { if (it != ClaimOutcome.Saved) return ClaimReportOutcome.NotSaved(it) }
+        val read = reader.serverOnly(path) as? DocumentRead.Found ?: return ClaimReportOutcome.SavedNotReadBack
+        val parsed = engine.parsePayeClaimReports(listOf(StoredDocument(id, FirestoreJson.document(read.data))))?.firstOrNull()
+            ?: return ClaimReportOutcome.SavedNotReadBack
+        return ClaimReportOutcome.Saved(parsed)
+    }
+
+    /** `rosterPersonName(person)`, else the person's email (P79(a)). Null when the engine had no answer. */
+    suspend fun personName(person: JsonObject): String? = engine.claimPersonName(person)
+
+    // MARK: - Plumbing
+
+    private sealed interface Step {
+        data class Done(val entry: JsonObject) : Step
+        data class Stop(val outcome: ClaimOutcome) : Step
+    }
+
+    /**
+     * Uploads one piece; its path is added to [stored] just before the upload starts (for the clean-up of a failed or
+     * cancelled save, which then also tries a path whose upload never landed: that delete fails and is ignored).
+     */
+    private suspend fun upload(org: String, uid: String, piece: PendingClaimEvidence, stored: MutableList<String>): Step {
+        val unavailable = Step.Stop(ClaimOutcome.RulesUnavailable)
+        val outcome = uploader.upload(PAYE_CLAIM_EVIDENCE_KIND, piece.source, onStarting = { stored += it }) { extension ->
+            engine.payeClaimEvidencePath(org, uid, nowMs(), extension)?.value
+        }
+        val (path, type) = when (outcome) {
+            is UploadOutcome.Uploaded -> outcome.path to outcome.contentType
+            is UploadOutcome.Refused -> return Step.Stop(ClaimOutcome.Refused(outcome.message))
+            UploadOutcome.RulesUnavailable -> return unavailable
+            is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(outcome.message))
+        }
+        val entry = if (piece.audit != null) {
+            engine.personalSiteAuditEvidence(piece.audit, path)?.value
+        } else {
+            engine.payeClaimEvidenceWriteFields(
+                JsonObject(
+                    mapOf(
+                        "path" to JsonPrimitive(path), "name" to JsonPrimitive(piece.label),
+                        "kind" to JsonPrimitive(piece.kind), "contentType" to JsonPrimitive(type),
+                    ),
+                ),
+            )
+        }
+        if (entry == null) return unavailable
+        return Step.Done(entry)
+    }
+
+    private suspend fun write(
+        session: Session,
+        kind: String,
+        collection: String,
+        editing: JsonObject?,
+        draft: JsonObject,
+        person: JsonObject,
+        roster: List<JsonObject>,
+        currency: String,
+    ): ClaimOutcome {
+        val org = session.organizationId
+        val uid = session.uid
+        val priceWork = kind == PayeClaimKinds.PRICE_WORK
+        val refusal = if (priceWork) engine.priceWorkValidationError(draft, person, roster, org) else engine.expenseValidationError(draft, org, uid)
+        refusal ?: return ClaimOutcome.RulesUnavailable
+        refusal.value?.let { return ClaimOutcome.Refused(it) }
+        if (editing == null) {
+            val fields = (
+                if (priceWork) engine.priceWorkWriteFields(uid, draft, person, roster, currency, org)
+                else engine.expenseWriteFields(uid, draft, currency, org)
+                ) ?: return ClaimOutcome.RulesUnavailable
+            val doc = fields.value ?: return ClaimOutcome.Failed(null)
+            // iOS awaits `setData`: the answer is the server's (online only anyway).
+            return outcomeOf(
+                writer.create(
+                    "organizations/$org/$collection/${newId()}", doc, uid, SyncWriteTrigger.USER_ACTION,
+                    withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
+                ),
+            )
+        }
+        val answer = (
+            if (priceWork) engine.priceWorkUpdateWriteFields(editing, uid, draft, person, roster, org)
+            else engine.expenseUpdateWriteFields(editing, uid, draft, org)
+            ) ?: return ClaimOutcome.RulesUnavailable
+        val change = answer.value ?: return ClaimOutcome.Failed(null)
+        val write = RulebookWrite.fromAnswer(change) ?: return ClaimOutcome.RulesUnavailable
+        val id = editing.text("id") ?: return ClaimOutcome.Failed(null)
+        return outcomeOf(writer.update("organizations/$org/$collection/$id", write, uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null))
+    }
+
+    /** Best effort, as iOS `discardPayeClaimEvidence`: only the paths `payeClaimEvidenceToDelete` gives. */
+    private suspend fun discard(session: Session, evidence: List<JsonObject>) {
+        if (evidence.isEmpty()) return
+        val paths = engine.payeClaimEvidenceToDelete(evidence, session.organizationId, session.uid, nowMs()) ?: return
+        uploader.deleteEach(paths)
+    }
+
+    private suspend fun collection(kind: String): String? =
+        engine.textConstant(if (kind == PayeClaimKinds.EXPENSE) "EXPENSE_ITEMS_COLLECTION" else "PRICE_WORK_ITEMS_COLLECTION")
+
+    private suspend fun gateOutcome(action: String): ClaimOutcome? = when (val g = gate(action)) {
+        ActionGate.Enabled -> null
+        is ActionGate.Disabled -> ClaimOutcome.Offline(g.message)
+        ActionGate.RulesUnavailable -> ClaimOutcome.RulesUnavailable
+    }
+
+    private fun outcomeOf(result: WriteResult): ClaimOutcome = when (result) {
+        WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ClaimOutcome.Saved
+        is WriteResult.Refused -> ClaimOutcome.Refused(result.message)
+        WriteResult.RulesUnavailable -> ClaimOutcome.RulesUnavailable
+        WriteResult.NotAllowed -> ClaimOutcome.Failed(null)
+        is WriteResult.Failed -> ClaimOutcome.Failed(result.message)
+    }
+}
+
+/**
+ * A claim's person name: `rosterPersonName(person)`, else the person's email, until P79 (a) (as `MaterialCatalogueEditor`).
+ * Used for the stored `userName`, the report's generator and the saved-report rows. Null when the engine had no answer.
+ */
+suspend fun RulebookEngine.claimPersonName(person: JsonObject): String? {
+    val name = rosterPersonName(person) ?: return null
+    return name.trim().ifEmpty { null } ?: person.text("email")?.trim().orEmpty()
+}

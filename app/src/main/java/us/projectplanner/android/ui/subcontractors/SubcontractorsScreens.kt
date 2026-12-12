@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.subcontractors
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +48,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,13 +58,24 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueState
+import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.FirmDocuments
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.WorkCatalogueData
+import us.projectplanner.android.data.firmDocuments
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.subcontractorDocumentExpiryDateText
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
@@ -66,8 +84,16 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import java.io.File
+import java.util.UUID
 import javax.inject.Inject
 
 /** One firm operative (contact) as the reader gives it. Names only: no logins. */
@@ -105,12 +131,31 @@ internal fun firmUi(f: JsonObject) = FirmUi(
 internal fun firmInitials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().toString() }.ifEmpty { "SC" }
 
-/** Sub contractors and a firm's details: one session's [WorkCatalogueData], read only. */
+/** A firm's documents section: not shown, loading, no rulebook answer, or the documents. */
+sealed interface FirmDocumentsState {
+    /** Not shown: this person does not manage sub contractors (`canManageSubcontractors`), or the firm is not listed. */
+    data object Hidden : FirmDocumentsState
+    data object Loading : FirmDocumentsState
+    data object RulesUnavailable : FirmDocumentsState
+    data class Ready(val documents: FirmDocuments) : FirmDocumentsState
+}
+
+/**
+ * Sub contractors and a firm's details: one session's [WorkCatalogueData], read only, and the firm's Insurance and RAMS
+ * documents (wave 6 slice 4a): shown and changed only through the rulebook ([SubcontractorDocumentEditor],
+ * [firmDocuments]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SubcontractorsViewModel @Inject constructor() : ViewModel() {
+class SubcontractorsViewModel @Inject constructor(
+    editor: SubcontractorDocumentEditor,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val firmId = MutableStateFlow<String?>(null)
+    private var engine: RulebookEngine? = null
+    private var session: Session? = null
+    private val retry = MutableStateFlow(0)
 
     private val page = data.flatMapLatest { it?.subcontractors ?: flowOf(CatalogueState.Loading) }
 
@@ -124,10 +169,112 @@ class SubcontractorsViewModel @Inject constructor() : ViewModel() {
         .map { state -> state.toPage { it?.let(::firmUi) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
+    /**
+     * The firm's documents (iOS `SubcontractorDocumentsSection`), from its stored document: `parseSubcontractorDocuments`
+     * and each expiry's words on the organisation's day ([firmDocuments]). Hidden unless `canManageSubcontractors`.
+     */
+    val documents: StateFlow<FirmDocumentsState> = combine(data, firmId, retry) { d, id, _ -> d to id }
+        .flatMapLatest { (d, id) ->
+            d?.item(d.subcontractors) { p -> p.stored.firstOrNull { it.id == id }?.let { stored -> stored to p.canManage } } ?: flowOf(CatalogueState.Loading)
+        }
+        .mapLatest { state ->
+            when (state) {
+                CatalogueState.Loading -> FirmDocumentsState.Loading
+                CatalogueState.RulesUnavailable -> FirmDocumentsState.RulesUnavailable
+                is CatalogueState.Ready -> {
+                    val (stored, manage) = state.value ?: return@mapLatest FirmDocumentsState.Hidden
+                    if (!manage) return@mapLatest FirmDocumentsState.Hidden
+                    val s = session ?: return@mapLatest FirmDocumentsState.Loading
+                    engine?.firmDocuments(stored.id, stored.data, s.organizationId, System.currentTimeMillis(), s.timeZone)
+                        ?.let { FirmDocumentsState.Ready(it) } ?: FirmDocumentsState.RulesUnavailable
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FirmDocumentsState.Loading)
+
+    /** The documents section's sheets, messages and actions. */
+    val docs = SubcontractorDocumentsController(
+        editor, viewModelScope,
+        DocumentWords(
+            notUploadedPrefix = context.getString(R.string.subdocs_not_uploaded_prefix),
+            notSaved = context.getString(R.string.subdocs_not_saved),
+            documentGone = context.getString(R.string.subdocs_document_gone),
+            rulesUnavailable = context.getString(R.string.engine_failed),
+            locationNotRemoved = context.getString(R.string.subdocs_location_not_removed),
+        ),
+        stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+    )
+
     fun open(session: Session, shared: SessionDataViewModel, firm: String? = null) {
         firmId.value = firm
+        this.session = session
+        engine = shared.engine
+        if (firm != null) {
+            docs.open(session, firm)
+            sweepPickFolder()
+        }
         if (data.value != null) return
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+    }
+
+    /** Try again after no rulebook answer: the documents and the gate are asked again. */
+    fun retryDocuments() {
+        retry.value++
+        docs.refreshGate()
+    }
+
+    /** Today on the organisation's calendar (`dayKeyInOrganizationZone`), the date pickers' first day. Null without an answer. */
+    suspend fun organisationToday(): String? {
+        val s = session ?: return null
+        return engine?.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), s.timeZone)
+    }
+
+    /** `subcontractorDocumentExpiryDateText(day)`: "3 Mar 2027". Null without an answer. */
+    suspend fun dayText(dayKey: String): String? = engine?.subcontractorDocumentExpiryDateText(dayKey)
+
+    /** Where picked files are copied before upload (deleted once uploaded or dropped). */
+    private val pickDir: File get() = File(context.cacheDir, "subcontractor-documents")
+
+    /** The picked copies' folder, made if missing. Call it off the main thread ([copyPicked] does). */
+    fun pickFolder(): File = pickDir.apply { mkdirs() }
+
+    /**
+     * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and removes its
+     * location). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
+     * A file over the cap is refused before it is copied (the picker's size).
+     */
+    fun adoptPicked(kind: String, label: String, uris: List<Uri>) {
+        viewModelScope.launch {
+            val files = mutableListOf<PendingFile>()
+            val refusals = mutableListOf<String>()
+            for (uri in uris) {
+                val facts = pickedFacts(context, uri)
+                val name = facts?.name.orEmpty()
+                val refusal = facts?.size?.let { size -> docs.refusalBeforeCopy(name, facts?.type, size) }
+                if (refusal != null) {
+                    refusals += docs.line(name, refusal)
+                    continue
+                }
+                // A file that cannot be read gives a copy that is not there: `uploadAllowed` then refuses it with the
+                // rulebook's words ([SubcontractorDocumentsController.picked]).
+                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name) ?: File(pickDir, "subdoc-${UUID.randomUUID()}")
+                files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
+            }
+            docs.picked(kind, label, files, refusals)
+        }
+    }
+
+    /** Deletes picked copies over a day old that a crash or a killed process left behind (not ones in use now). */
+    private fun sweepPickFolder() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - PICK_COPY_MAX_AGE_MS
+            pickFolder().listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        }
+    }
+
+    private companion object {
+        /** How long a leftover picked copy is kept (a housekeeping limit for the app's cache, not a rule). */
+        const val PICK_COPY_MAX_AGE_MS = 24L * 60 * 60 * 1000
     }
 
     private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
@@ -203,7 +350,7 @@ internal fun SubcontractorsContent(ui: PageState<SubcontractorsUi>, onBack: () -
                             Icon(Icons.Rounded.Engineering, null, tint = Color.White)
                         }
                         Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                        Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
             } else items(value.firms, key = { it.id }) { firm -> FirmCard(firm, tag) { onFirm(firm.id) } }
@@ -226,7 +373,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(firm.trade, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colours.foreground, modifier = Modifier.clip(CircleShape).background(colours.background).padding(horizontal = 8.dp, vertical = 3.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
@@ -242,13 +389,13 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                             Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1)
                             person.email?.let {
                                 Spacer(Modifier.width(8.dp))
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1)
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1)
                             }
                         }
                     }
                     Row {
-                        Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
-                        if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+                        Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+                        if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
                     }
                 }
             }
@@ -262,12 +409,46 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
 fun FirmScreen(session: Session, shared: SessionDataViewModel, viewModel: SubcontractorsViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.firm.collectAsStateWithLifecycle()
-    FirmContent(ui, onBack)
+    val documents by viewModel.documents.collectAsStateWithLifecycle()
+    val docState by viewModel.docs.state.collectAsStateWithLifecycle()
+    var viewing by rememberFileViewerRequest()
+    val pickFiles = rememberDocumentPicker(viewModel)
+    FirmContent(
+        ui, onBack,
+        DocumentsSectionUi(
+            documents = documents,
+            state = docState,
+            onUpload = { kind, label -> pickFiles(kind, label) },
+            onView = { doc -> viewing = FileViewerRequest(doc.path, doc.name) },
+            onEditExpiry = viewModel.docs::editExpiry,
+            onRemove = viewModel.docs::remove,
+            onRetry = viewModel::retryDocuments,
+        ),
+    )
+    // The rulebook's expiry label, kept once known: the sheets stay open if the documents drop to "Couldn't load the
+    // rules" (or reload) while files are picked or an expiry is being edited.
+    val readyLabel = (documents as? FirmDocumentsState.Ready)?.documents?.expiryLabel
+    var lastLabel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(readyLabel) { if (readyLabel != null) lastLabel = readyLabel }
+    val label = readyLabel ?: lastLabel
+    docState.pending?.let { pending ->
+        if (label != null) {
+            UploadDocumentsDialog(pending, docState.uploading, label, viewModel, onCancel = viewModel.docs::cancelPending, onUpload = viewModel.docs::upload)
+        } else {
+            // Never had the label (no rulebook answer since the page opened): drop the picks and their copies.
+            LaunchedEffect(pending) { viewModel.docs.cancelPending() }
+        }
+    }
+    docState.editing?.let { edit ->
+        if (label != null) EditExpiryDialog(edit, label, viewModel, onCancel = viewModel.docs::cancelEdit, onSave = viewModel.docs::saveExpiry)
+        else LaunchedEffect(edit) { viewModel.docs.cancelEdit() }
+    }
+    viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /** A firm's details for one state, with no live data (tests). */
 @Composable
-internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
+internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: DocumentsSectionUi? = null) {
     val tag = "firm"
     val firm = (ui as? PageState.Ready)?.value
     PPPage(
@@ -289,14 +470,14 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
     ) {
         stateItems(ui, tag) { value ->
             if (value == null) {
-                item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink3, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
+                item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
                 return@stateItems
             }
             item { GroupTitle(stringResource(R.string.firm_operatives_section, value.people.size)) }
             item {
                 PPCard(tag = "$tag.operatives") {
                     if (value.people.isEmpty()) {
-                        Text(stringResource(R.string.firm_no_operatives), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(14.dp))
+                        Text(stringResource(R.string.firm_no_operatives), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
                     } else value.people.forEachIndexed { index, person ->
                         if (index > 0) RowDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp).testTag("$tag.person.${person.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -306,7 +487,7 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
                             Spacer(Modifier.width(13.dp))
                             Column {
                                 Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                                person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                                person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                             }
                         }
                     }
@@ -320,6 +501,8 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit) {
                     ContactRow(Icons.Rounded.LocationOn, stringResource(R.string.firm_address), value.address ?: stringResource(R.string.firm_not_set), "$tag.address")
                 }
             }
+            // RULEBOOK 1.80.0 §30: Insurance and RAMS documents (staff who manage sub contractors only), iOS `SubcontractorDocumentsSection`.
+            documents?.let { documentItems(it, tag) }
         }
     }
 }
@@ -333,11 +516,11 @@ private fun NavyPill(text: String) {
 private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.BlueTint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = PPColor.BrandLight, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(title, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(title, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         }
     }

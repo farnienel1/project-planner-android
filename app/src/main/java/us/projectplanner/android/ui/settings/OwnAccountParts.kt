@@ -18,6 +18,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,7 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
-import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.nav.LocalDraftSlot
 
 /*
  * The parts the own-account editors share (wave 3 slice 1): iOS `SettingsStickySaveBar` and the green / red line under
@@ -62,13 +64,13 @@ fun StickySaveBar(
 ) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
         blockedMessage?.let {
-            Text(it, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
+            Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
         }
         Button(
             onClick = onSave,
             enabled = dirty && !saving && blockedMessage == null,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().height(50.dp).testTag(tag),
         ) {
             if (saving) {
@@ -86,7 +88,7 @@ fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
     Text(
         text,
         style = SettingsText.Caption,
-        color = if (ok) PPInk.Green else PPInk.Red,
+        color = if (ok) PPInk.GreenText else PPInk.RedText,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
     )
 }
@@ -100,7 +102,20 @@ fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
  * [content] gets the back action to give the page. Screen state only.
  */
 @Composable
-fun UnsavedLeaveGuard(dirty: Boolean, onLeave: () -> Unit, content: @Composable (onBack: () -> Unit) -> Unit) {
+fun UnsavedLeaveGuard(
+    dirty: Boolean,
+    onLeave: () -> Unit,
+    /**
+     * Throws the draft away without leaving, for "Discard" when every page is closed to show a tab (a draft kept in a
+     * view model that outlives the page). A draft kept with the page's visit needs nothing: it goes with the page.
+     */
+    onDiscard: () -> Unit = {},
+    content: @Composable (onBack: () -> Unit) -> Unit,
+) {
+    // iOS `SettingsSwipeBackGuard.apply` → `SettingsUnsavedDrafts.set`: the navigator asks before it closes this page.
+    val slot = LocalDraftSlot.current
+    val discard by rememberUpdatedState(onDiscard)
+    SideEffect { slot?.report(dirty) { discard() } }
     var asking by rememberSaveable { mutableStateOf(false) }
     // A page that became clean forgets the question, so the next keystroke does not bring the alert back unasked.
     LaunchedEffect(dirty) { if (!dirty) asking = false }

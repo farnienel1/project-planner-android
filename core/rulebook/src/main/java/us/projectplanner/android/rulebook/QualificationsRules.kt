@@ -19,12 +19,12 @@ suspend fun RulebookEngine.qualificationFilterAll(): String? =
     (constant("QUALIFICATION_FILTER_ALL").valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 /**
- * `qualificationSearchRecordFromItem(item)` for each library document, in one trip: `{ name, code, awardingBody,
+ * `qualificationSearchRecordFromItem(item)` for each library document, in trips of [READ_EACH_PER_TRIP]: `{ name, code, awardingBody,
  * section, subsection, notes }`. iOS builds the same record in `QualificationLibraryBrowser.searchRecords`.
  */
 suspend fun RulebookEngine.qualificationSearchRecords(items: List<JsonObject>): List<JsonObject>? {
     if (items.isEmpty()) return emptyList()
-    return batch(items.map { RuleCall("qualificationSearchRecordFromItem", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+    return batchInTrips(items.map { RuleCall("qualificationSearchRecordFromItem", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 /** `qualificationLibraryFilterChips(records)`: `{ key, label, count }` per chip, "All" first. iOS: same name. */
@@ -52,7 +52,8 @@ suspend fun RulebookEngine.operativeRowsForPerson(person: JsonObject, operatives
 
 /**
  * `personQualifications({ rows, preferredRowId })`: one entry per qualification id (without case) across the person's
- * rows, `{ id, name, expiryIso, certificateUrl, operativeId }`. iOS: `CanonicalBusinessEngine.personQualifications`.
+ * rows, `{ id, name, expiryIso, certificateUrl, operativeId }`. iOS: `CanonicalBusinessEngine.personQualifications`. The
+ * only wrapper of this rule (known issue #110); a null [preferredRowId] is sent as JSON `null`.
  */
 suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferredRowId: String?): List<JsonObject>? =
     call(

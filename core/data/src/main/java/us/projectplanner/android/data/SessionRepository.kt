@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accessProbeFromReadError
 import us.projectplanner.android.rulebook.chooseSessionOrganization
-import us.projectplanner.android.rulebook.companyCountryCode
 import us.projectplanner.android.rulebook.displayOrganizationName
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.isHomeOrganization
@@ -18,6 +17,7 @@ import us.projectplanner.android.rulebook.organizationDeletionState
 import us.projectplanner.android.rulebook.organizationIdFromValue
 import us.projectplanner.android.rulebook.organizationIdsMatch
 import us.projectplanner.android.rulebook.organizationTimeZone
+import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.permissionLevelOf
@@ -41,6 +41,12 @@ data class Session(
     val user: JsonObject,
     /** The raw `users/{uid}` document, for rules that read the stored flags (`taskViewerRole`, `effectivePermissions`). */
     val userDocument: JsonObject,
+    /**
+     * The organisation document's top-level `annualLeaveDefaults` map as the session read it (known issue #119), for
+     * the users reader (`parseUserDocument`) until the live organisation document answers. Null when the document had
+     * none: the rulebook's default year then applies, as iOS before its organisation loads.
+     */
+    val annualLeaveDefaults: JsonObject? = null,
 )
 
 /** Where a signed-in person lands, in the order iOS `ProjectPlannerRootView.authenticatedShell` checks. */
@@ -221,10 +227,15 @@ class SessionRepository(
             if (organizationId.isEmpty()) null else reader.serverThenCache("organizations/$organizationId")
         val organizationData = (organizationRead as? DocumentRead.Found)?.data
         val organization = organizationData?.let { FirestoreJson.document(it) }
-        val country = organization?.let { engine.companyCountryCode(it).orNoAnswer() }
+        // The one `parseCompanyDetails` wrapper's country, as iOS `CanonicalBusinessEngine.parseCompanyDetails(orgDocument:)`
+        // (known issue #120). No answer, or no text country in it: no session, as before.
+        val country = organization?.let { engine.parseCompanyDetails(it)?.text("countryCode").orNoAnswer() }
         // Without the organisation, the rulebook's default zone (organizationTimeZone of no country).
         val timeZone = engine.organizationTimeZone(country).orNoAnswer()
-        val person = engine.parseUserDocument(uid, userData, timeZone).orNoAnswer()
+        // The organisation's leave defaults, as iOS `OrganizationRulebookContext.annualLeaveDefaults` (none without the
+        // organisation: the rulebook's default year, as iOS before its organisation loads). Known issue #119.
+        val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
+        val person = engine.parseUserDocument(uid, userData, leaveDefaults, timeZone).orNoAnswer()
 
         // 5. The gates. First, whether the users document is this organisation's at all (§14): every gate below reads
         // the person from it (`isActive`, the permission level), so for another company it would judge them by their
@@ -274,6 +285,7 @@ class SessionRepository(
             permissionLevel = level,
             user = person,
             userDocument = userData,
+            annualLeaveDefaults = leaveDefaults,
         )
         val needsTerms = engine.legalPackNeedsAcceptance(
             policyAccepted = person.flag("policyAccepted"),

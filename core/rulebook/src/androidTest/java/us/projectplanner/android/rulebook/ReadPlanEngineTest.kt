@@ -1,0 +1,53 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Viewer, switch and organisation-day wrappers (ReadPlanRules.kt) against the real packed rulebook; expected values
+ * are node's answers. (`ReadPlanRulesTest` in src/test checks the query plans without the engine.)
+ */
+@RunWith(AndroidJUnit4::class)
+class ReadPlanEngineTest {
+    private val engine get() = TestEngine.engine
+
+    @Test fun permissionsAndIdsAreTheRulebooks() = runTest {
+        val operative = answered(engine.effectivePermissions(objOf("""{"role":"operative"}""")))
+        assertEquals(listOf(true, true, false, false), listOf("operativeMode", "projects", "manager", "adminAccess").map { operative[it] == JsonPrimitive(true) })
+        val roster = arrOf("""[{"id":"sam","email":"sam@example.test"},{"id":"sam-old","email":"SAM@example.test"}]""")
+        assertEquals(listOf("sam", "sam-old"), engine.personIdSet(objOf("""{"id":"sam","email":"sam@example.test"}"""), roster))
+        assertEquals(
+            listOf("u1", "old1", "alias", "op7"),
+            engine.bookingIdsForAccount(
+                objOf("""{"id":"u1","formerIds":["old1"],"aliasIds":["U1","alias"],"email":"sam@example.test"}"""),
+                arrOf("""[{"id":"op7","email":"SAM@example.test"},{"id":"op8","email":"lee@example.test"}]"""),
+            ),
+        )
+    }
+
+    @Test fun switchesAreOnForEveryoneOrTheListedOrganisations() = runTest {
+        assertEquals(true, engine.securitySwitchOn(objOf("""{"enforcedReads":false,"enforcedReadsOrganizationIds":["org1"]}"""), "org1", "enforcedReads"))
+        assertEquals(false, engine.securitySwitchOn(objOf("""{"privatePay":false}"""), "org1", "privatePay"))
+        assertEquals(false, engine.securitySwitchOn(null, "org1", "privatePay"))
+        assertEquals(true, engine.operativeOwnLeaveEnabled(objOf("""{"operativeOwnLeave":true}"""), "org9"))
+        assertEquals(false, engine.operativeOwnLeaveEnabled(objOf("""{"operativeOwnLeaveOrganizationIds":["org2"]}"""), "org1"))
+    }
+
+    @Test fun bookingsReloadOnlyWhenAnEarlierDayIsNeeded() = runTest {
+        assertEquals(BookingLoadStart("2026-11-20", true), engine.bookingLoadStart("2026-12-01", listOf("2026-11-20", "2026-12-05")))
+        assertEquals(BookingLoadStart("2026-12-01", false), engine.bookingLoadStart("2026-12-01", listOf("2026-12-05")))
+        assertEquals(BookingLoadStart(null, false), engine.bookingLoadStart(null, emptyList()))
+    }
+
+    @Test fun organisationDaysUseTheOrganisationsZone() = runTest {
+        assertEquals("2026-12-07", engine.organizationWeek("2026-12-12", "Europe/London")?.let(::organizationWeekStartDayKeyOf))
+        assertEquals("2026-07-01", engine.dayKeyInOrganizationZone("2026-06-30T23:30:00.000Z", "Europe/London"))
+        assertEquals("2026-12-13", engine.dayKeyInOrganizationZone("2026-12-12T15:30:00.000Z", "Australia/Sydney"))
+        assertEquals(1780268400000L, engine.organizationDayStartMs("2026-06-01", "Europe/London"))
+        assertEquals(1780286400000L, engine.organizationDayStartMs("2026-06-01", "America/New_York"))
+    }
+}

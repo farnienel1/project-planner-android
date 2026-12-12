@@ -156,8 +156,8 @@ internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: Str
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             IconTile(icon, Color.White, Color(0xFF6D3FD6), size = 52.dp)
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
-            Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink3, textAlign = TextAlign.Center)
-            footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, textAlign = TextAlign.Center) }
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
+            footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center) }
         }
     }
 }
@@ -201,8 +201,8 @@ private fun ClientCard(client: ClientUi, tag: String, onClick: () -> Unit) {
                     Text(client.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
                     client.phone?.let { IconText(Icons.Rounded.Phone, it, Color(0xFF15803D), Color(0xFF15803D)) }
                 }
-                client.email?.let { IconText(Icons.Rounded.Email, it, Color(0xFF1D4ED8), PPInk.Ink3) }
-                client.address?.let { IconText(Icons.Rounded.LocationOn, it, Color(0xFFC2410C), PPInk.Ink3, maxLines = 2) }
+                client.email?.let { IconText(Icons.Rounded.Email, it, Color(0xFF1D4ED8), PPInk.Ink2) }
+                client.address?.let { IconText(Icons.Rounded.LocationOn, it, Color(0xFFC2410C), PPInk.Ink2, maxLines = 2) }
             }
         }
     }
@@ -234,7 +234,7 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
         stateItems(ui, tag) { detail ->
             val client = detail.client
             if (client == null) {
-                item { Text(stringResource(R.string.client_not_found), color = PPInk.Ink3, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
+                item { Text(stringResource(R.string.client_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
                 return@stateItems
             }
             item {
@@ -266,7 +266,7 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(job.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                    job.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                                    job.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                                 }
                                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3, modifier = Modifier.size(20.dp))
                             }

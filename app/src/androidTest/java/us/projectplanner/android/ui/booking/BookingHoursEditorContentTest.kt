@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.booking
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -12,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -97,8 +103,28 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.breakdown").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("11.75h").assertIsDisplayed()
         rule.onNodeWithText("Save · 11.75 hours").assertIsDisplayed()
-        rule.onNodeWithTag("bookingEditor.delete").assertIsDisplayed()
+        // The trash is in the header, which scrolls away with the page on a phone-sized screen: scroll back to it.
+        rule.onNodeWithTag("bookingEditor.delete").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("bookingEditor.saveTop").assertDoesNotExist()
+    }
+
+    @Test fun touchesStopAtTheEditorAndItsButtonsWork() {
+        // The page underneath (Daily Overview, My Schedule, the job grid) gets no touch while the editor is open, and
+        // a tap on the editor's own buttons (a down, a move and an up, as on a real screen) still reaches them.
+        var underneath = 0
+        rule.setContent {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().clickable { underneath++ })
+                BookingHoursEditorContent(ready, actions)
+            }
+        }
+        rule.onNodeWithTag("bookingEditor.person").performClick()
+        rule.onNodeWithTag("bookingEditor").performTouchInput { swipeUp() }
+        assertEquals(0, underneath)
+        rule.onNodeWithTag("bookingEditor.save").performClick()
+        rule.onNodeWithTag("bookingEditor.cancel").performScrollTo().performClick()
+        assertEquals(0, underneath)
+        assertEquals(listOf("save", "cancel"), presses)
     }
 
     @Test fun withoutDeleteTheBarHasSave() {

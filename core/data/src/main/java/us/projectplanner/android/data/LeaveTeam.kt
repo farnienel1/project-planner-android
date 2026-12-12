@@ -8,7 +8,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveTeamPeople
 import us.projectplanner.android.rulebook.annualLeaveTeamTabVisible
 import us.projectplanner.android.rulebook.catalogueOperativeSubjects
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -48,7 +48,7 @@ internal data class LeaveTeam(
             val operativeRows = operatives.map { row ->
                 JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
             }
-            val roster = engine.rosterPeopleRows(users) ?: return null
+            val roster = engine.rosterPeople(users)?.people ?: return null
             val sameEmail = roster.firstOrNull { it.text("id") == session.uid }?.get("sameEmailUserIds") ?: JsonArray(emptyList())
             val role = read.viewer["role"] ?: return null
             val viewer = JsonObject(mapOf(

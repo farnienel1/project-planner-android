@@ -195,13 +195,6 @@ suspend fun RulebookEngine.payrunSnapshotRows(input: JsonObject): List<PayrunRow
 }
 
 /**
- * `parseOvertimeReportDocument(id, data)` for every document (a document it rejects is left out). iOS:
- * `CanonicalBusinessEngine.parseOvertimeReportDocument(docId:data:)` (`FirebaseBackend.loadAllOvertimeRecords`).
- */
-suspend fun RulebookEngine.parseOvertimeReports(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parseOvertimeReportDocument", documents)
-
-/**
  * `parsePayeClaimReportDocument(id, data)` for every document. iOS:
  * `CanonicalBusinessEngine.parsePayeClaimReportDocument(docId:data:)` (`FirebaseBackend.loadPayrunSnapshotClaims`).
  */

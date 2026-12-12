@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
 import javax.inject.Inject
@@ -115,8 +116,9 @@ fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: Session
     SiteMapContent(state.asPage(), onBack, onShift = viewModel::shift)
 }
 
-private val ProjectBlue = Color(0xFF007AFF)
-private val SmallWorksRed = Color(0xFFFF3B30)
+/** iOS system `.blue` / `.red` (light or dark with the app). */
+private val ProjectBlue: Color get() = PPSystem.Blue
+private val SmallWorksRed: Color get() = PPSystem.Red
 
 /** The page for one state (tests drive this): the day, its jobs as the iPhone's info cards, and a note that the map comes later. */
 @Composable
@@ -142,7 +144,7 @@ internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, o
         },
     ) {
         item {
-            Text(stringResource(R.string.site_map_list_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("siteMap.note"))
+            Text(stringResource(R.string.site_map_list_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("siteMap.note"))
         }
         stateItems(state, "siteMap") { ready ->
             if (ready.jobs.isEmpty()) item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
@@ -180,7 +182,7 @@ private fun JobCard(job: SiteMapJobView) {
         Text(
             stringResource(if (smallWorks) R.string.site_map_small_works else R.string.site_map_project),
             style = MaterialTheme.typography.labelMedium,
-            color = if (smallWorks) SmallWorksRed else ProjectBlue,
+            color = PPInk.textFor(if (smallWorks) SmallWorksRed else ProjectBlue),
             modifier = Modifier.padding(start = 32.dp, top = 2.dp),
         )
         InfoRow(stringResource(R.string.site_map_job_number), job.jobNumber.ifEmpty { na })

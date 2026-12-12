@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSignOutCard
 import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,7 +102,7 @@ fun OpeningScreen(switching: Boolean = false) {
             stringResource(if (switching) R.string.switch_org_loading_jobs else R.string.loading_account),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (switching) FontWeight.SemiBold else null,
-            color = if (switching) PPInk.Ink3 else Color.Unspecified,
+            color = if (switching) PPInk.Ink2 else Color.Unspecified,
             modifier = Modifier.testTag(if (switching) "switchingOrganisation" else "opening"),
         )
     }
@@ -228,7 +230,7 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         onSwitch?.let {
             TextButton(onClick = it, modifier = Modifier.testTag("$tag.switchOrganisation")) {
-                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
             }
         }
         SignOutButton(tag, onSignOut, asText = true)
@@ -238,7 +240,7 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
                     stringResource(R.string.delete_account_button),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                    color = PPInk.RedText,
                 )
             }
         }
@@ -280,7 +282,7 @@ private fun GateLayout(
                     modifier = Modifier.testTag(titleTag),
                 )
                 body?.let {
-                    Text(it, fontSize = 15.sp, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = bodyTag?.let { t -> Modifier.testTag(t) } ?: Modifier)
+                    Text(it, fontSize = 15.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = bodyTag?.let { t -> Modifier.testTag(t) } ?: Modifier)
                 }
                 actions()
             }
@@ -296,7 +298,7 @@ private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().testTag(tag),
     ) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp))
@@ -306,22 +308,48 @@ private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
 /**
  * iOS `signOutConfirmation`. With nothing queued: "Are you sure you want to sign out?". With changes waiting
  * ([LocalSignOutQueue]): how many a sign-out discards, and Sync now / Sign out anyway / Cancel. Either waits at most
- * the iOS limit under "Finishing sync…"; Sync now asks again if changes are still waiting.
+ * the iOS limit under "Finishing sync…"; Sync now asks again if changes are still waiting. The question is
+ * [SignOutQuestion].
  */
 @Composable
-fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false) {
-    val queue = LocalSignOutQueue.current
-    val waiting by queue.waiting.collectAsStateWithLifecycle()
-    val finishing by queue.finishing.collectAsStateWithLifecycle()
+fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false, card: Boolean = false) {
     var asking by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(queue) { queue.askAgain.collect { asking = true } }
     if (asText) {
         // iOS `GateAccountActions`: "Sign Out", 15 semibold, red.
         TextButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) {
-            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.DangerLight)
+            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPInk.RedText)
         }
+    } else if (card) {
+        // iOS Settings' `PPSignOutButtonStyle` ([card]): the red "Sign out" on a card (parity A17).
+        PPSignOutCard(stringResource(R.string.sign_out_card), "$tag.signOut", onClick = { asking = true }, modifier = modifier)
     } else {
         OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
+    }
+    SignOutQuestion(tag, asking, onAskingChange = { asking = it }, onSignOut = onSignOut)
+}
+
+/**
+ * The sign-out question of [SignOutButton], for a control of its own (the More sheet's "Sign out", iOS
+ * `.mainMenuSignOut` → `showingMenuSignOutConfirmation`): shown while [asking]. "Ask again" after Sync now reopens it
+ * only where Sync now was pressed, so two sign-out controls on screen never both ask.
+ */
+@Composable
+fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> Unit, onSignOut: () -> Unit) {
+    val queue = LocalSignOutQueue.current
+    val waiting by queue.waiting.collectAsStateWithLifecycle()
+    val finishing by queue.finishing.collectAsStateWithLifecycle()
+    // Which control started Sync now / Sign out anyway: only it asks again and shows "Finishing sync…".
+    var syncedHere by rememberSaveable { mutableStateOf(false) }
+    var startedHere by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(finishing) { if (!finishing) startedHere = false }
+    val askAgain by rememberUpdatedState(onAskingChange)
+    LaunchedEffect(queue) {
+        queue.askAgain.collect {
+            if (syncedHere) {
+                syncedHere = false
+                askAgain(true)
+            }
+        }
     }
     // The questions and "Finishing sync…" wait while the app lock is over the app ("ask again" can open one by itself).
     val covered = LocalAppLockCovering.current
@@ -329,18 +357,18 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
         // Nothing over the lock; `asking` and the sync keep their state for afterwards.
     } else if (asking && waiting > 0) {
         AlertDialog(
-            onDismissRequest = { asking = false },
+            onDismissRequest = { onAskingChange(false) },
             title = { Text(stringResource(R.string.sign_out_waiting_title)) },
             text = { Text(pluralStringResource(R.plurals.sign_out_waiting_message, waiting, waiting)) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { asking = false; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
+                    TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
                         Text(stringResource(R.string.sign_out_sync_now))
                     }
-                    TextButton(onClick = { asking = false; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
-                        Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { onAskingChange(false); startedHere = true; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
+                        Text(stringResource(R.string.sign_out_anyway), color = PPInk.RedText)
                     }
-                    TextButton(onClick = { asking = false }, modifier = Modifier.testTag("$tag.cancel")) {
+                    TextButton(onClick = { onAskingChange(false) }, modifier = Modifier.testTag("$tag.cancel")) {
                         Text(stringResource(R.string.cancel))
                     }
                 }
@@ -348,17 +376,17 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
         )
     } else if (asking) {
         AlertDialog(
-            onDismissRequest = { asking = false },
+            onDismissRequest = { onAskingChange(false) },
             text = { Text(stringResource(R.string.sign_out_confirm)) },
             confirmButton = {
-                TextButton(onClick = { asking = false; onSignOut() }, modifier = Modifier.testTag("$tag.signOutConfirm")) {
-                    Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { onAskingChange(false); onSignOut() }, modifier = Modifier.testTag("$tag.signOutConfirm")) {
+                    Text(stringResource(R.string.sign_out), color = PPInk.RedText)
                 }
             },
-            dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { onAskingChange(false) }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    if (finishing && !covered) {
+    if (finishing && !covered && startedHere) {
         // The screen is covered so taps don't stack (iOS "Finishing sync…").
         Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.testTag("$tag.finishingSync")) {

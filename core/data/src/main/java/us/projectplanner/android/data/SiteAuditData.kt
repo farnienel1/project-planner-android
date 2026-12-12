@@ -6,16 +6,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
 import us.projectplanner.android.rulebook.parseSiteAudits
+import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
 import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
 import us.projectplanner.android.rulebook.personalSiteAuditTitles
@@ -54,13 +60,37 @@ data class SiteAuditView(
     val dayText: String,
     val createdAtMs: Long?,
     val items: List<SiteAuditItemView>,
+    /** The audit as `parseSiteAuditDocument` read it: the report PDF is made from it (`siteAuditReportInput`). */
+    val audit: JsonObject = JsonObject(emptyMap()),
 )
 
-/** A job's Site audits page. */
-data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>)
+/**
+ * A job's Site audits page. [reportJob] is the job as `siteAuditReportInput` reads it (`clientName`, `addressLine1`,
+ * `addressLine2`, `townCity`, `postcode`; iOS `SiteAuditPDFBuilder.job(for:)`), null when this person's lists do not hold
+ * the job (iOS passes no job then either).
+ */
+data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>, val reportJob: JsonObject? = null)
 
-/** An item of a personal site audit (its photo is a private storage file, not shown on Android yet). */
-data class PersonalAuditItemView(val id: String, val title: String, val location: String, val comments: String, val assignee: String, val takenAtMs: Long?)
+/**
+ * An item of a personal site audit. [takenText] is the organisation's day of [takenAtMs] (`dayKeyInOrganizationZone`
+ * then `taskDateText`: "11 Dec 2026"), blank for none.
+ *
+ * Its photo (the stored `imagePath`, a private Storage file) as [openableStoredFileRefs] answers it, exactly what
+ * [StoredFileFetcher.fetch] will open: [photoRef] is the reference to fetch (a link `safeExternalUrl` accepts, or a path
+ * `fileReportStoragePath` and `storedFileKind` name), null for none or refused. [photoRefused] is true when the item
+ * has a stored path the rulebook refuses: the page says the photo could not be read and nothing is downloaded.
+ */
+data class PersonalAuditItemView(
+    val id: String,
+    val title: String,
+    val location: String,
+    val comments: String,
+    val assignee: String,
+    val takenAtMs: Long?,
+    val takenText: String = "",
+    val photoRef: String? = null,
+    val photoRefused: Boolean = false,
+)
 
 /** A personal site audit (`parsePersonalSiteAuditDocument`), titled by `personalSiteAuditTitle`. */
 data class PersonalAuditView(
@@ -75,10 +105,15 @@ data class PersonalAuditView(
     val dayText: String,
     val authorName: String,
     val items: List<PersonalAuditItemView>,
+    /** The audit as `parsePersonalSiteAuditDocument` read it: a claim's frozen copy is made from it (parity A69). */
+    val audit: JsonObject = JsonObject(emptyMap()),
 )
 
-/** The person's own site audits, with the rulebook's section label and privacy note. */
-data class PersonalAuditsPage(val label: String, val note: String, val audits: List<PersonalAuditView>)
+/**
+ * The person's own site audits, with the rulebook's section label, privacy note and [createLabel]
+ * (`PERSONAL_SITE_AUDIT_CREATE_LABEL`, "Create Personal Site Audit").
+ */
+data class PersonalAuditsPage(val label: String, val note: String, val audits: List<PersonalAuditView>, val createLabel: String = "")
 
 /**
  * A job's submitted site audits, read as iOS `SiteAuditProjectHubView` reads them (`siteAudits` where `projectId` is the
@@ -113,7 +148,11 @@ class SiteAuditData(
         val parsed = engine.parseSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
         val views = siteAuditViews(engine, parsed) ?: return SiteState.RulesUnavailable
         return SiteState.Ready(
-            SiteAuditsPage(SiteJob.find(jobs.items, jobId, kind), views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }),
+            SiteAuditsPage(
+                SiteJob.find(jobs.items, jobId, kind),
+                views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE },
+                siteAuditReportJob(jobs.items.firstOrNull { it.text("id") == jobId }),
+            ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
         )
     }
@@ -147,14 +186,51 @@ internal suspend fun siteAuditViews(engine: RulebookEngine, parsed: List<JsonObj
                     photoRef = item.text("imageURL").orEmpty(),
                 )
             },
+            audit = audit,
         )
     }
 }
 
 /**
+ * The job as `siteAuditReportInput` reads it, from the job as `parseJobDocument` read it: its client's name and its
+ * address lines, renamed only (iOS `SiteAuditPDFBuilder.job(for:)`). The rulebook joins the address
+ * (`siteAuditReportSiteAddress`). Null for no job.
+ */
+internal fun siteAuditReportJob(job: JsonObject?): JsonObject? {
+    job ?: return null
+    val client = job["client"] as? JsonObject
+    return JsonObject(
+        mapOf(
+            "clientName" to (client?.get("name") ?: JsonNull),
+            "addressLine1" to (job["addressLine1"] ?: JsonNull),
+            "addressLine2" to (job["addressLine2"] ?: JsonNull),
+            "townCity" to (job["townCity"] ?: JsonNull),
+            "postcode" to (job["postcode"] ?: JsonNull),
+        ),
+    )
+}
+
+/**
+ * The organisation's `companyLogoURL` as `parseCompanyDetails` reads it, for the site audit report's logo (iOS
+ * `CompanyLogoLoader.logo(urlString: currentOrganization?.companyLogoURL)`). `.value` null when there is none or the
+ * organisation document did not arrive within [timeoutMs] (the report then has the initials badge, §29); null when the
+ * engine had no answer.
+ */
+suspend fun organizationLogoUrl(engine: RulebookEngine, listener: PlannedListener, organizationId: String, timeoutMs: Long): Answered<String>? {
+    val rows = withTimeoutOrNull(timeoutMs) {
+        listener.listenOrganization(organizationId).first { it.documents.isNotEmpty() || !it.fromCache }
+    } ?: return Answered(null)
+    val document = rows.documents.firstOrNull()?.data ?: return Answered(null)
+    val details = engine.parseCompanyDetails(document) ?: return null
+    return Answered(details.text("companyLogoURL")?.trim()?.ifEmpty { null })
+}
+
+/**
  * The signed-in person's personal site audits (owner only): `personalSiteAudits` where `ownerUserId` is them, read by
  * `parsePersonalSiteAuditDocument` and kept and ordered by `personalSiteAuditsFor`. iOS: `listenPersonalSiteAudits`,
- * `PersonalSiteAuditListView`. Read only; photos are private storage files and are not shown yet.
+ * `PersonalSiteAuditsView`. Each photo's stored path is checked by [openableStoredFileRefs] (`safeExternalUrl`,
+ * `fileReportStoragePath`, `storedFileKind`); the page fetches it as the shared PDF does (known issue #78 (8)). New audits
+ * are made by [PersonalSiteAuditEditor].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonalSiteAuditData(
@@ -167,22 +243,30 @@ class PersonalSiteAuditData(
         val collection = engine.personalSiteAuditsCollection()
         val label = engine.personalSiteAuditSectionLabel()
         val note = engine.personalSiteAuditPrivateNote()
-        if (collection.isNullOrBlank() || label == null || note == null) {
+        val create = engine.personalSiteAuditCreateLabel()
+        if (collection.isNullOrBlank() || label == null || note == null || create == null) {
             emit(SiteState.RulesUnavailable)
             return@flow
         }
         listener.listen(session.organizationId, listOf(PlannedQuery.Where(collection, "ownerUserId", "==", listOf(session.uid)))).collect { rows ->
-            emit(build(rows, label, note))
+            emit(build(rows, label, note, create))
         }
     }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(rows: PlannedRows, label: String, note: String): SiteState<PersonalAuditsPage> {
+    private suspend fun build(rows: PlannedRows, label: String, note: String, create: String): SiteState<PersonalAuditsPage> {
         val parsed = engine.parsePersonalSiteAudits(rows.documents, session.timeZone) ?: return SiteState.RulesUnavailable
         val mine = engine.personalSiteAuditsFor(parsed, session.uid) ?: return SiteState.RulesUnavailable
         val titles = engine.personalSiteAuditTitles(mine) ?: return SiteState.RulesUnavailable
         val days = engine.dayKeyTextEach(mine.map { it.text("date").orEmpty() }) ?: return SiteState.RulesUnavailable
+        val rowsOf = mine.map { it.siteRows("items") }
+        val taken = personalAuditTakenTexts(engine, rowsOf.flatten().map { it.siteLong("takenAtMs") }, session.timeZone)
+            ?: return SiteState.RulesUnavailable
+        val paths = rowsOf.flatten().map { it.text("imagePath")?.trim()?.ifEmpty { null } }
+        val safe = engine.safeExternalUrlsOfPresent(paths) ?: return SiteState.RulesUnavailable
+        val photos = engine.openableStoredFileRefs(paths, safe) ?: return SiteState.RulesUnavailable
+        var at = 0
         val views = mine.mapIndexed { index, audit ->
             PersonalAuditView(
                 id = audit.text("id").orEmpty(),
@@ -194,7 +278,7 @@ class PersonalSiteAuditData(
                 dayKey = audit.text("date").orEmpty(),
                 dayText = days[index],
                 authorName = audit.text("authorName").orEmpty(),
-                items = audit.siteRows("items").map { item ->
+                items = rowsOf[index].map { item ->
                     PersonalAuditItemView(
                         id = item.text("id").orEmpty(),
                         title = item.text("title").orEmpty(),
@@ -202,10 +286,14 @@ class PersonalSiteAuditData(
                         comments = item.text("comments").orEmpty(),
                         assignee = item.text("assignee").orEmpty(),
                         takenAtMs = item.siteLong("takenAtMs"),
-                    )
+                        takenText = taken[at],
+                        photoRef = photos[at],
+                        photoRefused = paths[at] != null && photos[at] == null,
+                    ).also { at++ }
                 },
+                audit = audit,
             )
         }
-        return SiteState.Ready(PersonalAuditsPage(label, note, views), offline = rows.failedSources > 0)
+        return SiteState.Ready(PersonalAuditsPage(label, note, views, create), offline = rows.failedSources > 0)
     }
 }

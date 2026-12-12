@@ -35,6 +35,7 @@ import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.components.PPInk
 
 /**
  * "Changes to sync", the sync list (iOS `OfflineSyncQueueSheet`): online or offline, each queued change with
@@ -163,7 +164,7 @@ private fun QueuedChangeRow(
                 stringResource(R.string.sync_queue_stuck, OutboxReplayer.MAX_ATTEMPTS),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.error,
+                color = PPInk.RedText,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
@@ -175,7 +176,7 @@ private fun QueuedChangeRow(
                     onClick = { onDiscard(change.id) },
                     enabled = !syncing,
                     modifier = Modifier.testTag("offlineSyncQueue.discardEntry"),
-                ) { Text(stringResource(R.string.sync_queue_discard), color = MaterialTheme.colorScheme.error) }
+                ) { Text(stringResource(R.string.sync_queue_discard), color = PPInk.RedText) }
             }
         }
     }

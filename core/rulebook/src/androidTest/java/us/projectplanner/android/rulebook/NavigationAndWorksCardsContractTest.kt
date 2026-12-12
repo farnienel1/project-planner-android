@@ -133,4 +133,18 @@ class NavigationAndWorksCardsContractTest {
         val stored = engine.navigationPages(JsonObject(emptyMap()))!!
         assertTrue("operatives" !in stored && "wholesalers" !in stored)
     }
+
+    /**
+     * The app's "Edit main menu bar" card is hidden in operative mode, read from `permissionLevelOf` (iOS
+     * `UserStore.isOperativeMode()`: not an admin, and the operative-mode flag or the operative role). A legacy
+     * document with the operative role and no flag is operative; an admin with the flag stays admin.
+     */
+    @Test fun operativeModeForTheEditBarIsPermissionLevelOf() = runTest {
+        fun doc(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+        val flag = JsonObject(mapOf("operativeMode" to JsonPrimitive(true)))
+        assertEquals("operative", engine.permissionLevelOf(doc("role" to JsonPrimitive("operative"), "permissions" to flag)))
+        assertEquals("operative", engine.permissionLevelOf(doc("role" to JsonPrimitive("operative"))))
+        assertEquals("admin", engine.permissionLevelOf(doc("role" to JsonPrimitive("admin"), "permissions" to flag)))
+        assertEquals("manager", engine.permissionLevelOf(doc("role" to JsonPrimitive("manager"))))
+    }
 }
