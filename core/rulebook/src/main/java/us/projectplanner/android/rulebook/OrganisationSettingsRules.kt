@@ -125,9 +125,12 @@ suspend fun RulebookEngine.formatMaterialCutOffClock(clock: JsonObject): String?
 suspend fun RulebookEngine.parseInvoicing(raw: JsonObject?): JsonObject? =
     answer("parseInvoicing", raw ?: JsonNull) as? JsonObject
 
-/** `activePaymentRunSummary(invoicing, nowMs, timeZone)`: `{ notConfigured, start, end, payDate, label }`. iOS: same name. */
-suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowMs: Long, timeZone: String): JsonObject? =
-    answer("activePaymentRunSummary", invoicing ?: JsonNull, JsonPrimitive(nowMs), JsonPrimitive(timeZone)) as? JsonObject
+/**
+ * `activePaymentRunSummary(invoicing, now, timeZone)`: `{ notConfigured, start, end, payDate, label }`. Now is the moment as
+ * ISO-8601 UTC, as iOS passes it (`CanonicalBusinessEngine.activePaymentRunSummary`, `isoString(from: now)`; known issue #113).
+ */
+suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowIso: String, timeZone: String): JsonObject? =
+    answer("activePaymentRunSummary", invoicing ?: JsonNull, JsonPrimitive(nowIso), JsonPrimitive(timeZone)) as? JsonObject
 
 /** `monthDayOrdinal(day)`: "15th". iOS: `CanonicalBusinessEngine.monthDayOrdinal`. */
 suspend fun RulebookEngine.monthDayOrdinal(day: JsonElement): String? =
