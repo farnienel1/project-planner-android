@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
@@ -349,6 +351,8 @@ internal fun ManageUsersContent(
                     if (value.missingLineManager.isNotEmpty()) item {
                         Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager")
                     }
+                    // iOS order: line manager, pay rate (not on Android yet), partly saved user type, no user level.
+                    accountTypeSyncItem(value.accountTypeSync, tag)
                     if (value.missingLevel.isNotEmpty()) item {
                         Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel")
                     }
@@ -449,14 +453,37 @@ private fun AccessDenied(tag: String) {
     }
 }
 
+/**
+ * iOS `accountTypeOutOfSyncNotice`: the rulebook's `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE` with a warning triangle, then the
+ * names. Nothing while the `members` map loads or when nobody is out of sync (as iOS); "Couldn't load the rules — try
+ * again" when the engine had no answer.
+ */
+private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: String) {
+    when (sync) {
+        is AccountTypeSyncUi.Shown -> item { Notice(sync.message, null, sync.names, "$tag.accountTypeOutOfSync", Icons.Rounded.Warning) }
+        AccountTypeSyncUi.RulesUnavailable -> item {
+            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.accountTypeOutOfSync.rulesUnavailable", Icons.Rounded.Warning)
+        }
+        AccountTypeSyncUi.Loading, AccountTypeSyncUi.Hidden -> Unit
+    }
+}
+
 /** An admin notice (orange 0.12, radius 10). The names are listed; opening Edit user comes with the write slice. */
 @Composable
-private fun Notice(title: String, message: String?, names: List<String>, tag: String) {
+private fun Notice(title: String, message: String?, names: List<String>, tag: String, icon: ImageVector? = null) {
     Column(
         Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        if (icon == null) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        } else {
+            // iOS `Label(…, systemImage:)`: the icon before the title.
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(icon, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.padding(top = 1.dp, end = 8.dp).size(18.dp))
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            }
+        }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
         names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Blue) }
     }
