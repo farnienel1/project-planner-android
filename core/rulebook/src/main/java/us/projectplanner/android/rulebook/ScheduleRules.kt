@@ -101,12 +101,14 @@ suspend fun RulebookEngine.payrollHoursResult(booking: JsonObject, dayKey: Strin
  */
 suspend fun RulebookEngine.payrollHoursResultEach(bookings: List<JsonObject>, dayKey: String, policy: JsonElement, timeZone: String): List<JsonObject>? {
     if (bookings.isEmpty()) return emptyList()
-    return batch(bookings.map { booking ->
+    val answers = batch(bookings.map { booking ->
         RuleCall(
             "payrollHoursResult",
             args(JsonObject(mapOf("booking" to booking, "dayKey" to JsonPrimitive(dayKey), "policy" to policy, "timeZone" to JsonPrimitive(timeZone)))),
         )
-    }).map { it.valueOrNull() as? JsonObject ?: return null }
+    })
+    if (answers.size != bookings.size) return null
+    return answers.map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 /** `bookingHoursLabel(result)`: `{ hours, label }`, e.g. "13.25h (8h + 3.5h × 1.5)". iOS: `PayrollHoursResult.paidHoursLabel`. */
@@ -127,7 +129,9 @@ suspend fun RulebookEngine.payrollMultipliedHours(result: JsonObject): Maybe<Jso
  */
 suspend fun RulebookEngine.payrollMultipliedHoursEach(results: List<JsonObject>): List<Maybe<JsonObject>>? {
     if (results.isEmpty()) return emptyList()
-    return batch(results.map { RuleCall("payrollMultipliedHours", args(it)) }).map { answer ->
+    val answers = batch(results.map { RuleCall("payrollMultipliedHours", args(it)) })
+    if (answers.size != results.size) return null
+    return answers.map { answer ->
         val value = answer.valueOrNull() ?: return null
         if (value is JsonNull) Maybe(null) else Maybe(value as? JsonObject ?: return null)
     }

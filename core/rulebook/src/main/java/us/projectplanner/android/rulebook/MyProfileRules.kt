@@ -146,5 +146,7 @@ suspend fun RulebookEngine.formatOverviewHours(hours: Double): String? =
  */
 suspend fun RulebookEngine.formatOverviewHoursEach(hours: List<Double>): List<String>? {
     if (hours.isEmpty()) return emptyList()
-    return batch(hours.map { RuleCall("formatOverviewHours", args(JsonPrimitive(it))) }).map { it.valueOrNull().asText() ?: return null }
+    val answers = batch(hours.map { RuleCall("formatOverviewHours", args(JsonPrimitive(it))) })
+    if (answers.size != hours.size) return null
+    return answers.map { it.valueOrNull().asText() ?: return null }
 }

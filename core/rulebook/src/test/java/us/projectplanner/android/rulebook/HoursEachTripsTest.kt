@@ -22,6 +22,8 @@ class HoursEachTripsTest {
     /** Records every trip; answers each call with [answer], or no answer for the call at [failAt]. */
     private class TripEngine(
         private val failAt: Int = -1,
+        /** Answers this many fewer calls than asked (an engine breaking the one-answer-per-call contract). */
+        private val short: Int = 0,
         private val answer: (RuleCall) -> JsonElement,
     ) : RulebookEngine {
         val trips = mutableListOf<List<RuleCall>>()
@@ -32,6 +34,7 @@ class HoursEachTripsTest {
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
             trips += calls
             return calls.mapIndexed { n, c -> if (n == failAt) RuleAnswer.NoAnswer("canned") else RuleAnswer.Value(answer(c)) }
+                .dropLast(short)
         }
     }
 
@@ -104,6 +107,13 @@ class HoursEachTripsTest {
         assertEquals(engine.trips[1].single(), engine.trips[0][0])
         assertNull(TripEngine(failAt = 0) { JsonNull }.payrollMultipliedHoursEach(results))
         assertNull(TripEngine { JsonPrimitive(3) }.payrollMultipliedHoursEach(results))
+    }
+
+    /** Fewer answers than questions is no answer, never a short list or a crash in the editor. */
+    @Test fun fewerAnswersThanQuestionsIsNoList() = runBlocking<Unit> {
+        assertNull(TripEngine(short = 1) { JsonPrimitive("x") }.formatOverviewHoursEach(listOf(1.0, 2.0)))
+        assertNull(TripEngine(short = 1) { JsonObject(emptyMap()) }.payrollHoursResultEach(listOf(booking(null), booking(2.0)), DAY, POLICY, ZONE))
+        assertNull(TripEngine(short = 1) { JsonNull }.payrollMultipliedHoursEach(listOf(JsonObject(emptyMap()), JsonObject(emptyMap()))))
     }
 
     private companion object {
