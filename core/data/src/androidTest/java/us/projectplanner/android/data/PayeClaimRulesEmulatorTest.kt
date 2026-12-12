@@ -184,8 +184,7 @@ class PayeClaimRulesEmulatorTest {
         val password = "pw-${who.uid}-pw"
         if (accounts.add(who.uid)) authAdmin("accounts", obj("localId" to who.uid, "email" to email, "password" to password))
         authAdmin("accounts:update", obj("localId" to who.uid, "customAttributes" to (answer["claims"] as JsonObject).toString()))
-        auth.signOut()
-        auth.signInWithEmailAndPassword(email, password).await()
+        EmulatorSignIn.signIn(auth, who.uid) { it.signInWithEmailAndPassword(email, password) }
     }
 
     /** An Auth emulator admin call (`accounts`, `accounts:update`; `Authorization: Bearer owner`). */
