@@ -1,0 +1,108 @@
+package us.projectplanner.android.data.offline
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LinkedRowInputs
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.ViewerState
+
+/**
+ * Who is asking, for a queued booking delete's `canDeleteBooking` at replay (known issue #50): the read plans'
+ * `JobAccessViewer`, the loaded jobs as their reader gives them, and the managers list rows. iOS: `JobAccessContext`
+ * (`readViewer`, `jobFieldsById`, `managers`), read by `FirebaseBackend.offlineDeleteAllowed`.
+ */
+data class ReplayBookingAccess(val viewer: JsonObject, val jobs: List<JsonObject>, val managers: List<JsonObject>)
+
+/**
+ * What a replay pass may read of the session that is open now, the way iOS's replay reads its in-memory stores
+ * (`JobAccessContext`, `UserStore`, `OperativeStore`). Each answer is null when this phone cannot judge it (still
+ * loading past the wait, or the rulebook had no answer): the caller then does what iOS does without it.
+ */
+interface OpenSessionReads {
+    val session: Session
+
+    /** The viewer, jobs and managers (iOS `JobAccessContext`), or null. */
+    suspend fun bookingAccess(): ReplayBookingAccess?
+
+    /** My Profile's linked Operatives row inputs ([AccountData.profile]'s `linkedRow`), or null. */
+    suspend fun linkedRowInputs(): LinkedRowInputs?
+}
+
+/**
+ * The session open on this phone, for the replay ([OutboxReplayer]). The app registers it when a session's data is
+ * made and removes it when the session ends (`SessionDataViewModel`). A queued item of another organisation or
+ * account never reads this one's data (iOS `offlineDeleteAllowed`: `sameOrganization` only).
+ */
+class ReplaySessionContext {
+    @Volatile private var open: OpenSessionReads? = null
+
+    fun opened(reads: OpenSessionReads) {
+        open = reads
+    }
+
+    /** Only the session that registered [reads] is removed (a newer one stays). */
+    fun closed(reads: OpenSessionReads) {
+        if (open === reads) open = null
+    }
+
+    /**
+     * The open session when it is [organizationId] for [userId], or null. Organisation ids compare trimmed and without
+     * case, as iOS `normalizedOrganizationId`; the account exactly (trimmed), as the replay's own account check.
+     */
+    fun current(organizationId: String, userId: String): OpenSessionReads? {
+        val reads = open ?: return null
+        val org = organizationId.trim()
+        if (org.isEmpty() || !reads.session.organizationId.trim().equals(org, ignoreCase = true)) return null
+        if (reads.session.uid.trim() != userId.trim()) return null
+        return reads
+    }
+}
+
+/**
+ * [OpenSessionReads] over the session's live lists (`OrganizationData.viewer`, `jobs`, `managers`, and
+ * `AccountData.profile`). Waits at most [waitMillis] for a list that is still loading (Kotlin plumbing, as
+ * `ComplianceData.OFFLINE_WAIT_MS`); a list the rulebook could not read answers null, never a guess.
+ *
+ * @param profile made on first use: the profile's listeners run only while a replay reads it.
+ */
+class SessionListsReplayReads(
+    override val session: Session,
+    private val viewer: Flow<ViewerState>,
+    private val jobs: Flow<Live?>,
+    private val managers: Flow<Live>,
+    profile: () -> Flow<AccountLoad<MyProfile>>,
+    private val waitMillis: Long = WAIT_MILLIS,
+) : OpenSessionReads {
+    private val profileFlow by lazy(profile)
+
+    override suspend fun bookingAccess(): ReplayBookingAccess? = waited {
+        val ready = viewer.first { it !is ViewerState.Loading } as? ViewerState.Ready ?: return@waited null
+        val jobRows = jobs.first { it != null } as? Live.Rows ?: return@waited null
+        val managerRows = managers.first() as? Live.Rows ?: return@waited null
+        ReplayBookingAccess(ready.viewer.viewer, jobRows.items, managerRows.items)
+    }
+
+    override suspend fun linkedRowInputs(): LinkedRowInputs? = waited {
+        (profileFlow.first { it !is AccountLoad.Loading } as? AccountLoad.Ready)?.value?.linkedRow
+    }
+
+    private suspend fun <T> waited(block: suspend () -> T?): T? = try {
+        withTimeoutOrNull(waitMillis) { block() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // A list that failed to read: this phone cannot judge, as when it is not loaded.
+        null
+    }
+
+    companion object {
+        /** How long a replay waits for a list still loading (Kotlin plumbing, as `ComplianceData.OFFLINE_WAIT_MS`). */
+        const val WAIT_MILLIS = 5_000L
+    }
+}

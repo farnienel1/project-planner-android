@@ -9,7 +9,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import us.projectplanner.android.data.LinkedRowCopier
+import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -64,6 +68,11 @@ data class ReplayReport(val synced: Int, val failed: Int, val refused: Int, val 
  * @param lateScope where a late outcome of a write Firestore held is read (it outlives the pass).
  * @param results where refused booking changes are kept for "Not synced"; null records none (tests of other items).
  * @param notifier shows the local notification after a pass that recorded new refusals.
+ * @param context the session open now, for a queued booking delete's `canDeleteBooking` (known issue #50) and the
+ *   linked Operatives row copy below; null judges nothing and copies nothing.
+ * @param rowCopier once a queued `profile.own_fields` change of the person's own mobile number is sent (confirmed now,
+ *   or later by Firestore), copies the number onto their own Operatives row (known issue #47), as iOS
+ *   `UserStore.saveOwnProfileThenCopy` copies after the awaited profile write, even a late one.
  */
 class OutboxReplayer(
     private val store: OutboxStore,
@@ -72,11 +81,13 @@ class OutboxReplayer(
     private val lateScope: CoroutineScope,
     private val results: OfflineSyncResultStore? = null,
     private val notifier: SyncResultNotifier = SyncResultNotifier { _, _ -> false },
+    private val context: ReplaySessionContext? = null,
+    private val rowCopier: LinkedRowCopier? = null,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val bookings = BookingReplay(writer, engine, results, now)
+    private val bookings = BookingReplay(writer, engine, results, now, context)
     private val pass = Mutex()
     @Volatile private var again = false
     @Volatile private var latestUid = ""
@@ -252,13 +263,21 @@ class OutboxReplayer(
         return send(payload)
     }
 
-    /** Hears a write Firestore held past its wait: a later failure is read as an immediate one ([lateFailure]). */
-    private fun late(entry: OutboxEntry, isCreate: Boolean): (Throwable?) -> Unit =
-        { error -> if (error != null) lateScope.launch { lateFailure(entry, error, isCreate) } }
+    /**
+     * Hears a write Firestore held past its wait: a later failure is read as an immediate one ([lateFailure]); a later
+     * confirmation runs [confirmed], if any.
+     */
+    private fun late(entry: OutboxEntry, isCreate: Boolean, confirmed: (suspend () -> Unit)? = null): (Throwable?) -> Unit =
+        { error ->
+            if (error != null) lateScope.launch { lateFailure(entry, error, isCreate) }
+            else if (confirmed != null) lateScope.launch { confirmed() }
+        }
 
     private suspend fun sendPartial(entry: OutboxEntry, payload: PartialUpdatePayload): ReplayOutcome {
         val isCreate = payload.replacesDocument
-        val late = late(entry, isCreate)
+        // The person's own mobile number: once the server has it, the copy onto their own Operatives row (#47).
+        val mobile = ownMobileNumber(entry, payload)
+        val late = late(entry, isCreate, mobile?.let { m -> { copyOwnMobile(entry, m) } })
         val result = if (payload.replacesDocument) {
             // The whole document (`taxIdsDocumentFields`), as iOS replays `replacesDocument` with a set.
             writer.setDocument(
@@ -281,7 +300,44 @@ class OutboxReplayer(
                 onSettledAfterTimeout = late,
             )
         }
+        if (mobile != null && result == WriteResult.Saved) copyOwnMobile(entry, mobile)
         return outcomeOf(result, isCreate)
+    }
+
+    /**
+     * The mobile number a queued change of the person's own `users/{uid}` sends (`mobileNumber` in its `set`, "" when
+     * it removes it), or null when it is not one (another action, document or field). Plumbing: what was queued, not a rule.
+     */
+    private fun ownMobileNumber(entry: OutboxEntry, payload: PartialUpdatePayload): String? {
+        if (entry.actionId != OwnAccountWriter.PROFILE_ACTION || payload.replacesDocument) return null
+        if (payload.documentPath.trim() != "users/${entry.userId.trim()}") return null
+        return when (val value = payload.set[MOBILE_NUMBER]) {
+            null -> if (MOBILE_NUMBER in payload.remove) "" else null
+            is JsonNull -> ""
+            is JsonPrimitive -> value.content.trim()
+            else -> null
+        }
+    }
+
+    /**
+     * iOS `UserStore.copyProfileToLinkedOperativeRow` after `saveOwnProfileThenCopy`'s write: the copy through
+     * [LinkedRowCopier] (`linkedRosterRowFor`, `linkedRosterRowProfileFields`, one partial update with
+     * `writeMetadataFields`) with the open session's live lists, as My Profile copies online. Only for the account and
+     * organisation that queued it, and only while that session is open (iOS copies with the stores it holds); the
+     * profile change has already left the queue, and a copy that fails or has no answer never puts it back.
+     */
+    private suspend fun copyOwnMobile(entry: OutboxEntry, mobile: String) {
+        val copier = rowCopier ?: return
+        if (entry.userId.trim() != latestUid) return
+        try {
+            val reads = context?.current(entry.organizationId, entry.userId) ?: return
+            val inputs = reads.linkedRowInputs() ?: return
+            copier.copyOwnMobile(reads.session, inputs, mobile, trigger = SyncWriteTrigger.OFFLINE_REPLAY)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The copy never undoes or holds back the profile change (iOS: "Saved. Updating your Operatives record failed").
+        }
     }
 
     private suspend fun outcomeOf(result: WriteResult, isCreate: Boolean): ReplayOutcome = when (result) {
@@ -342,5 +398,7 @@ class OutboxReplayer(
         internal const val UNKNOWN_OPERATION = "This change was saved by a newer version of the app."
         internal const val NOT_ALLOWED = "This change can't be sent right now."
         internal const val COULD_NOT_SEND = "This change couldn't be sent."
+
+        private const val MOBILE_NUMBER = "mobileNumber"
     }
 }

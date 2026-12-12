@@ -25,6 +25,9 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionKeyed
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.ReplaySessionContext
+import us.projectplanner.android.data.offline.SessionListsReplayReads
+import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import javax.inject.Inject
@@ -33,6 +36,9 @@ import javax.inject.Inject
  * The open organisation's live data for the whole session: one [OrganizationData] (one set of listeners) that Home,
  * Daily Overview, Projects, Small works and the task pages share. It lives in the session's view-model store (`SessionViewModelScope`),
  * so it ends with the session. iOS: the shared stores (`ProjectStore`, `BookingStore`, …).
+ *
+ * While it lives it is also what the offline replay reads of the open session ([ReplaySessionContext]: iOS's replay
+ * reads `JobAccessContext` and `UserStore` the same way).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -44,6 +50,7 @@ class SessionDataViewModel @Inject constructor(
     private val parityServer: DataParityServer,
     private val parityLog: DataParityLogStore,
     private val connectivity: Connectivity,
+    private val replayContext: ReplaySessionContext,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
     val bankHolidays = BankHolidays(engine, nagerDate)
@@ -62,10 +69,30 @@ class SessionDataViewModel @Inject constructor(
 
     private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
 
+    /** The open session's reads for the offline replay ([ReplaySessionContext]); closed when the session changes or ends. */
+    private var replayReads: SessionListsReplayReads? = null
+
     private val organizations = SessionKeyed { session ->
         // Every screen's needed days together: the bookings download covers them all (`bookingLoadStart`).
         val neededDays = requests.map { all -> all.values.flatten().distinct().sorted() }.distinctUntilChanged()
-        OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
+        val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
+        replayReads?.let(replayContext::closed)
+        val reads = SessionListsReplayReads(
+            session = session,
+            viewer = org.viewer,
+            jobs = org.jobs,
+            managers = org.managers,
+            profile = { accountData(session, this, config, viewModelScope).profile },
+        )
+        replayContext.opened(reads)
+        replayReads = reads
+        org
+    }
+
+    override fun onCleared() {
+        replayReads?.let(replayContext::closed)
+        replayReads = null
+        super.onCleared()
     }
 
     /**

@@ -1,0 +1,189 @@
+package us.projectplanner.android.data.offline
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.LinkedRowInputs
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.cannedEditRules
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+
+/**
+ * Known issue #50: a queued delete's replay passes `mayDelete` = `canDeleteBooking` for the signed-in person on the live
+ * booking and its job, as iOS `FirebaseBackend.offlineDeleteAllowed` does, and leaves it out (the security rules
+ * decide) when this phone cannot judge. Canned rulebook answers (BookingFakes.kt, BookingEditorTest.kt's
+ * `cannedEditRules`); the real `canDeleteBooking` is tested on the emulator (core/rulebook BookingEditRulesTest).
+ */
+class BookingReplayMayDeleteTest {
+    /** Every `offlineDeleteReplayDecision` input, to see what `mayDelete` was passed. */
+    private val decisions = mutableListOf<JsonObject>()
+    private val engine = CannedEngine(
+        cannedEditRules + mapOf(
+            "normalizeDocumentId" to { a: JsonArray -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) },
+            "offlineDeleteReplayDecision" to { a: JsonArray ->
+                decisions += a[0].jsonObject
+                cannedEditRules.getValue("offlineDeleteReplayDecision")(a)
+            },
+        ),
+    )
+    private val sink = FakeSink()
+    private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+    private val context = ReplaySessionContext()
+
+    private fun TestScope.replayer() = OutboxReplayer(
+        store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+        context = context,
+    ) { 42L }
+
+    private fun session(org: String = "o1", uid: String = "u1") = Session(
+        uid = uid, email = "u1@example.test", organizationId = org, organizationName = "Acme", timeZone = "Europe/London",
+        permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private class Reads(override val session: Session, private val access: ReplayBookingAccess?) : OpenSessionReads {
+        var asked = 0
+        override suspend fun bookingAccess(): ReplayBookingAccess? { asked++; return access }
+        override suspend fun linkedRowInputs(): LinkedRowInputs? = null
+    }
+
+    private fun viewer(admin: Boolean = false, manager: Boolean = true, uid: String = "u1") = JsonObject(mapOf(
+        "uid" to JsonPrimitive(uid),
+        "role" to JsonObject(mapOf(
+            "isAdmin" to JsonPrimitive(admin),
+            "isManager" to JsonPrimitive(manager),
+            "isOperativeMode" to JsonPrimitive(false),
+        )),
+    ))
+
+    private fun job(id: String, managers: List<String>) = JsonObject(mapOf(
+        "id" to JsonPrimitive(id),
+        "managerIds" to JsonArray(managers.map(::JsonPrimitive)),
+    ))
+
+    /** A stored labour booking on job [projectId]; `fp` stands for its fingerprint (BookingFakes.kt). */
+    private fun labour(projectId: String = "J-1", fp: String = "fp1") = JsonObject(mapOf(
+        "fp" to JsonPrimitive(fp),
+        "date" to JsonObject(mapOf("seconds" to JsonPrimitive(1_764_000_000L), "nanoseconds" to JsonPrimitive(0))),
+        "projectId" to JsonPrimitive(projectId),
+        "timeSlot" to JsonPrimitive("FULL DAY"),
+    ))
+
+    private fun mayDeletePassed(): JsonElement? = decisions.last()["mayDelete"]
+
+    @Test fun aManagerOfTheJobMayDeleteAndTheDeleteGoesAhead() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("u1"))), emptyList())))
+        sink.docs["organizations/o1/bookings/b1"] = labour()
+        store.enqueueBookingDelete(deleteEntry())
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(JsonPrimitive(true), mayDeletePassed())
+        assertFalse("organizations/o1/bookings/b1" in sink.docs)
+    }
+
+    @Test fun someoneWhoMayNoLongerDeleteIsRefusedBeforeTheServerIsAsked() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("someone-else"))), emptyList())))
+        sink.docs["organizations/o1/bookings/b1"] = labour()
+        store.enqueueBookingDelete(deleteEntry())
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(JsonPrimitive(false), mayDeletePassed())
+        // The rulebook's refusal: nothing deleted, the person told in its words.
+        assertTrue("organizations/o1/bookings/b1" in sink.docs)
+        assertEquals(
+            "Not deleted — you can no longer delete this booking, so it is back on the schedule",
+            r.refused.value.single().message,
+        )
+    }
+
+    @Test fun jobIdsCompareAsTheRulebookNormalisesThem() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job(" j-1 ", listOf("u1"))), emptyList())))
+        sink.docs["organizations/o1/bookings/b1"] = labour(projectId = "J-1")
+        store.enqueueBookingDelete(deleteEntry())
+        replayer().replay("u1")
+        assertEquals(JsonPrimitive(true), mayDeletePassed())
+    }
+
+    @Test fun aJobThatIsNotLoadedLeavesItToTheSecurityRules() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(admin = true), emptyList(), emptyList())))
+        sink.docs["organizations/o1/bookings/b1"] = labour()
+        store.enqueueBookingDelete(deleteEntry())
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        // iOS: `jobFieldsById[jobKey] == nil` → nil, never a guess from a missing job.
+        assertNull(mayDeletePassed())
+    }
+
+    @Test fun noOpenSessionOrAnotherOrganisationOrAccountJudgesNothing() = runTest {
+        sink.docs["organizations/o1/bookings/b1"] = labour()
+        store.enqueueBookingDelete(deleteEntry(id = "d-none"))
+        replayer().replay("u1")
+        assertNull(mayDeletePassed())
+
+        val other = Reads(session(org = "o2"), ReplayBookingAccess(viewer(admin = true), emptyList(), emptyList()))
+        context.opened(other)
+        sink.docs["organizations/o1/bookings/b2"] = labour()
+        store.enqueueBookingDelete(deleteEntry(documentId = "b2", id = "d-other-org"))
+        replayer().replay("u1")
+        assertNull(mayDeletePassed())
+        assertEquals(0, other.asked)
+
+        val otherAccount = Reads(session(uid = "u9"), ReplayBookingAccess(viewer(admin = true), emptyList(), emptyList()))
+        context.opened(otherAccount)
+        sink.docs["organizations/o1/bookings/b3"] = labour()
+        store.enqueueBookingDelete(deleteEntry(documentId = "b3", id = "d-other-account"))
+        replayer().replay("u1")
+        assertNull(mayDeletePassed())
+        assertEquals(0, otherAccount.asked)
+    }
+
+    @Test fun listsNotLoadedInTimeJudgeNothing() = runTest {
+        context.opened(Reads(session(), access = null))
+        sink.docs["organizations/o1/bookings/b1"] = labour()
+        store.enqueueBookingDelete(deleteEntry())
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertNull(mayDeletePassed())
+    }
+
+    @Test fun anAlreadyGoneBookingIsNotJudged() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), emptyList(), emptyList())))
+        store.enqueueBookingDelete(deleteEntry())
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertNull(mayDeletePassed())
+    }
+
+    @Test fun aManagersOwnOfficeBookingNeedsNoJob() = runTest {
+        context.opened(Reads(session(), ReplayBookingAccess(viewer(), emptyList(), emptyList())))
+        sink.docs["organizations/o1/managerSiteBookings/m1"] = JsonObject(mapOf(
+            "fp" to JsonPrimitive("fp1"),
+            "date" to JsonObject(mapOf("seconds" to JsonPrimitive(1_764_000_000L), "nanoseconds" to JsonPrimitive(0))),
+            "userId" to JsonPrimitive("u1"),
+            "locationType" to JsonPrimitive("office"),
+        ))
+        store.enqueueBookingDelete(deleteEntry(documentId = "m1", collection = "managerSiteBookings"))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(JsonPrimitive(true), mayDeletePassed())
+    }
+
+    @Test fun aClosedSessionIsForgottenButANewerOneStays() {
+        val first = Reads(session(), null)
+        val second = Reads(session(), null)
+        context.opened(first)
+        context.opened(second)
+        context.closed(first)
+        assertEquals(second, context.current(" O1 ", "u1"))
+        context.closed(second)
+        assertNull(context.current("o1", "u1"))
+    }
+}

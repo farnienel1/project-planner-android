@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.bookingPermissionRef
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
@@ -25,8 +26,11 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingReplayRefusedIsFinal
 import us.projectplanner.android.rulebook.bookingTombstonePath
+import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
+import us.projectplanner.android.rulebook.canDeleteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
 import us.projectplanner.android.rulebook.offlineDeleteReplayDecision
 import us.projectplanner.android.rulebook.offlineReplaceRefusalDecision
@@ -55,15 +59,21 @@ import us.projectplanner.android.rulebook.textConstant
  *   (`bookingReplaceWrites`). A refusal is `offlineReplaceRefusalDecision`'s: decide once more, a second
  *   permission-denied is final.
  *
- * `mayDelete` / `mayCreate` are not passed yet: missing is read as allowed and the security rules decide, as iOS does
- * when it cannot judge (slice 3 passes `canDeleteBooking` / `canWriteBooking`). The zone a fingerprint is compared in
- * is the one it was taken in, kept with the queued item.
+ * A delete's `mayDelete` is `canDeleteBooking` for the signed-in person on the live booking and its job (known issue
+ * #50), as iOS `FirebaseBackend.offlineDeleteAllowed` (`JobAccessContext.bookingRemoveAction == "delete"`, the same
+ * rulebook answer): null, so the security rules decide, when this phone cannot judge it (another organisation's or
+ * account's item, no viewer yet, the job not loaded, or no rulebook answer). A Replace's `mayDelete` / `mayCreate` are
+ * not passed yet (they wait with the Replace's create for web P51). The zone a fingerprint is compared in is the one it
+ * was taken in, kept with the queued item.
+ *
+ * @param context the session open now ([ReplaySessionContext]); null judges nothing (the security rules decide).
  */
 internal class BookingReplay(
     private val writer: FirestoreWriter,
     private val engine: RulebookEngine,
     private val results: OfflineSyncResultStore?,
     private val now: () -> Long,
+    private val context: ReplaySessionContext? = null,
 ) {
     /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
     suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
@@ -148,12 +158,15 @@ internal class BookingReplay(
         if (tombstoneAt == null || tombstoneFields == null) return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
         val queued = QueuedBookingDelete(payload.documentId, payload.collection, payload.fingerprint, createdOffline = false)
 
+        // Who is asking, read once before the transaction (iOS reads `JobAccessContext` as it stands).
+        val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()
         var live: JsonObject? = null
         val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
             val liveNow = read(path)
             val tombstoned = read(tombstoneAt) != null
             live = liveNow
-            val decision = engine.offlineDeleteReplayDecision(queued, liveNow, tombstoned, mayDelete = null, timeZone = payload.timeZone)
+            val mayDelete = mayDelete(access, payload.collection, payload.documentId, liveNow, payload.timeZone)
+            val decision = engine.offlineDeleteReplayDecision(queued, liveNow, tombstoned, mayDelete = mayDelete, timeZone = payload.timeZone)
                 ?: noAnswer()
             if (decision == OfflineDeleteDecision.APPLY) {
                 delete(path)
@@ -189,6 +202,35 @@ internal class BookingReplay(
                 else -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
             }
         }
+    }
+
+    /**
+     * `canDeleteBooking(viewer, booking, job, managers)` for the live booking as its document reader reads it, or null
+     * when this phone cannot judge (iOS `offlineDeleteAllowed`): no [access] (another organisation or account, or the
+     * lists not loaded), no live copy, a document the reader rejects, no rulebook answer, or a job the booking names
+     * (`bookingJobId`) that is not loaded. Never a guess: null leaves the decision to the security rules.
+     */
+    internal suspend fun mayDelete(
+        access: ReplayBookingAccess?,
+        collection: String,
+        documentId: String,
+        live: JsonObject?,
+        timeZone: String,
+    ): Boolean? {
+        if (access == null || live == null) return null
+        val docs = listOf(StoredDocument(documentId, live))
+        val row = (if (collection == BookingCollection.MANAGER_SCHEDULE) engine.parseManagerSiteBookings(docs, timeZone)
+        else engine.parseBookings(docs, timeZone))?.firstOrNull() ?: return null
+        val ref = bookingPermissionRef(collection, row)
+        val jobId = engine.bookingJobId(ref) ?: return null
+        val job = jobId.value?.takeIf { it.isNotBlank() }?.let { id ->
+            val key = engine.normalizeDocumentId(id) ?: return null
+            access.jobs.firstOrNull { job ->
+                val other = job.text("id")?.takeIf { it.isNotBlank() } ?: return@firstOrNull false
+                (engine.normalizeDocumentId(other) ?: return null) == key
+            } ?: return null
+        }
+        return engine.canDeleteBooking(access.viewer, ref, job, access.managers)
     }
 
     private suspend fun refusedDelete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome {
