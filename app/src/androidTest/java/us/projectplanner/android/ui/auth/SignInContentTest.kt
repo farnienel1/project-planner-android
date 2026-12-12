@@ -1,8 +1,12 @@
 package us.projectplanner.android.ui.auth
 
 import android.content.res.Configuration
+import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -23,9 +27,12 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,9 +54,13 @@ class SignInContentTest {
         var forgots = 0
     }
 
+    /** The page's focus, to close the keyboard as a person would. */
+    private lateinit var focus: FocusManager
+
     private fun show(ui: SignInUi, largeFont: Boolean = false): Calls {
         val calls = Calls()
         rule.setContent {
+            focus = LocalFocusManager.current
             val content = @Composable {
                 SignInContent(
                     ui,
@@ -64,37 +75,52 @@ class SignInContentTest {
         return calls
     }
 
+    private val window get() = rule.activity.window
+
+    /** The on-screen keyboard's height in pixels (its inset at the window's bottom); null while none is shown. */
+    private fun keyboardHeight(): Int? = rule.runOnUiThread {
+        ViewCompat.getRootWindowInsets(window.decorView)?.takeIf { it.isVisible(WindowInsetsCompat.Type.ime()) }
+            ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom?.takeIf { it > 0 }
+    }
+
     /**
-     * Typing focuses a field, which asks for the on-screen keyboard. It comes up a moment later (seconds, the first
-     * time on a fresh CI phone), outside what the Compose test waits for, and the form's `imePadding` then shrinks the
-     * scrolling page above it. A tap aimed at a button just scrolled into view could then land under the keyboard,
-     * outside the page, and do nothing (CI, PR #165: `expected:<1> but was:<0>`). So, after typing, this waits until
-     * the keyboard is fully up and the page has laid out around it. On a phone with a hardware keyboard (no on-screen
-     * keyboard comes) it does not wait; if none comes within 10 s it goes on, and the tap's own checks decide.
+     * True when the phone has a hardware keyboard attached (the CI phone reports one). A keyboard window can still come
+     * up then (a full keyboard, or a short bar), so the tests look at the keyboard's inset, never at this alone.
      */
-    private fun awaitKeyboardSettled() {
-        val view = rule.activity.window.decorView
-        fun imeBottom(): Int? = rule.runOnUiThread {
-            ViewCompat.getRootWindowInsets(view)?.takeIf { it.isVisible(WindowInsetsCompat.Type.ime()) }
-                ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom
-        }
-        val onScreenKeyboard = rule.runOnUiThread { view.resources.configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO }
-        if (!onScreenKeyboard) return
-        var last: Int? = null
+    private fun hardwareKeyboard(): Boolean =
+        rule.runOnUiThread { window.decorView.resources.configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO }
+
+    /**
+     * Waits, at most [timeoutMs], until the keyboard is up ([shown]) or gone, and has kept the same height for three
+     * looks 100 ms apart (its slide has finished), then for the page to lay out around it. False when it never got
+     * there. The Compose test itself does not wait for the keyboard: it comes up a moment after a field takes focus
+     * (seconds, the first time on a fresh CI phone).
+     */
+    private fun awaitKeyboard(shown: Boolean, timeoutMs: Long): Boolean {
+        var last: Int? = -1
         var steady = 0
-        try {
-            // Up, and the same height for three looks in a row (its slide-in has finished).
-            rule.waitUntil(10_000) {
-                val now = imeBottom()
-                steady = if (now != null && now > 0 && now == last) steady + 1 else 0
+        val settled = try {
+            rule.waitUntil(timeoutMs) {
+                val now = keyboardHeight()
+                steady = if ((now != null) == shown && now == last) steady + 1 else 0
                 last = now
                 if (steady < 3) Thread.sleep(100)
                 steady >= 3
             }
+            true
         } catch (_: ComposeTimeoutException) {
-            // No on-screen keyboard came: nothing will move the page.
+            false
         }
         rule.waitForIdle()
+        return settled
+    }
+
+    /** Where Sign In is against the window and the keyboard, for failure messages. */
+    private fun layoutReport(): String {
+        val button = rule.onNodeWithTag("signIn.signIn").fetchSemanticsNode().boundsInWindow
+        val (height, mode) = rule.runOnUiThread { window.decorView.height to window.attributes.softInputMode }
+        return "Sign In at $button in a window $height px high, keyboard ${keyboardHeight()} px, softInputMode $mode, " +
+            "hardware keyboard ${hardwareKeyboard()}"
     }
 
     @Test fun theEmptyFormShowsBothFieldsAndTheLinks() {
@@ -119,7 +145,12 @@ class SignInContentTest {
         // focus moves on; what matters is that each field passed on what was typed.
         assertEquals("s", calls.emails.first())
         assertEquals("p", calls.passwords.first())
-        awaitKeyboardSettled()
+        // Typing may open a keyboard (with a hardware keyboard, sometimes only a short bar). Close it, as a person does
+        // to reach a button it covers, before the tap: first give it time to come up (so it can't arrive after the tap
+        // was aimed; on a phone where none comes this waits 5 s), then take the focus away and let it go.
+        awaitKeyboard(shown = true, timeoutMs = 5_000) // false (no keyboard came) is fine: nothing to close then
+        rule.runOnIdle { focus.clearFocus() }
+        assertTrue("The keyboard did not close: ${layoutReport()}", awaitKeyboard(shown = false, timeoutMs = 10_000))
         rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, calls.signIns)
         rule.onNodeWithTag("signIn.forgotPassword").performScrollTo().performClick()
@@ -167,6 +198,33 @@ class SignInContentTest {
         rule.onNodeWithTag("signIn.forgotPassword").scrollIntoReach().assertIsDisplayed().performClick()
         assertEquals(1, calls.forgots)
         rule.onNodeWithTag("signIn.signIn").scrollIntoReach().assertIsDisplayed().performClick()
+        assertEquals(1, calls.signIns)
+    }
+
+    /**
+     * With a keyboard open (a full one, or the short bar some keyboards show beside a hardware keyboard), Sign In can
+     * still be scrolled fully above it and tapped (iOS: the form's `ScrollView`
+     * scrolls above the keyboard). The window is set up as `MainActivity`'s: `adjustResize` (manifest) and edge to edge
+     * (`enableEdgeToEdge`), so the form's own `imePadding` is what keeps the keyboard clear.
+     */
+    @Test fun withTheKeyboardOpenSignInScrollsAboveItAndCanBeTapped() {
+        rule.runOnUiThread {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+        }
+        val calls = show(SignInUi(email = "sam@example.com", password = "secret12"))
+        rule.onNodeWithTag("signIn.password").performClick()
+        // Skipped only when no keyboard window at all comes up (nothing then covers the page).
+        assumeTrue("No keyboard came up for the password field: ${layoutReport()}", awaitKeyboard(shown = true, timeoutMs = 15_000))
+        rule.onNodeWithTag("signIn.signIn").performScrollTo()
+        rule.waitForIdle()
+        val report = layoutReport()
+        // Logged on a pass too, so the phone's log shows the real keyboard height and where Sign In ended up.
+        Log.i("SignInContentTest", "keyboard open: $report")
+        val bottom = rule.onNodeWithTag("signIn.signIn").fetchSemanticsNode().boundsInWindow.bottom
+        val keyboardTop = rule.runOnUiThread { window.decorView.height } - (keyboardHeight() ?: 0)
+        assertTrue("Sign In is not fully above the keyboard: $report", bottom <= keyboardTop + 1f)
+        rule.onNodeWithTag("signIn.signIn").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, calls.signIns)
     }
 
