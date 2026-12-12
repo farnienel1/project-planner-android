@@ -177,6 +177,33 @@ class InkContrastTest {
         }
     }
 
+    /**
+     * Annual leave's own hues as small words: the waiting card's initials ([LeavePalette.LeaveText] on
+     * [LeavePalette.LeaveTint] and on the card), the "Cancellation" tag ([PPInk.VioletText] on
+     * [LeavePalette.VioletTint]), a pending or bank holiday day number ([PPInk.textFor] of the tone on its tint) and a
+     * leave card's status words ([PPInk.textFor] of amber, green and red on the card).
+     */
+    @Test fun leaveHuesAsSmallTextReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val pairs = listOf(
+                "LeaveText on LeaveTint" to (LeavePalette.LeaveText to LeavePalette.LeaveTint),
+                "LeaveText on Card" to (LeavePalette.LeaveText to LeavePalette.Card),
+                "VioletText on VioletTint" to (PPInk.VioletText to LeavePalette.VioletTint),
+                "textFor(Amber) on AmberTint" to (PPInk.textFor(LeavePalette.Amber) to LeavePalette.AmberTint),
+                "textFor(Violet) on VioletTint" to (PPInk.textFor(LeavePalette.Violet) to LeavePalette.VioletTint),
+                "textFor(Amber) on Card" to (PPInk.textFor(LeavePalette.Amber) to LeavePalette.Card),
+                "textFor(Approved) on Card" to (PPInk.textFor(LeavePalette.Approved) to LeavePalette.Card),
+                "textFor(Red) on Card" to (PPInk.textFor(LeavePalette.Red) to LeavePalette.Card),
+            )
+            for ((name, pair) in pairs) {
+                val ratio = contrast(pair.first, pair.second)
+                assertTrue("$name in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+        // Why LeaveText exists: the hero's pink as words on its own tint is 3.37:1 in light mode.
+        inMode(ThemeChoice.Light) { assertTrue(contrast(LeavePalette.Leave, LeavePalette.LeaveTint) < 4.5) }
+    }
+
     /** The balance hero's large number ("over" in the red tint) is large text: 3:1 on the hero's fill. */
     @Test fun leaveHeroLargeNumberReachesThreeToOne() {
         for (mode in modes) inMode(mode) {

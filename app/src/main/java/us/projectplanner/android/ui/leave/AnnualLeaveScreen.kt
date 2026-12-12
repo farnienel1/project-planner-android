@@ -108,6 +108,12 @@ internal object LeavePalette {
     val RedTint: Color get() = ppDynamic(Color(0xFFFBE8E7), Color(0xFF3D1717))
     /** iOS `AnnualLeavePalette.leaveTint` and `soft`. */
     val LeaveTint: Color get() = ppDynamic(Color(0xFFFCE8F0), Color(0xFF3A1526))
+    /**
+     * Pink words on [LeaveTint] (the waiting card's initials): #C0205B in light mode, [Leave]'s hue made deeper, 4.98:1 on
+     * [LeaveTint] and 5.84 on white; [Leave] itself was 3.37 on the tint. Dark mode keeps [Leave] (#F06A9A), 5.50:1 on
+     * [LeaveTint]. iOS draws the initials in [Leave] (known issue #23).
+     */
+    val LeaveText: Color get() = ppDynamic(Color(0xFFC0205B), Color(0xFFF06A9A))
     val Soft: Color get() = ppDynamic(Color(0xFFEEF3F9), Color(0xFF172238))
     /**
      * The ring round today and the chosen day: navy in light mode (as before), iOS's today ring `ink3` in dark mode,
@@ -559,7 +565,7 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(38.dp).clip(CircleShape).background(LeavePalette.LeaveTint), contentAlignment = Alignment.Center) {
-                    Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.Leave)
+                    Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.LeaveText)
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
@@ -582,7 +588,8 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
 
 @Composable
 internal fun LeaveCard(row: LeaveRow, tag: String) {
-    // iOS `HolidayRowView`: dates, the slot, the status in its colour.
+    // iOS `HolidayRowView`: dates, the slot, the status in its colour. The stripe keeps the tone; the words take its text
+    // variant ([PPInk.textFor]): in light mode amber, green and red words on the card were 3.10, 3.01 and 4.54:1.
     val (label, colour) = when (row.status) {
         "cancellation" -> R.string.leave_status_cancellation to LeavePalette.Amber
         "pending" -> R.string.leave_status_pending to LeavePalette.Amber
@@ -602,7 +609,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                 listOfNotNull(row.timeSlot.ifBlank { null }, row.days?.let { stringResource(R.string.leave_days, dayCount.format(it)) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
             )
-            label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
+            label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
             // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.
             row.note?.let {
                 Text(
