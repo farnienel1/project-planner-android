@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "us.projectplanner.android.rulebook"
     // Compose 1.13 needs the Android 17 QPR2 platform (37.2) to compile. This is not the phones it runs on:
-    // that is minSdk (29) and targetSdk (36).
+    // that is minSdk (29) and the app's targetSdk (37).
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
