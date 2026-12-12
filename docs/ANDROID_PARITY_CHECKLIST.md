@@ -382,7 +382,7 @@ All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Plan
   - clear the app icon badge
   - reload the user and org data, re-attach listeners
   - lastSeen heartbeat every 15 min (`users/{uid}.lastSeenAt`)
-- [ ] `authClaimsDidRefresh` triggers a reload. Booking, manager-schedule, live-input or roster changes trigger a debounced warnings scan.
+- [ ] `authClaimsDidRefresh` triggers a reload. Booking, manager-schedule, live-input or roster changes trigger a debounced warnings scan. *(Android: the refresh re-attaches failing listeners; no reload of the session, known issue #93, Q148)*
 
 #### Home (`Views/HomeView.swift`)
 - Who sees it: everyone (tab 0). It is not inside a NavigationStack.
@@ -4384,7 +4384,7 @@ Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Pay
   A forced sign-out discards pending changes and only logs it.
 - [ ] Sign-in chord: plays once, only after an interactive sign-in, when Home first draws, and only if `pp.feedback.sounds` is on (`Core/Feedback/WelcomeChord.swift`).
 - [ ] The password policy comes from the rulebook's `passwordPolicyError`: 8 characters, 10 for the platform-owner account. Password reset uses Firebase `sendPasswordReset`.
-- [ ] Auth claims: listen to `users/{uid}/private/authClaims {v}`. When `authClaimsTokenIsStale` says so, force an ID-token refresh, then post `authClaimsDidRefresh`, which runs the same reload as a foreground return. A refused read of the marker is ignored (`Core/FirebaseBackend+AuthClaims.swift`).
+- [x] Auth claims: listen to `users/{uid}/private/authClaims {v}`. When `authClaimsTokenIsStale` says so, force an ID-token refresh, then post `authClaimsDidRefresh`, which runs the same reload as a foreground return. A refused read of the marker is ignored (`Core/FirebaseBackend+AuthClaims.swift`). *(Android, branch `feature-auth-claims-refresh`: `core/data` `AuthClaimsMarker` / `AuthClaimsMarkerCoordinator` with rulebook `authClaimsMarkerPath` and `authClaimsTokenIsStale`, one listener per signed-in account (kept across a switch, stopped on sign-out); after a refresh every failing listener is attached again at once (`AuthClaimsRefreshes` → `FirestorePlannedListener`). Differences: known issue #93)*
 - [ ] Org switch (`performQueuedOrganizationSwitch`):
   1. Server read, then membership, trial and subscription checks.
   2. Stop every listener.
