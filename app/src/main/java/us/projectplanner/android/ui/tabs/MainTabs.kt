@@ -138,7 +138,7 @@ enum class MainTab(
  * The tab bar, its "Edit main menu bar" mode and the More sheet. [content] draws the selected tab. Back on any tab but
  * Home returns to Home, then leaves the app, as Android expects.
  *
- * [menu] is the rulebook's answer (`navigationPages`, and `parseUserDocument`'s `operativeMode`): the bar holds Home
+ * [menu] is the rulebook's answer (`navigationPages`, and operative mode from the session's `permissionLevelOf`): the bar holds Home
  * and the first allowed tabs in [order] (the person's saved order on this phone, [TabBarOrder.layout]); the rest are
  * under More. Without an answer the bar holds Home and More only, and More says "Couldn't load the rules — try again"
  * ([onMenuRetry]). A selected tab the answer no longer allows goes back to Home (iOS `isValidTabTag`).
