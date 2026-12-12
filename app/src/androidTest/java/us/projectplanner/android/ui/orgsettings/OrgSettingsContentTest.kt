@@ -14,16 +14,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CompanyDetailsView
 import us.projectplanner.android.data.CurrencyView
+import us.projectplanner.android.data.CutOffDraft
 import us.projectplanner.android.data.CutOffView
 import us.projectplanner.android.data.LeaveDefaultsView
+import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.PayRunsView
+import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsView
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
+import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.nav.Routes
 
 @RunWith(AndroidJUnit4::class)
@@ -62,6 +68,60 @@ class OrgSettingsContentTest {
         rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(settings), onBack = {}) }
         rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.saturday"))
         rule.onNodeWithText("Saturday: not a working day").assertIsDisplayed()
+    }
+
+    // A72: the Working hours history card, rows as the rulebook's `payrollPolicyHistoryRows` answers them
+    // (WorkingHoursHistoryRulesTest), shown to admins only as iOS `showsHistory`.
+    private val history = listOf(
+        PayrollPolicyHistoryRow(
+            "2027-01-04", "Scheduled from 4 Jan 2027", "07:00–16:00 · 30 min unpaid break 12:00–12:30 · 8.5h paid day", "Overtime ×1.5",
+            "07:30–13:00 counts as 8h, outside ×2 · 30 min paid break 12:00–12:30", "Every hour ×2 · 30 min paid break 12:00–12:30",
+            inEffectToday = false, scheduled = true,
+        ),
+        PayrollPolicyHistoryRow(
+            "1970-01-01", "Before 4 Jan 2027", "07:30–16:00 · 30 min unpaid break 12:00–12:30 · 8h paid day", "Overtime ×1.5",
+            "07:30–13:00 counts as 8h, outside ×2 · 30 min paid break 12:00–12:30", "Same as Saturday",
+            inEffectToday = true, scheduled = false,
+        ),
+    )
+    private val withHistory = settings.copy(hours = settings.hours.copy(history = history))
+
+    @Test fun anAdminSeesTheWorkingHoursHistory() {
+        rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = true) }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithText("Working hours history").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.hours.history.2027-01-04.scheduled", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("Scheduled")
+        rule.onNodeWithTag("orgSettings.hours.history.2027-01-04.inEffectToday", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("In effect today")
+        rule.onNodeWithText("Scheduled from 4 Jan 2027", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Monday–Friday: 07:00–16:00 · 30 min unpaid break 12:00–12:30 · 8.5h paid day · Overtime ×1.5", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Sunday: Same as Saturday", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun nobodyButAnAdminSeesTheWorkingHoursHistory() {
+        rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = false) }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.sunday"))
+        rule.onNodeWithTag("orgSettings.hours.history").assertDoesNotExist()
+    }
+
+    @Test fun noHistoryAnswerSaysSoToAnAdmin() {
+        val none = settings.copy(hours = settings.hours.copy(history = null))
+        rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(none), onBack = {}, mayEdit = true) }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithTag("orgSettings.hours.history.rulesUnavailable", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun theWorkingHoursEditorShowsTheHistoryToAnAdmin() {
+        val base = OrgSettingsEditBase(
+            organization = JsonObject(emptyMap()), companyDetails = JsonObject(emptyMap()), company = CompanyDraft(), currencyCode = "GBP",
+            policy = JsonObject(emptyMap()), scheduleOptions = ScheduleOptionsDraft(), cutOffClock = JsonObject(emptyMap()), cutOff = CutOffDraft(), payRuns = null,
+        )
+        val admin = withHistory.copy(edit = base)
+        val edit = OrgEditState(mayEdit = true)
+        assertEquals(true, editable(OrgSection.Hours, admin, edit))
+        rule.setContent { OrgSettingsEditContent(OrgSection.Hours, admin, edit, OrgEditActions(), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** The modes `parseWarningDetection` returns (`parseClashLookaheadMode`), as `OrganisationSettingsData` passes them. */

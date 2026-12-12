@@ -23,6 +23,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.authClaimsMarkerPath
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -138,16 +139,46 @@ internal class WriterRulesRig(private val tag: String) {
         return Person(key, uid, email, organizationId, document, db).also { people += it }
     }
 
-    /** The rulebook's claims (`authClaimsForPerson`, §16) for a person whose home organisation is [organizationId]. */
-    private suspend fun claimsFor(uid: String, user: JsonObject, organizationId: String): JsonObject {
-        val input = JsonObject(mapOf(
-            "uid" to JsonPrimitive(uid),
-            "user" to user,
-            "organizations" to JsonObject(mapOf(organizationId to JsonObject(mapOf("name" to JsonPrimitive(orgName))))),
-            "memberships" to JsonObject(emptyMap()),
-        ))
+    /**
+     * The rulebook's claims (`authClaimsForPerson`, §16) for a person whose home organisation is [organizationId].
+     * [stamp] is `pp.s` (the marker's `v`); none gives 0.
+     */
+    private suspend fun claimsFor(uid: String, user: JsonObject, organizationId: String, stamp: Long? = null): JsonObject {
+        val input = JsonObject(buildMap {
+            put("uid", JsonPrimitive(uid))
+            put("user", user)
+            put("organizations", JsonObject(mapOf(organizationId to JsonObject(mapOf("name" to JsonPrimitive(orgName))))))
+            put("memberships", JsonObject(emptyMap()))
+            if (stamp != null) put("stamp", JsonPrimitive(stamp))
+        })
         val answer = TestEngine.engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
         return answer["claims"] as JsonObject
+    }
+
+    /**
+     * What the Cloud Function does after a change (RULEBOOK §16): sets [who]'s custom claims to the rulebook's
+     * `authClaimsForPerson` as if their users document named [homeOrganizationId], stamped [stamp]. The token they hold
+     * keeps its old claims until it is refreshed. Pair it with [setAuthClaimsMarker].
+     */
+    suspend fun setClaims(who: Person, homeOrganizationId: String, stamp: Long) {
+        val user = JsonObject(who.document + ("organizationId" to JsonPrimitive(homeOrganizationId)))
+        val claims = claimsFor(who.uid, user, homeOrganizationId, stamp)
+        authAdmin("accounts:update", rigObj("localId" to who.uid, "customAttributes" to claims.toString()))
+    }
+
+    /**
+     * The marker the Cloud Function writes, at the rulebook's `authClaimsMarkerPath` (`users/{uid}/private/authClaims`),
+     * `{ v }` (created or replaced; rules not applied).
+     */
+    suspend fun setAuthClaimsMarker(uid: String, v: Long) {
+        val path = checkNotNull(TestEngine.engine.authClaimsMarkerPath(uid)) { "the rulebook gave no marker path" }
+        val name = "projects/$PROJECT/databases/(default)/documents/$path"
+        val write = JsonObject(mapOf("update" to JsonObject(mapOf("name" to JsonPrimitive(name), "fields" to fields(rigObj("v" to v))))))
+        post(
+            URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents:commit"),
+            JsonObject(mapOf("writes" to JsonArray(listOf(write)))),
+            "marker of $uid",
+        )
     }
 
     /** The app's own writer over [db]. [guard] is the app's ([CreateGuard.UntilP51]) unless a test says why not. */
