@@ -125,6 +125,9 @@ class ScheduleDataTest {
         assertNotNull(tuesday.cell)
         // The tile keeps its booking and the stored document Edit booking opens (slice 3C2).
         assertEquals(listOf("bookings" to "b1"), tuesday.bookings.map { it.booking.collection to it.booking.id })
+        // The day list's pill (A29): the booking's own `scheduleDayCell` tone; one booking on the tile, so the tile's tone.
+        assertEquals("standard", tuesday.bookings.single().tone)
+        assertEquals(tuesday.cell?.text("tone"), tuesday.bookings.single().tone)
         // The cancelled Thursday booking is not on the grid.
         assertEquals(null, row.cells.first { it.dayKey == "2026-12-10" }.cell)
         assertTrue(ready.legend.isNotEmpty())

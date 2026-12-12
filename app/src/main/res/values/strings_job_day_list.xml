@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The job page's day list under the scheduling grid (A29; iOS ProjectDetailView schedulingDayCard). -->
+    <string name="jobdays_title">DAY BY DAY</string>
+    <string name="jobdays_today">%1$s · Today</string>
+    <string name="jobdays_none">No bookings</string>
+    <string name="jobdays_open">Show the day\'s bookings</string>
+    <string name="jobdays_close">Hide the day\'s bookings</string>
+    <string name="jobdays_times">%1$s–%2$s</string>
+    <string name="jobdays_manager">Manager schedule</string>
+    <string name="jobdays_labour">Labour</string>
+    <string name="jobdays_subcontractor">Sub contractor</string>
+</resources>
