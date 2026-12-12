@@ -1,8 +1,13 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,16 +31,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -101,6 +115,10 @@ sealed interface PageState<out T> {
 /**
  * A pushed page: the navy header (back chevron, title, optional subtitle and header content) over a scrolling body.
  * [tag] prefixes the test tags (`$tag.page`, `$tag.back`, `$tag.title`), as the iOS accessibility identifiers.
+ *
+ * [glassBack] draws the back chevron as iOS `PPOnNavyCircleButtonStyle(size: 36)` (a glass circle on the navy) instead
+ * of the bare chevron. [contentSheet] is iOS `ppContentSheet()`: the body sits on a sheet in the page colour whose top
+ * corners (radius 28) are rounded over the navy, 20 below the header ([PPContentSheetTop]).
  */
 @Composable
 fun PPPage(
@@ -112,37 +130,106 @@ fun PPPage(
     header: @Composable ColumnScope.() -> Unit = {},
     /** iOS inline title (Settings): the title sits small in the bar, as the header below shows something else large. */
     inlineTitle: Boolean = false,
+    glassBack: Boolean = false,
+    contentSheet: Boolean = false,
     /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
     refresh: PageRefresh? = null,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, refresh = null, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, body = body)
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
-            Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                    if (onBack != null) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
-                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+            // One column: an item's root children would otherwise be laid over each other.
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                        if (onBack != null && glassBack) {
+                            OnNavyCircleButton(36.dp, "$tag.back", onBack)
+                        } else if (onBack != null) {
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                                    .semantics { contentDescription = "Back" }.testTag("$tag.back"),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
+                        actions()
                     }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
-                    actions()
+                    if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
+                    header()
                 }
-                if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
-                header()
+                if (contentSheet) PPContentSheetTop(tag)
             }
         }
         body()
         item { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+/**
+ * iOS `PPOnNavyCircleButtonStyle` with `chevron.left`: a [size] circle of white at 12 % (20 % pressed) with a 0.5
+ * hairline of white at 22 %, the glyph white, and iOS's press-in to 95 % (`ppPressEffect`). Labelled "Back".
+ */
+@Composable
+private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "press")
+    Box(
+        Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
+            .background(Color.White.copy(alpha = if (pressed) 0.2f else 0.12f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Back" }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        // iOS: the glyph at 42 % of the button, semibold; the rounded chevron's arrow fills half of its 24 box.
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.67f))
+    }
+}
+
+/**
+ * The top of iOS `ppContentSheet()`: 20 of navy under the header, then the sheet's rounded top (radius 28) in the page
+ * colour. It is only 6 tall (iOS's 6 of sheet padding above the content); the corners are drawn on into the first
+ * rows' 22 of top space, as iOS lays the sheet 24 over the navy. So the first row must leave that space clear (the
+ * group titles do: 22 above), or it hides the corners.
+ */
+@Composable
+private fun PPContentSheetTop(tag: String) {
+    val navy = PPColor.Navy
+    val page = PPInk.Page
+    Box(
+        Modifier.fillMaxWidth().height(6.dp).testTag("$tag.contentSheet").drawBehind {
+            val radius = 28.dp.toPx()
+            drawRect(navy, size = Size(size.width, radius))
+            drawRoundRect(page, size = Size(size.width, radius * 2), cornerRadius = CornerRadius(radius))
+        },
+    )
+}
+
+/**
+ * iOS `PPSignOutButtonStyle` (Settings, the More sheet): full width, at least 52 tall, the card colour with the card
+ * radius (22), the label body semibold in [PPColor.Danger] with `rectangle.portrait.and.arrow.right`. The caller adds
+ * iOS's 22 above. Drawing only: the question before signing out is the caller's.
+ */
+@Composable
+fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(PPInk.Card)
+            .clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = PPColor.Danger, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Danger)
     }
 }
 
