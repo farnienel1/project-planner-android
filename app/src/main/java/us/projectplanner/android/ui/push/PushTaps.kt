@@ -187,16 +187,27 @@ internal fun DropPushTaps(viewModel: PushTapViewModel = hiltViewModel(key = "pus
 @Composable
 internal fun NotificationPermissionPrompt() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    NotificationPermissionPrompt(request = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) })
+}
+
+/**
+ * When to show the prompt ([request]): once per phone, only while the permission is not [granted], and never under the
+ * app lock. Split from the system launcher so a screen test can see whether it asks (`NotificationPermissionPromptTest`).
+ */
+@Composable
+internal fun NotificationPermissionPrompt(
+    granted: (Context) -> Boolean = { ContextCompat.checkSelfPermission(it, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED },
+    request: () -> Unit,
+) {
     // The system's prompt waits until the app is unlocked (it would otherwise open over the lock screen).
     if (LocalAppLockCovering.current) return
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val prefs = context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE)
-        if (granted || prefs.getBoolean(PROMPT_ASKED, false)) return@LaunchedEffect
+        if (granted(context) || prefs.getBoolean(PROMPT_ASKED, false)) return@LaunchedEffect
         prefs.edit().putBoolean(PROMPT_ASKED, true).apply()
-        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        request()
     }
 }
 

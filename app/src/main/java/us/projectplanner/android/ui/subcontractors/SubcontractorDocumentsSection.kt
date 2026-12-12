@@ -210,10 +210,20 @@ internal fun rememberDocumentPicker(viewModel: SubcontractorsViewModel): (String
 
 // MARK: - Sheets
 
+/**
+ * The two answers the expiry field asks for: today on the organisation's calendar and a day's words ("3 Mar 2027").
+ * [SubcontractorsViewModel] in the app (the rulebook's `dayKeyInOrganizationZone` and
+ * `subcontractorDocumentExpiryDateText`); canned answers in the screen tests. Null means no rulebook answer.
+ */
+interface ExpiryDays {
+    suspend fun organisationToday(): String?
+    suspend fun dayText(dayKey: String): String?
+}
+
 /** An optional expiry: the rulebook's label as a switch, and the day when on ("3 Mar 2027", `subcontractorDocumentExpiryDateText`). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel: SubcontractorsViewModel, tag: String, onChange: (String?) -> Unit) {
+private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel: ExpiryDays, tag: String, onChange: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
     var shown by remember(day) { mutableStateOf<String?>(null) }
     var unavailable by remember { mutableStateOf(false) }
@@ -268,7 +278,7 @@ internal fun UploadDocumentsDialog(
     pending: PendingUpload,
     uploading: Boolean,
     expiryLabel: String,
-    viewModel: SubcontractorsViewModel,
+    viewModel: ExpiryDays,
     onCancel: () -> Unit,
     onUpload: (String?) -> Unit,
 ) {
@@ -304,7 +314,7 @@ internal fun UploadDocumentsDialog(
 
 /** "Edit expiry": set, change or clear one document's expiry (iOS `SubcontractorDocumentExpirySheet`). */
 @Composable
-internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: SubcontractorsViewModel, onCancel: () -> Unit, onSave: (String?) -> Unit) {
+internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: ExpiryDays, onCancel: () -> Unit, onSave: (String?) -> Unit) {
     var day by rememberSaveable(edit.kind, edit.document.id) { mutableStateOf(edit.document.expiresOn) }
     AlertDialog(
         onDismissRequest = { if (!edit.saving) onCancel() },
