@@ -40,7 +40,7 @@ suspend fun RulebookEngine.siteAuditReportLayout(input: JsonObject): DrawingLayo
 suspend fun RulebookEngine.siteAuditReportTextWidths(layout: DrawingLayout): List<Double>? {
     val texts = layout.pages.flatMap { page -> page.ops.filterIsInstance<LayoutOp.Text>() }
     if (texts.isEmpty()) return emptyList()
-    return batch(texts.map { RuleCall("siteAuditReportTextWidth", args(JsonPrimitive(it.text), JsonPrimitive(it.size), JsonPrimitive(it.bold))) })
+    return batchInTrips(texts.map { RuleCall("siteAuditReportTextWidth", args(JsonPrimitive(it.text), JsonPrimitive(it.size), JsonPrimitive(it.bold))) })
         .map { (it.valueOrNull() as? JsonPrimitive)?.takeUnless { p -> p.isString }?.doubleOrNull ?: return null }
 }
 

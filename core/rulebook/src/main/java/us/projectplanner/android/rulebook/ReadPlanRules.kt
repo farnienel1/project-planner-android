@@ -194,14 +194,47 @@ suspend fun RulebookEngine.organizationDayStartMs(dayKey: String, timeZone: Stri
 
 // MARK: - Document readers (rulebook §27: every app reads a stored document the same way)
 
-/** Documents per engine trip in [readEach]. Plumbing, not a rule. */
+/** Calls per engine trip in [readEach], [batchInTrips] and the list wrappers. Plumbing, not a rule. */
 const val READ_EACH_PER_TRIP = 250
+
+/**
+ * The most script source one trip may hold when every call of a list carries the same large argument (the whole roster,
+ * every task row, every review): that argument's size then sets how many calls go per trip ([tripSizeCarrying]), so one
+ * trip stays inside the engine's per-call time limit and heap. Plumbing, not a rule.
+ */
+const val SHARED_ARGUMENT_BYTES_PER_TRIP = 1_000_000
+
+/**
+ * How many calls go in one trip when each carries a shared argument of [sharedChars] characters of JSON: as many as keep
+ * shared argument × calls under [SHARED_ARGUMENT_BYTES_PER_TRIP], at least one and at most [READ_EACH_PER_TRIP].
+ */
+fun tripSizeCarrying(sharedChars: Int): Int =
+    (SHARED_ARGUMENT_BYTES_PER_TRIP / sharedChars.coerceAtLeast(1)).coerceIn(1, READ_EACH_PER_TRIP)
+
+/** [tripSizeCarrying] for the JSON of [shared], the arguments every call of a list carries unchanged. */
+fun tripSizeCarrying(vararg shared: JsonElement): Int = tripSizeCarrying(shared.sumOf { it.toString().length })
+
+/**
+ * Asks [calls] in trips of at most [perTrip] (default [READ_EACH_PER_TRIP]): the one way a list wrapper sends many calls,
+ * so no list goes to the engine in one unbounded trip. Each call is sent exactly as given, shared arguments included, and
+ * the answers come back in the same order, one per call. A trip that gives back a different number of answers than it
+ * was asked counts as no answer for each of its calls, so the wrapper's all-or-nothing check fails instead of reading an
+ * answer against the wrong call. No calls, no trip.
+ */
+suspend fun RulebookEngine.batchInTrips(calls: List<RuleCall>, perTrip: Int = READ_EACH_PER_TRIP): List<RuleAnswer> {
+    require(perTrip > 0) { "perTrip must be at least 1" }
+    return calls.chunked(perTrip).flatMap { part ->
+        val answers = batch(part)
+        if (answers.size == part.size) answers
+        else part.map { RuleAnswer.NoAnswer("${it.function}: the engine gave ${answers.size} answers to ${part.size} calls") }
+    }
+}
 
 /** One stored document, as Firestore gave it (already turned into JSON). */
 data class StoredDocument(val id: String, val data: JsonObject)
 
 /**
- * Runs one rulebook reader over many documents in one trip: `reader(id, data, ...trailing)` per document.
+ * Runs one rulebook reader over many documents, in trips of [READ_EACH_PER_TRIP]: `reader(id, data, ...trailing)` per document.
  * Null when the engine had no answer for any of them (the list would be incomplete). A document the reader
  * rejects (returns null) is left out, as on iOS and web.
  */
@@ -212,9 +245,7 @@ suspend fun RulebookEngine.readEach(
 ): List<JsonObject>? {
     if (documents.isEmpty()) return emptyList()
     // In trips of READ_EACH_PER_TRIP, so one trip stays well inside the engine's per-call time limit.
-    val answers = documents.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
-    }
+    val answers = batchInTrips(documents.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
     return answers.mapNotNull { answer ->
         val value = (answer as? RuleAnswer.Value ?: return null).json
         value as? JsonObject

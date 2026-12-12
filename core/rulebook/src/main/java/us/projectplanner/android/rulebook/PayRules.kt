@@ -32,15 +32,20 @@ private fun JsonElement?.textList(): List<String>? =
 
 private fun options(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
 
-/** One answer per row, in one engine trip. Null when any row had no answer. */
-private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>): List<JsonElement>? {
+/**
+ * One answer per row, in order, in trips of [perTrip] ([batchInTrips]; [READ_EACH_PER_TRIP] unless every row carries a
+ * large shared argument, [tripSizeCarrying]). Null when any row had no answer, or the answers do not match the rows.
+ */
+private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
-    return batch(rows.map { RuleCall(function, it) }).map { (it as? RuleAnswer.Value)?.json ?: return null }
+    val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
+    if (answers.size != rows.size) return null
+    return answers.map { (it as? RuleAnswer.Value)?.json ?: return null }
 }
 
 // MARK: - People (who they are, who sees whom)
 
-/** `taskViewerRole(user)` for every row, in one trip: the `StaffAccountRole` each access rule reads. */
+/** `taskViewerRole(user)` for every row, in trips of [READ_EACH_PER_TRIP]: the `StaffAccountRole` each access rule reads. */
 suspend fun RulebookEngine.taskViewerRoles(users: List<JsonObject>): List<JsonObject>? =
     each("taskViewerRole", users.map { args(it) })?.map { it as? JsonObject ?: return null }
 
@@ -48,16 +53,22 @@ suspend fun RulebookEngine.taskViewerRoles(users: List<JsonObject>): List<JsonOb
 suspend fun RulebookEngine.timesheetSelfSignedAll(users: List<JsonObject>): List<Boolean>? =
     each("timesheetSelfSigned", users.map { args(it) })?.map { it.boolValue() ?: return null }
 
-/** `personIdSet(person, roster)` for every person, in one trip. iOS: `RulebookPeople.ownerIds`. */
+/**
+ * `personIdSet(person, roster)` for every person; every call carries the whole roster, so as many go per trip as
+ * [tripSizeCarrying] allows. iOS: `RulebookPeople.ownerIds`.
+ */
 suspend fun RulebookEngine.personIdSets(people: List<JsonObject>, roster: List<JsonObject>): List<List<String>>? {
     val all = JsonArray(roster)
-    return each("personIdSet", people.map { args(it, all) })?.map { it.textList() ?: return null }
+    return each("personIdSet", people.map { args(it, all) }, tripSizeCarrying(all))?.map { it.textList() ?: return null }
 }
 
-/** `lineManagerSummary(person, roster).label` for every person ("Not set", "No line manager", names). */
+/**
+ * `lineManagerSummary(person, roster).label` for every person ("Not set", "No line manager", names); every call carries
+ * the whole roster ([tripSizeCarrying]).
+ */
 suspend fun RulebookEngine.lineManagerLabels(people: List<JsonObject>, roster: List<JsonObject>): List<String>? {
     val all = JsonArray(roster)
-    return each("lineManagerSummary", people.map { args(it, all) })?.map { ((it as? JsonObject)?.get("label")).textValue() ?: return null }
+    return each("lineManagerSummary", people.map { args(it, all) }, tripSizeCarrying(all))?.map { ((it as? JsonObject)?.get("label")).textValue() ?: return null }
 }
 
 /** `seesEveryUserTimesheet(role)`: admins see every person's timesheet, managers their reports. */
@@ -253,7 +264,7 @@ suspend fun RulebookEngine.payeClaimListRows(items: List<JsonObject>, currency: 
 /** `payeClaimReviewState(item, reviews).label` for every item ("Needs review", "Approved", "Rejected"). */
 suspend fun RulebookEngine.payeClaimReviewLabels(items: List<JsonObject>, reviews: List<JsonObject>): List<JsonObject>? {
     val all = JsonArray(reviews)
-    return each("payeClaimReviewState", items.map { args(it, all) })?.map { it as? JsonObject ?: return null }
+    return each("payeClaimReviewState", items.map { args(it, all) }, tripSizeCarrying(all))?.map { it as? JsonObject ?: return null }
 }
 
 /** `payeClaimsTotal(items)`: the sum, to the penny. */

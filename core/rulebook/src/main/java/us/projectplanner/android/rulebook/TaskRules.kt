@@ -92,9 +92,16 @@ suspend fun RulebookEngine.sortTasksForTab(tasks: List<JsonObject>, tab: String,
 }
 
 /** `filterTasks(tasks, filters, context)`. iOS: `TaskViewingRulebook.filter` (a job's page passes its job as the filter). */
-suspend fun RulebookEngine.filterTasks(tasks: List<JsonObject>, filters: JsonObject, context: JsonObject): List<JsonObject>? {
-    val ids = call("filterTasks", args(JsonArray(tasks.map(::taskRuleRow)), filters, context)).valueOrNull().objects()
-        ?.map { it["id"].asText() ?: return null } ?: return null
+suspend fun RulebookEngine.filterTasks(tasks: List<JsonObject>, filters: JsonObject, context: JsonObject): List<JsonObject>? =
+    tasksKeptByFilterAnswer(tasks, call("filterTasks", args(JsonArray(tasks.map(::taskRuleRow)), filters, context)).valueOrNull())
+
+/**
+ * The one reader of a `filterTasks` answer (known issue #123), used by [filterTasks] and [taskFilterMatchCounts]: the
+ * tasks of [tasks] whose `id` is among the answered rows' ids, in [tasks] order. Null when there is no answer, the answer
+ * is not a list of rows, or any answered row has no text `id`. Reads the answer only: it decides nothing.
+ */
+internal fun tasksKeptByFilterAnswer(tasks: List<JsonObject>, answer: JsonElement?): List<JsonObject>? {
+    val ids = answer.objects()?.map { it["id"].asText() ?: return null } ?: return null
     val keep = ids.toSet()
     return tasks.filter { it["id"].asText() in keep }
 }
@@ -181,7 +188,7 @@ suspend fun RulebookEngine.taskPersonKeys(input: JsonObject): Map<String, String
 /** `taskAssigneeDisplay(row)`: `{ name, removed }` ("Removed user" when the row is gone). iOS: `TaskRulebook.assigneeDisplay`. */
 suspend fun RulebookEngine.taskAssigneeDisplay(rows: List<JsonObject?>): List<Pair<String, Boolean>>? {
     if (rows.isEmpty()) return emptyList()
-    return batch(rows.map { RuleCall("taskAssigneeDisplay", args(it ?: JsonNull)) }).map { answer ->
+    return batchInTrips(rows.map { RuleCall("taskAssigneeDisplay", args(it ?: JsonNull)) }).map { answer ->
         val row = answer.valueOrNull() as? JsonObject ?: return null
         (row["name"].asText() ?: return null) to (row["removed"].asBool() ?: return null)
     }
@@ -327,13 +334,18 @@ suspend fun RulebookEngine.taskFilterOptions(
 }
 
 /**
- * How many of [tasks] each filter set in [filters] keeps: `filterTasks(tasks, filters, context)` per set, in one trip
- * (the "Assigned to" choices' counts, so a count is always what the filter then shows). Null when any answer is missing.
+ * How many of [tasks] each filter set in [filters] keeps: `filterTasks(tasks, filters, context)` per set (the "Assigned
+ * to" choices' counts). Each count is the number of tasks [filterTasks] would then show, read with the same
+ * [tasksKeptByFilterAnswer] (known issue #123), so a count is always what the filter then shows. Every call carries every
+ * task row and the context, so as many go per trip as keep that under [SHARED_ARGUMENT_BYTES_PER_TRIP] ([batchInTrips],
+ * [tripSizeCarrying]). Null when any answer is missing or unreadable (a row without a text `id`): no counts at all.
  */
 suspend fun RulebookEngine.taskFilterMatchCounts(tasks: List<JsonObject>, filters: List<TaskFilterSet>, context: JsonObject): List<Int>? {
     if (filters.isEmpty()) return emptyList()
     val rows = JsonArray(tasks.map(::taskRuleRow))
-    return batch(filters.map { RuleCall("filterTasks", args(rows, it.json(), context)) }).map { (it.valueOrNull() as? JsonArray)?.size ?: return null }
+    val answers = batchInTrips(filters.map { RuleCall("filterTasks", args(rows, it.json(), context)) }, tripSizeCarrying(rows, context))
+    if (answers.size != filters.size) return null
+    return answers.map { tasksKeptByFilterAnswer(tasks, it.valueOrNull())?.size ?: return null }
 }
 
 /**

@@ -73,13 +73,27 @@ class AccountWrappersTest {
         assertEquals("£1,234.50", engine.formatMoney(1234.5, "GBP"))
         assertEquals("€0.00", engine.formatMoney(-0.004, "EUR"))
         assertEquals("-$20.00", engine.formatMoney(-20.0, "USD"))
-        // No code, or one the rulebook does not list, is the first option (pounds).
-        assertEquals("£99.00", engine.formatMoney(99.0, null))
+        // A code the rulebook does not list is the first option (pounds). The wrapper takes no null code (known issue
+        // #124): every caller passes the organisation's, as iOS `OrgMoney.format` falls back to it.
         assertEquals("£1,500.00", engine.formatMoney(1500.0, "ZAR"))
 
         assertEquals(objOf("""{"code":"EUR","title":"Euro","symbol":"€"}"""), engine.currencyOption("eur"))
         assertEquals(objOf("""{"code":"GBP","title":"British pound","symbol":"£"}"""), engine.currencyOption(null))
         assertEquals(objOf("""{"code":"GBP","title":"British pound","symbol":"£"}"""), engine.currencyOption("XYZ"))
+    }
+
+    /**
+     * Known issue #124: the single `formatMoney` sends `{ decimals: 2 }` as `formatMoneyEach` and iOS `OrgMoney.format`
+     * do, so both give the same text for every amount and code (1.122.2's default is 2 decimals, so nothing changes on
+     * screen). Node gave the same text with and without `{ decimals: 2 }` for 34,357 amount and code pairs.
+     */
+    @Test fun theSingleAndTheListMoneyWrappersWriteTheSameText() = runTest {
+        val amounts = listOf(0.0, -0.0, 1250.0, 1234.5, -0.004, -0.005, 0.005, 1.005, 2.675, -1234.5, 123456789.987)
+        for (code in listOf("GBP", "EUR", "USD", "ZAR", "gbp")) {
+            assertEquals(amounts.map { engine.formatMoney(it, code) }, engine.formatMoneyEach(amounts, code))
+        }
+        assertEquals("£1,250.00", engine.formatMoney(1250.0, "GBP"))
+        assertEquals("€1,250.00", engine.formatMoney(1250.0, "EUR"))
     }
 
     @Test fun theEmploymentTypeChangesOnTheOrganisationDay() = runTest {

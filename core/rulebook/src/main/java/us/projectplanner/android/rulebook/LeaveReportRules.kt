@@ -54,10 +54,10 @@ suspend fun RulebookEngine.leaveReportRows(
         "nonWorkingDayKeys" to JsonArray(nonWorkingDayKeys.map(::JsonPrimitive)),
     )))).valueOrNull() as? JsonObject
 
-/** `personDedupeKey({ id, email })` for many people in one trip: the email, else `id:` and the id. Null if any is missing. */
+/** `personDedupeKey({ id, email })` for many people, in trips of [READ_EACH_PER_TRIP]: the email, else `id:` and the id. Null if any is missing. */
 suspend fun RulebookEngine.personDedupeKeys(people: List<JsonObject>): List<String>? {
     if (people.isEmpty()) return emptyList()
-    return batch(people.map { RuleCall("personDedupeKey", args(it)) })
+    return batchInTrips(people.map { RuleCall("personDedupeKey", args(it)) })
         .map { answer -> (answer.valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }
 }
 

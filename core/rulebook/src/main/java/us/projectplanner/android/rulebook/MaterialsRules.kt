@@ -72,7 +72,7 @@ suspend fun RulebookEngine.materialOrderUnitDetails(): JsonObject? =
     constant("MATERIAL_ORDER_UNIT_DETAILS").valueOrNull() as? JsonObject
 
 /**
- * The texts one stored row needs, answered in one trip: `materialSizeText(size)`, `materialBrandText(brand)` and
+ * The texts one stored row needs, answered in trips of [READ_EACH_PER_TRIP] calls: `materialSizeText(size)`, `materialBrandText(brand)` and
  * `materialContentText(row)` for each row. Null when any answer is missing.
  */
 data class MaterialTexts(val size: String, val brand: String, val content: String)
@@ -86,7 +86,8 @@ suspend fun RulebookEngine.materialTexts(rows: List<JsonObject>): List<MaterialT
             RuleCall("materialContentText", args(row)),
         )
     }
-    val answers = batch(calls).map { it.valueOrNull().asText() ?: return null }
+    val answers = batchInTrips(calls).map { it.valueOrNull().asText() ?: return null }
+    if (answers.size != calls.size) return null
     return answers.chunked(3).map { (size, brand, content) -> MaterialTexts(size, brand, content) }
 }
 
@@ -96,7 +97,7 @@ suspend fun RulebookEngine.materialTexts(rows: List<JsonObject>): List<MaterialT
  */
 suspend fun RulebookEngine.materialSendLineTexts(lines: List<JsonObject>): List<String>? {
     if (lines.isEmpty()) return emptyList()
-    return batch(lines.map { RuleCall("materialSendLineText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
+    return batchInTrips(lines.map { RuleCall("materialSendLineText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
 }
 
 /** `materialOrderIncludesDeliveryRequired(requestType)`. iOS: same name (inside `orderDeliveryRequiredLabel`). */
@@ -105,10 +106,10 @@ suspend fun RulebookEngine.materialOrderIncludesDeliveryRequired(requestType: St
 
 // MARK: - Search (§28)
 
-/** `catalogueRecordFromItem(item)` for each catalogue item, in one trip. iOS: same name. */
+/** `catalogueRecordFromItem(item)` for each catalogue item, in trips of [READ_EACH_PER_TRIP]. iOS: same name. */
 suspend fun RulebookEngine.catalogueSearchRecords(items: List<JsonObject>): List<JsonObject>? {
     if (items.isEmpty()) return emptyList()
-    return batch(items.map { RuleCall("catalogueRecordFromItem", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+    return batchInTrips(items.map { RuleCall("catalogueRecordFromItem", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 /**

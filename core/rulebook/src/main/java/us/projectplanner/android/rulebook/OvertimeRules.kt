@@ -27,10 +27,15 @@ private fun JsonElement?.texts(): List<String>? =
 
 private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
 
-/** One answer per call, in one engine trip. Null when any call had no answer. */
-private suspend fun RulebookEngine.answers(function: String, rows: List<JsonArray>): List<JsonElement>? {
+/**
+ * One answer per call, in order, in trips of [perTrip] ([batchInTrips]; [READ_EACH_PER_TRIP] unless every call carries a
+ * large shared argument, [tripSizeCarrying]). Null when any call had no answer.
+ */
+private suspend fun RulebookEngine.answers(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
-    return batch(rows.map { RuleCall(function, it) }).map { (it as? RuleAnswer.Value)?.json ?: return null }
+    val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
+    if (answers.size != rows.size) return null
+    return answers.map { (it as? RuleAnswer.Value)?.json ?: return null }
 }
 
 /** An answer that may be JSON null (“none”): [Answered.value] null then. Null when there was no answer. */
@@ -76,11 +81,11 @@ suspend fun RulebookEngine.hasActiveLineManager(person: JsonObject, roster: List
 // MARK: - ✓ ✕ ⚙ choices
 
 /**
- * `overtimeLineChoice(line, choices)` for every line, in one trip: JSON null for a line that cannot be marked (deleted,
+ * `overtimeLineChoice(line, choices)` for every line, in trips of [tripSizeCarrying] (every call carries [choices]): JSON null for a line that cannot be marked (deleted,
  * cancelled). iOS: `CanonicalBusinessEngine.overtimeLineChoice`.
  */
 suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices: JsonObject): List<JsonElement>? =
-    answers("overtimeLineChoice", lines.map { args(it, choices) })
+    answers("overtimeLineChoice", lines.map { args(it, choices) }, tripSizeCarrying(choices))
 
 /**
  * `overtimeLineBaselineChoice(line)` for every line: the choice a line starts from (a waiting line's is the one it was
@@ -97,7 +102,7 @@ suspend fun RulebookEngine.overtimeChoiceAfter(choice: JsonElement?, event: Json
     call("overtimeChoiceAfter", args(choice ?: JsonNull, event)).valueOrNull() as? JsonObject
 
 /**
- * `overtimeChoiceView({ choice, booking, organization, timeZone, role })` for every input, in one trip: what a line's
+ * `overtimeChoiceView({ choice, booking, organization, timeZone, role })` for every input, in trips of [READ_EACH_PER_TRIP]: what a line's
  * ✓ ✕ ⚙ and figure look like (`tick`, `cross`, `cog`, `figureStruck`, `oldFigure`, `newFigure`, `label`, `complete`).
  * iOS: `CanonicalBusinessEngine.overtimeChoiceView`.
  */
@@ -119,7 +124,7 @@ suspend fun RulebookEngine.overtimeLinesStale(pairs: List<Pair<String, JsonObjec
 /** `overtimeBookingIsTheirs(booking, personIds)` for every booking. iOS: `CanonicalBusinessEngine.overtimeBookingIsTheirs`. */
 suspend fun RulebookEngine.overtimeBookingsAreTheirs(bookings: List<JsonObject>, personIds: List<String>): List<Boolean>? {
     val ids = JsonArray(personIds.map(::JsonPrimitive))
-    return answers("overtimeBookingIsTheirs", bookings.map { args(it, ids) })?.map { it.boolOf() ?: return null }
+    return answers("overtimeBookingIsTheirs", bookings.map { args(it, ids) }, tripSizeCarrying(ids))?.map { it.boolOf() ?: return null }
 }
 
 /**
@@ -250,12 +255,12 @@ suspend fun RulebookEngine.overtimeReportSnapshot(input: JsonObject): JsonObject
     call("overtimeReportSnapshot", args(input)).valueOrNull() as? JsonObject
 
 /**
- * `overtimeReportOutOfDate({ report, lines })` for every report, in one trip. iOS:
+ * `overtimeReportOutOfDate({ report, lines })` for every report, in trips of [tripSizeCarrying] (every call carries every line). iOS:
  * `CanonicalBusinessEngine.overtimeReportOutOfDate`.
  */
 suspend fun RulebookEngine.overtimeReportsOutOfDate(reports: List<JsonObject>, lines: List<JsonObject>): List<Boolean>? {
     val all = JsonArray(lines)
-    return answers("overtimeReportOutOfDate", reports.map { args(obj("report" to it, "lines" to all)) })?.map { it.boolOf() ?: return null }
+    return answers("overtimeReportOutOfDate", reports.map { args(obj("report" to it, "lines" to all)) }, tripSizeCarrying(all))?.map { it.boolOf() ?: return null }
 }
 
 /**

@@ -71,13 +71,13 @@ suspend fun RulebookEngine.materialCatalogueCsvMaxBytes(): Long? =
 
 /**
  * `materialQuantityWriteFields(model, { unitField })` for each of [models] (`{ orderUnit, contentAmount, contentMeasure }`),
- * in one trip: the model with the old columns that go with it. iOS:
+ * in trips of [READ_EACH_PER_TRIP]: the model with the old columns that go with it. iOS:
  * `CanonicalBusinessEngine.materialQuantityWriteFields(_:unitField:)` (in `MaterialCatalogItem.quantityFieldsForScript`).
  */
 suspend fun RulebookEngine.materialQuantityWriteFieldsEach(models: List<JsonObject>, unitField: String): List<JsonObject>? {
     if (models.isEmpty()) return emptyList()
     val options = JsonObject(mapOf("unitField" to JsonPrimitive(unitField)))
-    return batch(models.map { RuleCall("materialQuantityWriteFields", args(it, options)) })
+    return batchInTrips(models.map { RuleCall("materialQuantityWriteFields", args(it, options)) })
         .map { it.valueOrNull() as? JsonObject ?: return null }
 }
 

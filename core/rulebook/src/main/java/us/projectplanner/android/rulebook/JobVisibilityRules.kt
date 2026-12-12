@@ -27,13 +27,13 @@ suspend fun RulebookEngine.listedRosterUsers(users: List<JsonObject>, claimedEma
     ).valueOrNull().objects()
 
 /**
- * `userRosterSegment(profile)` for many people in one trip: `active`, `inactive` or `pending`. [profiles] are
+ * `userRosterSegment(profile)` for many people, in trips of [READ_EACH_PER_TRIP]: `active`, `inactive` or `pending`. [profiles] are
  * `parseUserDocument` rows (they carry `email`, names, `passwordSet`, `isActive` and `ghost`, the fields iOS
  * `GhostRulebook.rosterProfileRow` passes). iOS: `CanonicalBusinessEngine.rosterSegmentForRow` (`GhostRulebook.segment`).
  */
 suspend fun RulebookEngine.userRosterSegments(profiles: List<JsonObject>): List<String>? {
     if (profiles.isEmpty()) return emptyList()
-    return batch(profiles.map { RuleCall("userRosterSegment", args(it)) })
+    return batchInTrips(profiles.map { RuleCall("userRosterSegment", args(it)) })
         .map { (it.valueOrNull() as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
 }
 
@@ -50,7 +50,8 @@ suspend fun RulebookEngine.jobVisibleToOperatives(job: JsonObject, userIds: List
     val jobId = job["id"] ?: return null
     // Only what the operative branch reads, so each of the many calls carries little.
     val slim = JsonObject(job.filterKeys { it == "id" || it == "hiddenOperativeUserIds" })
-    return batch(userIds.map { id ->
+    // In trips of READ_EACH_PER_TRIP (known issue #125): one call per operative, each carrying only the slim job.
+    return batchInTrips(userIds.map { id ->
         val viewer = JsonObject(mapOf(
             "role" to JsonObject(mapOf("isOperativeMode" to JsonPrimitive(true))),
             "ids" to JsonArray(listOf(JsonPrimitive(id))),
