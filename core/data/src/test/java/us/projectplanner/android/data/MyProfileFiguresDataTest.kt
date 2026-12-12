@@ -43,6 +43,8 @@ class MyProfileFiguresDataTest {
         val bookings = MutableStateFlow<Live?>(rows(window = monday))
         val managerBookings = MutableStateFlow<Live?>(rows(window = monday))
         val needed = mutableListOf<List<String>>()
+        val downloadUnanswered = MutableStateFlow(false)
+        var downloadRetries = 0
         val data = MyProfileFiguresData(
             engine = engine,
             lists = MyProfileFiguresLists(
@@ -53,6 +55,7 @@ class MyProfileFiguresDataTest {
                 tasks = MutableStateFlow(rows()),
                 bookings = bookings,
                 managerBookings = managerBookings,
+                downloadUnanswered = downloadUnanswered,
             ),
             listener = listener,
             session = session,
@@ -60,6 +63,7 @@ class MyProfileFiguresDataTest {
             platformConfig = config.filterNotNull(),
             need = { needed += it },
             scope = scope,
+            retryDownload = { downloadRetries++ },
             nowMs = { now },
         )
         val state: StateFlow<MyProfileFiguresState?> = data.state.stateIn(scope, SharingStarted.Eagerly, null)
@@ -145,6 +149,50 @@ class MyProfileFiguresDataTest {
         assertEquals("a download from today would count too few hours", MyProfileFiguresState.Loading, r.state.value)
         r.bookings.value = rows(window = monday)
         runCurrent()
+        assertTrue(r.state.value is MyProfileFiguresState.Ready)
+    }
+
+    /**
+     * Known issue #97 a: the download could not move back to Monday (no `bookingLoadStart` answer): "try again", which
+     * asks the session's download again, then the figures once it reaches Monday.
+     */
+    @Test fun aDownloadThatCouldNotMoveBackSaysSoAndTryAgainAsksTheDownloadAgain() = runTest {
+        val r = rig()
+        r.bookings.value = rows(window = today)
+        r.answerAll()
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Loading, r.state.value)
+        r.downloadUnanswered.value = true
+        runCurrent()
+        assertEquals("never loading for ever", MyProfileFiguresState.RulesUnavailable, r.state.value)
+
+        r.data.retry()
+        runCurrent()
+        assertEquals("try again asks where the download starts again", 1, r.downloadRetries)
+        r.downloadUnanswered.value = false
+        r.bookings.value = rows(window = monday)
+        runCurrent()
+        assertTrue(r.state.value is MyProfileFiguresState.Ready)
+    }
+
+    /**
+     * Known issue #97 b: no answer for this week's Monday is "try again", and try again asks the rulebook for the Monday
+     * again and the download for it, not only at the organisation's next midnight.
+     */
+    @Test fun noAnswerForMondayIsTryAgainAndTryAgainAsksForMondayAgain() = runTest {
+        val engine = CannedFiguresEngine().apply { missing += "organizationWeekDayKeys" }
+        val r = rig(engine)
+        r.answerAll()
+        runCurrent()
+        assertEquals(MyProfileFiguresState.RulesUnavailable, r.state.value)
+        assertTrue("no Monday, nothing asked for", r.needed.isEmpty())
+        val weeksAsked = engine.asked.getValue("organizationWeekDayKeys").size
+
+        engine.missing.clear()
+        r.data.retry()
+        runCurrent()
+        assertTrue("the Monday is asked again at once", engine.asked.getValue("organizationWeekDayKeys").size > weeksAsked)
+        assertEquals(listOf("2026-12-07"), r.needed.last())
         assertTrue(r.state.value is MyProfileFiguresState.Ready)
     }
 
