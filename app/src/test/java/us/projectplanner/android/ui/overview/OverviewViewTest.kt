@@ -53,4 +53,25 @@ class OverviewViewTest {
         assertEquals("Pending sync", marked.pendingLabel)
         assertTrue(OverviewView.from(state, label, leave = null, pendingRowIds = setOf("b1"), pendingLabel = null).pendingRowIds.isEmpty())
     }
+
+    @Test fun onlyALoadedJobsCardOpensItsPage() {
+        // iOS `liveProjectRevampCard` shows "Open project →" only `if let project` (the card's job is loaded).
+        val day = Json.parseToJsonElement(
+            """{"dayLabel":"Tuesday","isToday":false,"jobCards":[
+              {"key":"job-1","jobId":"job-1","jobNumber":"J100","siteName":"High St","isSmallWorks":false,"bookedText":"","people":[]},
+              {"key":"sw-2","jobId":"sw-2","jobNumber":"S2","siteName":"Mill Ln","isSmallWorks":true,"bookedText":"","people":[]},
+              {"key":"job-9","jobId":"job-9","jobNumber":"J9","siteName":"Gone","isSmallWorks":false,"bookedText":"","people":[]},
+              {"key":"unknown","jobId":null,"jobNumber":"Unknown job","siteName":"","isSmallWorks":false,"bookedText":"","people":[]}]}""",
+        ).jsonObject
+        val jobs = listOf(
+            Json.parseToJsonElement("""{"id":"job-1","collection":"projects"}""").jsonObject,
+            Json.parseToJsonElement("""{"id":"sw-2","collection":"smallWorks"}""").jsonObject,
+            Json.parseToJsonElement("""{"id":"other","collection":"projects"}""").jsonObject,
+        )
+        val state = DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0, jobs = jobs)
+        val label = Json.parseToJsonElement("""{"label":"Standard hrs"}""").jsonObject
+        val view = OverviewView.from(state, label, leave = emptyList())
+        assertEquals(mapOf("job-1" to "projects", "sw-2" to "smallWorks"), view.jobCollections)
+        assertTrue(view.jobs[1].isSmallWorks)
+    }
 }

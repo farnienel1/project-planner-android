@@ -41,7 +41,7 @@ class DailyOverviewContentTest {
 
     @Test fun theDayShowsTheRulebooksFiguresAndRows() {
         show(OverviewUi.Ready(view()))
-        rule.onNodeWithTag("dailyOverview.dayLabel").assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Tuesday, 8 December 2026").assertIsDisplayed()
         rule.onNodeWithText("16h").assertIsDisplayed()
         rule.onNodeWithText("1 unbooked").assertIsDisplayed()
