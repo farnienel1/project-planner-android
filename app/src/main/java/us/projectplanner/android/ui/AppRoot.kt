@@ -71,6 +71,15 @@ import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.offline.NotSyncedHost
 import us.projectplanner.android.ui.nav.MenuViewModel
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.MenuState
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.help.HelpScreen
+import us.projectplanner.android.ui.materials.WholesalersScreen
+import us.projectplanner.android.ui.people.RosterScreen
+import us.projectplanner.android.ui.people.RosterViewModel
+import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
+import us.projectplanner.android.ui.tabs.TabBarViewModel
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.PageRegistry
 import us.projectplanner.android.ui.works.WorksKind
@@ -279,6 +288,13 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
         val menuModel: MenuViewModel = hiltViewModel(key = "menu")
         LaunchedEffect(session) { menuModel.open(session) }
         val menu by menuModel.state.collectAsStateWithLifecycle()
+        // The bar's order on this phone for this account (iOS `syncMovableTabOrderWithCurrentPermissions`): merged
+        // with the rulebook's pages each time they answer, never wiped while they haven't.
+        val tabBar: TabBarViewModel = hiltViewModel(key = "tabBar")
+        val pages = (menu as? MenuState.Ready)?.pages
+        LaunchedEffect(session.uid, pages) { pages?.let { tabBar.sync(session.uid, it) } }
+        val tabOrder by tabBar.order.collectAsStateWithLifecycle()
+        val resetOutcome by tabBar.reset.collectAsStateWithLifecycle()
         val syncUi by sync.ui.collectAsStateWithLifecycle()
         val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
         // "Not synced" shows this account's records, its days in the organisation's zone.
@@ -296,13 +312,43 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             PageHost(
                 selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
                 tabs = {
-                    MainTabs(selected = tab, onSelect = { tab = it }, menu = menu, onMenuRetry = menuModel::retry) { shown ->
+                    val nav = LocalNavigator.current
+                    val home = { tab = MainTab.Home }
+                    MainTabs(
+                        selected = tab,
+                        onSelect = { tab = it },
+                        menu = menu,
+                        onMenuRetry = menuModel::retry,
+                        order = tabOrder,
+                        onSwap = { source, destination -> pages?.let { tabBar.swap(session.uid, it, source, destination) } },
+                        resetOutcome = resetOutcome,
+                        onResetPassword = { tabBar.resetPassword(session.email) },
+                        onDismissReset = tabBar::dismissReset,
+                        onSignOut = onSignOut,
+                    ) { shown ->
+                        // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                         when (shown) {
                             MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
                             MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
                             MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
-                            MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
+                            MainTab.Operatives, MainTab.Managers -> {
+                                val kind = if (shown == MainTab.Managers) "managers" else "operatives"
+                                RosterScreen(
+                                    session, hiltViewModel(), hiltViewModel<RosterViewModel>(key = "tab.$kind"), kind, onBack = home,
+                                    onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                                )
+                            }
                             MainTab.AnnualLeave -> AnnualLeaveScreen(session, hiltViewModel(), hiltViewModel(key = "leave"))
+                            MainTab.Wholesalers -> WholesalersScreen(
+                                session, hiltViewModel(), hiltViewModel(key = "tab.wholesalers"), onBack = home,
+                                onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
+                            )
+                            MainTab.SubContractors -> SubcontractorsScreen(
+                                session, hiltViewModel(), hiltViewModel(key = "tab.subcontractors"), onBack = home,
+                                onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) },
+                            )
+                            MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
+                            MainTab.Help -> HelpScreen(onBack = home, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
                         }
                     }
                 },
