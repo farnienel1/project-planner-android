@@ -50,6 +50,11 @@ data class LeaveRow(
     /** The rulebook's status (`pending`, `approved`, `rejected`), or `cancellation` when one was asked for. */
     val status: String,
     val days: Double?,
+    /**
+     * The manager's decision note (`parseHolidayDecisionNote`), shown as "Note: …" on My leave. As iOS `HolidayRowView`,
+     * not on a request still waiting (`booking.status != .pending`); null when there is none.
+     */
+    val note: String? = null,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -185,7 +190,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
                 days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays),
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
-                mine = state.mine.map { row(it.record, null, it.days) },
+                mine = state.mine.map { row(it.record, null, it.days, it.note) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
@@ -288,7 +293,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
             )
         }
 
-        internal fun row(record: JsonObject, name: String?, days: Double?): LeaveRow {
+        internal fun row(record: JsonObject, name: String?, days: Double?, note: String? = null): LeaveRow {
             val start = day(record.text("startDayKey"))
             val end = day(record.text("endDayKey"))
             val cancellation = (record["cancellationRequested"] as? JsonPrimitive)?.content == "true"
@@ -299,6 +304,8 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 timeSlot = record.text("timeSlot").orEmpty(),
                 status = if (cancellation) "cancellation" else record.text("status").orEmpty(),
                 days = days,
+                // iOS `HolidayRowView` shows the note unless the record is still pending (display only; known issue #96).
+                note = note?.takeIf { record.text("status") != "pending" },
             )
         }
     }

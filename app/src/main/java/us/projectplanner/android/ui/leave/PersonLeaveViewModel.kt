@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
@@ -35,6 +36,8 @@ sealed interface PersonLeavePage {
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
         val records: List<LeaveRow>,
+        /** Some bank holidays of the month or the records could not be loaded, so they are not counted: a notice. */
+        val holidaysMissing: Boolean = false,
     ) : PersonLeavePage
 }
 
@@ -52,8 +55,9 @@ class PersonLeaveViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel, personId: String) {
         if (source.value != null) return
-        // Known issue #9 / proposal P18: no bank holidays until the rulebook shares the region filter.
-        source.value = PersonLeaveData(shared.engine, shared.organization(session), session, flowOf(emptyList()), viewModelScope) to personId
+        // The organisation region's bank holidays (`bankHolidaysForRegion`), as Annual leave's: the page shows at once
+        // and is counted again as they arrive (iOS `OperativeAnnualLeaveCalendarView`).
+        source.value = PersonLeaveData(shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, viewModelScope) to personId
     }
 
     fun moveMonth(by: Int) {
@@ -75,8 +79,9 @@ class PersonLeaveViewModel @Inject constructor() : ViewModel() {
                         canOpenReport = state.canOpenReport,
                         monthTitle = month.format(AnnualLeaveViewModel.monthFormat),
                         leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                        days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey),
+                        days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey, state.bankHolidays),
                         records = state.records.map { AnnualLeaveViewModel.row(it.record, null, it.days) },
+                        holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                     ),
                     offline = state.failedSources > 0,
                 )

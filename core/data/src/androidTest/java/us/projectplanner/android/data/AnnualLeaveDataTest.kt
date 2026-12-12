@@ -266,6 +266,23 @@ class AnnualLeaveDataTest {
         assertEquals(HolidayStatus.Loaded, s.bankHolidayStatus)
     }
 
+    /** Parity A61: the manager's decision note, as `parseHolidayDecisionNote` reads it (iOS `HolidayRowView`). */
+    @Test fun myRecordsCarryTheDecisionNote() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings").map { stored ->
+            when (stored.id) {
+                "h-rejected" -> StoredDocument(stored.id, JsonObject(stored.data + ("decisionNote" to JsonPrimitive("  Too many off that week  "))))
+                // The reader also takes a `note` field; a blank one is no note.
+                "h-approved" -> StoredDocument(stored.id, JsonObject(stored.data + ("note" to JsonPrimitive("   "))))
+                else -> stored
+            }
+        })
+        val s = state("ollie", docs)
+        assertEquals("Too many off that week", s.mine.first { it.record.text("id") == "h-rejected" }.note)
+        assertEquals(null, s.mine.first { it.record.text("id") == "h-approved" }.note)
+        assertEquals(null, s.mine.first { it.record.text("id") == "h-pending" }.note)
+    }
+
     @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {
         val nager = FakeNagerDate()
         val s = state("ollie", christmas(), nager = nager)
