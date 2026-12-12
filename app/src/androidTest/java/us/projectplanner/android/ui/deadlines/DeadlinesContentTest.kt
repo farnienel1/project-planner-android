@@ -19,9 +19,10 @@ class DeadlinesContentTest {
 
     private val firstFix = DeadlineCardUi(
         id = "d1", title = "1st fix", statusLabel = "Behind pace", tone = "amber", group = "thisWeek", dueText = "Due in 2 days", pill = "2d",
-        progressPercent = 20, paceText = "20% · expected 95%", dueDay = "Thu 10 Dec 2026", startDay = "Sun 1 Nov 2026", critical = true,
+        progressPercent = 20, paceText = "20% · expected 95%", dueDay = "Thu 10 Dec 2026", startDay = "Sun 1 Nov 2026", movedNote = "Moved 3 days from 7 Dec", critical = true,
         location = "Ground Floor", trade = "Electrical", responsible = listOf("Al Op"), company = null, reminderDays = 3, scope = "Sockets and lighting",
     )
+    private val handover = firstFix.copy(id = "d2", title = "Handover", movedNote = "")
     private val tabs = listOf(Triple("all", "All", 1), Triple("overdue", "Overdue", 0), Triple("thisWeek", "This week", 1), Triple("behindPace", "Behind pace", 1), Triple("completed", "Completed", 0))
 
     private fun ready(tab: String = "all", groups: List<Pair<String, List<DeadlineCardUi>>> = listOf("This week" to listOf(firstFix))) = DeadlinesUi.Ready(
@@ -39,6 +40,22 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadlines.tab.overdue").performClick()
         rule.onNodeWithTag("deadlines.row.d1").performClick()
         assertEquals(listOf("tab:overdue", "open:d1"), events)
+    }
+
+    @Test fun aMovedDeadlineShowsTheRulebooksNoteOnItsCardAndDetail() {
+        rule.setContent { DeadlinesContent(ready(groups = listOf("This week" to listOf(firstFix, handover))), {}, {}, {}) }
+        rule.onNodeWithTag("deadlines.row.d1.moved", useUnmergedTree = true).assertTextEquals("Moved 3 days from 7 Dec")
+        rule.onNodeWithTag("deadlines.row.d2.moved", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun theDetailShowsTheMovedNote() {
+        rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.moved").assertTextEquals("Moved 3 days from 7 Dec")
+    }
+
+    @Test fun aDeadlineThatNeverMovedHasNoNoteInTheDetail() {
+        rule.setContent { DeadlineDetailContent(ready(groups = listOf("This week" to listOf(handover))).copy(all = listOf(handover)), "d2", onBack = {}) }
+        rule.onNodeWithTag("deadline.moved").assertDoesNotExist()
     }
 
     @Test fun emptyTabsSayWhy() {
