@@ -18,6 +18,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.nav.LocalDraftSlot
 import us.projectplanner.android.ui.theme.PPColor
 
 /*
@@ -100,7 +103,20 @@ fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
  * [content] gets the back action to give the page. Screen state only.
  */
 @Composable
-fun UnsavedLeaveGuard(dirty: Boolean, onLeave: () -> Unit, content: @Composable (onBack: () -> Unit) -> Unit) {
+fun UnsavedLeaveGuard(
+    dirty: Boolean,
+    onLeave: () -> Unit,
+    /**
+     * Throws the draft away without leaving, for "Discard" when every page is closed to show a tab (a draft kept in a
+     * view model that outlives the page). A draft kept with the page's visit needs nothing: it goes with the page.
+     */
+    onDiscard: () -> Unit = {},
+    content: @Composable (onBack: () -> Unit) -> Unit,
+) {
+    // iOS `SettingsSwipeBackGuard.apply` → `SettingsUnsavedDrafts.set`: the navigator asks before it closes this page.
+    val slot = LocalDraftSlot.current
+    val discard by rememberUpdatedState(onDiscard)
+    SideEffect { slot?.report(dirty) { discard() } }
     var asking by rememberSaveable { mutableStateOf(false) }
     // A page that became clean forgets the question, so the next keystroke does not bring the alert back unasked.
     LaunchedEffect(dirty) { if (!dirty) asking = false }

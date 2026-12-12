@@ -61,6 +61,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -178,8 +179,12 @@ class DailyOverviewViewModel @Inject constructor(
             val org = shared.organization(session)
             needDays = { days -> shared.need("dailyOverview", days) }
             // Bank holidays: the region's, from Nager.Date through `bankHolidaysForRegion` (known issue #9).
-            data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
-            days.withLock { goToTodayNow() }
+            days.withLock {
+                // Inside the lock, so a page's day asked for meanwhile ([showDay]) is applied here, never overwritten.
+                data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
+                showDayNow(pendingDay)
+                pendingDay = null
+            }
             followMidnight(session)
         }
     }
@@ -204,6 +209,34 @@ class DailyOverviewViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** The day a page asked for before the day was set up ([showDay]); null: today. Read and written under [days]. */
+    private var pendingDay: String? = null
+
+    /**
+     * Shows the page's `dayKey` argument (Not synced's "Open day", a notification's day), or today when there is none or
+     * the rulebook does not read it as a day ([pageDayKey]). iOS: `HomeView` `.dailyOverview` sets `dailyOverviewDay`
+     * from `date(fromDayKey:)`, nil (today) otherwise. Called once per visit of the page.
+     */
+    fun showDay(dayKey: String?) {
+        viewModelScope.launch {
+            days.withLock {
+                if (data.value == null) {
+                    pendingDay = dayKey
+                    return@withLock
+                }
+                showDayNow(dayKey)
+            }
+        }
+    }
+
+    private suspend fun showDayNow(dayKey: String?) {
+        goToTodayNow()
+        val day = engine.pageDayKey(dayKey) ?: return
+        if (day == selectedKey.value) return
+        selectedKey.value = day
+        need()
     }
 
     /** Back to today, in the organisation's zone. */

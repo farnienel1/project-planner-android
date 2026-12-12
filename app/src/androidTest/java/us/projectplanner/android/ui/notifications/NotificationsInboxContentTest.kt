@@ -6,10 +6,13 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -67,6 +70,27 @@ class NotificationsInboxContentTest {
         rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsOn()
         rule.onNodeWithTag("settingsNotificationsHub.save").assertIsEnabled().performClick()
         assertEquals(1, saved)
+    }
+
+    @Test fun theNotificationsCheckShowsThePermission() {
+        rule.setContent {
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, check = NotificationsCheckUi(NotificationPermission.Allowed))
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("notificationsCheck"))
+        rule.onNodeWithTag("notificationsCheck.permission.value", useUnmergedTree = true).assertTextEquals("Allowed")
+        rule.onNodeWithTag("notificationsCheck.comingLater", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("notificationsCheck.openSettings").assertDoesNotExist()
+    }
+
+    @Test fun notificationsTurnedOffOfferTheSettings() {
+        var opened = 0
+        rule.setContent {
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, check = NotificationsCheckUi(NotificationPermission.TurnedOff) { opened++ })
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("notificationsCheck.openSettings"))
+        rule.onNodeWithTag("notificationsCheck.permission.value", useUnmergedTree = true).assertTextEquals("Turned off in phone settings")
+        rule.onNodeWithTag("notificationsCheck.openSettings").assertTextEquals("Open notification settings").performClick()
+        assertEquals(1, opened)
     }
 
     @Test fun aRefusedSaveShowsNotSaved() {

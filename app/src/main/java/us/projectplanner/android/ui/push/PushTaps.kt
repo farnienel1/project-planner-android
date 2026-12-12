@@ -158,11 +158,13 @@ internal fun PushTapRouting(session: Session, viewModel: PushTapViewModel = hilt
     val nav = LocalNavigator.current
     LaunchedEffect(session, nav) {
         viewModel.routes(session).collect { route ->
-            nav.showTab("Home")
-            when (val target = route.target) {
-                is InboxTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
-                is InboxTarget.Tab -> nav.showTab(target.name)
-                null -> Unit
+            // Home first; an open page's unsaved Settings draft is asked about before the pages close (#48).
+            nav.showTab("Home") {
+                when (val target = route.target) {
+                    is InboxTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
+                    is InboxTarget.Tab -> nav.showTab(target.name)
+                    null -> Unit
+                }
             }
         }
     }
@@ -198,6 +200,10 @@ internal fun NotificationPermissionPrompt() {
 
 private const val PROMPT_PREFS = "push"
 private const val PROMPT_ASKED = "notificationPromptAsked"
+
+/** The app has shown its one notification prompt on this phone (My notifications › Notifications check, A19). */
+internal fun notificationPromptAsked(context: Context): Boolean =
+    context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE).getBoolean(PROMPT_ASKED, false)
 
 /**
  * The channel pushes arrive on. The push function sends no Android block, so the manifest names this channel as the

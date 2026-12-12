@@ -124,7 +124,7 @@ internal fun OrgSettingsEditContent(
     var askApply by rememberSaveable { mutableStateOf(false) }
     var askSchedule by rememberSaveable { mutableStateOf(false) }
     var askCancel by rememberSaveable { mutableStateOf(false) }
-    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }) { back ->
+    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         WithSaveBar(
             bar = {
                 StickySaveBar(

@@ -32,6 +32,20 @@ suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String
         ?.takeIf { it.isString }?.content
 
 /**
+ * The organisation day a page was opened on (its `dayKey` argument: Not synced's "Open day", a notification's day), read
+ * by the rulebook: `addCalendarDayKeys(raw, 0)`, which reads `YYYY-MM-DD` and writes the calendar day it names (a day past
+ * the month's end rolls on, as iOS `CanonicalBusinessEngine.date(fromDayKey:)` does for the same jump in `HomeView`'s
+ * `.dailyOverview`). Kept only when the answer reads back as itself, so text that is not a day gives null. Null also when
+ * the engine had no answer: the page then opens on today, as iOS does when `date(fromDayKey:)` gives nil. No date maths
+ * and no zone here: a day key is a calendar day.
+ */
+suspend fun RulebookEngine.pageDayKey(raw: String?): String? {
+    if (raw.isNullOrEmpty()) return null
+    val day = addCalendarDayKeys(raw, 0) ?: return null
+    return day.takeIf { addCalendarDayKeys(it, 0) == it }
+}
+
+/**
  * `calendarDaysBetween(fromKey, toKey)`: whole calendar days from one day key to another (negative when [toKey] is
  * earlier). Null when the engine had no answer or a key was not a day key (the rulebook's NaN arrives as no number).
  */

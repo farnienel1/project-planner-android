@@ -306,7 +306,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                         }
                     }
                 },
-                page = { page -> PageRegistry(page, session) },
+                page = { page -> PageRegistry(page, session, onSignOut) },
                 always = {
                     DataCheckHost(session)
                     PushTapRouting(session)

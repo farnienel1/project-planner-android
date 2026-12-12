@@ -238,7 +238,8 @@ internal fun TasksHubContent(
 
 private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
-    JobTasksUi.RulesUnavailable -> PageState.RulesUnavailable
+    // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
+    JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
     is JobTasksUi.Ready -> PageState.Ready(this, offline)
 }
 
@@ -286,6 +287,14 @@ internal fun JobTasksContent(ui: JobTasksUi, onBack: () -> Unit, onPill: (String
             }
         },
     ) {
+        if (ui == JobTasksUi.NotFound) {
+            // iOS `ProjectsView.projectDetailDestination` for a job it can't find, the same words as the job's page.
+            item {
+                Spacer(Modifier.height(12.dp))
+                EmptyTasks(stringResource(R.string.job_unavailable), stringResource(R.string.job_unavailable_body), "jobTasks.notFound")
+            }
+            return@PPPage
+        }
         stateItems(ui.pageState(), "jobTasks") { job ->
             if (job.tasks.isEmpty()) {
                 item {
