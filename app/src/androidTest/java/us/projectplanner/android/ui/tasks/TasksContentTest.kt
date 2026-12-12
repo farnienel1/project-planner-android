@@ -175,6 +175,24 @@ class TasksContentTest {
         assertEquals(emptyList<String>(), opened)
     }
 
+    /** A proof row shows its chevron only when the rulebook gave it a link to open (iOS draws none on a row without one). */
+    @Test fun aProofRowShowsAChevronOnlyWithALink() {
+        rule.setContent {
+            TaskDetailContent(
+                completed(
+                    photos = listOf(StoredLink("https://files.test/proof.jpg", "https://files.test/proof.jpg"), StoredLink("http://files.test/old.jpg", null)),
+                    files = listOf(StoredLink("javascript:alert(1)", null), StoredLink("https://files.test/cert.pdf", "https://files.test/cert.pdf")),
+                ),
+                onBack = {},
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completion.image.1.chevron", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("task.completion.image.2.chevron", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("task.completion.file.1.chevron", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("task.completion.file.2.chevron", useUnmergedTree = true).assertExists()
+    }
+
     @Test fun proofAloneShowsTheCompletionCard() {
         rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))

@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.site
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -28,8 +30,11 @@ sealed interface AuditPhoto<out T> {
 /**
  * The photos on a personal site audit's page (iOS `PersonalSiteAuditDetailView.loadPhotos`, known issue #78 (8)). Each
  * photo is fetched by [fetch] (`fetchAuditPhoto`, the same fetch the shared PDF uses) only when its row asks
- * ([request]: a row on screen), at most [atOnce] at a time, then decoded small by [decode] and its file deleted. At most
- * [keep] decoded photos are held: the least recently asked for is let go and fetched again if its row comes back.
+ * ([show] when the row is composed, [request] if its photo was let go), at most [atOnce] at a time, then decoded small
+ * by [decode] and its file deleted. A row that leaves the screen calls [release]: a fetch still waiting its turn or under
+ * way is cancelled (the fetcher and [fetchAndDecode] delete its file) and asked again if the row comes back. At most
+ * [keep] decoded photos are held: the least recently asked for whose row is gone is let go first; a photo whose row is
+ * still on screen is never let go (so more than [keep] are held only while more than [keep] rows are on screen).
  * Which reference may be fetched was decided by the rulebook in the data layer (`openableStoredFileRefs`); nothing here
  * decides it.
  */
@@ -42,11 +47,46 @@ class PersonalAuditPhotos<T : Any>(
 ) {
     private val turns = Semaphore(atOnce)
     private val _photos = MutableStateFlow<Map<String, AuditPhoto<T>>>(emptyMap())
+    private val lock = Any()
+
+    /** How many composed rows show each reference (a reference here is never let go). */
+    private val onScreen = HashMap<String, Int>()
+
+    /** The fetch under way (or waiting its turn) for each reference. */
+    private val jobs = HashMap<String, Job>()
 
     /** Each asked-for reference's state, least recently asked first. */
     val photos: StateFlow<Map<String, AuditPhoto<T>>> = _photos
 
-    /** A row showing [ref] is on screen: fetch it unless it is held, on its way, or failed. */
+    /** A row showing [ref] was composed: hold its photo while the row stays, and fetch it as [request] does. */
+    fun show(ref: String) {
+        synchronized(lock) { onScreen[ref] = (onScreen[ref] ?: 0) + 1 }
+        request(ref)
+    }
+
+    /**
+     * A row showing [ref] left the screen. When no other row shows it, a fetch still waiting or under way is cancelled
+     * (asked again if the row comes back) and a decoded photo may be let go.
+     */
+    fun release(ref: String) {
+        val job = synchronized(lock) {
+            val rows = (onScreen[ref] ?: return) - 1
+            if (rows > 0) {
+                onScreen[ref] = rows
+                return
+            }
+            onScreen.remove(ref)
+            jobs.remove(ref)
+        }
+        job?.cancel()
+        _photos.update { now ->
+            val next = LinkedHashMap(now)
+            if (next[ref] == AuditPhoto.Loading) next.remove(ref)
+            trim(next)
+        }
+    }
+
+    /** [ref]'s photo is wanted: fetch it unless it is held, on its way, or failed. */
     fun request(ref: String) {
         var start = false
         _photos.update { now ->
@@ -72,17 +112,37 @@ class PersonalAuditPhotos<T : Any>(
     }
 
     private fun load(ref: String) {
-        scope.launch {
-            val state: AuditPhoto<T> = turns.withPermit { fetchAndDecode(ref) }
-            _photos.update { now ->
-                if (!now.containsKey(ref)) return@update now
-                val next = LinkedHashMap(now).apply { put(ref, state) }
-                // Let go of the least recently asked decoded photos beyond [keep].
-                val shown = next.filterValues { it is AuditPhoto.Shown }.keys.toList()
-                shown.take((shown.size - keep).coerceAtLeast(0)).forEach { next.remove(it) }
-                next
+        synchronized(lock) {
+            jobs[ref]?.cancel()
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                val state: AuditPhoto<T> = turns.withPermit { fetchAndDecode(ref) }
+                val mine = coroutineContext[Job]
+                // Released meanwhile (or fetched again): this answer is not the row's any more.
+                if (synchronized(lock) { jobs[ref] !== mine }) return@launch
+                _photos.update { now ->
+                    if (!now.containsKey(ref)) return@update now
+                    trim(LinkedHashMap(now).apply { put(ref, state) })
+                }
+                synchronized(lock) { if (jobs[ref] === mine) jobs.remove(ref) }
             }
+            jobs[ref] = job
+            job.start()
         }
+    }
+
+    /** Lets go of the least recently asked decoded photos beyond [keep], never one whose row is on screen. */
+    private fun trim(next: LinkedHashMap<String, AuditPhoto<T>>): Map<String, AuditPhoto<T>> {
+        val shown = next.filterValues { it is AuditPhoto.Shown }.keys.toList()
+        var over = shown.size - keep
+        if (over <= 0) return next
+        val pinned = synchronized(lock) { onScreen.keys.toSet() }
+        for (ref in shown) {
+            if (over <= 0) break
+            if (ref in pinned) continue
+            next.remove(ref)
+            over--
+        }
+        return next
     }
 
     private suspend fun fetchAndDecode(ref: String): AuditPhoto<T> {
