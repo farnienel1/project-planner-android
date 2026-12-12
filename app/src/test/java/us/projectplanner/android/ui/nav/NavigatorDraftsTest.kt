@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.nav
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,18 +27,15 @@ class NavigatorDraftsTest {
 
     @Test fun withNoDraftATabClosesThePagesAtOnce() {
         nav.open(Routes.NOTIFICATIONS)
-        var then = 0
-        nav.showTab("Home") { then++ }
-        assertTrue(stack.isEmpty())
+        nav.showTab("Home", Page(Routes.WARNINGS))
+        assertEquals(listOf(Page(Routes.WARNINGS)), stack)
         assertEquals(listOf("Home"), tabs)
-        assertEquals(1, then)
         assertNull(nav.pendingTab)
     }
 
     @Test fun aDraftAsksFirstAndKeepEditingChangesNothing() {
         openProfileWithDraft()
-        var then = 0
-        nav.showTab("Home") { then++ }
+        nav.showTab("Home", Page(Routes.WARNINGS))
         assertEquals("Home", nav.pendingTab?.name)
         assertEquals(1, stack.size)
         assertTrue(tabs.isEmpty())
@@ -44,14 +43,14 @@ class NavigatorDraftsTest {
         assertNull(nav.pendingTab)
         assertEquals(1, stack.size)
         assertTrue(tabs.isEmpty())
-        assertEquals(0, then)
+        assertEquals(listOf(Page(Routes.HOME_PROFILE)), stack)
         assertTrue(nav.drafts.any)
     }
 
     @Test fun discardThrowsTheDraftAwayThenShowsTheTabAndItsPage() {
         var discarded = 0
         openProfileWithDraft { discarded++ }
-        nav.showTab("Home") { nav.open(Routes.WARNINGS) }
+        nav.showTab("Home", Page(Routes.WARNINGS))
         nav.discardAndShowTab()
         assertEquals(1, discarded)
         assertFalse(nav.drafts.any)
@@ -104,5 +103,70 @@ class NavigatorDraftsTest {
         nav.back()
         assertFalse(nav.drafts.any)
         assertEquals(listOf(key), forgotten)
+    }
+
+    /**
+     * Q134 (recommended answer, owner to confirm): a push tap over an unsaved draft opens its page ON TOP, as iOS
+     * presents a push destination over Home and leaves the tab holding the draft alone. No question, the draft keeps
+     * its key, and Back returns to the draft page.
+     */
+    @Test fun aPushOverADraftOpensOnTopAndBackReturnsToTheDraft() {
+        var discarded = 0
+        val draftKey = openProfileWithDraft { discarded++ }
+        nav.openPush(Page(Routes.WARNINGS))
+        assertNull(nav.pendingTab)
+        assertTrue(tabs.isEmpty())
+        assertEquals(listOf(Page(Routes.HOME_PROFILE), Page(Routes.WARNINGS)), stack)
+        assertEquals(listOf(draftKey), nav.drafts.keys())
+        nav.back()
+        assertEquals(listOf(Page(Routes.HOME_PROFILE)), stack)
+        assertEquals(draftKey, key(nav.depth, nav.top!!))
+        assertEquals(listOf(draftKey), nav.drafts.keys())
+        assertEquals(0, discarded)
+    }
+
+    /** Pages above the top draft page close first (as every page closes without a draft); the draft's page stays. */
+    @Test fun aPushClosesOnlyThePagesAboveTheDraft() {
+        val draftKey = openProfileWithDraft()
+        nav.open(Routes.SETTINGS)
+        nav.openPush(Page(Routes.TIMESHEETS))
+        assertEquals(listOf(Page(Routes.HOME_PROFILE), Page(Routes.TIMESHEETS)), stack)
+        assertEquals(listOf(draftKey), nav.drafts.keys())
+        assertNull(nav.pendingTab)
+    }
+
+    @Test fun aPushWithNoDraftGoesHomeThenOpensThePage() {
+        nav.open(Routes.SETTINGS)
+        nav.openPush(Page(Routes.WARNINGS, mapOf("id" to "a")))
+        assertEquals(listOf("Home"), tabs)
+        assertEquals(listOf(Page(Routes.WARNINGS, mapOf("id" to "a"))), stack)
+    }
+
+    @Test fun aPushWithNoPageKeepsTheDraft() {
+        openProfileWithDraft()
+        nav.openPush(null)
+        assertEquals(listOf(Page(Routes.HOME_PROFILE)), stack)
+        assertTrue(tabs.isEmpty())
+        assertNull(nav.pendingTab)
+    }
+
+    /** Q134's rotation half: the question and the push's tab behind it are saved with the stack and come back. */
+    @Test fun theQuestionAndItsTabSurviveSavedState() {
+        val request = Navigator.TabRequest("Projects", Page(Routes.JOB, mapOf("id" to "a|b=c", "kind" to "projects")))
+        val saved = with(Navigator.TabRequest.Saver) { SaverScope { true }.save(request) }
+        assertEquals(request, Navigator.TabRequest.Saver.restore(saved!!))
+        val plain = Navigator.TabRequest("AnnualLeave")
+        assertEquals(plain, Navigator.TabRequest.Saver.restore(with(Navigator.TabRequest.Saver) { SaverScope { true }.save(plain) }!!))
+        assertNull(with(Navigator.TabRequest.Saver) { SaverScope { true }.save(null) })
+    }
+
+    @Test fun aRestoredQuestionStillShowsItsTabOnDiscard() {
+        openProfileWithDraft()
+        val asking = mutableStateOf<Navigator.TabRequest?>(Navigator.TabRequest("Projects"))
+        val rebuilt = Navigator(stack, selectTab = { tabs += it }, forget = {}, drafts = UnsavedDrafts(nav.drafts.keys()), asking = asking)
+        assertEquals("Projects", rebuilt.pendingTab?.name)
+        rebuilt.discardAndShowTab()
+        assertEquals(listOf("Projects"), tabs)
+        assertTrue(stack.isEmpty())
     }
 }
