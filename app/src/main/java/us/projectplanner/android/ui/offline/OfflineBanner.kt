@@ -44,11 +44,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 
-/** iOS's banner tints: orange offline or waiting, blue while sending, red when changes stopped trying. */
-private val SyncBlue = Color(0xFF0A84FF)
-private val FailedRed = Color(0xFFFF453A)
+/** iOS's banner tints (system `.blue`, `.red`, light or dark with the app): blue while sending, red when changes stopped trying. */
+private val SyncBlue: Color get() = PPSystem.Blue
+private val FailedRed: Color get() = PPSystem.Red
 
 /**
  * The row at the top of the app, as iOS `OfflineStatusBanner` shows it (parity A16): offline, syncing, changes
@@ -101,17 +103,19 @@ private fun BannerLine(row: BannerRow, onClick: () -> Unit, modifier: Modifier, 
 }
 
 /**
- * The app's status bar text is white for the navy headers (MainActivity); over a pale banner it turns dark while any
- * banner shows, as iOS's status bar adapts. One effect for every banner, keyed on whether any shows, so one banner
+ * The app's status bar text is white for the navy headers (MainActivity); over a pale banner (light mode) it turns dark
+ * while any banner shows, as iOS's status bar adapts. One effect for every banner, keyed on whether any shows, so one banner
  * going while another stays never turns the text white over a pale row.
  */
 @Composable
 private fun StatusBarOverBanner(bannerShows: Boolean) {
     val view = LocalView.current
-    DisposableEffect(view, bannerShows) {
+    // In dark mode the banner row is dark too, so the text stays white (Settings → Appearance).
+    val dark = PPAppearance.isDark
+    DisposableEffect(view, bannerShows, dark) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (bannerShows) controller?.isAppearanceLightStatusBars = true
+        if (bannerShows) controller?.isAppearanceLightStatusBars = !dark
         onDispose { if (bannerShows) controller?.isAppearanceLightStatusBars = false }
     }
 }

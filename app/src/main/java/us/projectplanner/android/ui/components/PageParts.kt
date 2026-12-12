@@ -48,30 +48,47 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
  * The shared page parts, after iOS `PPDesign` (`PPTheme`, `PPMenuComponents`, `ppContentSheet`, grouped cards).
  * Drawing only: no rule is decided here. Every new page uses these so the app looks like one app.
+ *
+ * [PPInk] is iOS `WorksDashboardPalette` (`WorksDashboardCard.swift`), each token with iOS's light and dark value (the
+ * mode is Settings → Appearance, [ppDynamic]). Four light values are near, not equal, to iOS's: `Page` (iOS bg
+ * `#F2F5FA`), `RedTint` (`#FBE8E7`), `Violet` (`#7A5BF0`) and `VioletTint` (`#EEEAFE`); their dark values are that iOS
+ * token's. `Red` is iOS `PPColor.danger`.
  */
 object PPInk {
+    val Ink: Color get() = ppDynamic(PPInkLight.Ink, Color(0xFFEAF0F8))
+    val Ink2: Color get() = ppDynamic(PPInkLight.Ink2, Color(0xFFAFBBCE))
+    val Ink3: Color get() = ppDynamic(PPInkLight.Ink3, Color(0xFF7E8CA5))
+    val Line: Color get() = ppDynamic(PPInkLight.Line, Color(0xFF24314B))
+    val Page: Color get() = ppDynamic(Color(0xFFF2F4F8), Color(0xFF0B1220))
+    val Card: Color get() = ppDynamic(Color.White, Color(0xFF131C2E))
+    val Green: Color get() = ppDynamic(Color(0xFF0EA97C), Color(0xFF3BCB98))
+    val GreenTint: Color get() = ppDynamic(Color(0xFFE1F7EF), Color(0xFF11322A))
+    val Amber: Color get() = ppDynamic(Color(0xFFC98400), Color(0xFFF5B93A))
+    val AmberTint: Color get() = ppDynamic(Color(0xFFFCF3DA), Color(0xFF3A2C0C))
+    val Red: Color get() = PPColor.Danger
+    val RedTint: Color get() = ppDynamic(Color(0xFFFDE8E8), Color(0xFF3D1717))
+    val Blue: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF4C8BE6))
+    val BlueTint: Color get() = ppDynamic(Color(0xFFE6EFFC), Color(0xFF172C4D))
+    val Slate: Color get() = ppDynamic(Color(0xFF64748B), Color(0xFF94A3B8))
+    val SlateTint: Color get() = ppDynamic(Color(0xFFEDF1F6), Color(0xFF1B2436))
+    val Violet: Color get() = ppDynamic(Color(0xFF7C4DDB), Color(0xFFA78BFF))
+    val VioletTint: Color get() = ppDynamic(Color(0xFFEFE8FC), Color(0xFF241C4A))
+}
+
+/**
+ * [PPInk]'s light text and line colours, fixed: for text on a white capsule that stays white in both modes (a selected
+ * chip on the navy header, which is the same in both modes).
+ */
+object PPInkLight {
     val Ink = Color(0xFF0E1726)
     val Ink2 = Color(0xFF46556B)
     val Ink3 = Color(0xFF7A879B)
     val Line = Color(0xFFE2E8F2)
-    val Page = Color(0xFFF2F4F8)
-    val Card = Color.White
-    val Green = Color(0xFF0EA97C)
-    val GreenTint = Color(0xFFE1F7EF)
-    val Amber = Color(0xFFC98400)
-    val AmberTint = Color(0xFFFCF3DA)
-    val Red = Color(0xFFD93A3F)
-    val RedTint = Color(0xFFFDE8E8)
-    val Blue = Color(0xFF2563C9)
-    val BlueTint = Color(0xFFE6EFFC)
-    val Slate = Color(0xFF64748B)
-    val SlateTint = Color(0xFFEDF1F6)
-    val Violet = Color(0xFF7C4DDB)
-    val VioletTint = Color(0xFFEFE8FC)
 }
 
 /** The three states every live page has before its data: waiting, no rules, or ready. */
@@ -210,7 +227,7 @@ fun MenuRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     detail: String? = null,
-    tint: Color = PPColor.BrandLight,
+    tint: Color = PPColor.Brand,
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
 ) {
@@ -266,12 +283,15 @@ fun EmptyCard(text: String, tag: String) {
     )
 }
 
-/** A white stat tile on the navy header (count over label), as the iPhone's hero tiles. */
+/**
+ * A stat tile on the navy header (count over label), as the iPhone's hero tiles: white in light mode, the dark card in
+ * dark mode (iOS draws its navy header in dark mode).
+ */
 @Composable
 fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier.height(IntrinsicSize.Min).clip(shape).background(Color.White)
+        modifier.height(IntrinsicSize.Min).clip(shape).background(PPInk.Card)
             .then(if (onClick != null) Modifier.clickable(role = Role.Tab, onClick = onClick) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
     ) {
@@ -283,14 +303,14 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
     }
 }
 
-/** A filter chip on the navy header (selected = white on accent). */
+/** A filter chip on the navy header (selected = a white capsule with dark text, in both modes). */
 @Composable
-fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.BrandLight, onClick: () -> Unit) {
+fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
-        color = if (selected) PPInk.Ink else Color.White,
+        color = if (selected) PPInkLight.Ink else Color.White,
         modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
     )

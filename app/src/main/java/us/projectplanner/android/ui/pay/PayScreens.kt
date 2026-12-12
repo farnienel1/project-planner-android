@@ -367,7 +367,7 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
 private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, onOpen: (String, String, String) -> Unit) {
     PPCard(tag = "pay.mine.sheet.${row.documentId}", onClick = { onOpen(row.documentId, row.startDayKey, row.endDayKey) }) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.Description, PPColor.BrandLight, PPInk.BlueTint)
+            IconTile(Icons.Rounded.Description, PPColor.Brand, PPInk.BlueTint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

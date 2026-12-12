@@ -431,7 +431,7 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
                 Box {
                     Text(
                         stringResource(R.string.site_audit_view_photo),
-                        color = PPColor.BrandLight,
+                        color = PPColor.Brand,
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.clip(RoundedCornerShape(20.dp)).reportableClickable(menu) { onOpenPhoto(url) }

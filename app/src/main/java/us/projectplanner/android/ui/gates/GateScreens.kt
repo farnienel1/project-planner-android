@@ -228,7 +228,7 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         onSwitch?.let {
             TextButton(onClick = it, modifier = Modifier.testTag("$tag.switchOrganisation")) {
-                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
             }
         }
         SignOutButton(tag, onSignOut, asText = true)
@@ -238,7 +238,7 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
                     stringResource(R.string.delete_account_button),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = PPColor.DangerLight.copy(alpha = 0.85f),
+                    color = PPColor.Danger.copy(alpha = 0.85f),
                 )
             }
         }
@@ -296,7 +296,7 @@ private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().testTag(tag),
     ) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp))
@@ -318,7 +318,7 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
     if (asText) {
         // iOS `GateAccountActions`: "Sign Out", 15 semibold, red.
         TextButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) {
-            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.DangerLight)
+            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Danger)
         }
     } else {
         OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }

@@ -1,16 +1,73 @@
 package us.projectplanner.android.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import us.projectplanner.android.ui.settings.ThemeChoice
+
+/**
+ * The app's light or dark mode (Settings → Appearance; iOS `ThemePreference.applyToKeyWindows()`). Light and dark mode
+ * are a per-platform choice (RULEBOOK §15): nothing here is a business rule.
+ *
+ * Held as snapshot state so every colour token below can read it from anywhere (a composable, a plain helper called
+ * while composing, a draw lambda) and Compose redraws what read it when it changes. It is written only outside
+ * composition: by `MainActivity` (the saved choice and the phone's own mode, on every create) and by the Appearance
+ * page when the person picks a mode.
+ */
+object PPAppearance {
+    /** The saved choice (iOS `AppSettings.theme`). */
+    var choice: ThemeChoice by mutableStateOf(ThemeChoice.DEFAULT)
+
+    /** Whether the phone itself is in dark mode (iOS `.unspecified` follows it). */
+    var systemDark: Boolean by mutableStateOf(false)
+
+    /** True while the app draws in dark mode. */
+    val isDark: Boolean get() = choice.isDark(systemDark)
+}
+
+/** iOS `Color.ppDynamic(light:dark:)` / `AppAdaptiveColor.dynamic` / `hsDyn`: [light] in light mode, [dark] in dark mode. */
+fun ppDynamic(light: Color, dark: Color): Color = if (PPAppearance.isDark) dark else light
+
+/**
+ * iOS's system colours that change with the mode (UIKit's published light and dark values; iOS uses them by name, so
+ * they are not in the iOS repo as numbers).
+ */
+object PPSystem {
+    val Blue: Color get() = ppDynamic(Color(0xFF007AFF), Color(0xFF0A84FF))
+    val Red: Color get() = ppDynamic(Color(0xFFFF3B30), Color(0xFFFF453A))
+    val Orange: Color get() = ppDynamic(Color(0xFFFF9500), Color(0xFFFF9F0A))
+    val Green: Color get() = ppDynamic(Color(0xFF34C759), Color(0xFF30D158))
+    val Purple: Color get() = ppDynamic(Color(0xFFAF52DE), Color(0xFFBF5AF2))
+    val Gray: Color get() = Color(0xFF8E8E93)
+
+    /** `.label`, `.secondaryLabel`, `.tertiaryLabel`. */
+    val Label: Color get() = ppDynamic(Color.Black, Color.White)
+    val SecondaryLabel: Color get() = ppDynamic(Color(0x993C3C43), Color(0x99EBEBF5))
+    val TertiaryLabel: Color get() = ppDynamic(Color(0x4D3C3C43), Color(0x4DEBEBF5))
+
+    /** `.separator`, `tertiarySystemFill`. */
+    val Separator: Color get() = ppDynamic(Color(0x4A3C3C43), Color(0x99545458))
+    val TertiaryFill: Color get() = ppDynamic(Color(0x1F767680), Color(0x3D767680))
+
+    /** `systemGroupedBackground`, `secondarySystemGroupedBackground`. */
+    val GroupedBackground: Color get() = ppDynamic(Color(0xFFF2F2F7), Color.Black)
+    val SecondaryGroupedBackground: Color get() = ppDynamic(Color.White, Color(0xFF1C1C1E))
+
+    /** `secondarySystemBackground`. */
+    val SecondaryBackground: Color get() = ppDynamic(Color(0xFFF2F2F7), Color(0xFF1C1C1E))
+}
 
 /**
  * Colour tokens from iOS `PPDesign/PPTheme.swift` (`PPColor`), the visual parity target. UI only: no rules here.
- * Light/dark mode is a per-platform choice (rulebook §15). For now the app is always light (`MainActivity`).
+ * The navy header and the colours on it are the same in both modes, as on iOS.
  */
 object PPColor {
     val Navy = Color(0xFF0E1A2E)
@@ -24,6 +81,12 @@ object PPColor {
     val DangerLight = Color(0xFFD93A3F)
     val DangerDark = Color(0xFFFF6369)
 
+    /** iOS `PPColor.brand`: `ppDynamic(light: 0x2457D6, dark: 0x5A8BFF)`. */
+    val Brand: Color get() = ppDynamic(BrandLight, BrandDark)
+
+    /** iOS `PPColor.danger`: `ppDynamic(light: 0xD93A3F, dark: 0xFF6369)`. */
+    val Danger: Color get() = ppDynamic(DangerLight, DangerDark)
+
     /** Text and fills on the navy header (iOS `PPColor.onNavy*`). */
     val OnNavySecondary = Color.White.copy(alpha = 0.62f)
     val OnNavyCaption = Color.White.copy(alpha = 0.66f)
@@ -31,7 +94,7 @@ object PPColor {
     val OnNavyStroke = Color.White.copy(alpha = 0.18f)
 }
 
-/** Icon tile families (iOS `PPFamily`): a top-to-bottom gradient per kind of thing. UI only. */
+/** Icon tile families (iOS `PPFamily`): a top-to-bottom gradient per kind of thing. The same in both modes. UI only. */
 enum class PPFamily(val top: Color, val bottom: Color) {
     Plan(Color(0xFF4B87FF), Color(0xFF2257D9)),
     Sites(Color(0xFF25B894), Color(0xFF0A8A6B)),
@@ -54,6 +117,13 @@ private val LightColors = lightColorScheme(
     surface = Color.White,
 )
 
+/**
+ * iOS's dark system colours: label white, secondary label, grouped backgrounds, separator. Material's own dark
+ * defaults are purple; every slot a Material part draws with (the tab bar and its indicator, dialogs, date and time
+ * pickers, menus, sheets, text field borders) is set to an iOS grey instead: `systemGroupedBackground` (black),
+ * `secondarySystemGroupedBackground` (#1C1C1E), `tertiarySystemGroupedBackground` / `systemGray5` (#2C2C2E),
+ * `systemGray4` (#3A3A3C) and `.separator` (#545458).
+ */
 private val DarkColors = darkColorScheme(
     primary = PPColor.BrandDark,
     onPrimary = Color.Black,
@@ -62,10 +132,40 @@ private val DarkColors = darkColorScheme(
     error = PPColor.DangerDark,
     onError = Color.Black,
     background = Color.Black,
+    onBackground = Color.White,
     surface = Color(0xFF1C1C1E),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0x99EBEBF5),
+    outlineVariant = Color(0x99545458),
+    outline = Color(0xFF545458),
+    secondaryContainer = Color(0xFF3A3A3C),
+    onSecondaryContainer = Color.White,
+    primaryContainer = Color(0xFF2C2C2E),
+    onPrimaryContainer = Color.White,
+    tertiaryContainer = Color(0xFF2C2C2E),
+    onTertiaryContainer = Color.White,
+    surfaceTint = Color(0xFF1C1C1E),
+    surfaceDim = Color.Black,
+    surfaceBright = Color(0xFF2C2C2E),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF1C1C1E),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    inverseSurface = Color.White,
+    inverseOnSurface = Color.Black,
 )
 
+/**
+ * The app's Material theme in the mode [PPAppearance] says (Settings → Appearance). Text with no colour of its own
+ * outside a Material surface (most pages are plain columns on the page colour) takes iOS `.label`: black in light mode
+ * (as before), white in dark mode.
+ */
 @Composable
-fun ProjectPlannerTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, content = content)
+fun ProjectPlannerTheme(content: @Composable () -> Unit) {
+    val dark = PPAppearance.isDark
+    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
+        CompositionLocalProvider(LocalContentColor provides if (dark) Color.White else Color.Black, content = content)
+    }
 }

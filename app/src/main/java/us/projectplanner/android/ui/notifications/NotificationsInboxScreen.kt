@@ -215,7 +215,7 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
                     stringResource(if (expanded) R.string.inbox_show_less else R.string.inbox_show_more),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = PPColor.BrandLight,
+                    color = PPColor.Brand,
                     modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("notificationRow.showLess"),
                 )
             }

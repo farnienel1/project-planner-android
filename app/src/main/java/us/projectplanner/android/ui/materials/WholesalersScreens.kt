@@ -64,15 +64,16 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** iOS `WholesalersTheme` (light). */
+/** iOS `WholesalersTheme`, light and dark (Settings → Appearance). `TradeInk` is one fixed colour on iOS too. */
 private object WholesalersColors {
     val TradeInk = Color(0xFFB45309)
-    val AmberTint = Color(0xFFFDEEDB)
-    val GreenTint = Color(0xFFE1F7ED)
-    val BlueTint = Color(0xFFE6F0FC)
+    val AmberTint: Color get() = ppDynamic(Color(0xFFFDEEDB), Color(0xFF3D2E17))
+    val GreenTint: Color get() = ppDynamic(Color(0xFFE1F7ED), Color(0xFF17382A))
+    val BlueTint: Color get() = ppDynamic(Color(0xFFE6F0FC), Color(0xFF1C2C3F))
 }
 
 /** iOS `WholesalerFormatting.monogram`: the first letters of the first two words, else the first two letters. */
@@ -204,7 +205,7 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                     }
                 }
                 if (w.contacts.size > 2) {
-                    Text(stringResource(R.string.wholesalers_more_contacts, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.BrandLight, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
+                    Text(stringResource(R.string.wholesalers_more_contacts, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.Brand, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
                 }
             }
         }
@@ -283,8 +284,8 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                                 // one URI part, never joined into a string. The rulebook has no address check to gate this on
                                 // (no `looksLikeEmail` export; known issue P27), so it shows for any stored address, as before.
                                 Icon(
-                                    Icons.Rounded.Email, contentDescription = null, tint = PPColor.BrandLight,
-                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.BrandLight.copy(alpha = 0.12f))
+                                    Icons.Rounded.Email, contentDescription = null, tint = PPColor.Brand,
+                                    modifier = Modifier.size(32.dp).clip(CircleShape).background(PPColor.Brand.copy(alpha = 0.12f))
                                         .clickable(role = Role.Button) { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", c.email, null))) } }
                                         .semantics { contentDescription = label }.padding(7.dp).testTag("wholesaler.contact.${c.id}.email"),
                                 )
@@ -300,7 +301,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                     PPCard(tag = "wholesaler.details") {
                         row.address?.let { address ->
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.address"), verticalAlignment = Alignment.Top) {
-                                IconTile(Icons.Rounded.Place, PPColor.BrandLight, WholesalersColors.BlueTint)
+                                IconTile(Icons.Rounded.Place, PPColor.Brand, WholesalersColors.BlueTint)
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(stringResource(R.string.wholesaler_address), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
