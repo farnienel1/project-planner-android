@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSignOutCard
 import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -309,7 +310,7 @@ private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
  * the iOS limit under "Finishing sync…"; Sync now asks again if changes are still waiting.
  */
 @Composable
-fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false) {
+fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false, card: Boolean = false) {
     val queue = LocalSignOutQueue.current
     val waiting by queue.waiting.collectAsStateWithLifecycle()
     val finishing by queue.finishing.collectAsStateWithLifecycle()
@@ -320,6 +321,9 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
         TextButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) {
             Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Danger)
         }
+    } else if (card) {
+        // iOS Settings' `PPSignOutButtonStyle` ([card]): the red "Sign out" on a card (parity A17).
+        PPSignOutCard(stringResource(R.string.sign_out_card), "$tag.signOut", onClick = { asking = true }, modifier = modifier)
     } else {
         OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
     }
