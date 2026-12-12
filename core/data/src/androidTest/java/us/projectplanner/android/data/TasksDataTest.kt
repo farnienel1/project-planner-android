@@ -103,7 +103,7 @@ class TasksDataTest {
         return World(session, listener, org, scope)
     }
 
-    private fun tasks(w: World) = TasksData(engine, w.org, w.listener, w.session, w.scope, nowMs = now)
+    private fun tasks(w: World) = TasksData(engine, w.org, w.session, w.scope, nowMs = now)
 
     private fun ids(rows: List<JsonObject>?) = rows?.map { it.text("id") }
 

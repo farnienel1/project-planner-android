@@ -110,7 +110,7 @@ class TasksHubViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = TasksData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        data.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope)
     }
 
     fun chooseScope(key: String) {
@@ -169,7 +169,7 @@ class JobTasksViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
         if (source.value != null) return
-        source.value = TasksData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope) to jobId
+        source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to jobId
     }
 
     fun choose(next: String) {
@@ -233,7 +233,7 @@ class TaskDetailViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel, taskId: String) {
         if (source.value != null) return
-        source.value = TasksData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope) to taskId
+        source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to taskId
     }
 
     companion object {
