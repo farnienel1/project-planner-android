@@ -119,9 +119,10 @@ object WelcomeChordPlayer {
         val audio = app.getSystemService(AudioManager::class.java)
         if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         Thread {
+            var track: AudioTrack? = null
             try {
                 val samples = WelcomeChord.render()
-                val track = AudioTrack.Builder()
+                val built = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -138,13 +139,16 @@ object WelcomeChordPlayer {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .setBufferSizeInBytes(samples.size * Float.SIZE_BYTES)
                     .build()
-                track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
-                track.play()
+                track = built
+                built.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                built.play()
                 // Let the chord finish, then let go of the track.
                 Thread.sleep(((WelcomeChord.TOTAL_SEC + WelcomeChord.STOP_AFTER_SEC) * 1000).toLong() + RELEASE_DELAY_MS)
-                track.release()
             } catch (e: Exception) {
                 // Guide §7: feedback never breaks anything; no chord is fine.
+            } finally {
+                // Let go of the track whether the chord played or failed part-way.
+                runCatching { track?.release() }
             }
         }.apply { name = "welcome-chord" }.start()
     }

@@ -46,6 +46,9 @@ class SoundPoolFeedbackOutput(context: Context) : FeedbackSoundOutput {
 
     override fun play(sound: FeedbackSound): Boolean {
         if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return false
+        // Like the haptics, and like iOS (the system stops ambient audio in the background): nothing plays once the
+        // person has left the app, e.g. when a slow save finishes after they switched away.
+        if (FeedbackHost.current() == null) return false
         synchronized(lock) {
             val sounds = pool ?: makePool().also { pool = it }
             val id = ids[sound] ?: return false
