@@ -53,6 +53,11 @@ data class GridBooking(
     val start: String?,
     val end: String?,
     val hours: String,
+    /**
+     * The tone of this booking on its own (`scheduleDayCell` of this one booking; for a firm's booking
+     * `subcontractorScheduleCell` of it alone): the day list's hours pill colour. Null with no rulebook tone.
+     */
+    val tone: String? = null,
 )
 
 /** One row of the grid: a person (`scheduleRowPerson`'s key) or a subcontractor firm. */
@@ -243,9 +248,8 @@ class JobScheduleData(
                 val onTile = mutableListOf<GridBooking>()
                 val figures = rowEntries.filter { it.booking.text("dayKey") == day }.map { entry ->
                     val priced = sources.price(entry.booking, day, policyOn(day)) ?: return unavailable
-                    editable(entry.collection, entry.booking)?.let { onTile += GridBooking(it, entry.booking, priced.start, priced.end, priced.hoursLabel) }
                     val cellHours = engine.scheduleCellHours(priced.result) ?: return unavailable
-                    JsonObject(buildMap {
+                    val figure = JsonObject(buildMap {
                         put("paidHours", priced.result["totalPaidHours"] ?: JsonPrimitive(0))
                         put("overtimeHours", cellHours["overtimeHours"] ?: JsonPrimitive(0))
                         put("timeSlot", entry.booking["timeSlot"] ?: JsonNull)
@@ -257,6 +261,12 @@ class JobScheduleData(
                             )))
                         }
                     })
+                    // The day list's pill: this booking's own tile tone (`scheduleDayCell` of it alone, not on leave).
+                    val alone = (engine.scheduleDayCell(JsonObject(mapOf("bookings" to JsonArray(listOf(figure)), "onLeave" to JsonPrimitive(false)))) ?: return unavailable).value
+                    editable(entry.collection, entry.booking)?.let {
+                        onTile += GridBooking(it, entry.booking, priced.start, priced.end, priced.hoursLabel, alone?.text("tone"))
+                    }
+                    figure
                 }
                 val cell = if (figures.isEmpty()) null else {
                     (engine.scheduleDayCell(JsonObject(mapOf("bookings" to JsonArray(figures), "onLeave" to JsonPrimitive(mark != null)))) ?: return unavailable).value
@@ -284,7 +294,7 @@ class JobScheduleData(
                 // Each booking's own line for the chooser: `subcontractorScheduleCell` of that booking alone (iOS).
                 val onTile = if (onDay.isEmpty()) emptyList() else onDay.mapNotNull { b ->
                     val single = (firmCell(listOf(b), day) ?: return unavailable).value
-                    editable(BookingCollection.SUBCONTRACTOR, b)?.let { GridBooking(it, b, null, null, single?.text("headline").orEmpty()) }
+                    editable(BookingCollection.SUBCONTRACTOR, b)?.let { GridBooking(it, b, null, null, single?.text("headline").orEmpty(), single?.text("tone")) }
                 }
                 GridCell(day, cell, null, onTile)
             }
