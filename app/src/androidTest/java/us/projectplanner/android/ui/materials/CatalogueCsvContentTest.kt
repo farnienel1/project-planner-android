@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.materials
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -16,11 +17,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.CatalogueUploadCounts
+import us.projectplanner.android.data.CatalogueUploadMode
+import us.projectplanner.android.data.CatalogueUploadOutcome
+import us.projectplanner.android.data.CatalogueUploadPhase
+import us.projectplanner.android.data.CatalogueUploadProgress
+import us.projectplanner.android.data.CatalogueUploadRunner
 
 /**
- * The catalogue's "Upload / Download" page (parity A50; iOS `MaterialCatalogueBulkImportView` without its third step).
- * Words as iOS; the counts and row sentences are the rulebook's `parseMaterialCatalogueCsv` answer (1.122.2). Nothing
- * on the page writes.
+ * The catalogue's "Upload / Download" page (parity A50; iOS `MaterialCatalogueBulkImportView`). Words as iOS; the row
+ * sentences are the rulebook's `parseMaterialCatalogueCsv` answer (1.122.2), the counts `materialCatalogueWrites`'s. The
+ * page writes nothing itself: Upload and Replace hand the rows to the app's runner (tested on the JVM).
  */
 @RunWith(AndroidJUnit4::class)
 class CatalogueCsvContentTest {
@@ -28,32 +35,82 @@ class CatalogueCsvContentTest {
 
     private val downloads = mutableListOf<CsvDownload>()
     private val confirmed = mutableListOf<CsvDownload>()
-    private var uploads = 0
-    private var done = 0
-    private var dismissed = 0
-    private var retries = 0
+    private val taps = mutableListOf<String>()
 
-    private fun show(ready: Boolean = true, busy: Boolean = false, preview: CsvPreview? = null, alert: CsvAlert? = null) = rule.setContent {
+    private fun show(
+        ready: Boolean = true,
+        busy: Boolean = false,
+        manage: CatalogueManage = CatalogueManage.Allowed(null),
+        upload: CatalogueUploadRunner.Run? = null,
+        alert: CsvAlert? = null,
+        replaceShown: Boolean = true,
+    ) = rule.setContent {
         CatalogueCsvContent(
-            catalogueReady = ready, busy = busy, preview = preview, alert = alert, onBack = {},
-            onDownload = { downloads += it }, onConfirmDownload = { confirmed += it }, onUpload = { uploads++ },
-            onClosePreview = { done++ }, onDismissAlert = { dismissed++ }, onRetry = { retries++ },
+            catalogueReady = ready, busy = busy, manage = manage, upload = upload, alert = alert,
+            onBack = { taps += "back" },
+            onDownload = { downloads += it }, onConfirmDownload = { confirmed += it },
+            onUpload = { taps += "upload" }, onReplace = { taps += "replace" }, onConfirmReplace = { taps += "confirmReplace" },
+            onImportOtherRows = { taps += "importOther" }, onCancelRowErrors = { taps += "cancelRows" },
+            onCloseResult = { taps += "close" }, onRetryUpload = { taps += "retryUpload" }, onRetryManage = { taps += "retryManage" },
+            onDismissAlert = { taps += "dismiss" }, onRetry = { taps += "retry" },
+            replaceShown = replaceShown,
         )
     }
 
-    @Test fun theStepsAsIos() {
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun theThreeStepsAsIos() {
         show()
         rule.onNodeWithText("Catalogue CSV").assertIsDisplayed()
         rule.onNodeWithText("STEP 1 · DOWNLOAD").assertIsDisplayed()
         rule.onNodeWithTag("catalogueCsv.download").performClick()
         rule.onNodeWithTag("catalogueCsv.template").performClick()
         assertEquals(listOf(CsvDownload.Catalogue, CsvDownload.Template), downloads)
-        rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag("catalogueCsv.upload"))
-        rule.onNodeWithText("Drop CSV or tap to browse").assertIsDisplayed()
+        scrollTo("catalogueCsv.upload")
+        rule.onNodeWithText("Use this to upload your updated catalogue").assertIsDisplayed()
         rule.onNodeWithTag("catalogueCsv.upload").performClick()
-        assertEquals(1, uploads)
-        // No third step: saving an upload waits for the batch writer.
-        rule.onNodeWithText("Replace entire catalogue", substring = true).assertDoesNotExist()
+        scrollTo("catalogueCsv.replace")
+        rule.onNodeWithText("STEP 3 · REPLACE ENTIRE CATALOGUE").assertIsDisplayed()
+        rule.onNodeWithText("Use this to upload a brand new catalogue").assertIsDisplayed()
+        rule.onNodeWithText("Erases every current catalogue item, then imports this file as new materials.").assertIsDisplayed()
+        rule.onNodeWithTag("catalogueCsv.replace").performClick()
+        assertEquals(listOf("upload", "replace"), taps)
+    }
+
+    @Test fun offlineUploadAndReplaceAreGreyedOutWithTheRulebooksWords() {
+        show(manage = CatalogueManage.Allowed("Connect to the internet to change this"))
+        scrollTo("catalogueCsv.replace")
+        rule.onNodeWithTag("catalogueCsv.upload").assertIsNotEnabled()
+        rule.onNodeWithTag("catalogueCsv.replace").assertIsNotEnabled()
+        scrollTo("catalogueCsv.offline")
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+        // The downloads write nothing to Firestore: still there.
+        rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag("catalogueCsv.template"))
+        rule.onNodeWithTag("catalogueCsv.template").assertIsEnabled()
+    }
+
+    @Test fun replaceIsHiddenWhileItsSwitchIsOff() {
+        show(replaceShown = false)
+        scrollTo("catalogueCsv.upload")
+        rule.onNodeWithTag("catalogueCsv.upload").assertIsEnabled()
+        rule.onNodeWithTag("catalogueCsv.replace").assertDoesNotExist()
+        rule.onNodeWithText("STEP 3 · REPLACE ENTIRE CATALOGUE").assertDoesNotExist()
+    }
+
+    @Test fun replaceIsOffByDefaultUntilTheOwnerAnswersQ27() {
+        assertEquals(false, CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE)
+    }
+
+    @Test fun anUploadThatDidNotStartSaysWhy() {
+        show(alert = CsvAlert.NotStarted(NotStartedReason.AlreadyRunning))
+        rule.onNodeWithTag("catalogueCsv.importError")
+            .assertTextEquals("The upload did not start: another catalogue upload is still running. Wait for it to finish, then try again.")
+    }
+
+    @Test fun someoneTheRulebookDoesNotAllowGetsNoUpload() {
+        show(manage = CatalogueManage.ReadOnly)
+        rule.onNodeWithTag("catalogueCsv.upload").assertDoesNotExist()
+        rule.onNodeWithTag("catalogueCsv.replace").assertDoesNotExist()
     }
 
     @Test fun theCatalogueDownloadWaitsForTheCatalogue() {
@@ -70,20 +127,92 @@ class CatalogueCsvContentTest {
         assertEquals(listOf(CsvDownload.Catalogue), confirmed)
     }
 
-    @Test fun aPreviewCountsTheRowsAndSaysNothingIsSaved() {
+    @Test fun replaceAsksWithTheIosWords() {
+        show(alert = CsvAlert.ReplaceConfirm)
+        rule.onNodeWithText("Replace entire catalogue?").assertIsDisplayed()
+        rule.onNodeWithTag("catalogueCsv.replaceConfirm").assertTextEquals(
+            "Are you sure you want to upload a new catalogue? If you do this, then all current catalogue items will be erased. " +
+                "Please download your current template and save this before using this option.",
+        )
+        rule.onNodeWithTag("catalogueCsv.replaceConfirm.cancel").assertTextEquals("Cancel")
+        rule.onNodeWithTag("catalogueCsv.replaceConfirm.continue").assertTextEquals("Continue").performClick()
+        assertEquals(listOf("confirmReplace"), taps)
+    }
+
+    @Test fun refusedRowsComeFirstWithImportTheOtherRows() {
         val errors = (1..10).map { "Row ${it + 1}: Order unit \"Crate\" is not one of Each, Box, Pack, Drum, Reel, Coil, Pallet, Length, Metre." }
-        show(preview = CsvPreview("catalogue.csv", rows = 2, errors = errors, duplicates = 1))
-        rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag("catalogueCsv.preview"))
-        rule.onNodeWithTag("catalogueCsv.preview.file").assertTextEquals("catalogue.csv")
-        rule.onNodeWithTag("catalogueCsv.preview.rows").assertTextEquals("2")
-        rule.onNodeWithTag("catalogueCsv.preview.refused").assertTextEquals("10")
-        rule.onNodeWithTag("catalogueCsv.preview.duplicates").assertTextEquals("1")
-        rule.onNodeWithTag("catalogueCsv.preview.errors").assertTextEquals(errors.take(8).joinToString("\n"))
-        rule.onNodeWithTag("catalogueCsv.preview.more").assertTextEquals("…and 2 more")
-        rule.onNodeWithTag("catalogueCsv.preview.notSaved")
-            .assertTextEquals("Nothing has been saved. Saving an upload is not on Android yet: upload this file from the iPhone or the web app.")
-        rule.onNodeWithTag("catalogueCsv.preview.done").performClick()
-        assertEquals(1, done)
+        show(alert = CsvAlert.RowErrors(errors, importable = 2))
+        rule.onNodeWithText("Some rows cannot be imported").assertIsDisplayed()
+        rule.onNodeWithTag("catalogueCsv.rowErrors").assertTextEquals(errors.take(8).joinToString("\n") + "\n…and 2 more")
+        rule.onNodeWithTag("catalogueCsv.rowErrors.import").assertTextEquals("Import the other rows").performClick()
+        assertEquals(listOf("importOther"), taps)
+    }
+
+    @Test fun withNoRowLeftOnlyCancelIsOffered() {
+        show(alert = CsvAlert.RowErrors(listOf("Row 2: Name is longer than 200 characters."), importable = 0))
+        rule.onNodeWithTag("catalogueCsv.rowErrors.import").assertDoesNotExist()
+        rule.onNodeWithTag("catalogueCsv.rowErrors.cancel").performClick()
+        assertEquals(listOf("cancelRows"), taps)
+    }
+
+    @Test fun theProgressOverlayAsIosAndBackLeavesThePageWhileTheRunGoesOn() {
+        show(upload = CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 500, 1_201)))
+        rule.onNodeWithTag("catalogueCsv.progress.phase").assertTextEquals("Saving materials…")
+        rule.onNodeWithTag("catalogueCsv.progress.count").assertTextEquals("500 of 1201")
+        rule.onNodeWithTag("catalogueCsv.progress.percent").assertTextEquals("42%")
+        rule.onNodeWithText("Keep this screen open until the upload finishes.").assertIsDisplayed()
+        // Back is not held (known issue #69 (6)): the page closes; the run is the app's and is not stopped here.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(listOf("back"), taps)
+    }
+
+    @Test fun preparingAndUploadingUseTheIosLines() {
+        show(upload = CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Uploading, 0, 40)))
+        rule.onNodeWithTag("catalogueCsv.progress.phase").assertTextEquals("Uploading materials…")
+        rule.onNodeWithTag("catalogueCsv.progress.count").assertTextEquals("0 of 40")
+        rule.onNodeWithTag("catalogueCsv.progress.percent").assertTextEquals("0%")
+    }
+
+    @Test fun theResultCountsAndDoneClosesThePage() {
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(2, 1, 1, 1))))
+        rule.onNodeWithTag("catalogueCsv.summary.title").assertTextEquals("Catalogue updated")
+        rule.onNodeWithTag("catalogueCsv.summary.added").assertTextEquals("2")
+        rule.onNodeWithTag("catalogueCsv.summary.updated").assertTextEquals("1")
+        rule.onNodeWithTag("catalogueCsv.summary.removed").assertTextEquals("1")
+        rule.onNodeWithTag("catalogueCsv.summary.duplicates").assertTextEquals("1")
+        rule.onNodeWithText("Duplicates skipped").assertIsDisplayed()
+        rule.onNodeWithTag("catalogueCsv.summary.done").assertTextEquals("Done").performClick()
+        assertEquals(listOf("close", "back"), taps)
+    }
+
+    @Test fun nothingToChange() {
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(0, 0, 0, 3))))
+        rule.onNodeWithTag("catalogueCsv.summary.title").assertTextEquals("No changes needed")
+    }
+
+    @Test fun aRunStoppedPartWaySaysHowManyWereSavedAndThatTheRestWereNot() {
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")))
+        rule.onNodeWithText("Import error").assertIsDisplayed()
+        rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals(
+            "Missing or insufficient permissions.\n\n500 of 1201 changes were saved. The other 701 were not saved. " +
+                "Uploading the same file again finishes only if every row has its Catalogue ID; rows without one would be added again as new items.",
+        )
+        rule.onNodeWithTag("catalogueCsv.importError.ok").performClick()
+        assertEquals(listOf("close"), taps)
+    }
+
+    @Test fun aCatalogueThatCouldNotBeReadFromTheServerSavesNothing() {
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.ServerReadFailed("Please try again.")))
+        rule.onNodeWithTag("catalogueCsv.importError")
+            .assertTextEquals("Please try again.\n\nNothing was saved: the whole catalogue could not be read from the server.")
+    }
+
+    @Test fun withoutTheRulesTheUploadTriesAgain() {
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.RulesUnavailable))
+        rule.onNodeWithTag("catalogueCsv.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("catalogueCsv.retry").performClick()
+        assertEquals(listOf("retryUpload"), taps)
     }
 
     @Test fun aRefusedFileShowsTheRulebooksWords() {
@@ -92,7 +221,7 @@ class CatalogueCsvContentTest {
         rule.onNodeWithTag("catalogueCsv.importError")
             .assertTextEquals("Choose a .csv file. Excel (.xlsx) and Numbers files cannot be read — save as CSV first.")
         rule.onNodeWithTag("catalogueCsv.importError.ok").performClick()
-        assertEquals(1, dismissed)
+        assertEquals(listOf("dismiss"), taps)
     }
 
     @Test fun anEmptyOrUnreadableFileUsesTheIosWords() {
@@ -109,6 +238,6 @@ class CatalogueCsvContentTest {
         show(alert = CsvAlert.RulesUnavailable {})
         rule.onNodeWithTag("catalogueCsv.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("catalogueCsv.retry").performClick()
-        assertEquals(1, retries)
+        assertEquals(listOf("retry"), taps)
     }
 }

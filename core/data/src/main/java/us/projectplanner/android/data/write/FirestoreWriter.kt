@@ -463,12 +463,16 @@ class FirestoreWriter(
      * and [ChunkedWriteResult.written] counts the operations of the chunks before it, which stay written. A caller that
      * needs all-or-nothing over more than one batch must not use this. An operation larger than [MAX_BATCH_BYTES] on its
      * own is sent alone (Firestore then judges it).
+     *
+     * [onProgress] hears [ChunkedWriteResult.written] after each chunk that went (iOS `writeMaterialCatalogue`'s
+     * `onProgress` after each `batch.commit()`), so a screen can show "N of M".
      */
     suspend fun batchInChunks(
         ops: List<BatchWrite>,
         uid: String,
         trigger: String,
         wait: Long? = waitMillis,
+        onProgress: ((Int) -> Unit)? = null,
     ): ChunkedWriteResult {
         var written = 0
         var pending = false
@@ -478,6 +482,7 @@ class FirestoreWriter(
                 WriteResult.PendingSync -> { written += chunk.size; pending = true }
                 else -> return ChunkedWriteResult(written, ops.size, pending, result)
             }
+            onProgress?.invoke(written)
         }
         return ChunkedWriteResult(written, ops.size, pending, null)
     }
