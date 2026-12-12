@@ -63,12 +63,13 @@ suspend fun RulebookEngine.visibleTasksForViewer(input: JsonObject): List<JsonOb
 suspend fun RulebookEngine.tasksAssignedToViewer(input: JsonObject): List<JsonObject>? =
     call("tasksAssignedToViewer", args(input)).valueOrNull().objects()
 
-/** `taskTabKeys(task, nowMs, timeZone)` for many tasks in one trip, by task id. iOS: `TaskRulebook.tabs(for:)`. */
+/**
+ * `taskTabKeys(task, nowMs, timeZone)` for many tasks in trips of [READ_EACH_PER_TRIP] ([batchInTrips]), by task id.
+ * Null when any answer is missing. iOS: `TaskRulebook.tabs(for:)`.
+ */
 suspend fun RulebookEngine.taskTabKeys(tasks: List<JsonObject>, nowMs: Long, timeZone: String): Map<String, List<String>>? {
     if (tasks.isEmpty()) return emptyMap()
-    val answers = tasks.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("taskTabKeys", args(taskRuleRow(it), ms(nowMs), JsonPrimitive(timeZone))) })
-    }
+    val answers = batchInTrips(tasks.map { RuleCall("taskTabKeys", args(taskRuleRow(it), ms(nowMs), JsonPrimitive(timeZone))) })
     return tasks.mapIndexed { i, task ->
         (task["id"].asText() ?: return null) to (answers[i].valueOrNull().asStrings() ?: return null)
     }.toMap()
@@ -144,7 +145,7 @@ data class TaskWords(
     val checklistDone: Int,
 )
 
-/** [TaskWords] for many tasks in one trip, by task id. Null when any answer is missing. */
+/** [TaskWords] for many tasks (six calls each) in trips of [READ_EACH_PER_TRIP] calls ([batchInTrips]), by task id. Null when any answer is missing. */
 suspend fun RulebookEngine.taskWords(tasks: List<JsonObject>, nowMs: Long, timeZone: String): Map<String, TaskWords>? {
     if (tasks.isEmpty()) return emptyMap()
     val per = 6
@@ -160,7 +161,7 @@ suspend fun RulebookEngine.taskWords(tasks: List<JsonObject>, nowMs: Long, timeZ
             RuleCall("taskCompleteStep", args(task)),
         )
     }
-    val answers = calls.chunked(READ_EACH_PER_TRIP).flatMap { batch(it) }
+    val answers = batchInTrips(calls)
     return tasks.mapIndexed { i, task ->
         val a = answers.subList(i * per, i * per + per).map { it.valueOrNull() }
         val due = a[4] as? JsonObject ?: return null
@@ -337,7 +338,7 @@ suspend fun RulebookEngine.taskFilterOptions(
  * How many of [tasks] each filter set in [filters] keeps: `filterTasks(tasks, filters, context)` per set (the "Assigned
  * to" choices' counts). Each count is the number of tasks [filterTasks] would then show, read with the same
  * [tasksKeptByFilterAnswer] (known issue #123), so a count is always what the filter then shows. Every call carries every
- * task row and the context, so as many go per trip as keep that under [SHARED_ARGUMENT_BYTES_PER_TRIP] ([batchInTrips],
+ * task row and the context, so as many go per trip as keep that under [SHARED_ARGUMENT_CHARS_PER_TRIP] ([batchInTrips],
  * [tripSizeCarrying]). Null when any answer is missing or unreadable (a row without a text `id`): no counts at all.
  */
 suspend fun RulebookEngine.taskFilterMatchCounts(tasks: List<JsonObject>, filters: List<TaskFilterSet>, context: JsonObject): List<Int>? {

@@ -452,7 +452,7 @@ class AnnualLeaveData(
             val perPerson = engine.leaveRecordsForAccounts(leave.items, accounts, operativeRows) ?: return unavailable
             people.zip(perPerson).filter { it.second.isNotEmpty() }.also { teamRecordsCache = recordsKey to it }
         }
-        // `leaveDayKind` for each day of the month (and today) for each person with records, in one trip.
+        // `leaveDayKind` for each day of the month (and today) for each person with records, in trips of 250 (`leaveDayKinds`).
         val askDays = (teamDayKeys + today).distinct()
         val asks = askDays.flatMap { day -> teamRecords.map { (_, records) -> records to day } }
         val answers = engine.leaveDayKinds(asks, zone, nonWorking) ?: return unavailable

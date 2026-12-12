@@ -198,18 +198,19 @@ suspend fun RulebookEngine.organizationDayStartMs(dayKey: String, timeZone: Stri
 const val READ_EACH_PER_TRIP = 250
 
 /**
- * The most script source one trip may hold when every call of a list carries the same large argument (the whole roster,
- * every task row, every review): that argument's size then sets how many calls go per trip ([tripSizeCarrying]), so one
- * trip stays inside the engine's per-call time limit and heap. Plumbing, not a rule.
+ * The most JSON one trip may carry, counted in characters of the shared argument's `toString()` (not bytes: a name in
+ * another alphabet is fewer characters than UTF-8 bytes), when every call of a list carries the same large argument (the
+ * whole roster, every task row, every review): that argument's length then sets how many calls go per trip
+ * ([tripSizeCarrying]), so one trip stays inside the engine's per-call time limit and heap. Plumbing, not a rule.
  */
-const val SHARED_ARGUMENT_BYTES_PER_TRIP = 1_000_000
+const val SHARED_ARGUMENT_CHARS_PER_TRIP = 1_000_000
 
 /**
  * How many calls go in one trip when each carries a shared argument of [sharedChars] characters of JSON: as many as keep
- * shared argument × calls under [SHARED_ARGUMENT_BYTES_PER_TRIP], at least one and at most [READ_EACH_PER_TRIP].
+ * shared argument × calls under [SHARED_ARGUMENT_CHARS_PER_TRIP], at least one and at most [READ_EACH_PER_TRIP].
  */
 fun tripSizeCarrying(sharedChars: Int): Int =
-    (SHARED_ARGUMENT_BYTES_PER_TRIP / sharedChars.coerceAtLeast(1)).coerceIn(1, READ_EACH_PER_TRIP)
+    (SHARED_ARGUMENT_CHARS_PER_TRIP / sharedChars.coerceAtLeast(1)).coerceIn(1, READ_EACH_PER_TRIP)
 
 /** [tripSizeCarrying] for the JSON of [shared], the arguments every call of a list carries unchanged. */
 fun tripSizeCarrying(vararg shared: JsonElement): Int = tripSizeCarrying(shared.sumOf { it.toString().length })

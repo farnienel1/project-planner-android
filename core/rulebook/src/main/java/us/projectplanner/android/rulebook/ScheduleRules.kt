@@ -73,12 +73,10 @@ suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =
 suspend fun RulebookEngine.normalizeDocumentId(id: String): String? =
     call("normalizeDocumentId", args(JsonPrimitive(id)), memo = true).valueOrNull().asText()
 
-/** `normalizeDocumentId` for many ids in one trip, in [ids] order. Null when any had no answer. */
+/** `normalizeDocumentId` for many ids in trips of [READ_EACH_PER_TRIP] ([batchInTrips]), in [ids] order. Null when any had no answer. */
 suspend fun RulebookEngine.normalizeDocumentIds(ids: List<String>): List<String>? {
     if (ids.isEmpty()) return emptyList()
-    val answers = ids.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("normalizeDocumentId", args(JsonPrimitive(it))) })
-    }
+    val answers = batchInTrips(ids.map { RuleCall("normalizeDocumentId", args(JsonPrimitive(it))) })
     if (answers.size != ids.size) return null
     return answers.map { it.valueOrNull().asText() ?: return null }
 }
@@ -95,9 +93,7 @@ suspend fun RulebookEngine.bookingOccupiesDay(status: JsonElement?): Boolean? =
  */
 suspend fun RulebookEngine.dayKeysInOrganizationZone(isoInstants: List<String>, timeZone: String): List<String>? {
     if (isoInstants.isEmpty()) return emptyList()
-    val answers = isoInstants.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
-    }
+    val answers = batchInTrips(isoInstants.map { RuleCall("dayKeyInOrganizationZone", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
     if (answers.size != isoInstants.size) return null
     return answers.map { answer -> (answer as? RuleAnswer.Value ?: return null).json.asText() ?: return null }
 }

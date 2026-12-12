@@ -114,8 +114,9 @@ sealed interface EditorMessage {
  * `bookingBreakDeductionText`, `bookingHoursBreakdownDays`, `overtimeRateControl`, `customHoursBreakWarning`,
  * `overtimeMultiplierValidationError`, `overtimeRateCreateControl` + `overtimeMultiplierMoveFields`
  * (`savedOtMultiplierOverride`), and the slot words `BOOKING_TIME_SLOTS` / `MANAGER_TIME_SLOTS`. Each build asks
- * `payrollHoursResult`, `payrollMultipliedHours` and `formatOverviewHours` in one trip each, through their `…Each`
- * wrappers (the same JSON per figure as the single calls; iOS calls them one by one).
+ * `payrollHoursResult`, `payrollMultipliedHours` and `formatOverviewHours` through their `…Each` wrappers: the first two
+ * in trips of 250 (`batchInTrips`, known issue #125), `formatOverviewHours` in one trip (a sheet's few figures); the same
+ * JSON per figure as the single calls (iOS calls them one by one).
  *
  * Display arithmetic only, as iOS: the quarter-hour wheels (`BookingHMTimePickerSupport`) and the on-site hours
  * (finish − start on the wheels, "owner decision 2").

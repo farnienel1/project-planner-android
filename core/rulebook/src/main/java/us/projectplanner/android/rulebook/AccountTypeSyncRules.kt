@@ -55,14 +55,13 @@ suspend fun RulebookEngine.accountTypeSyncState(
     accountTypeSyncStateOf(call("accountTypeSyncState", accountTypeSyncArgs(person, organizationId, members, membershipRole)).valueOrNull())
 
 /**
- * [accountTypeSyncState] for many people against one `members` map, in order, in batched trips (iOS asks once per
- * person). Null when any had no answer.
+ * [accountTypeSyncState] for many people against one `members` map, in order, in trips of [READ_EACH_PER_TRIP]
+ * ([batchInTrips]; iOS asks once per person). Null when any had no answer.
  */
 suspend fun RulebookEngine.accountTypeSyncStates(persons: List<JsonObject>, organizationId: String, members: Map<String, String>): List<AccountTypeSyncState>? {
     if (persons.isEmpty()) return emptyList()
-    return persons.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("accountTypeSyncState", accountTypeSyncArgs(it, organizationId, members)) })
-    }.map { accountTypeSyncStateOf(it.valueOrNull()) ?: return null }
+    return batchInTrips(persons.map { RuleCall("accountTypeSyncState", accountTypeSyncArgs(it, organizationId, members)) })
+        .map { accountTypeSyncStateOf(it.valueOrNull()) ?: return null }
 }
 
 /** `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`. Null with no answer. iOS: `CanonicalBusinessEngine.accountTypeOutOfSyncMessage`. */

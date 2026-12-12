@@ -78,10 +78,10 @@ data class WorksCard(
 )
 
 /**
- * The most script source one trip of `jobManagerDisplayName` calls may hold. Every call carries the whole roster
+ * The most roster JSON, in characters, one trip of `jobManagerDisplayName` calls may carry. Every call carries the whole roster
  * (there is no list-level export yet: known issue #12, proposal P29), so the roster's size sets how many jobs go per trip.
  */
-const val MANAGER_NAMES_BYTES_PER_TRIP = SHARED_ARGUMENT_BYTES_PER_TRIP
+const val MANAGER_NAMES_CHARS_PER_TRIP = SHARED_ARGUMENT_CHARS_PER_TRIP
 
 /** How many `jobManagerDisplayName` calls go in one trip for a roster of [rosterChars] characters (at least one). */
 fun managerNamesPerTrip(rosterChars: Int): Int = tripSizeCarrying(rosterChars)
@@ -94,7 +94,7 @@ fun managerNamesPerTrip(rosterChars: Int): Int = tripSizeCarrying(rosterChars)
  * with [nowIso] and [timeZone], the type chip by the job's JSON, the manager line by the job's JSON with [roster]. Those
  * are exactly the arguments each call carries, so a kept answer is the rulebook's own answer to the same call. Without a
  * cache every card is asked, as before. The job-only calls go [READ_EACH_PER_TRIP] to a trip. The manager names go in
- * their own trips, as many as keep roster × calls under [MANAGER_NAMES_BYTES_PER_TRIP] ([managerNamesPerTrip]).
+ * their own trips, as many as keep roster × calls under [MANAGER_NAMES_CHARS_PER_TRIP] ([managerNamesPerTrip]).
  */
 suspend fun RulebookEngine.worksCards(
     jobs: List<JsonObject>,
@@ -117,11 +117,12 @@ suspend fun RulebookEngine.worksCards(
             RuleCall("worksCardDeadline", args(job, now, zone)),
         )
     } + typeMissing.map { job -> RuleCall("jobTypeDisplay", args(job)) }
-    val answers = calls.chunked(READ_EACH_PER_TRIP).flatMap { batch(it) }
+    val answers = batchInTrips(calls)
     if (answers.size != calls.size) return null
-    val managerAnswers = managerMissing.chunked(managerNamesPerTrip(roster.toString().length)).flatMap { part ->
-        batch(part.map { job -> RuleCall("jobManagerDisplayName", args(job, roster)) })
-    }
+    val managerAnswers = batchInTrips(
+        managerMissing.map { job -> RuleCall("jobManagerDisplayName", args(job, roster)) },
+        perTrip = managerNamesPerTrip(roster.toString().length),
+    )
     if (managerAnswers.size != managerMissing.size) return null
     // Every new answer is read before any is kept: one missing answer fails the list as it always has.
     val dated = HashMap(held.dated)

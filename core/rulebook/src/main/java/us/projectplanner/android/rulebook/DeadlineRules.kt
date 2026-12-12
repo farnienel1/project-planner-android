@@ -54,12 +54,14 @@ fun deadlineRuleRow(item: JsonObject): JsonObject = JsonObject(mapOf(
     "title" to (item["title"] ?: JsonPrimitive("")),
 ))
 
-/** `deadlineDisplay(item, nowMs, timeZone)` for many deadlines in one trip, in order. iOS: `CanonicalBusinessEngine.deadlineDisplay`. */
+/**
+ * `deadlineDisplay(item, nowMs, timeZone)` for many deadlines in trips of [READ_EACH_PER_TRIP] ([batchInTrips]), in
+ * order. Null when any answer is missing. iOS: `CanonicalBusinessEngine.deadlineDisplay`.
+ */
 suspend fun RulebookEngine.deadlineDisplays(items: List<JsonObject>, nowMs: Long, timeZone: String): List<JsonObject>? {
     if (items.isEmpty()) return emptyList()
-    return items.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("deadlineDisplay", args(deadlineRuleRow(it), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone))) })
-    }.map { it.valueOrNull() as? JsonObject ?: return null }
+    return batchInTrips(items.map { RuleCall("deadlineDisplay", args(deadlineRuleRow(it), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone))) })
+        .map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 /** `deadlineTabCounts(items, nowMs, timeZone)`: a count per `DEADLINE_TABS` key. iOS: `CanonicalBusinessEngine.deadlineTabCounts`. */
@@ -88,15 +90,14 @@ suspend fun RulebookEngine.deadlineMovedNote(fromMs: Long?, toMs: Long?, timeZon
     call("deadlineMovedNote", deadlineMovedNoteArgs(msOrNull(fromMs), msOrNull(toMs), timeZone)).valueOrNull().asText()
 
 /**
- * The moved note of each read deadline (`parseDeadlineItem`), in order, in one trip: [deadlineMovedNote] of the item's
+ * The moved note of each read deadline (`parseDeadlineItem`), in order, in trips of [READ_EACH_PER_TRIP] ([batchInTrips]): [deadlineMovedNote] of the item's
  * `originalDueMs` to its `dueMs`, as iOS `DLDeadline.movedNote` (`DLModels.swift`). "" for one that never moved.
  * Null when any answer is missing.
  */
 suspend fun RulebookEngine.deadlineMovedNotes(items: List<JsonObject>, timeZone: String): List<String>? {
     if (items.isEmpty()) return emptyList()
-    return items.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("deadlineMovedNote", deadlineMovedNoteArgs(it, timeZone)) })
-    }.map { it.valueOrNull().asText() ?: return null }
+    return batchInTrips(items.map { RuleCall("deadlineMovedNote", deadlineMovedNoteArgs(it, timeZone)) })
+        .map { it.valueOrNull().asText() ?: return null }
 }
 
 private fun msOrNull(ms: Long?): JsonElement = ms?.let { JsonPrimitive(it.toDouble()) } ?: JsonNull
