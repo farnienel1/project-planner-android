@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -78,6 +81,41 @@ class PeopleContentTest {
         rule.onNodeWithText("Manage Operatives").assertIsDisplayed()
         rule.onNodeWithTag("manageUsers.tab.admins").assertDoesNotExist()
         rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertDoesNotExist()
+    }
+
+    // Parity A55: the partly saved user type notice (iOS `manageUsers.accountTypeOutOfSync`).
+    private val syncMessage = "This person's user type was only partly saved. Press Save to finish it on every record."
+
+    @Test fun aPartlySavedUserTypeIsListed() {
+        val ui = manage().copy(accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf("Sam Stale", "una@example.test")))
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertIsDisplayed()
+        rule.onNodeWithText(syncMessage).assertIsDisplayed()
+        rule.onNodeWithText("Sam Stale").assertIsDisplayed()
+        rule.onNodeWithText("una@example.test").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
+    }
+
+    @Test fun noRulesForThePartlySavedNoticeSaysSo() {
+        val ui = manage().copy(accountTypeSync = AccountTypeSyncUi.RulesUnavailable)
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText(syncMessage).assertDoesNotExist()
+        // The rest of the page still shows.
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+    }
+
+    @Test fun whileLoadingOrWithNobodyOutOfSyncThereIsNoNotice() {
+        var sync by mutableStateOf<AccountTypeSyncUi>(AccountTypeSyncUi.Loading)
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(accountTypeSync = sync)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+        sync = AccountTypeSyncUi.Hidden
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
     }
 
     @Test fun anEmptySegmentSaysWhatIsMissing() {
