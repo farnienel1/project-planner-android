@@ -72,6 +72,7 @@ import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.OutboxSync
+import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -159,11 +160,22 @@ object DataModule {
         engine: RulebookEngine,
         results: OfflineSyncResultStore,
         iconNumber: AppIconNumber,
+        replayContext: ReplaySessionContext,
+        rowCopier: LinkedRowCopier,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
         notifier = AndroidSyncResultNotifier(context, iconNumber),
+        context = replayContext,
+        rowCopier = rowCopier,
     )
+
+    /**
+     * The open session as the offline replay reads it (known issues #47, #50; iOS `JobAccessContext` and `UserStore`):
+     * set by `SessionDataViewModel` while a session is open.
+     */
+    @Provides @Singleton
+    fun provideReplaySessionContext(): ReplaySessionContext = ReplaySessionContext()
 
     /**
      * The number the app's own notifications carry (wave 8 slice 6, `unreadNotificationBadgeCount`); one per app, as

@@ -140,8 +140,17 @@ class LinkedRowCopier(
     private val writer: FirestoreWriter,
     private val reads: LinkedRowReads,
 ) {
-    /** My Profile's copy (actor `self`) of [mobileNumber], already saved on `users/{uid}`. */
-    suspend fun copyOwnMobile(session: Session, inputs: LinkedRowInputs, mobileNumber: String): LinkedRowCopyResult {
+    /**
+     * My Profile's copy (actor `self`) of [mobileNumber], already saved on `users/{uid}`. [trigger] is `offlineReplay`
+     * when the save was a queued change just sent ([us.projectplanner.android.data.offline.OutboxReplayer], known issue
+     * #47), else `userAction`.
+     */
+    suspend fun copyOwnMobile(
+        session: Session,
+        inputs: LinkedRowInputs,
+        mobileNumber: String,
+        trigger: String = SyncWriteTrigger.USER_ACTION,
+    ): LinkedRowCopyResult {
         // Web and iOS: `user.permissions.operativeMode` (here `parseUserDocument`'s permissions, a rulebook answer).
         val operativeMode = (inputs.profile[PERMISSIONS] as? JsonObject)?.flag(OPERATIVE_MODE) == true
         if (!operativeMode) return LinkedRowCopyResult.NotOperative
@@ -196,7 +205,7 @@ class LinkedRowCopier(
             path = operativeRowPath(organizationId, rowId),
             write = write,
             uid = uid,
-            trigger = SyncWriteTrigger.USER_ACTION,
+            trigger = trigger,
             withMetadata = true,
         )) {
             WriteResult.Saved -> LinkedRowCopyResult.Written(rowId)
