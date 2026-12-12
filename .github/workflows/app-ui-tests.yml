@@ -89,9 +89,12 @@ jobs:
           python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import collections, glob, xml.etree.ElementTree as ET
           ran, skipped, failed = collections.Counter(), collections.Counter(), collections.Counter()
-          for path in glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+          seen = collections.Counter()
+          files = sorted(glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True))
+          for path in files:
               for case in ET.parse(path).iter("testcase"):
                   name = case.get("classname")
+                  seen[(name, case.get("name"))] += 1
                   if case.find("skipped") is not None:
                       skipped[name] += 1
                   else:
@@ -103,6 +106,10 @@ jobs:
           for name in classes:
               print(f"- {name}: {ran[name]} run, {skipped[name]} skipped, {failed[name]} failed")
           print(f"\nTotal: {sum(ran.values())} run, {sum(skipped.values())} skipped, {sum(failed.values())} failed, in {len(classes)} classes")
+          print(f"\nRead from {len(files)} result file(s): " + ", ".join(f.split("/")[-1] for f in files))
+          for (cls, test), n in sorted(seen.items()):
+              if n > 1:
+                  print(f"- reported {n} times: {cls}.{test}")
           PY
       - name: Keep the reports
         if: always()

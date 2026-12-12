@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.viewer
 
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.assertTextEquals
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -173,11 +175,16 @@ class FileViewerContentTest {
     }
 
     @Test fun anImageThePhoneCannotDecodeSaysSo() {
-        // A real PNG header (so the header check passes) cut short before its pixels.
+        // A real PNG cut short four bytes into its pixel data: its header and size read (so it counts as an image),
+        // its pixels don't decode. Cut before the pixel data (the old 40 bytes), the API 36 emulator in CI didn't show
+        // this message: its size check (BitmapFactory) likely failed too, which makes the file "Unsupported" instead.
         val whole = png().readBytes()
-        val cut = File(folder, "view-cut").apply { writeBytes(whole.copyOf(40)) }
+        val pixels = String(whole, Charsets.ISO_8859_1).indexOf("IDAT")
+        assertTrue(pixels > 0)
+        val cut = File(folder, "view-cut").apply { writeBytes(whole.copyOf(pixels + 4 + 4)) }
         show(certificate) { _, _ -> FetchOutcome.Fetched(cut, "cert.png", "image/png") }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("fileViewer.reason").assertTextEquals("This file could not be opened. Try again.")
         rule.onNodeWithText("This file could not be opened. Try again.").assertIsDisplayed()
     }
 
