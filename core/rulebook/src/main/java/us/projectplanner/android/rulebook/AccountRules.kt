@@ -197,10 +197,10 @@ private fun inboxVisibleArgs(row: JsonObject, ids: List<String>, nowMs: Long) = 
 )), JsonArray(ids.map(::JsonPrimitive)), JsonPrimitive(nowMs))
 
 /**
- * The inbox rows `inboxNotificationVisibleToUser` keeps, newest first by `compareInboxNotificationsByCreatedAt`, in one
- * engine trip up to [READ_EACH_PER_TRIP] calls, more trips beyond ([batchInTrips], known issue #125). iOS: `CanonicalBusinessEngine.visibleSortedInboxNotifications`
- * (`rows.filter(inboxNotificationVisibleToUser).sort(compareInboxNotificationsByCreatedAt)` in one script). The trip
- * holds each row's [inboxNotificationVisibleToUser] call (the same call) and one sort of every row's
+ * The inbox rows `inboxNotificationVisibleToUser` keeps, newest first by `compareInboxNotificationsByCreatedAt`, in trips
+ * of [READ_EACH_PER_TRIP] calls ([batchInTrips], known issue #125). iOS: `CanonicalBusinessEngine.visibleSortedInboxNotifications`
+ * (`rows.filter(inboxNotificationVisibleToUser).sort(compareInboxNotificationsByCreatedAt)` in one script). The trips
+ * hold each row's [inboxNotificationVisibleToUser] call (the same call) and, last of all, one sort of every row's
  * `{ createdAt, at }` (`at` is its place in [rows]) with the comparator itself, inside the script ([RuleCall.sortWith]).
  * JavaScript's sort is stable, so keeping the visible rows of the sorted list gives the order of sorting the visible
  * rows, as iOS. Kotlin only applies the answers. Null when any answer is missing or unreadable: no order is guessed.

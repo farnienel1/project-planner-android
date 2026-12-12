@@ -79,7 +79,7 @@ class ListTripsTest {
         assertEquals(4, tripSizeCarrying(250_000))
         assertEquals(1, tripSizeCarrying(5_000_000))
         val roster = JsonArray(List(1000) { JsonPrimitive("x".repeat(98)) }) // 100 chars a name plus commas and brackets
-        assertEquals(SHARED_ARGUMENT_BYTES_PER_TRIP / roster.toString().length, tripSizeCarrying(roster))
+        assertEquals(SHARED_ARGUMENT_CHARS_PER_TRIP / roster.toString().length, tripSizeCarrying(roster))
         // The works cards' manager names use the same budget.
         assertEquals(tripSizeCarrying(250_000), managerNamesPerTrip(250_000))
     }
@@ -202,5 +202,128 @@ class ListTripsTest {
         assertEquals(1, engine.trips.flatten().count { it.sortWith })
         assertNull(TripEngine(failAt = 260) { c -> if (c.sortWith) JsonArray((c.args[0] as JsonArray).reversed()) else JsonPrimitive(true) }
             .visibleSortedInboxNotifications(rows, listOf("u1"), 0L))
+    }
+
+    // MARK: - The hand-chunked copies now on batchInTrips (after #147)
+
+    private fun ids(n: Int) = (0 until n).map { "id$it" }
+    private fun firstText(c: RuleCall): String = (c.args[0] as JsonPrimitive).content
+
+    /** Ids, instants and placeholders: one call per item, same JSON, trips of 250, any missing answer or short trip is no list. */
+    @Test fun theOneArgumentListsCrossATripAndFailWhole() = runBlocking<Unit> {
+        val many = ids(251)
+        val normalized = TripEngine { c -> text(firstText(c).uppercase()) }
+        assertEquals(many.map { it.uppercase() }, normalized.normalizeDocumentIds(many))
+        assertEquals(listOf(250, 1), normalized.trips.map { it.size })
+        assertEquals(RuleCall("normalizeDocumentId", JsonArray(listOf(text("id250")))), normalized.trips[1].single())
+        assertNull(TripEngine(failAt = 250) { text("x") }.normalizeDocumentIds(many))
+        assertNull(TripEngine(short = 1) { text("x") }.normalizeDocumentIds(many))
+
+        val days = TripEngine { c -> text("day of " + firstText(c)) }
+        assertEquals(many.map { "day of $it" }, days.dayKeysInOrganizationZone(many, "Europe/London"))
+        assertEquals(listOf(250, 1), days.trips.map { it.size })
+        assertEquals(RuleCall("dayKeyInOrganizationZone", JsonArray(listOf(text("id250"), text("Europe/London")))), days.trips[1].single())
+        assertNull(TripEngine(failAt = 0) { text("x") }.dayKeysInOrganizationZone(many, "Europe/London"))
+        assertNull(TripEngine(short = 1) { text("x") }.dayKeysInOrganizationZone(many, "Europe/London"))
+
+        val placeholders = TripEngine { c -> JsonPrimitive(firstText(c) == "id250") }
+        assertEquals(many.map { it == "id250" }, placeholders.isLegacyPlaceholderDocumentIds(many))
+        assertEquals(listOf(250, 1), placeholders.trips.map { it.size })
+        assertEquals("isLegacyPlaceholderDocumentId", placeholders.trips[1].single().function)
+        assertNull(TripEngine(failAt = 250) { JsonPrimitive(true) }.isLegacyPlaceholderDocumentIds(many))
+        assertNull(TripEngine(short = 1) { JsonPrimitive(true) }.isLegacyPlaceholderDocumentIds(many))
+    }
+
+    @Test fun taskTabKeysCrossATripByTaskId() = runBlocking<Unit> {
+        val tasks = people(251)
+        val engine = TripEngine { c -> JsonArray(listOf(text("tab of " + firstId(c)))) }
+        val tabs = engine.taskTabKeys(tasks, 5L, "Europe/London")!!
+        assertEquals(listOf(250, 1), engine.trips.map { it.size })
+        assertEquals((0 until 251).associate { "u$it" to listOf("tab of u$it") }, tabs)
+        val last = engine.trips[1].single()
+        assertEquals(RuleCall("taskTabKeys", JsonArray(listOf(taskRuleRow(tasks[250]), JsonPrimitive(5.0), text("Europe/London")))), last)
+        assertNull(TripEngine(failAt = 250) { JsonArray(emptyList()) }.taskTabKeys(tasks, 5L, "Europe/London"))
+        // Before, a short trip read past the end of the answers (an exception); now it is no answer.
+        assertNull(TripEngine(short = 1) { JsonArray(emptyList()) }.taskTabKeys(tasks, 5L, "Europe/London"))
+    }
+
+    @Test fun taskWordsSendSixCallsATaskInTripsOf250AndReadThemTogether() = runBlocking<Unit> {
+        val tasks = (0 until 50).map { JsonObject(mapOf("id" to text("t$it"), "status" to text("open"), "priority" to text("high"))) }
+        val answer: (RuleCall) -> JsonElement = { c ->
+            when (c.function) {
+                "taskDueLabel" -> JsonObject(mapOf("label" to text("due " + firstId(c)), "tone" to text("amber"), "overdue" to JsonPrimitive(false)))
+                "taskCompleteStep" -> JsonObject(mapOf("total" to JsonPrimitive(3), "done" to JsonPrimitive(1)))
+                else -> text(c.function)
+            }
+        }
+        val engine = TripEngine(answer = answer)
+        val words = engine.taskWords(tasks, 5L, "Europe/London")!!
+        // 300 calls: a task's six may straddle two trips and are still read together.
+        assertEquals(listOf(250, 50), engine.trips.map { it.size })
+        assertEquals((0 until 50).map { "t$it" }, words.keys.toList())
+        assertEquals("due t41", words.getValue("t41").dueLabel)
+        assertEquals("taskStatusLabel", words.getValue("t49").statusLabel)
+        assertEquals(listOf("taskStatusLabel", "taskStatusTone", "taskPriorityLabel", "taskPriorityTone", "taskDueLabel", "taskCompleteStep"),
+            engine.trips.flatten().take(6).map { it.function })
+        assertNull(TripEngine(failAt = 299, answer = answer).taskWords(tasks, 5L, "Europe/London"))
+        assertNull(TripEngine(short = 1, answer = answer).taskWords(tasks, 5L, "Europe/London"))
+    }
+
+    @Test fun deadlinesCrossATripAndAShortTripIsNoList() = runBlocking<Unit> {
+        val items = (0 until 251).map { JsonObject(mapOf("id" to text("d$it"), "title" to text("D$it"), "dueMs" to JsonPrimitive(it))) }
+        val displays = TripEngine { c -> JsonObject(mapOf("title" to (c.args[0] as JsonObject)["title"]!!)) }
+        assertEquals(items.map { it["title"] }, displays.deadlineDisplays(items, 5L, "Europe/London")!!.map { it["title"] })
+        assertEquals(listOf(250, 1), displays.trips.map { it.size })
+        assertEquals(RuleCall("deadlineDisplay", JsonArray(listOf(deadlineRuleRow(items[250]), JsonPrimitive(5.0), text("Europe/London")))), displays.trips[1].single())
+        // Before, a short trip gave a shorter list; now the whole list is no answer.
+        assertNull(TripEngine(short = 1) { JsonObject(emptyMap()) }.deadlineDisplays(items, 5L, "Europe/London"))
+        assertNull(TripEngine(failAt = 250) { JsonObject(emptyMap()) }.deadlineDisplays(items, 5L, "Europe/London"))
+
+        val notes = TripEngine { text("") }
+        assertEquals(List(251) { "" }, notes.deadlineMovedNotes(items, "Europe/London"))
+        assertEquals(listOf(250, 1), notes.trips.map { it.size })
+        assertEquals(RuleCall("deadlineMovedNote", deadlineMovedNoteArgs(items[250], "Europe/London")), notes.trips[1].single())
+        assertNull(TripEngine(short = 1) { text("") }.deadlineMovedNotes(items, "Europe/London"))
+    }
+
+    @Test fun accountTypeSyncStatesCrossATripWithTheSameMembersMap() = runBlocking<Unit> {
+        val members = mapOf("u0" to "admin", "u250" to "member")
+        val engine = TripEngine { JsonObject(mapOf("inSync" to JsonPrimitive(true))) }
+        assertEquals(List(251) { AccountTypeSyncState(true, null, null, null) }, engine.accountTypeSyncStates(people(251), "org1", members))
+        assertEquals(listOf(250, 1), engine.trips.map { it.size })
+        assertEquals(RuleCall("accountTypeSyncState", accountTypeSyncArgs(people(251)[250], "org1", members)), engine.trips[1].single())
+        assertNull(TripEngine(short = 1) { JsonObject(mapOf("inSync" to JsonPrimitive(true))) }.accountTypeSyncStates(people(251), "org1", members))
+    }
+
+    @Test fun rosterSegmentsAndBadgesKeepTripsOf100() = runBlocking<Unit> {
+        val engine = TripEngine { c -> text("seg " + firstId(c)) }
+        assertEquals((0 until 201).map { "seg u$it" }, engine.rosterSegments(people(201)))
+        assertEquals(listOf(100, 100, 1), engine.trips.map { it.size })
+        assertNull(TripEngine(short = 1) { text("x") }.ghostBadgeLabels(people(201)))
+        assertNull(TripEngine(failAt = 200) { text("x") }.ghostBadgeLabels(people(201)))
+    }
+
+    /** The works cards: job-only calls 250 a trip, the manager names as many a trip as the roster allows. */
+    @Test fun worksCardsKeepTheRosterBudgetForManagerNames() = runBlocking<Unit> {
+        val jobs = (0 until 100).map { JsonObject(mapOf("id" to text("p$it"))) }
+        val roster = JsonObject(mapOf("users" to JsonArray(List(1000) { text("x".repeat(248)) }))) // about 250,000 characters
+        val answer: (RuleCall) -> JsonElement = { c ->
+            when (c.function) {
+                "jobWorkStatus" -> text("active")
+                "worksCardProgress" -> JsonPrimitive(50)
+                "worksCardDeadline" -> JsonObject(mapOf("label" to text("Due"), "tone" to text("green")))
+                "jobTypeDisplay" -> JsonObject(mapOf("label" to text("Project"), "swatch" to text("#000")))
+                else -> text("manager of " + firstId(c))
+            }
+        }
+        val engine = TripEngine(answer = answer)
+        val cards = engine.worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster)!!
+        assertEquals((0 until 100).map { "manager of p$it" }, cards.map { it.manager })
+        val perTrip = managerNamesPerTrip(roster.toString().length)
+        assertEquals(tripSizeCarrying(roster), perTrip)
+        assertEquals(listOf(250, 150) + List(100 / perTrip) { perTrip } + listOfNotNull((100 % perTrip).takeIf { it > 0 }), engine.trips.map { it.size })
+        assertTrue(engine.trips.drop(2).flatten().all { it.function == "jobManagerDisplayName" && it.args[1] == roster })
+        assertNull(TripEngine(short = 1, answer = answer).worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster))
+        assertNull(TripEngine(failAt = 450, answer = answer).worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster))
     }
 }

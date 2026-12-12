@@ -42,16 +42,16 @@ suspend fun RulebookEngine.rosterListFor(kind: String, roster: List<JsonObject>,
 suspend fun RulebookEngine.rosterSegment(profile: JsonObject): String? =
     call("rosterSegment", args(profile)).valueOrNull().text()
 
-/** [rosterSegment] for many people in one trip, in order; null when any had no answer. */
+/** [rosterSegment] for many people in trips of 100 ([batchInTrips]), in order; null when any had no answer. */
 suspend fun RulebookEngine.rosterSegments(profiles: List<JsonObject>): List<String>? = eachText("rosterSegment", profiles)
 
-/** [ghostBadgeLabel] for many people in one trip, in order; null when any had no answer. */
+/** [ghostBadgeLabel] for many people in trips of 100 ([batchInTrips]), in order; null when any had no answer. */
 suspend fun RulebookEngine.ghostBadgeLabels(profiles: List<JsonObject>): List<String>? = eachText("ghostBadgeLabel", profiles)
 
 private suspend fun RulebookEngine.eachText(function: String, rows: List<JsonObject>): List<String>? {
     if (rows.isEmpty()) return emptyList()
     // In trips of 100, so one trip stays well inside the engine's per-call time limit (as `readEach`).
-    return rows.chunked(100).flatMap { part -> batch(part.map { RuleCall(function, args(it)) }) }.map { it.valueOrNull().text() ?: return null }
+    return batchInTrips(rows.map { RuleCall(function, args(it)) }, perTrip = 100).map { it.valueOrNull().text() ?: return null }
 }
 
 /** `userLevelLabel(person)`: "Admin", "Manager", "Operative", "Admin (Super Admin)". iOS: `CanonicalBusinessEngine.userLevelLabel`. */

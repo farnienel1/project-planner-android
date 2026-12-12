@@ -392,7 +392,7 @@ class AccountData(
      * The inbox: the person's `notifications` rows (`userId ==` their id, as iOS `FirebaseBackend.loadNotifications`
      * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt` in the script
-     * (`visibleSortedInboxNotifications`, one trip), each with its `notificationDestination`.
+     * (`visibleSortedInboxNotifications`, in trips of 250 with the sort in the last), each with its `notificationDestination`.
      */
     val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
         listener.listen(session.organizationId, inboxQuery),
@@ -429,7 +429,7 @@ class AccountData(
         val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId) ?: return unavailable
         val now = nowMs()
         val role = session.permissionLevel
-        // Kept and ordered in the script, in one trip (iOS `visibleSortedInboxNotifications`; known issue #120).
+        // Kept and ordered in the script, in trips of 250 (iOS `visibleSortedInboxNotifications`; known issues #120, #125).
         val ordered = engine.visibleSortedInboxNotifications(parsed, ids, now) ?: return unavailable
         val rows = ordered.map { row ->
             InboxRow(

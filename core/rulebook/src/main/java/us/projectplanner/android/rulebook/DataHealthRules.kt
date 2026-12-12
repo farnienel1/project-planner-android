@@ -190,15 +190,13 @@ suspend fun RulebookEngine.dataParitySumCounts(counts: List<Long?>): Long? =
     answer("dataParitySumCounts", JsonArray(counts.map { c -> c?.let { JsonPrimitive(it) } ?: JsonNull })).asWhole()
 
 /**
- * `isLegacyPlaceholderDocumentId(id)` for each of [ids], in trips of [READ_EACH_PER_TRIP]: the legacy placeholder job document the job
+ * `isLegacyPlaceholderDocumentId(id)` for each of [ids], in trips of [READ_EACH_PER_TRIP] ([batchInTrips]): the legacy placeholder job document the job
  * readers leave out (the data check's `readerDroppedCount`). Null without an answer. iOS: `DataParityListenerLedger
  * .Snapshot.placeholderCount` (a Swift comparison with the same id; Android asks the rulebook).
  */
 suspend fun RulebookEngine.isLegacyPlaceholderDocumentIds(ids: List<String>): List<Boolean>? {
     if (ids.isEmpty()) return emptyList()
-    val answers = ids.chunked(READ_EACH_PER_TRIP).flatMap { part ->
-        batch(part.map { RuleCall("isLegacyPlaceholderDocumentId", args(JsonPrimitive(it))) })
-    }
+    val answers = batchInTrips(ids.map { RuleCall("isLegacyPlaceholderDocumentId", args(JsonPrimitive(it))) })
     if (answers.size != ids.size) return null
     return answers.map { it.valueOrNull().asBool() ?: return null }
 }

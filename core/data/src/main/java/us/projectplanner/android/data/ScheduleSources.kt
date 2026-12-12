@@ -151,7 +151,7 @@ class ScheduleSources(
     suspend fun settings(orgData: JsonObject, dayKeys: List<String>, now: Long): Map<String, JsonObject>? {
         val wanted = dayKeys.distinct()
         // The answer depends on the organisation document, the day and `now` only: kept until the document or the
-        // organisation's day changes, and the missing days asked in one trip (`dailyOverviewSettings`, batched).
+        // organisation's day changes, and the missing days asked in trips of 250 (`dailyOverviewSettingsBatch`).
         val known = synchronized(settingsLock) {
             if (settingsNow != now || (settingsOrg !== orgData && settingsOrg != orgData)) {
                 settingsOrg = orgData
