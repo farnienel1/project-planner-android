@@ -78,8 +78,10 @@ class SignInContentTest {
         val calls = show(SignInUi())
         rule.onNodeWithTag("signIn.email").performTextInput("s")
         rule.onNodeWithTag("signIn.password").performTextInput("p")
-        assertEquals(listOf("s"), calls.emails)
-        assertEquals(listOf("p"), calls.passwords)
+        // The form's state stays empty here (nothing feeds the typed value back), so the field may report again as
+        // focus moves on; what matters is that each field passed on what was typed.
+        assertEquals("s", calls.emails.first())
+        assertEquals("p", calls.passwords.first())
         rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsEnabled().performClick()
         assertEquals(1, calls.signIns)
         rule.onNodeWithTag("signIn.forgotPassword").performScrollTo().performClick()

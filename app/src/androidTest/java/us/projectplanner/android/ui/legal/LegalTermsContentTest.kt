@@ -10,7 +10,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -128,7 +130,8 @@ class LegalTermsContentTest {
     @Test fun welcomeStaysOffUntilEveryDocumentIsAccepted() {
         val calls = show(LegalTermsUi(userId = "u1", accepted = setOf("terms")))
         scrollTo("legalDocumentCard.accepted.terms")
-        rule.onNodeWithTag("legalDocumentCard.accepted.terms").assertIsDisplayed().assertTextContains("Accepted")
+        // A plain row (not merged): its words are on its child.
+        rule.onNodeWithTag("legalDocumentCard.accepted.terms").assertIsDisplayed().assert(hasAnyDescendant(hasText("Accepted")))
         scrollTo("policyAcceptance.saving")
         rule.onNodeWithTag("policyAcceptance.saving").assertIsNotEnabled().assertTextContains("Welcome to Project Planner").performClick()
         assertEquals(0, calls.welcomes)
@@ -171,7 +174,7 @@ class LegalTermsContentTest {
 
     @Test fun whileSavingTheButtonSaysSoAndCantBePressedAgain() {
         val calls = show(LegalTermsUi(userId = "u1", accepted = bothAccepted, saving = true))
-        rule.onNodeWithTag("policyAcceptance.savingToast").assertIsDisplayed().assertTextContains("Saving acceptance…")
+        rule.onNodeWithTag("policyAcceptance.savingToast").assertIsDisplayed().assert(hasAnyDescendant(hasText("Saving acceptance…")))
         scrollTo("policyAcceptance.saving")
         rule.onNodeWithTag("policyAcceptance.saving").assertIsNotEnabled().assertTextContains("Saving…").performClick()
         assertEquals(0, calls.welcomes)
