@@ -1,7 +1,6 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,9 +17,9 @@ import us.projectplanner.android.rulebook.materialCatalogueItemWriteFields
 import us.projectplanner.android.rulebook.materialContentError
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.textConstant
-import us.projectplanner.android.rulebook.valueOrNull
 import java.util.UUID
 
 /**
@@ -271,8 +270,7 @@ class MaterialCatalogueEditor(
      * proposal P82 (c)). Null without a rulebook answer.
      */
     internal suspend fun creatorName(session: Session): String? {
-        val answer = engine.call("rosterPersonName", JsonArray(listOf(session.userDocument))).valueOrNull() ?: return null
-        val name = (answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
-        return name?.ifEmpty { null } ?: session.email?.trim()?.ifEmpty { null } ?: "Admin"
+        val name = engine.rosterPersonName(session.userDocument)?.trim() ?: return null
+        return name.ifEmpty { null } ?: session.email?.trim()?.ifEmpty { null } ?: "Admin"
     }
 }
