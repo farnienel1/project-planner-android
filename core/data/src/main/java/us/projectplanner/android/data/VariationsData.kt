@@ -25,11 +25,11 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.mergeVariationSources
 import us.projectplanner.android.rulebook.openVariationCount
-import us.projectplanner.android.rulebook.organizationCurrencyCode
 import us.projectplanner.android.rulebook.parseVariationDocuments
 import us.projectplanner.android.rulebook.parseVariationLogDocument
 import us.projectplanner.android.rulebook.parseVariationTrackerDocument
 import us.projectplanner.android.rulebook.removedEvidenceHeading
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationDateTextEach
@@ -230,7 +230,7 @@ class VariationsData(
 
         val canSeeCosts = engine.canSeeVariationCosts(role) ?: return SiteState.RulesUnavailable
         val canViewRemoved = engine.canViewRemovedEvidence(role) ?: return SiteState.RulesUnavailable
-        val currency = engine.organizationCurrencyCode(organizationRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
+        val currency = engine.resolveOrganizationCurrency(organizationRows.documents.firstOrNull()?.data) ?: return SiteState.RulesUnavailable
         val openCount = engine.openVariationCount(live) ?: return SiteState.RulesUnavailable
         val listTotals = engine.variationListTotals(live) ?: return SiteState.RulesUnavailable
         val totals = engine.variationTotalsEach(live) ?: return SiteState.RulesUnavailable

@@ -101,10 +101,6 @@ suspend fun RulebookEngine.formatMoneyEach(amounts: List<Double>, currencyCode: 
     each("formatMoney", amounts.map { args(JsonPrimitive(it), JsonPrimitive(currencyCode), JsonObject(mapOf("decimals" to JsonPrimitive(2)))) })
         ?.map { it.textOrNull() ?: return null }
 
-/** `resolveOrganizationCurrency(organization)`: the organisation's currency code. iOS: `OrganizationRulebookContext.currencyCode`. */
-suspend fun RulebookEngine.organizationCurrencyCode(organization: JsonObject?): String? =
-    call("resolveOrganizationCurrency", args(organization ?: JsonObject(emptyMap()))).valueOrNull().textOrNull()
-
 /**
  * `safeExternalUrl(url)` for many links: the https link a file may be opened with, or null (refused or blank). iOS:
  * `CanonicalBusinessEngine.safeExternalURL`. Null for the whole list when the engine had no answer.

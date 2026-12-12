@@ -155,7 +155,8 @@ class OrganisationSettingsRulesTest {
     }
 
     @Test fun activePaymentRunIsTheRulebooks() = runTest {
-        val now = 1797069600000L // 2026-12-12T10:00:00Z
+        // Now goes as ISO-8601 UTC, as iOS (known issue #113); the answers are the ones the epoch-ms form gave.
+        val now = "2026-12-12T10:00:00Z"
         assertEquals(objOf("""{"notConfigured":true}"""), engine.activePaymentRunSummary(null, now, zone))
         assertEquals(
             objOf("""{"notConfigured":false,"start":"2026-12-01","end":"2026-12-15","payDate":"2026-12-20","label":"Tue 1 Dec – Tue 15 Dec · paid Sun 20 Dec"}"""),

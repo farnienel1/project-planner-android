@@ -374,7 +374,7 @@ class PayData(
         val organizationLoaded = orgDoc.items.isNotEmpty() || (!orgDoc.fromCache && orgDoc.failedSources == 0 && !orgTimedOut)
         val organization = orgDoc.items.firstOrNull() ?: JsonObject(emptyMap())
         val invoicing = engine.parseInvoicing(organization["invoicing"] as? JsonObject) ?: return unavailable
-        val summary = engine.activePaymentRunSummary(invoicing, input.now, zone) ?: return unavailable
+        val summary = engine.activePaymentRunSummary(invoicing, nowIso, zone) ?: return unavailable
         val run = PayRun(
             summary.text("start") ?: return unavailable,
             summary.text("end") ?: return unavailable,
