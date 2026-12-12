@@ -415,7 +415,7 @@ class MyProfileFiguresData(
     scope: CoroutineScope,
     /** [OrganizationData.retryDownloadStart]: "try again" also asks the rulebook again where the download starts. */
     private val retryDownload: () -> Unit = {},
-    nowMs: () -> Long = System::currentTimeMillis,
+    private val nowMs: () -> Long = System::currentTimeMillis,
     private val waitMs: Long = 5_000,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
