@@ -92,6 +92,10 @@ class JobDayCardTest {
         rule.onNodeWithText("08:00–16:30", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Labour", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("$tag.row.bookings/l1.hours", useUnmergedTree = true).assertIsDisplayed()
+        // The labour row has a change still on this phone: the chip shows the rulebook's words.
+        rule.onNodeWithTag("$tag.row.bookings/l1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Pending sync", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("$tag.row.managerSiteBookings/m1.pendingSync", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Sub contractor", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("07:30–16:00", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("$tag.none", useUnmergedTree = true).assertDoesNotExist()

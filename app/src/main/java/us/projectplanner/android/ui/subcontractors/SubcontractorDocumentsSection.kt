@@ -234,7 +234,9 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
     // One switch named by its label (as iOS `Toggle(label, isOn:)`): TalkBack reads "Expiry date (optional), Switch, off",
     // and the whole row is the tap target.
     Row(
+        // At least 48 dp tall: the switch without its own click no longer reserves Material's touch area.
         Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(
                 value = day != null,
                 enabled = enabled,

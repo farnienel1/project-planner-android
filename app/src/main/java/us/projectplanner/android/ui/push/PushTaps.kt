@@ -211,8 +211,9 @@ internal fun NotificationPermissionPrompt(
     }
 }
 
-private const val PROMPT_PREFS = "push"
-private const val PROMPT_ASKED = "notificationPromptAsked"
+/** The saved setting that records the prompt was shown: its file and key. */
+internal const val PROMPT_PREFS = "push"
+internal const val PROMPT_ASKED = "notificationPromptAsked"
 
 /** The app has shown its one notification prompt on this phone (My notifications › Notifications check, A19). */
 internal fun notificationPromptAsked(context: Context): Boolean =

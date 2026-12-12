@@ -28,16 +28,16 @@ class NotificationPermissionPromptTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private val prefs get() = context.getSharedPreferences("push", Context.MODE_PRIVATE)
+    private val prefs get() = context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE)
 
     private var asked = 0
 
     @Before fun forgetThePrompt() {
-        prefs.edit().remove("notificationPromptAsked").commit()
+        prefs.edit().remove(PROMPT_ASKED).commit()
     }
 
     @After fun forgetThePromptAgain() {
-        prefs.edit().remove("notificationPromptAsked").commit()
+        prefs.edit().remove(PROMPT_ASKED).commit()
     }
 
     @Test fun neverAskedAndNotAllowedItAsksOnceAndRemembersIt() {
@@ -60,7 +60,7 @@ class NotificationPermissionPromptTest {
     }
 
     @Test fun onceAskedItNeverAsksAgain() {
-        prefs.edit().putBoolean("notificationPromptAsked", true).commit()
+        prefs.edit().putBoolean(PROMPT_ASKED, true).commit()
         rule.setContent { NotificationPermissionPrompt(granted = { false }, request = { asked++ }) }
         rule.waitForIdle()
         assertEquals(0, asked)
