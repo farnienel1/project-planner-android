@@ -1,9 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -89,5 +91,32 @@ class ReadRowsRefreshTest {
         testScheduler.runCurrent()
         assertEquals(2, runs)
         assertEquals(1, listener.listens)
+    }
+
+    /**
+     * Without a refresh the reader sees every snapshot the listener sends, even ones that arrive while it is still busy
+     * with the one before (no `combine` in between to keep only the latest), as before pull to refresh.
+     */
+    @Test fun withoutRetriesASlowReaderStillSeesEverySnapshot() = runTest {
+        val burst = object : PlannedListener {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = flow {
+                emit(server("m1"))
+                emit(server("m1", "m2"))
+                emit(server("m1", "m2", "m3"))
+            }
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+            override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+            override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+        }
+        val parsed = mutableListOf<List<String>>()
+        val seen = mutableListOf<Live>()
+        burst.readRows("org-1", plan) { docs ->
+            delay(1_000)
+            docs.map { it.id }.also { parsed += it }.map(::row)
+        }.onEach { seen += it }.launchIn(backgroundScope)
+        testScheduler.advanceTimeBy(10_000)
+        testScheduler.runCurrent()
+        assertEquals(listOf(listOf("m1"), listOf("m1", "m2"), listOf("m1", "m2", "m3")), parsed)
+        assertEquals(3, seen.size)
     }
 }

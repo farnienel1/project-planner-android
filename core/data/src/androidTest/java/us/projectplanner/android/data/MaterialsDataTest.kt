@@ -4,11 +4,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,9 +23,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -171,7 +178,9 @@ class MaterialsDataTest {
 
     /**
      * Pull to refresh (iOS `MaterialsView` `.refreshable`, :63): the lines are read again through
-     * `parseMaterialLineDocument` over what the listener holds, the listener is kept, and the page is the same.
+     * `parseMaterialLineDocument` over what the listener holds, the listener is kept, and the page is the same. The
+     * engine is the real one, wrapped to count the trips that carry `parseMaterialLineDocument`: without a read again
+     * after [JobMaterialsData.refresh] (a refresh that does nothing) the count never moves and the test fails.
      */
     @Test fun aPullReadsTheHeldLinesAgainAndKeepsTheListener() = runTest(timeout = 120.seconds) {
         val session = session("ada")
@@ -182,14 +191,32 @@ class MaterialsDataTest {
                 return listener.listen(organizationId, queries, dateFromMs)
             }
         }
-        val data = JobMaterialsData(engine, org(session), counting, session, "job1", scope, now)
+        val lineReads = AtomicInteger(0)
+        val real = engine
+        val spy = object : RulebookEngine by real {
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+                if (calls.any { it.function == "parseMaterialLineDocument" }) lineReads.incrementAndGet()
+                return real.batch(calls)
+            }
+        }
+        val data = JobMaterialsData(spy, org(session), counting, session, "job1", scope, now)
         val page = data.state(0, null)
+        // Held open for the whole test, as the screen holds it, so the shared lines stay attached across the pull.
+        val holding = scope.launch { page.collect {} }
         val before = ready(page)
+        val readsBefore = lineReads.get()
+        assertTrue("the lines were read through parseMaterialLineDocument", readsBefore > 0)
+
         data.refresh()
+        // Real time (the engine works on its own dispatcher): wait for the lines to be read again.
+        withContext(Dispatchers.Default) {
+            withTimeout(30_000) { while (lineReads.get() <= readsBefore) delay(20) }
+        }
         val after = ready(page)
         assertEquals(before, after)
         assertEquals(listOf("m-today-new", "m-today-old"), after.dayLines.map { it.row.text("id") })
         assertEquals("the materials listener was kept", 1, materialListens)
+        holding.cancel()
     }
 
     @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {

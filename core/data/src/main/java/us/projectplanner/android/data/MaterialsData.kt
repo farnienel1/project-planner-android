@@ -52,17 +52,22 @@ sealed interface ReadState<out T> {
  * One collection under the organisation, live, each document through a rulebook reader. A failed source still answers
  * (no rows, counted as failed and retried by [PlannedListener]), so a page never waits forever.
  *
- * Each time [retries] emits (a pull to refresh), the reader runs again over the documents the listener holds; the
- * listener itself is kept (a restarted one would start with nothing held, known issue #85).
+ * With [retries] (a pull to refresh; only [JobMaterialsData] passes it), each time it emits the reader runs again over
+ * the documents the listener holds; the listener itself is kept (a restarted one would start with nothing held, known
+ * issue #85). Without it (null, every other caller) the listener's snapshots go straight to the reader, one parse per
+ * snapshot, exactly as before pull to refresh: no `combine` in between, which could drop a snapshot that arrives while
+ * the reader is still busy with the one before.
  */
 internal fun PlannedListener.readRows(
     organizationId: String,
     queries: Flow<List<PlannedQuery>?>,
-    retries: Flow<Int> = flowOf(0),
+    retries: Flow<Int>? = null,
     parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
 ): Flow<Live> = queries.distinctUntilChanged().flatMapLatest { planned ->
-    if (planned == null) flowOf(Live.RulesUnavailable)
-    else combine(listen(organizationId, planned).distinctUntilChanged(), retries) { rows, _ -> rows }.map { rows ->
+    if (planned == null) return@flatMapLatest flowOf(Live.RulesUnavailable)
+    val snapshots = listen(organizationId, planned).distinctUntilChanged()
+    val held = if (retries == null) snapshots else combine(snapshots, retries) { rows, _ -> rows }
+    held.map { rows ->
         val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
         Live.Rows(items, rows.fromCache, rows.failedSources)
     }
@@ -155,6 +160,13 @@ class JobMaterialsData(
     /**
      * The week [weekOffset] weeks from the organisation's today, with day [dayIndex] (0 = Monday) selected; with no
      * [dayIndex], today when it is in the week, else Monday.
+     *
+     * A pull can run [build] twice: once for [retries] here, and once more if the lines read again came out different.
+     * [retries] stays in this `combine` on purpose. When the lines read again are the same, `readRows` drops them as
+     * unchanged, and this is then the only thing that asks the page's rulebook questions again: that is what brings the
+     * page back after one of them had no answer while the lines read fine. The second run only happens when the lines
+     * really changed; `mapLatest` cancels the first if it is still running, and `distinctUntilChanged` keeps an
+     * identical page from being shown twice.
      */
     fun state(weekOffset: Int, dayIndex: Int?): Flow<ReadState<JobMaterials>> =
         combine(org.viewer, lines, midnight, retries) { viewer, lines, now, _ -> Triple(viewer, lines, now) }
