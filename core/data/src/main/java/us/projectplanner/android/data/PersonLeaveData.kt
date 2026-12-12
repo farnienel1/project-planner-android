@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
 import java.time.YearMonth
@@ -83,14 +84,24 @@ sealed interface PersonLeaveState {
  * - [payIds]: whose pay record gives the employment type: the account's id, then its former ids (iOS
  *   `AnnualLeaveEmploymentModel` reads them for any account on the page). Null for a catalogue person with no account:
  *   nothing is read and no type is passed (a missing type is self-employed, RULEBOOK §4.4; iOS passes `self_employed`).
- * - [adjustmentIds]: the ids whose adjustments are read (iOS `adjustmentsModel.listen(userIds: [subject.id])`), only
- *   when `canViewAnnualLeaveAdjustments` allows the viewer; null: none are read and the balance counts without them,
- *   as iOS (`personAdjustments` is empty then).
+ * - [adjustmentIds]: the ids whose adjustments are read: the account's id only, as iOS
+ *   (`adjustmentsModel.listen(userIds: [subject.id])`) and web (`useAnnualLeaveAdjustments(orgId, subject.id)`), and as
+ *   the read rule allows a line manager (a former id is not one they line-manage, so its query would be refused and
+ *   hide the balance). Only when `canViewAnnualLeaveAdjustments` allows the viewer; null: none are read and the balance
+ *   counts without them, as iOS (`personAdjustments` is empty then).
+ * - [ownerIds]: every id the person goes by (`personIdSet(account, roster)`: their id, former ids and same-email
+ *   accounts), the ids the card's rows are kept by (`annualLeaveAdjustmentsForPerson`), as iOS
+ *   `adjustmentsModel.rows(for: RulebookPeople.ownerIds(for: subject, users:))`. Null when [adjustmentIds] is.
  * - [showsEmploymentType]: `canViewPersonPay(viewer, person, roster, { context: 'profile' })`, so the notes name the
  *   employment type for the person, admins, an Operatives manager for an operative; a line manager who is none of
  *   these gets the rulebook's neutral wording (iOS `userStore.canViewPay(of:context: .profile)`).
  */
-internal data class PersonBalanceAccess(val payIds: List<String>?, val adjustmentIds: List<String>?, val showsEmploymentType: Boolean) {
+internal data class PersonBalanceAccess(
+    val payIds: List<String>?,
+    val adjustmentIds: List<String>?,
+    val showsEmploymentType: Boolean,
+    val ownerIds: List<String>? = null,
+) {
     companion object {
         /**
          * [teamViewer] is the viewer as the Team rules take it ([LeaveTeam.viewer]), [payViewer] the signed-in users row
@@ -109,8 +120,11 @@ internal data class PersonBalanceAccess(val payIds: List<String>?, val adjustmen
             if (account == null) return PersonBalanceAccess(null, null, shows)
             val id = account.text("id") ?: return null
             val former = (account["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
+            val payIds = (listOf(id) + former).distinct()
             val mayReadAdjustments = engine.canViewAnnualLeaveAdjustments(teamViewer, account, users) ?: return null
-            return PersonBalanceAccess((listOf(id) + former).distinct(), if (mayReadAdjustments) listOf(id) else null, shows)
+            if (!mayReadAdjustments) return PersonBalanceAccess(payIds, null, shows)
+            val ownerIds = engine.personIdSet(account, JsonArray(users))?.takeIf { it.isNotEmpty() } ?: return null
+            return PersonBalanceAccess(payIds, listOf(id), shows, ownerIds)
         }
     }
 }
@@ -313,8 +327,9 @@ class PersonLeaveData(
         // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
             // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
-            // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, each with who made it.
-            val card = LeaveBalanceInputs.AdjustmentsCard(granted!!.adjustmentIds.orEmpty(), authorRoster = users.items)
+            // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, kept by every id they go by
+            // (`personIdSet`, iOS `rows(for: ownerIds)`), each with who made it.
+            val card = LeaveBalanceInputs.AdjustmentsCard(granted!!.ownerIds.orEmpty(), authorRoster = users.items)
             LeaveBalanceInputs.shown(engine, balanceBase!!, records, nonWorking, adjustmentRows, granted.showsEmploymentType, card)
         } ?: return unavailable
 

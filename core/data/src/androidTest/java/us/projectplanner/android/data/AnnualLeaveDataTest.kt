@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -331,6 +332,42 @@ class AnnualLeaveDataTest {
         // 25 + 2 adjusted − 5 taken − 0.5 waiting.
         assertEquals(21.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0)
         assertEquals("+2 days", shown.adjustmentLabel)
+    }
+
+    /**
+     * The read rule lets a person read only adjustments filed under their own id: a query under any other id is refused
+     * (no rows, one failed source). Records every adjustments query.
+     */
+    private class OwnIdOnly(private val inner: PlannedListener, private val uid: String) : PlannedListener by inner {
+        val adjustmentQueries = ConcurrentLinkedQueue<PlannedQuery>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            val mine = queries.filter { it.collection == "annualLeaveAdjustments" }
+            adjustmentQueries += mine
+            if (mine.any { it !is PlannedQuery.Where || it.values != listOf(uid) }) return flowOf(PlannedRows(emptyList(), false, 1))
+            return inner.listen(organizationId, queries, dateFromMs)
+        }
+    }
+
+    /**
+     * Ollie went by "ollie-old" before (`formerUserIds`). My leave reads his adjustments under his own id only, as iOS
+     * `HolidayView` and web `PersonalLeave`: a query under the former id would be refused and hide his balance. The
+     * balance shows, with his adjustment.
+     */
+    @Test fun myAdjustmentsAreReadUnderMyOwnIdOnly() = runTest(timeout = 120.seconds) {
+        val base = christmas()
+        val docs = base + mapOf(
+            "users" to base.getValue("users").map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("ollie-old")))))) else it },
+            "annualLeaveAdjustments" to listOf(
+                doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada"),
+            ),
+        )
+        val listener = OwnIdOnly(Listener(docs), "ollie")
+        val result = data("ollie", docs, listener = listener).state(0).first(::settled)
+        val shown = (result as AnnualLeaveState.Ready).balance
+        assertTrue("got $shown", shown is LeaveBalance.Shown)
+        assertEquals("+2 days", (shown as LeaveBalance.Shown).adjustmentLabel)
+        assertEquals(listOf("adj-1"), shown.adjustments.map { it.id })
+        assertEquals(setOf(PlannedQuery.Where("annualLeaveAdjustments", "userId", "==", listOf("ollie"))), listener.adjustmentQueries.toSet())
     }
 
     /**

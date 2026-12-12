@@ -94,6 +94,45 @@ class LeaveRulesTest {
         assertEquals("", engine.englishDayKeyText("not a day", "dayShortMonthYear"))
     }
 
+    /**
+     * The adjustments card's list wrappers give, in order, exactly what the single wrappers give one call at a time; an
+     * empty list makes no trip; an empty `englishDayKeyText` (not a day) is the rule's answer, as the single wrapper.
+     */
+    @Test fun theCardsListWrappersMatchTheSingleOnes() = runTest {
+        val probes = listOf("2026-01-01", "2025-01-01", " 2026-01-01 ").map { objsOf("""[{"days":1,"yearKey":"$it"}]""") }
+        assertEquals(
+            probes.map { answered(engine.annualLeaveAdjustmentDaysForYear(it, "2026-01-01")) },
+            engine.annualLeaveAdjustmentDaysForYearEach(probes, "2026-01-01"),
+        )
+        assertEquals(listOf(1.0, 0.0, 1.0), engine.annualLeaveAdjustmentDaysForYearEach(probes, "2026-01-01"))
+        val days = listOf(JsonPrimitive(2), JsonPrimitive(-0.5), JsonPrimitive(1))
+        assertEquals(days.map { engine.annualLeaveAdjustmentLabel(it) }, engine.annualLeaveAdjustmentLabels(days))
+        val roster = objsOf(
+            """[{"id":"ada","firstName":"Ada","surname":"Admin","email":"ada@example.test"},
+               {"id":"mia","firstName":"","surname":"","email":"mia@example.test","formerUserIds":["old-mia"]}]""",
+        )
+        val made = objsOf("""[{"createdBy":"ADA"},{"createdBy":"old-mia"},{"createdBy":"gone"}]""")
+        assertEquals(listOf("Ada Admin", "mia@example.test", "Someone"), engine.annualLeaveAdjustmentAuthorNames(made, roster))
+        assertEquals(made.map { engine.annualLeaveAdjustmentAuthorName(it, roster) }, engine.annualLeaveAdjustmentAuthorNames(made, roster))
+        val keys = listOf("2026-11-17", "2026-09-03", "not a day")
+        assertEquals(listOf("17 Nov 2026", "3 Sept 2026", ""), engine.englishDayKeyTexts(keys, "dayShortMonthYear"))
+        assertEquals(emptyList<Double>(), engine.annualLeaveAdjustmentDaysForYearEach(emptyList(), "2026-01-01"))
+        assertEquals(emptyList<String>(), engine.annualLeaveAdjustmentLabels(emptyList()))
+        assertEquals(emptyList<String>(), engine.annualLeaveAdjustmentAuthorNames(emptyList(), roster))
+        assertEquals(emptyList<String>(), engine.englishDayKeyTexts(emptyList(), "dayShortMonthYear"))
+    }
+
+    /** All or nothing: one call with no answer (here a silent `englishDayKeyText` for one key) is no list, never a gap. */
+    @Test fun oneMissingAnswerIsNoList() = runTest {
+        val silentOne = object : RulebookEngine by engine {
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = engine.batch(calls).mapIndexed { i, answer ->
+                if ((calls[i].args[0] as? JsonPrimitive)?.content == "2026-09-03") RuleAnswer.NoAnswer("test: silent") else answer
+            }
+        }
+        assertEquals(null, silentOne.englishDayKeyTexts(listOf("2026-11-17", "2026-09-03"), "dayShortMonthYear"))
+        assertEquals(listOf("17 Nov 2026"), silentOne.englishDayKeyTexts(listOf("2026-11-17"), "dayShortMonthYear"))
+    }
+
     @Test fun theTeamTabAndItsEmptyLineDependOnTheViewer() = runTest {
         assertEquals(
             "Nobody else is in the company yet. People you add appear here once they have signed in.",

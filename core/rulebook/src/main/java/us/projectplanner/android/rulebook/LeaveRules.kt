@@ -193,6 +193,58 @@ suspend fun RulebookEngine.englishDayKeyText(dayKey: String, style: String): Str
     (call("englishDayKeyText", args(JsonPrimitive(dayKey), JsonPrimitive(style)), memo = true).valueOrNull() as? JsonPrimitive)
         ?.takeIf { it.isString }?.content
 
+/**
+ * One answer per call, in order, in trips of [perTrip] ([batchInTrips]): each read by [read]. Null when any call had no
+ * answer or its answer could not be read (all or nothing: never a list with a gap). No calls, no trip.
+ */
+private suspend fun <T> RulebookEngine.eachAnswer(calls: List<RuleCall>, perTrip: Int = READ_EACH_PER_TRIP, read: (JsonElement) -> T?): List<T>? {
+    if (calls.isEmpty()) return emptyList()
+    val answers = batchInTrips(calls, perTrip)
+    if (answers.size != calls.size) return null
+    return answers.map { answer -> read(answer.valueOrNull() ?: return null) ?: return null }
+}
+
+private fun JsonElement.textAnswer(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement.numberAnswer(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+/**
+ * [annualLeaveAdjustmentDaysForYear] for each of [adjustmentLists] against the same [yearKey], in order and in trips of
+ * [READ_EACH_PER_TRIP]. Null when any had no answer. The adjustments card asks it once per row (a one-day probe of the
+ * row's `yearKey`) to list the rows the balance counts in that year. iOS: no wrapper (iOS compares `yearKey` in Swift).
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentDaysForYearEach(adjustmentLists: List<List<JsonObject>>, yearKey: String): List<Double>? {
+    val year = JsonPrimitive(yearKey)
+    return eachAnswer(adjustmentLists.map { RuleCall("annualLeaveAdjustmentDaysForYear", args(JsonArray(it), year)) }) { it.numberAnswer() }
+}
+
+/**
+ * [annualLeaveAdjustmentLabel] for each of [days], in order and in trips of [READ_EACH_PER_TRIP]. Null when any had no
+ * answer. iOS: `CanonicalBusinessEngine.annualLeaveAdjustmentLabel`, one row at a time.
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentLabels(days: List<JsonElement>): List<String>? =
+    eachAnswer(days.map { RuleCall("annualLeaveAdjustmentLabel", args(it)) }) { it.textAnswer() }
+
+/**
+ * [annualLeaveAdjustmentAuthorName] for each of [adjustments] over the same [roster], in order. Every call carries the
+ * whole roster, so as many go per trip as [tripSizeCarrying] allows (known issue #125). Null when any had no answer.
+ * iOS: `CanonicalBusinessEngine.annualLeaveAdjustmentAuthorName`, one row at a time.
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentAuthorNames(adjustments: List<JsonObject>, roster: List<JsonObject>): List<String>? {
+    val rosterJson = JsonArray(roster)
+    return eachAnswer(adjustments.map { RuleCall("annualLeaveAdjustmentAuthorName", args(it, rosterJson)) }, tripSizeCarrying(rosterJson)) { it.textAnswer() }
+}
+
+/**
+ * [englishDayKeyText] for each of [dayKeys] in the same [style], in order and in trips of [READ_EACH_PER_TRIP]. As the
+ * single wrapper, an empty text (a key that is not a day) is the rule's answer and is given back as it is; null only
+ * when any had no answer. iOS: no typed wrapper (`CanonicalBusinessEngine.callJSON("englishDayKeyText", …)`).
+ */
+suspend fun RulebookEngine.englishDayKeyTexts(dayKeys: List<String>, style: String): List<String>? {
+    val styleJson = JsonPrimitive(style)
+    return eachAnswer(dayKeys.map { RuleCall("englishDayKeyText", args(JsonPrimitive(it), styleJson)) }) { it.textAnswer() }
+}
+
 /** [leaveDayKind] for many (records, day) pairs in trips of [READ_EACH_PER_TRIP]. Null if any answer is missing. */
 suspend fun RulebookEngine.leaveDayKinds(asks: List<Pair<List<JsonObject>, String>>, timeZone: String, nonWorkingDayKeys: List<String>): List<JsonObject>? {
     if (asks.isEmpty()) return emptyList()

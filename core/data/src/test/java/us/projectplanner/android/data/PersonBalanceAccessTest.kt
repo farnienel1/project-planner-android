@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -22,20 +23,26 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * `PersonLeaveDataTest`.
  */
 class PersonBalanceAccessTest {
-    private class Canned(val payFor: Map<String, Boolean?>, val adjustFor: Map<String, Boolean?>) : RulebookEngine {
+    private class Canned(
+        val payFor: Map<String, Boolean?>,
+        val adjustFor: Map<String, Boolean?>,
+        /** `personIdSet(account, roster)` by the account's id; null: no answer. */
+        val idSets: Map<String, List<String>?> = mapOf("ollie" to listOf("ollie", "ollie-invite", "ollie-same-email")),
+    ) : RulebookEngine {
         val asked = mutableListOf<Pair<String, JsonArray>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
             asked += c.function to c.args
-            val viewer = ((c.args[0] as JsonObject)["id"] as JsonPrimitive).content
-            val answer = when (c.function) {
-                "canViewPersonPay" -> payFor[viewer]
-                "canViewAnnualLeaveAdjustments" -> adjustFor[viewer]
+            val first = ((c.args[0] as JsonObject)["id"] as JsonPrimitive).content
+            val answer: JsonElement? = when (c.function) {
+                "canViewPersonPay" -> payFor[first]?.let(::JsonPrimitive)
+                "canViewAnnualLeaveAdjustments" -> adjustFor[first]?.let(::JsonPrimitive)
+                "personIdSet" -> idSets[first]?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) }
                 else -> null
             }
-            answer?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: RuleAnswer.NoAnswer("canned: ${c.function}")
+            answer?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("canned: ${c.function}")
         }
     }
 
@@ -54,13 +61,27 @@ class PersonBalanceAccessTest {
     private suspend fun access(viewer: String, person: JsonObject = ollie, account: JsonObject? = ollie, rulebook: RulebookEngine = engine) =
         PersonBalanceAccess.of(rulebook, obj("id" to viewer), obj("id" to viewer), person, account, users)
 
-    /** A line manager: the same reads as an admin (pay record, adjustments), but the notes do not name the type. */
+    private val ownerIds = listOf("ollie", "ollie-invite", "ollie-same-email")
+
+    /**
+     * A line manager: the same reads as an admin (pay record, adjustments), but the notes do not name the type. The
+     * adjustments are read under the account id only (iOS `listen(userIds: [subject.id])`) and kept by every id the
+     * person goes by (`personIdSet`, iOS `rows(for: RulebookPeople.ownerIds(…))`).
+     */
     @Test fun aLineManagerReadsTheFiguresButNotTheType() = runTest {
-        assertEquals(PersonBalanceAccess(listOf("ollie", "ollie-invite"), listOf("ollie"), showsEmploymentType = false), access("mia"))
+        assertEquals(PersonBalanceAccess(listOf("ollie", "ollie-invite"), listOf("ollie"), showsEmploymentType = false, ownerIds = ownerIds), access("mia"))
     }
 
     @Test fun anAdminSeesTheType() = runTest {
-        assertEquals(PersonBalanceAccess(listOf("ollie", "ollie-invite"), listOf("ollie"), showsEmploymentType = true), access("ada"))
+        assertEquals(PersonBalanceAccess(listOf("ollie", "ollie-invite"), listOf("ollie"), showsEmploymentType = true, ownerIds = ownerIds), access("ada"))
+    }
+
+    /** `personIdSet` is asked with the account and the whole roster. */
+    @Test fun theOwnerIdsAreTheRulebooks() = runTest {
+        access("mia")
+        val args = engine.asked.first { it.first == "personIdSet" }.second
+        assertEquals(ollie, args[0])
+        assertEquals(JsonArray(users), args[1])
     }
 
     /** `canViewPersonPay` is asked with the profile context (not the timesheet review's). */
@@ -73,7 +94,10 @@ class PersonBalanceAccessTest {
     /** Adjustments the rule does not let the viewer see are never read. */
     @Test fun adjustmentsTheViewerMayNotSeeAreNotRead() = runTest {
         val rulebook = Canned(payFor = mapOf("ned" to false), adjustFor = mapOf("ned" to false))
-        assertNull(access("ned", rulebook = rulebook)!!.adjustmentIds)
+        val access = access("ned", rulebook = rulebook)!!
+        assertNull(access.adjustmentIds)
+        assertNull(access.ownerIds)
+        assertTrue(rulebook.asked.none { it.first == "personIdSet" })
     }
 
     /** A catalogue person with no account: no pay record and no adjustments; the type wording is still the rule's. */
@@ -87,5 +111,8 @@ class PersonBalanceAccessTest {
     @Test fun noAnswerIsNoAccess() = runTest {
         assertNull(access("mia", rulebook = Canned(payFor = mapOf("mia" to null), adjustFor = mapOf("mia" to true))))
         assertNull(access("mia", rulebook = Canned(payFor = mapOf("mia" to false), adjustFor = mapOf("mia" to null))))
+        assertNull(access("mia", rulebook = Canned(payFor = mapOf("mia" to false), adjustFor = mapOf("mia" to true), idSets = mapOf("ollie" to null))))
+        // An empty id set is no answer either (the person's own id is always in it).
+        assertNull(access("mia", rulebook = Canned(payFor = mapOf("mia" to false), adjustFor = mapOf("mia" to true), idSets = mapOf("ollie" to emptyList()))))
     }
 }

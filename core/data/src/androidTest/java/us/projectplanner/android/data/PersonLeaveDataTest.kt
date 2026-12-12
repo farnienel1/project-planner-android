@@ -82,8 +82,11 @@ class PersonLeaveDataTest {
     ) : PlannedListener {
         /** Every collection queried and document path read, in order. */
         val asked = ConcurrentLinkedQueue<String>()
+        /** Every query asked, in order. */
+        val queries = ConcurrentLinkedQueue<PlannedQuery>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             queries.forEach { asked += it.collection }
+            this.queries += queries
             if (queries.any { it.collection in refused }) return flowOf(PlannedRows(emptyList(), false, 1))
             return flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         }
@@ -330,6 +333,79 @@ class PersonLeaveDataTest {
         for (fn in listOf("annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear", "annualLeaveAdjustmentAuthorName", "englishDayKeyText")) {
             val state = withContext(Dispatchers.Default) { person("mia", "ollie", docs, rulebook = Recording(engine, silent = setOf(fn))) }
             assertEquals("silent $fn", PersonLeaveState.RulesUnavailable, state)
+        }
+    }
+
+    /**
+     * One row's rule with no answer inside the card (the day of Mia's adjustment, `dayKeyInOrganizationZone` for 3 Feb;
+     * the "1 Jul" text, `englishDayKeyText`; Ada's name, `annualLeaveAdjustmentAuthorName`), while every other call of
+     * the same trip answers: the whole card has no answer, so the page says "Couldn't load the rules — try again".
+     */
+    @Test fun oneRowWithoutAnAnswerIsNoCard() = runTest(timeout = 120.seconds) {
+        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
+        val cases: List<Pair<String, (RuleCall) -> Boolean>> = listOf(
+            "dayKeyInOrganizationZone 3 Feb" to { c -> c.function == "dayKeyInOrganizationZone" && (c.args[0] as JsonPrimitive).content.startsWith("2026-02-03") },
+            "englishDayKeyText 1 Jul" to { c -> c.function == "englishDayKeyText" && (c.args[0] as JsonPrimitive).content == "2026-07-01" },
+            "annualLeaveAdjustmentAuthorName ada" to { c ->
+                c.function == "annualLeaveAdjustmentAuthorName" && ((c.args[0] as JsonObject)["createdBy"] as? JsonPrimitive)?.content == "ada"
+            },
+        )
+        for ((name, quiet) in cases) {
+            val state = withContext(Dispatchers.Default) { person("mia", "ollie", docs, rulebook = Recording(engine, silentIf = quiet)) }
+            assertEquals("silent $name", PersonLeaveState.RulesUnavailable, state)
+        }
+    }
+
+    /**
+     * The card asks each rule once for all its rows (`batchInTrips`), not once per row: three rows listed, yet one trip
+     * each for the year match, the labels, the days, the day texts and the names.
+     */
+    @Test fun theCardAsksEachRuleOnceForAllRows() = runTest(timeout = 120.seconds) {
+        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
+        val rulebook = Recording(engine)
+        val b = withContext(Dispatchers.Default) { shown(person("mia", "ollie", docs, rulebook = rulebook)) }
+        assertEquals(3, b.adjustments.size)
+        // The page may be built more than once (each source answering); every build asks each rule in one trip.
+        val names = rulebook.trips.filter { trip -> "annualLeaveAdjustmentAuthorName" in trip }
+        assertTrue("no names asked", names.isNotEmpty())
+        assertTrue("names asked one row at a time: $names", names.all { it.size == 3 && it.all { f -> f == "annualLeaveAdjustmentAuthorName" } })
+        val probes = rulebook.trips.filter { trip -> "annualLeaveAdjustmentDaysForYear" in trip }
+        assertTrue("year match asked one row at a time", probes.isNotEmpty() && probes.all { it.size == 4 })
+        val texts = rulebook.trips.filter { trip -> "englishDayKeyText" in trip }
+        assertTrue("day texts asked one row at a time: $texts", texts.isNotEmpty() && texts.all { it.size == 2 })
+    }
+
+    /**
+     * Ollie went by another id before ("ollie-old", his `formerUserIds`). His adjustments are read under his id only, as
+     * iOS (`listen(userIds: [subject.id])`) and web: a line manager may not read a former id's, so that query would be
+     * refused. A row the read gives back filed under the former id (this test's listener gives every row) is still his:
+     * listed and counted, as iOS keeps rows by `RulebookPeople.ownerIds` (`personIdSet`).
+     */
+    @Test fun anAdjustmentUnderAFormerIdIsListedAndCounted() = runTest(timeout = 120.seconds) {
+        val docs = withOllie("employmentType" to "paye", "formerUserIds" to listOf("ollie-old"), more = mapOf("annualLeaveAdjustments" to listOf(
+            doc("adj-old-id", "userId" to "ollie-old", "days" to 1.5, "reason" to "Before the move", "yearKey" to "2026-01-01", "createdBy" to "ada",
+                "createdAt" to Timestamp(Instant.parse("2026-03-02T09:00:00Z").epochSecond, 0)),
+            doc("adj-new-id", "userId" to "ollie", "days" to 1, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "mia",
+                "createdAt" to Timestamp(Instant.parse("2026-04-02T09:00:00Z").epochSecond, 0)),
+        )))
+        for (viewer in listOf("mia", "ada")) {
+            var queries: List<PlannedQuery> = emptyList()
+            val b = shown(person(viewer, "ollie", docs, seen = { queries = it.queries.toList() }))
+            assertEquals(
+                listOf(
+                    LeaveAdjustmentRow("adj-old-id", "Before the move", "+1.5 days", 1.5, "2 Mar 2026", "Ada Admin"),
+                    LeaveAdjustmentRow("adj-new-id", "Long service", "+1 day", 1.0, "2 Apr 2026", "Mia Manager"),
+                ),
+                b.adjustments,
+            )
+            // 25 + 2.5 adjusted − 3 taken − 0.5 waiting.
+            assertEquals(2.5, b.n("adjustmentDays"), 0.0)
+            assertEquals(24.0, b.n("remaining"), 0.0)
+            assertEquals(
+                "$viewer read under his id only",
+                listOf(PlannedQuery.Where("annualLeaveAdjustments", "userId", "==", listOf("ollie"))),
+                queries.filter { it.collection == "annualLeaveAdjustments" }.distinct(),
+            )
         }
     }
 
@@ -626,13 +702,22 @@ class PersonLeaveDataTest {
      * The real engine, recording what [LeaveReportData] asks; [silent] functions answer nothing (the rulebook "can't
      * answer"). The other data classes keep the plain engine.
      */
-    private class Recording(private val real: RulebookEngine, private val silent: Set<String> = emptySet()) : RulebookEngine by real {
+    private class Recording(
+        private val real: RulebookEngine,
+        private val silent: Set<String> = emptySet(),
+        /** Single calls that answer nothing (one row of a list, say), besides the [silent] functions. */
+        private val silentIf: (RuleCall) -> Boolean = { false },
+    ) : RulebookEngine by real {
         val asked = ConcurrentLinkedQueue<Pair<String, JsonArray>>()
+        /** The functions of each trip ([batch] call), in order. */
+        val trips = ConcurrentLinkedQueue<List<String>>()
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
             calls.forEach { asked += it.function to it.args }
-            if (calls.none { it.function in silent }) return real.batch(calls)
-            return calls.map { if (it.function in silent) RuleAnswer.NoAnswer("test: ${it.function} silent") else real.call(it.function, it.args) }
+            trips += calls.map { it.function }
+            fun quiet(c: RuleCall) = c.function in silent || silentIf(c)
+            if (calls.none(::quiet)) return real.batch(calls)
+            return calls.map { if (quiet(it)) RuleAnswer.NoAnswer("test: ${it.function} silent") else real.batch(listOf(it)).single() }
         }
         fun argsOf(function: String): List<JsonArray> = asked.filter { it.first == function }.map { it.second }
     }
