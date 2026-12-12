@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -230,6 +233,22 @@ class SiteAuditContentTest {
         rule.onNodeWithTag("personalAudit.item.it1.photo").assertDoesNotExist()
         rule.onNodeWithTag("personalAudit.item.it3.photo.loading").assertDoesNotExist()
         rule.onNodeWithTag("personalAudit.item.it3.photo.failed").assertDoesNotExist()
+    }
+
+    /** A row holds its photo while it is on screen and lets the loader cancel its fetch when it leaves. */
+    @Test fun aPhotoRowSaysWhenItLeavesTheScreen() {
+        val events = mutableListOf<String>()
+        var open by mutableStateOf(true)
+        rule.setContent {
+            if (open) {
+                PersonalSiteAuditContent(PageState.Ready(photoPage), "pa1", onBack = {}, onPhotoShown = { events += "shown $it" }, onPhotoGone = { events += "gone $it" })
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf("shown $photoRef"), events)
+        open = false
+        rule.waitForIdle()
+        assertEquals(listOf("shown $photoRef", "gone $photoRef"), events)
     }
 
     @Test fun aLoadedPhotoIsDrawnUnderItsWords() {
