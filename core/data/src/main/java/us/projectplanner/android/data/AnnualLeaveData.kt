@@ -22,25 +22,12 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.PlannedQuery
-import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
-import us.projectplanner.android.rulebook.annualLeaveBalance
-import us.projectplanner.android.rulebook.annualLeaveBalanceNotes
-import us.projectplanner.android.rulebook.annualLeaveBankHolidayRange
-import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
-import us.projectplanner.android.rulebook.constant
-import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parseHolidayDecisionNote
-import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUserDocument
-import us.projectplanner.android.rulebook.payProfilePath
-import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.rulebook.valueOrNull
 import java.time.LocalDate
 import java.time.YearMonth
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -179,109 +166,30 @@ class AnnualLeaveData(
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-    /**
-     * The switches: a copy (cached or the server's) or the server's "none". A cache miss is unknown, never "off"; if
-     * nothing better comes within [waitMs] they stay unknown ([Switches.Unknown]) and the balance says so (iOS
-     * `AnnualLeaveEmploymentModel.waitForSwitches` waits the same 5 s, then reads them as off: known issue #30).
-     */
-    private val switches: Flow<Switches> = platformConfig
-        .map { if (it.failed || it.config != null || !it.fromCache) Switches.Known(it.config) else Switches.Waiting }
-        .orAfter(waitMs, Switches.Unknown) { it is Switches.Known }
-        .distinctUntilChanged()
-
-    private sealed interface Switches {
-        data object Waiting : Switches
-        data object Unknown : Switches
-        data class Known(val config: JsonObject?) : Switches
-    }
+    /** The switches, the pay record and the adjustments, read as a Team person's leave page reads them. */
+    private val reads = LeavePayRecords(engine, listener, session.organizationId, platformConfig, scope, waitMs)
 
     /**
-     * The person's pay record for the balance's employment type (iOS `AnnualLeaveEmploymentModel`): nothing while
-     * `privatePay` is off (the users document holds it); while it is on, `payProfiles/{id}` for their id, then their former
-     * ids, the first that exists. Only the balance waits for it, at most [waitMs]; then the read counts as failed.
+     * The person's pay record for the balance's employment type (iOS `AnnualLeaveEmploymentModel`): their id, then their
+     * former ids ([LeavePayRecords.payRecord]).
      */
-    private val payRecord: Flow<PayRecord> = switches
-        .mapLatest { switches ->
-            when (switches) {
-                Switches.Waiting -> PayGate.Waiting
-                Switches.Unknown -> PayGate.Unknown
-                is Switches.Known -> when (engine.securitySwitchOn(switches.config, session.organizationId, "privatePay")) {
-                    null -> PayGate.RulesUnavailable
-                    false -> PayGate.Off
-                    true -> PayGate.On
-                }
-            }
-        }
-        .distinctUntilChanged()
-        .flatMapLatest { gate ->
-            when (gate) {
-                PayGate.Waiting -> flowOf(PayRecord.Loading)
-                PayGate.Unknown -> flowOf(PayRecord.Unavailable)
-                PayGate.RulesUnavailable -> flowOf(PayRecord.RulesUnavailable)
-                PayGate.Off -> flowOf(PayRecord.Off)
-                PayGate.On -> {
-                    val former = (session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
-                    val paths = (listOf(session.uid) + former).distinct().map { engine.payProfilePath(session.organizationId, it) }
-                    if (paths.any { it == null }) flowOf(PayRecord.RulesUnavailable)
-                    else combine(paths.map { listener.listenDocument(it!!) }) { it.toList() }
-                        .mapLatest(::payRecordOf)
-                        .orAfter(waitMs, PayRecord.Unavailable) { it !is PayRecord.Loading }
-                }
-            }
-        }
-        .onStart { emit(PayRecord.Loading) }
+    private val payRecord: Flow<LeavePayRecord> = reads
+        .payRecord(listOf(session.uid) + ((session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()))
         .shareIn(scope, sharing, 1)
-
-    private enum class PayGate { Waiting, Unknown, RulesUnavailable, Off, On }
-
-    private suspend fun payRecordOf(reads: List<PlannedRows>): PayRecord {
-        // A path only the phone's cache has answered (the server not heard from, no failure) is not known yet: a
-        // cache miss is never "no pay record".
-        if (reads.any { it.failedSources == 0 && it.fromCache }) return PayRecord.Loading
-        // Every path failed: the read failed (iOS `payProfileRead` false); the balance says so rather than guess.
-        if (reads.none { it.failedSources == 0 }) return PayRecord.Unavailable
-        val stored = reads.firstNotNullOfOrNull { it.documents.firstOrNull() }
-        val profile = stored?.let { engine.parsePayProfileDocument(it.id, it.data) ?: return PayRecord.RulesUnavailable }
-        return PayRecord.On(profile)
-    }
-
-    private sealed interface PayRecord {
-        data object Loading : PayRecord
-        data object RulesUnavailable : PayRecord
-        /** The switches or the pay record could not be had in time (offline, refused): no balance, with a notice. */
-        data object Unavailable : PayRecord
-        data object Off : PayRecord
-        /** [profile]: `parsePayProfileDocument`'s answer, null when the server says none exists. */
-        data class On(val profile: JsonObject?) : PayRecord
-    }
 
     /**
      * The person's adjustments: one `userId ==` query per id they go by (iOS `listenAnnualLeaveAdjustments`, so one refused
-     * id never hides the others), read by `parseAnnualLeaveAdjustmentDocument`. The ids are the viewer's (`personIdSet`).
-     * An empty answer from the phone's cache alone is not known yet; after [waitMs] it counts as failed.
+     * id never hides the others). The ids are the viewer's (`personIdSet`).
      */
-    private val adjustments: Flow<Adjustments> = org.viewer
+    private val adjustments: Flow<LeaveAdjustments> = org.viewer
         .map { (it as? ViewerState.Ready)?.viewer?.viewer?.get("ids") as? JsonArray }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
-            if (ids == null) return@flatMapLatest flowOf(Adjustments.Loading)
-            val collection = (engine.constant("ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION").valueOrNull() as? JsonPrimitive)?.content
-                ?: return@flatMapLatest flowOf(Adjustments.RulesUnavailable)
-            val queries = ids.mapNotNull { (it as? JsonPrimitive)?.content }.map { PlannedQuery.Where(collection, "userId", "==", listOf(it)) }
-            listener.listen(session.organizationId, queries).mapLatest { rows ->
-                if (rows.fromCache && rows.failedSources == 0 && rows.documents.isEmpty()) return@mapLatest Adjustments.Loading
-                val parsed = engine.parseAnnualLeaveAdjustments(rows.documents) ?: return@mapLatest Adjustments.RulesUnavailable
-                Adjustments.Rows(parsed, failed = rows.failedSources > 0)
-            }.orAfter(waitMs, Adjustments.Rows(emptyList(), failed = true)) { it !is Adjustments.Loading }
+            if (ids == null) flowOf(LeaveAdjustments.Loading)
+            else reads.adjustments(ids.mapNotNull { (it as? JsonPrimitive)?.content })
         }
-        .onStart { emit(Adjustments.Loading) }
+        .onStart { emit(LeaveAdjustments.Loading) }
         .shareIn(scope, sharing, 1)
-
-    private sealed interface Adjustments {
-        data object Loading : Adjustments
-        data object RulesUnavailable : Adjustments
-        data class Rows(val rows: List<JsonObject>, val failed: Boolean) : Adjustments
-    }
 
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
@@ -326,12 +234,12 @@ class AnnualLeaveData(
     private suspend fun build(monthOffset: Int, teamMonthOffset: Int, values: List<Any?>): AnnualLeaveState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 5).map { it as Live? }
-        val pay = values[5] as PayRecord
-        val adjustments = values[6] as Adjustments?
+        val pay = values[5] as LeavePayRecord
+        val adjustments = values[6] as LeaveAdjustments?
         val now = values[7] as Long
         val holidays = values[8] as BankHolidayYears
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return AnnualLeaveState.RulesUnavailable
-        if (pay is PayRecord.RulesUnavailable || adjustments is Adjustments.RulesUnavailable || holidays.rulesUnavailable) return AnnualLeaveState.RulesUnavailable
+        if (pay is LeavePayRecord.RulesUnavailable || adjustments is LeaveAdjustments.RulesUnavailable || holidays.rulesUnavailable) return AnnualLeaveState.RulesUnavailable
         // Only the screen's own lists are waited for; the balance waits for the rest by itself.
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return AnnualLeaveState.Loading
         val (orgDoc, users, operatives, leave) = lists.map { it as Live.Rows }
@@ -354,47 +262,18 @@ class AnnualLeaveData(
         // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
         // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
         val person = engine.parseUserDocument(session.uid, session.userDocument, defaultsData, zone) ?: return unavailable
-        val storedEmployment = JsonObject(listOfNotNull(
-            "employmentType" to (person["employmentType"] ?: JsonNull),
-            "employmentTypeTransitionFrom" to (person["employmentTypeTransitionFrom"] ?: JsonNull),
-            "employmentTypeEffectiveAt" to (person["employmentTypeEffectiveAtMs"] ?: JsonNull),
-        ).filter { it.second != JsonNull }.toMap())
         // Null while the pay record is not known: the balance waits (or says it can't be had); the rest of the page shows.
-        val employment: JsonElement? = when (pay) {
-            PayRecord.Off -> storedEmployment
-            is PayRecord.On -> (engine.annualLeaveEmploymentInput(JsonObject(mapOf(
-                "person" to storedEmployment,
-                "payProfile" to (pay.profile ?: JsonNull),
-                "privatePay" to JsonPrimitive(true),
-                "payProfileRead" to JsonPrimitive(true),
-            ))) ?: return unavailable).value ?: JsonNull
-            PayRecord.Loading, PayRecord.Unavailable, PayRecord.RulesUnavailable -> null
+        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person))) {
+            LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
+            LeaveBalanceInputs.Employment.Waiting -> null
+            is LeaveBalanceInputs.Employment.Known -> e.value
         }
-        val balanceBase = if (employment == null) null else mapOf(
-            "annualLeaveEnabled" to person["annualLeaveEnabled"],
-            "daysPerYear" to person["annualLeaveDaysPerYear"],
-            "startMonth" to person["annualLeaveYearStartMonth"],
-            "endMonth" to person["annualLeaveYearEndMonth"],
-            "orgDaysPerYear" to defaults["daysPerYear"],
-            "orgStartMonth" to defaults["startMonth"],
-            "orgEndMonth" to defaults["endMonth"],
-            "carriesOver" to person["annualLeaveCarriesOver"],
-            "yearAllowance" to person["annualLeaveYearAllowance"],
-            "yearAllowanceKey" to person["annualLeaveYearAllowanceKey"],
-            "employmentStartDayKey" to person["employmentStartDayKey"],
-            "maxCarryOverDays" to defaults["maxCarryOverDays"],
-            "employment" to employment,
-            "onDayKey" to JsonPrimitive(today),
-            "timeZone" to JsonPrimitive(zone),
-        ).filterValues { it != null && it != JsonNull }.mapValues { it.value!! }
+        val balanceBase = employment?.let { LeaveBalanceInputs.base(person, defaults, it, today, zone) }
 
         // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`) and the months shown,
         // asked for here and loaded on their own (the page redraws as they arrive). Until then the days are counted
         // without them and the balance waits.
-        val rangeYears = balanceBase?.let { base ->
-            val range = engine.annualLeaveBankHolidayRange(JsonObject(base)) ?: return unavailable
-            (range["years"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: return unavailable } ?: return unavailable
-        }
+        val rangeYears = balanceBase?.let { LeaveBalanceInputs.rangeYears(engine, it) ?: return unavailable }
         val shownYears = setOf(month.year, teamMonth.year)
         holidayYears.update { it + shownYears + rangeYears.orEmpty() }
         val nonWorking = holidays.dayKeys
@@ -473,30 +352,10 @@ class AnnualLeaveData(
         // The balance (known issue #15): never shown without the pay record, the bank holidays of its own leave years (a
         // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
         val rangeStatus = rangeYears?.let { holidays.status(it) }
-        val balance = when {
-            pay is PayRecord.Unavailable -> LeaveBalance.PayRecordUnavailable
-            balanceBase == null || rangeStatus == null -> LeaveBalance.Loading
-            rangeStatus == HolidayStatus.Loading -> LeaveBalance.Loading
-            rangeStatus == HolidayStatus.Missing -> LeaveBalance.HolidaysMissing
-            adjustments !is Adjustments.Rows -> LeaveBalance.Loading
-            adjustments.failed -> LeaveBalance.AdjustmentsFailed
-            else -> {
-                val bookings = mineRecords.map { record ->
-                    JsonObject(listOf("startDayKey", "endDayKey", "timeSlot", "status").mapNotNull { key -> record[key]?.let { key to it } }.toMap())
-                }
-                val adjustmentRows = adjustments.rows.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }
-                val answer = engine.annualLeaveBalance(JsonObject(balanceBase + mapOf(
-                    "bookings" to JsonArray(bookings),
-                    "nonWorkingDayKeys" to JsonArray(nonWorking.map(::JsonPrimitive)),
-                    "adjustments" to JsonArray(adjustmentRows),
-                ))) ?: return unavailable
-                // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true).
-                val notes = engine.annualLeaveBalanceNotes(answer, showsEmploymentType = true) ?: return unavailable
-                val adjusted = answer["adjustmentDays"]?.takeIf { (it as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { d -> d != 0.0 } == true }
-                val label = adjusted?.let { engine.annualLeaveAdjustmentLabel(it) ?: return unavailable }
-                LeaveBalance.Shown(answer, notes, label)
-            }
-        }
+        val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
+            // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true).
+            LeaveBalanceInputs.shown(engine, balanceBase!!, mineRecords, nonWorking, adjustmentRows, showsEmploymentType = true)
+        } ?: return unavailable
 
         val rows = listOf(orgDoc, users, operatives, leave)
         return AnnualLeaveState.Ready(

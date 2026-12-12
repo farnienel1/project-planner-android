@@ -77,12 +77,22 @@ class PersonLeaveDataTest {
         private val stored: Map<String, List<StoredDocument>>,
         /** Documents answered by a given flow (to play a cache-only or late server answer). */
         private val documents: Map<String, Flow<PlannedRows>> = emptyMap(),
+        /** Collections whose queries are refused (no rows, one failed source). */
+        private val refused: Set<String> = emptySet(),
     ) : PlannedListener {
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        /** Every collection queried and document path read, in order. */
+        val asked = ConcurrentLinkedQueue<String>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            queries.forEach { asked += it.collection }
+            if (queries.any { it.collection in refused }) return flowOf(PlannedRows(emptyList(), false, 1))
+            return flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = documents[path] ?: flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            asked += path
+            return documents[path] ?: flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        }
     }
 
     private val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
@@ -92,13 +102,14 @@ class PersonLeaveDataTest {
         docs: Map<String, List<StoredDocument>>,
         config: JsonObject = JsonObject(emptyMap()),
         documents: Map<String, Flow<PlannedRows>> = emptyMap(),
+        refused: Set<String> = emptySet(),
     ): Triple<Session, OrganizationData, Listener> {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
-        val listener = Listener(docs, documents)
+        val listener = Listener(docs, documents, refused)
         val org = OrganizationData(engine, listener, session, MutableStateFlow<JsonObject?>(config), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
         return Triple(session, org, listener)
     }
@@ -109,12 +120,22 @@ class PersonLeaveDataTest {
         docs: Map<String, List<StoredDocument>> = stored(),
         monthOffset: Int = 0,
         nager: NagerDateSource = FakeNagerDate(),
+        config: JsonObject = JsonObject(emptyMap()),
+        refused: Set<String> = emptySet(),
+        rulebook: RulebookEngine = engine,
+        seen: (Listener) -> Unit = {},
     ): PersonLeaveState {
-        val (session, org, listener) = setUp(uid, docs)
-        val data = PersonLeaveData(engine, org, listener, session, BankHolidays(engine, nager), CoroutineScope(Dispatchers.Default), nowMs = now)
-        // Settled: the bank holidays of the month and the records have answered.
-        return data.state(personId, monthOffset).first { it !is PersonLeaveState.Loading && (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loading }
+        val (session, org, listener) = setUp(uid, docs, config, refused = refused)
+        val data = PersonLeaveData(
+            rulebook, org, listener, session, BankHolidays(engine, nager), flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)),
+            CoroutineScope(Dispatchers.Default), nowMs = now,
+        )
+        // Settled: the bank holidays of the month and the records, and the balance, have answered.
+        return data.state(personId, monthOffset).first { settled(it) }.also { seen(listener) }
     }
+
+    private fun settled(s: PersonLeaveState) = s !is PersonLeaveState.Loading &&
+        (s !is PersonLeaveState.Ready || (s.bankHolidayStatus != HolidayStatus.Loading && s.balance != LeaveBalance.Loading))
 
     private suspend fun report(
         uid: String,
@@ -201,6 +222,131 @@ class PersonLeaveDataTest {
         assertEquals(false, s.canOpenReport)
         assertEquals(listOf("h-cat"), s.records.map { it.record.text("id") })
         assertEquals("approvedFull", s.dayKinds.getValue("2026-12-09").text("kind"))
+    }
+
+    // MARK: The balance hero (parity A63, iOS `OperativeAnnualLeaveCalendarView` → `AnnualLeaveBalanceHero`)
+
+    private fun shown(state: PersonLeaveState): LeaveBalance.Shown {
+        val balance = ready(state).balance
+        assertTrue("got $balance", balance is LeaveBalance.Shown)
+        return balance as LeaveBalance.Shown
+    }
+
+    private fun LeaveBalance.Shown.n(key: String) = (balance[key] as JsonPrimitive).content.toDouble()
+
+    private fun withOllie(vararg extra: Pair<String, Any?>, more: Map<String, List<StoredDocument>> = emptyMap()) = stored(ollie(*extra)) + more
+
+    private val adjustment = doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada")
+
+    /**
+     * RULEBOOK §4.4 "What each viewer sees": a line manager and an admin see the same figures (`annualLeaveBalance`);
+     * only the notes name the employment type, for the admin (`canViewPersonPay` with `profile`), as iOS
+     * `showsEmploymentType: userStore.canViewPay(of:context: .profile)`. Ollie has no employment type: self-employed,
+     * no allowance, 3 days taken (11–15 Dec) and half a day waiting (18 Dec).
+     */
+    @Test fun aLineManagerAndAnAdminSeeTheSameFiguresWithDifferentNotes() = runTest(timeout = 120.seconds) {
+        val mia = shown(person("mia", "ollie"))
+        val ada = shown(person("ada", "ollie"))
+        for (b in listOf(mia, ada)) {
+            assertEquals(false, (b.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
+            assertEquals(3.0, b.n("usedThisYear"), 0.0)
+            assertEquals(3.0, b.n("shownTaken"), 0.0)
+            assertEquals(0.5, b.n("shownPending"), 0.0)
+            assertEquals("2026-01-01", b.balance.text("startDayKey"))
+            assertEquals("2026-12-31", b.balance.text("endDayKey"))
+            assertEquals(null, b.adjustmentLabel)
+        }
+        assertEquals("No paid allowance this leave year. The count resets at the end of the company leave year.", mia.notes.text("noAllowance"))
+        assertEquals(
+            "No paid allowance: self-employed, or the allowance is switched off. The count resets at the end of the company leave year.",
+            ada.notes.text("noAllowance"),
+        )
+    }
+
+    /** Both may see Ollie's adjustments (`canViewAnnualLeaveAdjustments`: his line manager, an admin): both balances count them. */
+    @Test fun theAdjustmentsAreInTheBalanceForBoth() = runTest(timeout = 120.seconds) {
+        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to listOf(adjustment)))
+        for (viewer in listOf("mia", "ada")) {
+            var asked: List<String> = emptyList()
+            val b = shown(person(viewer, "ollie", docs, seen = { asked = it.asked.toList() }))
+            // 25 + 2 adjusted − 3 taken − 0.5 waiting.
+            assertEquals(23.5, b.n("remaining"), 0.0)
+            assertEquals(2.0, b.n("adjustmentDays"), 0.0)
+            assertEquals("+2 days", b.adjustmentLabel)
+            assertTrue("$viewer read the adjustments", "annualLeaveAdjustments" in asked)
+        }
+    }
+
+    /** PAYE with nothing adjusted: the allowance, days left and no notes, the same for both. */
+    @Test fun aPayePersonHasAnAllowance() = runTest(timeout = 120.seconds) {
+        for (viewer in listOf("mia", "ada")) {
+            val b = shown(person(viewer, "ollie", withOllie("employmentType" to "paye")))
+            assertEquals(true, (b.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
+            assertEquals(21.5, b.n("remaining"), 0.0)
+            assertEquals(25.0, b.n("allowanceBeforeAdjustments"), 0.0)
+            assertEquals(null, b.notes.text("noAllowance"))
+        }
+    }
+
+    /** While `privatePay` is on, the employment type is the pay profile's (`annualLeaveEmploymentInput`), as iOS reads it. */
+    @Test fun privatePayTakesTheTypeFromThePayProfile() = runTest(timeout = 120.seconds) {
+        val on = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
+        val docs = stored() + (PAY_PATH to listOf(doc("ollie", "employmentType" to "paye")))
+        var asked: List<String> = emptyList()
+        val b = shown(person("mia", "ollie", docs, config = on, seen = { asked = it.asked.toList() }))
+        assertTrue(PAY_PATH in asked)
+        assertEquals(true, (b.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
+        assertEquals(21.5, b.n("remaining"), 0.0)
+    }
+
+    /** A refused or failed adjustments read hides the balance (iOS `AnnualLeaveAdjustmentsModel.readError`), never a zero. */
+    @Test fun aRefusedAdjustmentsReadHidesTheBalance() = runTest(timeout = 120.seconds) {
+        val s = ready(person("mia", "ollie", withOllie("employmentType" to "paye"), refused = setOf("annualLeaveAdjustments")))
+        assertEquals(LeaveBalance.AdjustmentsFailed, s.balance)
+        // The rest of the page still shows.
+        assertEquals(4, s.records.size)
+    }
+
+    /** Without the balance years' bank holidays no figure is shown (the page says why). */
+    @Test fun withoutTheBankHolidaysTheBalanceIsHidden() = runTest(timeout = 120.seconds) {
+        val s = ready(person("mia", "ollie", nager = FakeNagerDate(failing = true)))
+        assertEquals(LeaveBalance.HolidaysMissing, s.balance)
+    }
+
+    /**
+     * A catalogue person with no account (admins only): no pay record and no adjustments are read; with no employment
+     * type the rulebook counts them as self-employed (iOS passes `self_employed`).
+     */
+    @Test fun aCataloguePersonsBalanceReadsNothingOfAnAccount() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + mapOf(
+            "operatives" to listOf(doc("op-cat", "firstName" to "Cal", "lastName" to "Catalogue", "isActive" to true)),
+            "holidayBookings" to base.getValue("holidayBookings") +
+                doc("h-cat", "operativeId" to "op-cat", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        )
+        var asked: List<String> = emptyList()
+        val b = shown(person("ada", "op-cat", docs, config = JsonObject(mapOf("privatePay" to JsonPrimitive(true))), seen = { asked = it.asked.toList() }))
+        assertEquals(false, (b.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
+        assertEquals(1.0, b.n("usedThisYear"), 0.0)
+        assertFalse("adjustments read for a catalogue person", "annualLeaveAdjustments" in asked)
+        assertTrue("a pay profile was read: $asked", asked.none { it.contains("payProfiles") })
+    }
+
+    /** Someone the viewer may not open: nothing of theirs is read (no pay record, no adjustments). */
+    @Test fun nothingIsReadForSomeoneOffTheTeam() = runTest(timeout = 120.seconds) {
+        var asked: List<String> = emptyList()
+        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to listOf(adjustment)))
+        assertEquals(PersonLeaveState.NotOnTeam, person("ned", "ollie", docs, config = JsonObject(mapOf("privatePay" to JsonPrimitive(true))), seen = { asked = it.asked.toList() }))
+        assertFalse("annualLeaveAdjustments" in asked)
+        assertTrue(asked.none { it.contains("payProfiles") })
+    }
+
+    /** No answer from a permission or balance rule: "Couldn't load the rules — try again", never a guessed figure. */
+    @Test fun withoutAnAnswerThePageSaysSo() = runTest(timeout = 120.seconds) {
+        for (fn in listOf("canViewPersonPay", "annualLeaveBalance", "annualLeaveBalanceNotes", "canViewAnnualLeaveAdjustments")) {
+            val state = withContext(Dispatchers.Default) { person("mia", "ollie", rulebook = Recording(engine, silent = setOf(fn))) }
+            assertEquals("silent $fn", PersonLeaveState.RulesUnavailable, state)
+        }
     }
 
     // MARK: Annual leave report
@@ -319,7 +465,10 @@ class PersonLeaveDataTest {
     /** As iOS, the calendar never waits for Nager.Date: it shows at once and is counted again when they arrive. */
     @Test fun theCalendarShowsWhileTheBankHolidaysLoad() = runTest(timeout = 120.seconds) {
         val (session, org, listener) = setUp("mia", christmas())
-        val data = PersonLeaveData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(delayMs = 1_500)), CoroutineScope(Dispatchers.Default), nowMs = now)
+        val data = PersonLeaveData(
+            engine, org, listener, session, BankHolidays(engine, FakeNagerDate(delayMs = 1_500)),
+            flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)), CoroutineScope(Dispatchers.Default), nowMs = now,
+        )
         val states = withContext(Dispatchers.Default) {
             data.state("ollie", 0).transformWhile { emit(it); (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded }.toList()
         }.filterIsInstance<PersonLeaveState.Ready>()

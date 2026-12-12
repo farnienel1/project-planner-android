@@ -8,22 +8,30 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
+import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
+import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.concurrent.ConcurrentHashMap
 
 /** One person's leave calendar, read only. */
 sealed interface PersonLeaveState {
@@ -61,7 +69,50 @@ sealed interface PersonLeaveState {
         val failedSources: Int,
         /** The days of [monthKey] the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): shading only (#116). */
         val weekendDayKeys: Set<String> = emptySet(),
+        /**
+         * The person's balance for the leave year containing today (iOS `AnnualLeaveBalanceHero` on
+         * `OperativeAnnualLeaveCalendarView`), or why it is not shown. The same figures every viewer sees; only the
+         * notes' wording follows `canViewPersonPay` ([PersonBalanceAccess.showsEmploymentType]).
+         */
+        val balance: LeaveBalance = LeaveBalance.Loading,
     ) : PersonLeaveState
+}
+
+/**
+ * What the viewer may read and see for a Team person's balance, every answer the rulebook's:
+ * - [payIds]: whose pay record gives the employment type: the account's id, then its former ids (iOS
+ *   `AnnualLeaveEmploymentModel` reads them for any account on the page). Null for a catalogue person with no account:
+ *   nothing is read and no type is passed (a missing type is self-employed, RULEBOOK §4.4; iOS passes `self_employed`).
+ * - [adjustmentIds]: the ids whose adjustments are read (iOS `adjustmentsModel.listen(userIds: [subject.id])`), only
+ *   when `canViewAnnualLeaveAdjustments` allows the viewer; null: none are read and the balance counts without them,
+ *   as iOS (`personAdjustments` is empty then).
+ * - [showsEmploymentType]: `canViewPersonPay(viewer, person, roster, { context: 'profile' })`, so the notes name the
+ *   employment type for the person, admins, an Operatives manager for an operative; a line manager who is none of
+ *   these gets the rulebook's neutral wording (iOS `userStore.canViewPay(of:context: .profile)`).
+ */
+internal data class PersonBalanceAccess(val payIds: List<String>?, val adjustmentIds: List<String>?, val showsEmploymentType: Boolean) {
+    companion object {
+        /**
+         * [teamViewer] is the viewer as the Team rules take it ([LeaveTeam.viewer]), [payViewer] the signed-in users row
+         * (as the People pages pass `canViewPersonPay`), [person] the row `annualLeaveTeamPeople` listed, [account] their
+         * users row (null for a catalogue person). Null when the engine had no answer.
+         */
+        suspend fun of(
+            engine: RulebookEngine,
+            teamViewer: JsonObject,
+            payViewer: JsonObject,
+            person: JsonObject,
+            account: JsonObject?,
+            users: List<JsonObject>,
+        ): PersonBalanceAccess? {
+            val shows = engine.canViewPersonPay(payViewer, person, users, "profile") ?: return null
+            if (account == null) return PersonBalanceAccess(null, null, shows)
+            val id = account.text("id") ?: return null
+            val former = (account["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
+            val mayReadAdjustments = engine.canViewAnnualLeaveAdjustments(teamViewer, account, users) ?: return null
+            return PersonBalanceAccess((listOf(id) + former).distinct(), if (mayReadAdjustments) listOf(id) else null, shows)
+        }
+    }
 }
 
 /**
@@ -75,8 +126,17 @@ sealed interface PersonLeaveState {
  * redraws when `BankHolidayService` publishes), the page never waits for Nager.Date: it is counted again as each year
  * arrives, and says so when one could not be loaded (known issue #95).
  *
- * Not here: the balance hero (known issue #15), adjustments and the day panel's book / change / approve / remove
- * (writes), and iOS's Swift-only status split and "Upcoming" filter (proposal P20).
+ * The balance hero (parity A63, iOS `AnnualLeaveBalanceHero` with "Awaiting approval"): `annualLeaveBalance` over the
+ * same records with the region's bank holidays for the years `annualLeaveBankHolidayRange` names, the person's users
+ * row as `parseUserDocument` read it with the organisation's leave defaults, the organisation's
+ * `parseAnnualLeaveDefaults`, the employment type from their pay record (`annualLeaveEmploymentInput`) and their
+ * adjustments (`parseAnnualLeaveAdjustmentDocument`) when `canViewAnnualLeaveAdjustments` lets the viewer read them;
+ * the notes from `annualLeaveBalanceNotes` ([PersonBalanceAccess]). Built with My leave's own parts
+ * ([LeavePayRecords], [LeaveBalanceInputs]), so the two balances never differ in what they pass. Nothing is read for a
+ * person the viewer may not open.
+ *
+ * Not here: the adjustments card and form, the day panel's book / change / approve / remove (writes), and iOS's
+ * Swift-only status split and "Upcoming" filter (proposal P20).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonLeaveData(
@@ -85,15 +145,76 @@ class PersonLeaveData(
     listener: PlannedListener,
     private val session: Session,
     bankHolidays: BankHolidays,
-    scope: CoroutineScope,
+    /** `platformConfig/app` with where each answer came from, for the `privatePay` switch (as My leave's). */
+    platformConfig: Flow<PlatformConfigSnapshot>,
+    private val scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
+    /** How long the balance waits for the switches, the pay record and the adjustments before it says so (as My leave). */
+    waitMs: Long = 5_000,
 ) {
+    private val reads = LeavePayRecords(engine, listener, session.organizationId, platformConfig, scope, waitMs)
+
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     private val organizationDocument: Flow<JsonObject?> = listener.listenOrganization(session.organizationId)
         .map { rows -> rows.documents.firstOrNull()?.data }
         .distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+
+    /** What the viewer may read for a person's balance, or why not yet. */
+    private sealed interface Access {
+        data object Waiting : Access
+        data object RulesUnavailable : Access
+        /** The viewer may not open this person: nothing of theirs is read. */
+        data object NotOpenable : Access
+        data class Open(val access: PersonBalanceAccess) : Access
+    }
+
+    /** The balance's own reads for a person, kept across month taps (the listeners and their waits are not restarted). */
+    private class BalanceReads(val access: Flow<Access>, val pay: Flow<LeavePayRecord>, val adjustments: Flow<LeaveAdjustments>)
+
+    private val balanceReads = ConcurrentHashMap<String, BalanceReads>()
+
+    private fun balanceReads(personId: String): BalanceReads = balanceReads.getOrPut(personId) {
+        val sharing = SharingStarted.WhileSubscribed(5_000)
+        val access: Flow<Access> = combine(org.viewer, org.users, org.operatives) { viewer, users, operatives -> Triple(viewer, users, operatives) }
+            .mapLatest { (viewer, users, operatives) -> accessOf(personId, viewer, users, operatives) }
+            .distinctUntilChanged()
+            .shareIn(scope, sharing, 1)
+        val pay = access.map { (it as? Access.Open)?.access?.payIds to (it is Access.Open) }
+            .distinctUntilChanged()
+            .flatMapLatest { (ids, open) ->
+                when {
+                    !open -> flowOf(LeavePayRecord.Loading)
+                    // A catalogue person with no account: nothing to read (iOS `employment` self-employed; here no type).
+                    ids == null -> flowOf(LeavePayRecord.Off)
+                    else -> reads.payRecord(ids)
+                }
+            }
+            .shareIn(scope, sharing, 1)
+        val adjustments = access.map { (it as? Access.Open)?.access?.adjustmentIds to (it is Access.Open) }
+            .distinctUntilChanged()
+            .flatMapLatest { (ids, open) ->
+                when {
+                    !open -> flowOf(LeaveAdjustments.Loading)
+                    // Not the viewer's to see (`canViewAnnualLeaveAdjustments`): never read, the balance counts without them.
+                    ids == null -> flowOf(LeaveAdjustments.Rows(emptyList(), failed = false))
+                    else -> reads.adjustments(ids)
+                }
+            }
+            .shareIn(scope, sharing, 1)
+        BalanceReads(access, pay, adjustments)
+    }
+
+    private suspend fun accessOf(personId: String, viewer: ViewerState, users: Live?, operatives: Live?): Access {
+        if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return Access.RulesUnavailable
+        if (viewer !is ViewerState.Ready || users !is Live.Rows || operatives !is Live.Rows) return Access.Waiting
+        val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return Access.RulesUnavailable
+        val person = team.openable.firstOrNull { it.text("id") == personId } ?: return Access.NotOpenable
+        val account = users.items.firstOrNull { it.text("id") == personId }
+        return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
+    }
 
     /** The calendar years whose bank holidays the page has asked for (the months shown and the person's records). */
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
@@ -104,18 +225,32 @@ class PersonLeaveData(
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {
-        val sources: List<Flow<Any?>> = listOf(org.viewer, org.users, org.operatives, org.leave, holidays, midnight)
+        val balance = balanceReads(personId)
+        val sources: List<Flow<Any?>> = listOf(
+            org.viewer, org.users, org.operatives, org.leave, holidays, midnight,
+            // The organisation document for its leave defaults: until it answers only the balance waits.
+            organizationDocument.map<JsonObject?, OrganizationRead?> { OrganizationRead(it) }.onStart { emit(null) },
+            balance.access, balance.pay, balance.adjustments,
+        )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(personId, monthOffset, values) }
             .distinctUntilChanged()
     }
+
+    /** The organisation document as read ([data] null when there is none: the rulebook's defaults, as iOS `?? .default`). */
+    private data class OrganizationRead(val data: JsonObject?)
 
     private suspend fun build(personId: String, monthOffset: Int, values: List<Any?>): PersonLeaveState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 4).map { it as Live? }
         val holidays = values[4] as BankHolidayYears
         val now = values[5] as Long
+        val orgRead = values[6] as OrganizationRead?
+        val access = values[7] as Access
+        val pay = values[8] as LeavePayRecord
+        val adjustments = values[9] as LeaveAdjustments
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || holidays.rulesUnavailable) return PersonLeaveState.RulesUnavailable
+        if (access is Access.RulesUnavailable || pay is LeavePayRecord.RulesUnavailable || adjustments is LeaveAdjustments.RulesUnavailable) return PersonLeaveState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return PersonLeaveState.Loading
         val (users, operatives, leave) = lists.map { it as Live.Rows }
         val zone = session.timeZone
@@ -142,8 +277,24 @@ class PersonLeaveData(
             val end = record.text("endDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
             listOf(start, end)
         }
+        // The balance's inputs, as iOS `annualLeaveSummary` passes them: the person's users row as the reader gave it
+        // with the organisation's leave defaults (`OrganizationData.users`, known issue #119), the organisation's
+        // defaults (the document's top-level map, #103), the employment type from their pay record.
+        val granted = (access as? Access.Open)?.access
+        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(account))) {
+            LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
+            LeaveBalanceInputs.Employment.Waiting -> null
+            is LeaveBalanceInputs.Employment.Known -> e.value
+        }
+        val balanceBase = if (granted == null || orgRead == null || employment == null) null else {
+            val defaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(orgRead.data)) ?: return unavailable
+            LeaveBalanceInputs.base(account, defaults, employment, today, zone)
+        }
+        // The balance's leave years' bank holidays (`annualLeaveBankHolidayRange`, the previous year too for carry-over).
+        val rangeYears = balanceBase?.let { LeaveBalanceInputs.rangeYears(engine, it) ?: return unavailable }
+
         val neededYears = recordYears.toSet() + month.year
-        holidayYears.update { it + neededYears }
+        holidayYears.update { it + neededYears + rangeYears.orEmpty() }
         val nonWorking = holidays.dayKeys
 
         val rows = records.map { record ->
@@ -155,6 +306,11 @@ class PersonLeaveData(
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { records to it }, zone, nonWorking) ?: return unavailable).toMap()
         // Which cells are shaded as a weekend is the rulebook's answer; none, no page (as every other rule here).
         val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
+
+        // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
+        val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
+            LeaveBalanceInputs.shown(engine, balanceBase!!, records, nonWorking, adjustmentRows, granted!!.showsEmploymentType)
+        } ?: return unavailable
 
         val read = listOf(users, operatives, leave)
         return PersonLeaveState.Ready(
@@ -169,6 +325,7 @@ class PersonLeaveData(
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
             weekendDayKeys = weekend,
+            balance = balance,
         )
     }
 }

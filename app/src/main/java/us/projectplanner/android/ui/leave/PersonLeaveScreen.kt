@@ -74,6 +74,8 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
             when (page) {
                 PersonLeavePage.NotOnTeam -> item { EmptyCard(stringResource(R.string.person_leave_not_on_team), "personLeave.notOnTeam") }
                 is PersonLeavePage.Shown -> {
+                    // iOS: the balance hero first, under the header (`OperativeAnnualLeaveCalendarView` body).
+                    balanceItems(page.balance, BalanceWording.Person, tag = "personLeave")
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title)) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
