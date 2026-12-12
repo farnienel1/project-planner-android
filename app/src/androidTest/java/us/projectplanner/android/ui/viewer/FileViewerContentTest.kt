@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.viewer
 
+import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.onRoot
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -178,6 +180,7 @@ class FileViewerContentTest {
         val cut = File(folder, "view-cut").apply { writeBytes(whole.copyOf(40)) }
         show(certificate) { _, _ -> FetchOutcome.Fetched(cut, "cert.png", "image/png") }
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onRoot(useUnmergedTree = true).printToLog("PPDIAG-viewer")
         rule.onNodeWithText("This file could not be opened. Try again.").assertIsDisplayed()
     }
 

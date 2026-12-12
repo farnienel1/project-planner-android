@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.settings
 
+import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.onRoot
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -83,7 +85,10 @@ class ChangePasswordContentTest {
         val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         val shown = SemanticsMatcher.keyNotDefined(SemanticsProperties.Password)
         rule.onNodeWithTag("changePassword.new").assert(hidden)
+        rule.onRoot(useUnmergedTree = true).printToLog("PPDIAG-before")
         rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Show password").performClick()
+        rule.waitForIdle()
+        rule.onRoot(useUnmergedTree = true).printToLog("PPDIAG-after")
         rule.onNodeWithTag("changePassword.new").assert(shown)
         rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Hide password")
         rule.onNodeWithTag("changePassword.current").assert(hidden)
