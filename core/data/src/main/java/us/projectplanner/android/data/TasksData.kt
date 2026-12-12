@@ -238,7 +238,6 @@ data class StoredLink(val ref: String, val link: String?)
 /** The strings of a reader's list field ([name]), in order; anything that is not a string is left out. */
 private fun JsonObject.linkList(name: String): List<String> =
     (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
-}
 
 /**
  * Tasks (RULEBOOK §34), read only: the Tasks hub, a job's Tasks page and a task's page. iOS: `TaskStoreAnswers`,
