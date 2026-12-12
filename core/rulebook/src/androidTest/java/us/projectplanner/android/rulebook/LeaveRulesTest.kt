@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -81,6 +82,20 @@ class LeaveRulesTest {
                         {"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}}}""",
                 ),
             ),
+        )
+        // Private pay off: the person's own fields (was the Annual leave report's twin wrapper, known issue #110).
+        assertEquals(
+            Answered(objOf("""{"employmentType":"paye","employmentTypeTransitionFrom":null,"employmentTypeEffectiveAt":null}""")),
+            engine.annualLeaveEmploymentInput(objOf("""{"person":{"employmentType":"paye"},"payProfile":null,"privatePay":false,"payProfileRead":false}""")),
+        )
+        // With the reader's answer (`parsePayProfileDocument`: `{ subjectId, fields }`), as every caller passes it.
+        val profile = engine.parsePayProfileDocument("p1", objOf("""{"employmentType":"paye","notAPayField":"x"}"""))!!
+        assertEquals(objOf("""{"subjectId":"p1","fields":{"employmentType":"paye"}}"""), profile)
+        assertEquals(
+            Answered(objOf("""{"employmentType":"paye","employmentTypeTransitionFrom":null,"employmentTypeEffectiveAt":null}""")),
+            engine.annualLeaveEmploymentInput(JsonObject(mapOf(
+                "person" to objOf("{}"), "payProfile" to profile, "privatePay" to JsonPrimitive(true), "payProfileRead" to JsonPrimitive(true),
+            ))),
         )
         assertEquals(
             objsOf("""[{"id":"a","email":"a@example.test","name":"A","sameEmailUserIds":["a2"],"formerUserIds":[]}]"""),

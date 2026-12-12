@@ -211,12 +211,20 @@ suspend fun RulebookEngine.overtimeCogPreview(input: JsonObject): JsonObject? =
     call("overtimeCogPreview", args(input)).valueOrNull() as? JsonObject
 
 /**
- * `overtimeRateControl({ booking, organization, timeZone })`: the rate picker's `organizationLabel` ("Organisation
- * (×1.5)") and `steps` (`OVERTIME_MULTIPLIER_STEPS`). iOS: `CanonicalBusinessEngine.overtimeRateControl` (the cog sheet
- * reads `organizationOvertimeMultiplier` and `overtimeMultiplierSteps` and words the organisation row in Swift).
+ * `overtimeRateControl({ booking, organization, timeZone })` → `{ show, organizationMultiplier, organizationLabel
+ * ("Organisation (×1.5)"), customMultiplier, steps (`OVERTIME_MULTIPLIER_STEPS`) }`: Edit booking's "Overtime rate" and
+ * the overtime cog sheet's rate rows. [booking] is an `OvertimeBookingInput` (`{ id, collection, personId, dayKey,
+ * timeSlot, workStartTime, workEndTime, isBreakRemoved, otMultiplierOverride, status, jobId, jobNumber, jobName }`, every
+ * key present, as iOS `OvertimeBookingInput.json`); [organization] the organisation document. iOS:
+ * `CanonicalBusinessEngine.overtimeRateControl` (`Rulebook+PayeOvertime.swift`). The only wrapper of this rule (known
+ * issue #110).
  */
-suspend fun RulebookEngine.overtimeRateControl(input: JsonObject): JsonObject? =
-    call("overtimeRateControl", args(input)).valueOrNull() as? JsonObject
+suspend fun RulebookEngine.overtimeRateControl(booking: JsonObject, organization: JsonObject, timeZone: String): JsonObject? =
+    call("overtimeRateControl", args(obj(
+        "booking" to booking,
+        "organization" to organization,
+        "timeZone" to JsonPrimitive(timeZone),
+    ))).valueOrNull() as? JsonObject
 
 /** `OVERTIME_MULTIPLIER_STEPS`: 1, 1.25 … 3. iOS: `CanonicalBusinessEngine.overtimeMultiplierSteps`. */
 suspend fun RulebookEngine.overtimeMultiplierSteps(): List<Double>? =
