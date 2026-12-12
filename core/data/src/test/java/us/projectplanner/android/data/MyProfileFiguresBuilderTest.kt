@@ -38,6 +38,8 @@ class MyProfileFiguresBuilderTest {
         holidays: BankHolidayYears = BankHolidayYears(loaded = mapOf(2025 to emptyList(), 2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))),
         waitOver: Boolean = false,
         windows: List<DownloadStart.From?> = listOf(DownloadStart.From(null), DownloadStart.From(null)),
+        downloadUnanswered: Boolean = false,
+        mondayAsked: Boolean = true,
     ) = MyProfileFiguresInputs(
         storedUser = obj("email" to "ann@test.example"),
         organization = organization,
@@ -53,6 +55,8 @@ class MyProfileFiguresBuilderTest {
         holidays = holidays,
         holidayWaitOver = waitOver,
         bookingWindows = windows,
+        downloadUnanswered = downloadUnanswered,
+        mondayAsked = mondayAsked,
     )
 
     private fun builder(engine: RulebookEngine) = MyProfileFiguresBuilder(engine, session) { now }
@@ -127,6 +131,35 @@ class MyProfileFiguresBuilderTest {
         assertTrue(builder(CannedFiguresEngine()).build(inputs(windows = listOf(monday, monday))).state is MyProfileFiguresState.Ready)
         val noWeek = CannedFiguresEngine().apply { missing += "organizationWeekDayKeys" }
         assertEquals(MyProfileFiguresState.RulesUnavailable, builder(noWeek).build(inputs(windows = listOf(monday, monday))).state)
+    }
+
+    /** Known issue #97 a: no answer for moving the download back to Monday is "try again", never loading for ever. */
+    @Test fun aDownloadThatCouldNotMoveBackToMondaySaysCouldNotLoadTheRules() = runTest {
+        val today = DownloadStart.From(Instant.parse("2026-12-09T00:00:00Z").toEpochMilli())
+        val monday = DownloadStart.From(Instant.parse("2026-12-07T00:00:00Z").toEpochMilli())
+        assertEquals(
+            MyProfileFiguresState.RulesUnavailable,
+            builder(CannedFiguresEngine()).build(inputs(windows = listOf(today, monday), downloadUnanswered = true)).state,
+        )
+        assertTrue(
+            "a download that already reaches Monday is not held back by another day's missing answer",
+            builder(CannedFiguresEngine()).build(inputs(windows = listOf(monday, monday), downloadUnanswered = true)).state is MyProfileFiguresState.Ready,
+        )
+        assertEquals(
+            "a download not yet known still loads",
+            MyProfileFiguresState.Loading,
+            builder(CannedFiguresEngine()).build(inputs(windows = listOf(null, monday), downloadUnanswered = true)).state,
+        )
+        assertEquals(
+            "known issue #97 b: Monday was never asked for, so try again",
+            MyProfileFiguresState.RulesUnavailable,
+            builder(CannedFiguresEngine()).build(inputs(windows = listOf(monday, monday), mondayAsked = false)).state,
+        )
+        assertEquals(
+            "where iOS shows nothing, nothing is shown first",
+            MyProfileFiguresState.NotShown,
+            builder(CannedFiguresEngine()).build(inputs(adjustments = AdjustmentsRead.Failed, mondayAsked = false)).state,
+        )
     }
 
     @Test fun showsNothingWhereIosShowsNothing() = runTest {
