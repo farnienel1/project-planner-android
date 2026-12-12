@@ -176,7 +176,9 @@ class PayeClaimEditor(
             val after = kept + uploaded
             val full = JsonObject(draft + ("evidence" to JsonArray(after)))
             sent = true
-            val result = write(session, kind, collection, editing, full, person, roster, currency)
+            // A write the server did not answer in time is still held by Firestore and may land with this evidence:
+            // its files are kept (known issue #128).
+            val result = write(session, kind, collection, editing, full, person, roster, currency, onStillHeld = { keep = true })
             if (result !is ClaimOutcome.Saved) {
                 sent = false
                 return result
@@ -336,6 +338,7 @@ class PayeClaimEditor(
         person: JsonObject,
         roster: List<JsonObject>,
         currency: String,
+        onStillHeld: () -> Unit,
     ): ClaimOutcome {
         val org = session.organizationId
         val uid = session.uid
@@ -354,7 +357,7 @@ class PayeClaimEditor(
                 writer.create(
                     "organizations/$org/$collection/${newId()}", doc, uid, SyncWriteTrigger.USER_ACTION,
                     withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
-                ),
+                ).alsoIfStillHeld(onStillHeld),
             )
         }
         val answer = (
@@ -364,8 +367,13 @@ class PayeClaimEditor(
         val change = answer.value ?: return ClaimOutcome.Failed(null)
         val write = RulebookWrite.fromAnswer(change) ?: return ClaimOutcome.RulesUnavailable
         val id = editing.text("id") ?: return ClaimOutcome.Failed(null)
-        return outcomeOf(writer.update("organizations/$org/$collection/$id", write, uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null))
+        return outcomeOf(
+            writer.update("organizations/$org/$collection/$id", write, uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+                .alsoIfStillHeld(onStillHeld),
+        )
     }
+
+    private fun WriteResult.alsoIfStillHeld(action: () -> Unit): WriteResult = also { if (it is WriteResult.Failed && it.stillHeld) action() }
 
     /** Best effort, as iOS `discardPayeClaimEvidence`: only the paths `payeClaimEvidenceToDelete` gives. */
     private suspend fun discard(session: Session, evidence: List<JsonObject>) {

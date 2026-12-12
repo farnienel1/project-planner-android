@@ -193,6 +193,21 @@ class PersonalSiteAuditEditorTest {
         assertTrue("fileDeletePermission asked", "fileDeletePermission" in r.engine.calls)
     }
 
+    /**
+     * Known issue #128: a server that never answers ends the save on its failure path at the limit. Firestore still
+     * holds the audit and may send it, so the photos it names are kept.
+     */
+    @Test
+    fun aServerThatNeverAnswersFailsAtTheLimitAndKeepsThePhotos() = runTest {
+        val r = rig(io = Dispatchers.Unconfined)
+        r.sink.answerAtOnce = null
+        assertEquals(PersonalAuditOutcome.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE), r.editor.save(session, draft))
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertEquals(1, r.sink.sets.size)
+        assertEquals(2, r.store.puts.size)
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
     @Test
     fun anUploadThatFailsStopsAndKeepsWhatTheRulebookDoesNotLetItDelete() = runTest {
         deletable = false

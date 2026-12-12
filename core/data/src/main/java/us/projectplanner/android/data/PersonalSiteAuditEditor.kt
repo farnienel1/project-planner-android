@@ -211,7 +211,9 @@ class PersonalSiteAuditEditor(
             return when (result) {
                 WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> PersonalAuditOutcome.Saved(auditId)
                 else -> {
-                    sent = false
+                    // A write the server did not answer in time is still held by Firestore and may land: its document
+                    // names the photos, so they are kept (known issue #128). Any other failure deletes them.
+                    sent = result is WriteResult.Failed && result.stillHeld
                     when (result) {
                         is WriteResult.Refused -> PersonalAuditOutcome.Refused(result.message)
                         WriteResult.RulesUnavailable -> PersonalAuditOutcome.RulesUnavailable

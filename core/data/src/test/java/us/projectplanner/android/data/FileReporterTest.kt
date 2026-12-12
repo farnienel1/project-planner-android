@@ -178,7 +178,7 @@ class FileReporterTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
         val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
-        advanceTimeBy(60_000)
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         assertFalse(sending.isCompleted)
         assertEquals(1, s.sink.sets.size)
@@ -186,11 +186,21 @@ class FileReporterTest {
         assertEquals(FileReportOutcome.NotSent("permission-denied"), sending.await())
     }
 
+    /** Known issue #128: a server that never answers ends "Sending…" on the not-sent path, never a spinner for ever. */
+    @Test fun aServerThatNeverAnswersIsNotSentAtTheLimit() = runTest {
+        val s = setup(waitMillis = 50)
+        s.sink.answerAtOnce = null
+        val outcome = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ")
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertEquals(FileReportOutcome.NotSent(FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE), outcome)
+        assertEquals(1, s.sink.sets.size)
+    }
+
     @Test fun aLateSaveIsSent() = runTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
         val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
-        advanceTimeBy(60_000)
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         s.sink.finish!!(null)
         assertEquals(FileReportOutcome.Sent, sending.await())

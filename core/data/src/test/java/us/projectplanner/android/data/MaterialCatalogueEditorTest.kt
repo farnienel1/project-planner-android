@@ -238,10 +238,20 @@ class MaterialCatalogueEditorTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val e = editor(engine(), sink)
         val result = async { e.create(session(), cable) }
-        advanceTimeBy(60_000)
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         assertFalse(result.isCompleted)
         sink.finish!!.invoke(null)
         assertEquals(CatalogueSave.Saved, result.await())
+    }
+
+    /** Known issue #128: a server that never answers ends the save on its failure path, never a spinner for ever. */
+    @Test fun aSaveTheServerNeverAnswersFailsAtTheLimit() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val e = editor(engine(), sink)
+        val result = e.create(session(), cable)
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertTrue(result is CatalogueSave.Failed)
+        assertEquals(1, sink.sets.size)
     }
 }

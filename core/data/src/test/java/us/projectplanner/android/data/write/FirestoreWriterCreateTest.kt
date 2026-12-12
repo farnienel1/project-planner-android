@@ -69,6 +69,23 @@ class FirestoreWriterCreateTest {
         assertFalse(writer(FakeSink(), guard = { true }).editWaitsOnP51(path, JsonObject(mapOf("date" to JsonPrimitive(1L)))))
     }
 
+    /** Known issue #128: a create that asks for the server's answer (claims, audits, reports) never waits for ever. */
+    @Test fun aCreateThatWaitsForTheServerFailsAtTheLimitWhenItNeverAnswers() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        var sending = false
+        val result = writer(sink).create(
+            "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+            serverTimeFields = listOf("createdAt"), wait = null, onSending = { sending = true },
+        )
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertTrue(sending)
+        assertEquals(
+            WriteResult.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE, FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE, stillHeld = true),
+            result,
+        )
+        assertEquals(1, sink.sets.size)
+    }
+
     @Test fun aCreateIsAWholeSetNeverAMerge() = runTest {
         val sink = FakeSink()
         val result = writer(sink).create("organizations/o1/notifications/n1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)

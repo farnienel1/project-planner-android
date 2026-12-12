@@ -179,6 +179,25 @@ class PayeClaimEditorTest {
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
     }
 
+    /**
+     * Known issue #128: a server that never answers ends the save on its failure path at the limit. Firestore still
+     * holds the claim and may send it, so the evidence it names is kept (new and removed alike).
+     */
+    @Test
+    fun aServerThatNeverAnswersFailsAtTheLimitAndKeepsTheEvidence() = runTest {
+        val r = rig()
+        r.sink.answerAtOnce = null
+        val created = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertEquals(ClaimOutcome.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE), created)
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
+        assertTrue(r.store.deletes.isEmpty())
+        val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+        val edited = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertEquals(ClaimOutcome.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE), edited)
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
     @Test
     fun anEditWritesOnlyTheChangedFieldsAndDeletesTheEvidenceItRemoved() = runTest {
         val r = rig()

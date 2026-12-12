@@ -102,18 +102,66 @@ class FirestoreWriterTest {
         assertTrue(heard.isEmpty())
     }
 
-    @Test fun withNoWaitLimitItWaitsForTheServer() = runTest {
+    @Test fun withNoWaitLimitItWaitsForTheServerUpToTheServerAnswerLimit() = runTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val pending = PendingWrites()
         val job = async {
             writer(sink, pending = pending).update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
         }
-        testScheduler.advanceTimeBy(60_000)
+        testScheduler.advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         testScheduler.runCurrent()
         assertFalse(job.isCompleted)
         assertFalse(pending.isPending("users/u1"))
         sink.finish!!(null)
         assertEquals(WriteResult.Saved, job.await())
+    }
+
+    /** Known issue #128: a server that never answers (a sign-out or account switch mid-save) ends the wait. */
+    @Test fun withNoWaitLimitAServerThatNeverAnswersFailsAtTheLimitNotPendingSync() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val pending = PendingWrites()
+        val heard = mutableListOf<Throwable?>()
+        val job = async {
+            writer(sink, pending = pending)
+                .update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null, onSettledAfterTimeout = { heard += it })
+        }
+        testScheduler.advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
+        testScheduler.runCurrent()
+        assertTrue(job.isCompleted)
+        assertEquals(
+            WriteResult.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE, FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE, stillHeld = true),
+            job.await(),
+        )
+        assertEquals(60_000L, FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
+        assertEquals("deadline-exceeded", FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE)
+        // Firestore still holds the write: its document shows Pending sync until it lands, and it is never sent twice.
+        assertTrue(pending.isPending("users/u1"))
+        sink.finish!!(null)
+        assertFalse(pending.isPending("users/u1"))
+        assertEquals(listOf<Throwable?>(null), heard)
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun theServerAnswerLimitIsTheWritersOwnAndOnlyForWaitNull() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val short = FirestoreWriter(CannedEngine(rules), sink, PendingWrites(), waitMillis = 1_000, serverAnswerMillis = 5_000)
+        val bounded = async { short.update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
+        testScheduler.advanceTimeBy(4_999)
+        testScheduler.runCurrent()
+        assertFalse(bounded.isCompleted)
+        testScheduler.advanceTimeBy(1)
+        testScheduler.runCurrent()
+        assertEquals(FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE, (bounded.await() as WriteResult.Failed).code)
+        // A save with its own wait still reports Pending sync when that wait runs out, and is not a failure.
+        val timed = short.update("users/u2", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
+        assertEquals(WriteResult.PendingSync, timed)
+    }
+
+    @Test fun aServerRefusalWithinTheLimitIsStillTheServersAnswer() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val result = writer(sink).update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        assertEquals("permission-denied", (result as WriteResult.Failed).code)
+        assertFalse(result.stillHeld)
     }
 
     @Test fun aMissingDocumentIsRefusedWithTheRulebooksMessage() = runTest {
