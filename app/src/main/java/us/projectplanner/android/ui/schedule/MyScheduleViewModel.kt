@@ -198,7 +198,7 @@ class MyScheduleViewModel @Inject constructor(
             }
             if (next != Mode.Locked) {
                 val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
-                data.value = MyScheduleData(engine, sources)
+                data.value = MyScheduleData(engine, sources, shared.bankHolidays)
                 need = { days -> shared.need("mySchedule", days) }
                 // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
                 // downloaded is the one shown.
