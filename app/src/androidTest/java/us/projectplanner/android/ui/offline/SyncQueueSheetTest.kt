@@ -1,0 +1,131 @@
+package us.projectplanner.android.ui.offline
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.booking.PendingSyncBadge as BookingPendingSyncBadge
+
+/**
+ * "Changes to sync" (iOS `OfflineSyncQueueSheet`) opened on its own, and the two "Pending sync" chips (iOS
+ * `PendingSyncBadge`). `OfflineSyncScreensTest` opens the sheet from the banner and covers Retry / Discard / Undo on a
+ * row; this covers the sheet's own states (empty, offline, sending, no rulebook words, "Not synced") and its bar.
+ */
+@RunWith(AndroidJUnit4::class)
+class SyncQueueSheetTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val calls = mutableListOf<String>()
+
+    private fun show(ui: OfflineSyncUi, label: String? = "Pending sync") = rule.setContent {
+        SyncQueueSheet(
+            ui = ui,
+            pendingSyncLabel = label,
+            onRetryNow = { calls += "retryNow" },
+            onRetry = { calls += "retry:$it" },
+            onDiscard = { calls += "discard:$it" },
+            onDismiss = { calls += "dismiss" },
+            onUndo = { calls += "undo:$it" },
+            onOpenNotSynced = { calls += "notSynced" },
+        )
+    }
+
+    private fun change(id: String, stuck: Boolean = false) = QueuedChange(id, "profile.own_fields", if (stuck) "unavailable" else null, stuck)
+
+    private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
+    @Test fun anEmptyListOnlineSaysNothingIsWaiting() {
+        show(OfflineSyncUi())
+        rule.onNodeWithText("Changes to sync").assertIsDisplayed()
+        rule.onNodeWithTag("offlineSyncQueue.status").assertTextEquals("Online")
+        rule.onNodeWithTag("offlineSyncQueue.empty").assertTextEquals("Nothing waiting to sync.")
+        rule.onNodeWithText("Waiting to sync").assertDoesNotExist()
+        rule.onNodeWithTag("offlineSyncQueue.notSynced").assertDoesNotExist()
+    }
+
+    @Test fun doneAndRetryNowAreNamedButtonsThatCallTheirActions() {
+        show(OfflineSyncUi())
+        rule.onNodeWithTag("offlineSyncQueue.retryNow").assert(hasRole(Role.Button)).assertTextEquals("Retry now").assertIsEnabled().performClick()
+        rule.onNodeWithTag("offlineSyncQueue.done").assert(hasRole(Role.Button)).assertTextEquals("Done").performClick()
+        assertEquals(listOf("retryNow", "dismiss"), calls)
+    }
+
+    @Test fun offlineEachChangeShowsTheRulebooksPendingSync() {
+        show(OfflineSyncUi(online = false, changes = listOf(change("a"), change("b"))))
+        rule.onNodeWithTag("offlineSyncQueue.status").assertTextEquals("Offline")
+        rule.onNodeWithText("Waiting to sync").assertIsDisplayed()
+        rule.onNodeWithTag("offlineSyncQueue.row.a").assertIsDisplayed()
+        rule.onNodeWithTag("offlineSyncQueue.row.b").assertIsDisplayed()
+        assertEquals(2, rule.onAllNodesWithTagCount("pendingSyncBadge"))
+        rule.onNodeWithTag("offlineSyncQueue.empty").assertDoesNotExist()
+        // A change still trying has no Retry / Discard yet.
+        rule.onNodeWithTag("offlineSyncQueue.retryEntry").assertDoesNotExist()
+    }
+
+    @Test fun withoutTheRulebooksWordsThereIsNoChip() {
+        show(OfflineSyncUi(changes = listOf(change("a"))), label = null)
+        rule.onNodeWithTag("offlineSyncQueue.row.a").assertIsDisplayed()
+        rule.onNodeWithTag("pendingSyncBadge").assertDoesNotExist()
+    }
+
+    @Test fun whileAPassSendsRetryNowAndTheRowButtonsAreOff() {
+        show(OfflineSyncUi(syncing = true, changes = listOf(change("a", stuck = true))))
+        rule.onNodeWithTag("offlineSyncQueue.retryNow").assertIsNotEnabled().performClick()
+        rule.onNodeWithTag("offlineSyncQueue.retryEntry").assertIsNotEnabled().performClick()
+        rule.onNodeWithTag("offlineSyncQueue.discardEntry").assertIsNotEnabled()
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun notSyncedShowsTheRulebooksTitleWithTheCountAndOpensThePage() {
+        show(OfflineSyncUi(notSyncedCount = 3, notSyncedTitle = "Not synced"))
+        rule.onNodeWithTag("offlineSyncQueue.notSynced").assert(hasRole(Role.Button)).assertTextEquals("Not synced (3)").performClick()
+        assertEquals(listOf("notSynced"), calls)
+    }
+
+    @Test fun withoutTheRulebooksTitleThereIsNoNotSyncedRow() {
+        show(OfflineSyncUi(notSyncedCount = 3, notSyncedTitle = null))
+        rule.onNodeWithTag("offlineSyncQueue.notSynced").assertDoesNotExist()
+    }
+
+    // MARK: - The chips
+
+    @Test fun bothChipsShowOnlyTheRulebooksWordsAndFitAtTwiceTheFontSize() {
+        rule.setContent {
+            SmallPhoneLargeFont {
+                Column {
+                    PendingSyncBadge("Pending sync")
+                    BookingPendingSyncBadge("Pending sync", tag = "booking.pendingSync")
+                }
+            }
+        }
+        rule.onNodeWithTag("pendingSyncBadge").assertIsDisplayed()
+        rule.onNodeWithTag("booking.pendingSync").assertIsDisplayed()
+        // The cloud is decoration: TalkBack reads the words only.
+        rule.onNodeWithTag("pendingSyncBadge").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        assertEquals(2, rule.onAllNodesWithTextCount("Pending sync"))
+    }
+
+    private fun ComposeTestRule.onAllNodesWithTagCount(tag: String) = onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
+
+    private fun ComposeTestRule.onAllNodesWithTextCount(text: String) = onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size
+}
