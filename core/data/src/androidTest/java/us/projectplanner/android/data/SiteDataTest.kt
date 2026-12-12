@@ -245,6 +245,28 @@ class SiteDataTest {
         assertEquals("8 Dec 2026", page.audits.first().dayText)
     }
 
+    /**
+     * Known issue #78 (8): each item's stored `imagePath` is checked by the rulebook (`safeExternalUrl`,
+     * `fileReportStoragePath`, `storedFileKind` through `openableStoredFileRefs`) before the page fetches it. The owner's
+     * private path is fetched as written; a link the rulebook refuses is never fetched and says it could not be read;
+     * an item with no photo has none.
+     */
+    @Test fun personalAuditPhotosAreCheckedByTheRulebook() = runTest(timeout = 120.seconds) {
+        val own = "organizations/orgA/personalSiteAudits/admin-uid/pa1/1796000000000.jpg"
+        val w = world(mapOf("personalSiteAudits" to listOf(
+            doc("pa1", "ownerUserId" to "admin-uid", "jobNumber" to "J-1", "jobName" to "Shop", "type" to "General", "date" to "2026-12-08", "authorName" to "Bo",
+                "items" to listOf(
+                    mapOf("id" to "i1", "title" to "Door", "imagePath" to own),
+                    mapOf("id" to "i2", "title" to "Window", "imagePath" to "http://elsewhere.test/x.jpg"),
+                    mapOf("id" to "i3", "title" to "Floor", "imagePath" to "../secret.jpg"),
+                    mapOf("id" to "i4", "title" to "Roof"),
+                )),
+        )))
+        val items = ready(PersonalSiteAuditData(engine, w.listener, w.session, w.scope).page).audits.single().items
+        assertEquals(listOf(own, null, null, null), items.map { it.photoRef })
+        assertEquals(listOf(false, true, true, false), items.map { it.photoRefused })
+    }
+
     // MARK: Health & Safety
 
     @Test fun healthAndSafetyFromBothCopies() = runTest(timeout = 120.seconds) {

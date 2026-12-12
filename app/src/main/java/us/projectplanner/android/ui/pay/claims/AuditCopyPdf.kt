@@ -43,7 +43,7 @@ class AuditCopyPdf(
         val items = (rows["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val photos = items.map { item ->
             item.text("imagePath")?.takeIf(String::isNotBlank)?.let { path ->
-                (fetcher.fetch(path, FetchMode.Document) as? FetchOutcome.Fetched)?.file
+                (fetcher.fetchAuditPhoto(path) as? FetchOutcome.Fetched)?.file
             }
         }
         return try {
@@ -106,3 +106,11 @@ internal fun auditCopyFile(dir: File, auditId: String?): File {
     val id = auditId.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "copy" }
     return File.createTempFile("site-audit-$id-", ".pdf", dir)
 }
+
+/**
+ * One personal site audit photo (its stored `imagePath`), read from the owner's private folder into the viewer folder:
+ * the one fetch the shared PDF ([AuditCopyPdf]) and the audit's page (`PersonalAuditPhotos`) both use, with
+ * [StoredFileFetcher]'s rules, time limits and folder (iOS `payeClaimStoredFileData(path:)` for both). The caller deletes
+ * the file once it is drawn.
+ */
+suspend fun StoredFileFetcher.fetchAuditPhoto(path: String): FetchOutcome = fetch(path, FetchMode.Document)

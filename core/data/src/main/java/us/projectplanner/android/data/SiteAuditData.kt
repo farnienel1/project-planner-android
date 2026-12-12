@@ -72,8 +72,13 @@ data class SiteAuditView(
 data class SiteAuditsPage(val job: SiteJob, val audits: List<SiteAuditView>, val reportJob: JsonObject? = null)
 
 /**
- * An item of a personal site audit (its photo is a private storage file, not shown on Android yet). [takenText] is the
- * organisation's day of [takenAtMs] (`dayKeyInOrganizationZone` then `taskDateText`: "11 Dec 2026"), blank for none.
+ * An item of a personal site audit. [takenText] is the organisation's day of [takenAtMs] (`dayKeyInOrganizationZone`
+ * then `taskDateText`: "11 Dec 2026"), blank for none.
+ *
+ * Its photo (the stored `imagePath`, a private Storage file) as [openableStoredFileRefs] answers it, exactly what
+ * [StoredFileFetcher.fetch] will open: [photoRef] is the reference to fetch (a link `safeExternalUrl` accepts, or a path
+ * `fileReportStoragePath` and `storedFileKind` name), null for none or refused. [photoRefused] is true when the item
+ * has a stored path the rulebook refuses: the page says the photo could not be read and nothing is downloaded.
  */
 data class PersonalAuditItemView(
     val id: String,
@@ -83,6 +88,8 @@ data class PersonalAuditItemView(
     val assignee: String,
     val takenAtMs: Long?,
     val takenText: String = "",
+    val photoRef: String? = null,
+    val photoRefused: Boolean = false,
 )
 
 /** A personal site audit (`parsePersonalSiteAuditDocument`), titled by `personalSiteAuditTitle`. */
@@ -221,8 +228,9 @@ suspend fun organizationLogoUrl(engine: RulebookEngine, listener: PlannedListene
 /**
  * The signed-in person's personal site audits (owner only): `personalSiteAudits` where `ownerUserId` is them, read by
  * `parsePersonalSiteAuditDocument` and kept and ordered by `personalSiteAuditsFor`. iOS: `listenPersonalSiteAudits`,
- * `PersonalSiteAuditsView`. Photos are private storage files and are not shown on the page yet (they are drawn into the
- * shared PDF); new audits are made by [PersonalSiteAuditEditor].
+ * `PersonalSiteAuditsView`. Each photo's stored path is checked by [openableStoredFileRefs] (`safeExternalUrl`,
+ * `fileReportStoragePath`, `storedFileKind`); the page fetches it as the shared PDF does (known issue #78 (8)). New audits
+ * are made by [PersonalSiteAuditEditor].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonalSiteAuditData(
@@ -255,6 +263,9 @@ class PersonalSiteAuditData(
         val rowsOf = mine.map { it.siteRows("items") }
         val taken = personalAuditTakenTexts(engine, rowsOf.flatten().map { it.siteLong("takenAtMs") }, session.timeZone)
             ?: return SiteState.RulesUnavailable
+        val paths = rowsOf.flatten().map { it.text("imagePath")?.trim()?.ifEmpty { null } }
+        val safe = engine.safeExternalUrlsOfPresent(paths) ?: return SiteState.RulesUnavailable
+        val photos = engine.openableStoredFileRefs(paths, safe) ?: return SiteState.RulesUnavailable
         var at = 0
         val views = mine.mapIndexed { index, audit ->
             PersonalAuditView(
@@ -275,8 +286,10 @@ class PersonalSiteAuditData(
                         comments = item.text("comments").orEmpty(),
                         assignee = item.text("assignee").orEmpty(),
                         takenAtMs = item.siteLong("takenAtMs"),
-                        takenText = taken[at++],
-                    )
+                        takenText = taken[at],
+                        photoRef = photos[at],
+                        photoRefused = paths[at] != null && photos[at] == null,
+                    ).also { at++ }
                 },
                 audit = audit,
             )
