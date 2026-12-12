@@ -49,8 +49,8 @@ class PersonLeaveDataTest {
         "passwordSet" to true, "assignedManagerUserIds" to listOf("mia"), "createdAt" to day("2025-03-10"), *extra,
     )
 
-    private fun stored(ollie: StoredDocument = ollie()) = mapOf(
-        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
+    private fun stored(ollie: StoredDocument = ollie(), org: StoredDocument = doc("orgA", "name" to "Acme Build", "countryCode" to "GB")) = mapOf(
+        "organization" to listOf(org),
         "users" to listOf(
             doc("ada", "organizationId" to "orgA", "email" to "ada@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true),
             doc("mia", "organizationId" to "orgA", "email" to "mia@example.test", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true),
@@ -217,6 +217,18 @@ class PersonLeaveDataTest {
         assertEquals("2026-01-01", s.selected?.text("startDayKey"))
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertTrue(rows.none { it.text("id") == "h-last-year" })
+    }
+
+    /**
+     * Known issue #103: the report's leave year is the organisation document's top-level `annualLeaveDefaults` (April to
+     * March here), as iOS and web read it; a map nested under `settings` is read by neither and is ignored.
+     */
+    @Test fun theReportsLeaveYearIsTheTopLevelLeaveDefaults() = runTest(timeout = 120.seconds) {
+        val april = mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)
+        val topLevel = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "annualLeaveDefaults" to april)
+        assertEquals(listOf("2026-04-01"), ready(report("mia", "ollie", stored(org = topLevel))).years.map { it.text("startDayKey") })
+        val nested = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to april))
+        assertEquals(listOf("2026-01-01"), ready(report("mia", "ollie", stored(org = nested))).years.map { it.text("startDayKey") })
     }
 
     /** `annualLeaveReportYearMonths`: a PAYE person with an allowance counts their own leave year. */
