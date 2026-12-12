@@ -122,19 +122,28 @@ jobs:
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
       - name: Count the tests run per class
-        # Read only: lists each test class with how many of its tests ran, so a reviewer can see a new class ran.
+        # Read only: lists each test class with how many of its tests ran (and were skipped), so a reviewer can see a
+        # new class ran. pipefail turns the step red if Python crashes; continue-on-error keeps the job result as the
+        # tests left it.
         if: always()
+        continue-on-error: true
+        shell: bash
         run: |
+          set -o pipefail
           python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import collections, glob, xml.etree.ElementTree as ET
-          ran = collections.Counter()
+          ran, skipped = collections.Counter(), collections.Counter()
           for path in glob.glob("core/*/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
               for case in ET.parse(path).iter("testcase"):
-                  ran[case.get("classname")] += 1
-          print("Tests run per class (connected, all devices):\n")
-          for name, count in sorted(ran.items()):
-              print(f"- {name}: {count}")
-          print(f"\nTotal: {sum(ran.values())} tests in {len(ran)} classes")
+                  name = case.get("classname")
+                  if case.find("skipped") is not None:
+                      skipped[name] += 1
+                  else:
+                      ran[name] += 1
+          print("Tests run per class (connected, all devices; skipped tests counted apart):\n")
+          for name in sorted(set(ran) | set(skipped)):
+              print(f"- {name}: {ran[name]} run, {skipped[name]} skipped")
+          print(f"\nTotal: {sum(ran.values())} run, {sum(skipped.values())} skipped, in {len(set(ran) | set(skipped))} classes")
           PY
       - name: Keep the reports
         if: always()
