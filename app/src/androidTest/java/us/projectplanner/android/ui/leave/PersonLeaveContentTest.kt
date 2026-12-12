@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -63,6 +64,37 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("Pro rata: the allowance counts only from part of this leave year.").assertIsDisplayed()
         // The hero sits above the calendar, as iOS.
         rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
+    }
+
+    /** iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`: under the hero, each row with its day and who made it. */
+    @Test fun theAdjustmentsCardUnderTheHero() {
+        val card = AdjustmentsCardUi(
+            notCounted = false,
+            rows = listOf(
+                AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, date = "24 Nov 2025", author = "Ada Admin"),
+                AdjustmentRowUi("adj-2", null, "−0.5 day", takesOff = true, date = null, author = "Someone"),
+            ),
+        )
+        show(withBalance(BalanceUi.Shown(hero, card)))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjustment.adj-2"))
+        rule.onNodeWithTag("personLeave.adjustments").assertIsDisplayed()
+        rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.adjustments.notCounted").assertDoesNotExist()
+        rule.onNodeWithTag("personLeave.adjustment.adj-1").assertTextContains("Long service").assertTextContains("24 Nov 2025 · by Ada Admin").assertTextContains("+2 days")
+        // No reason: iOS's "No reason given"; no creation time: "Saving…".
+        rule.onNodeWithTag("personLeave.adjustment.adj-2").assertTextContains("No reason given").assertTextContains("Saving… · by Someone").assertTextContains("−0.5 day")
+    }
+
+    /** No paid allowance: the rows stay, with iOS's "not counted" line. No card when there is nothing to list. */
+    @Test fun theAdjustmentsCardWithoutAnAllowanceAndWithoutRows() {
+        val card = AdjustmentsCardUi(notCounted = true, rows = listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", false, "24 Nov 2025", "Ada Admin")))
+        var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(BalanceUi.Shown(hero.copy(hasAllowance = false, adjusted = null), card))
+        rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjustments"))
+        rule.onNodeWithText("Kept, but not counted while there is no paid allowance.").assertIsDisplayed()
+        current = BalanceUi.Shown(hero)
+        rule.waitForIdle()
+        rule.onNodeWithTag("personLeave.adjustments").assertDoesNotExist()
     }
 
     @Test fun noAllowanceShowsDaysTaken() {

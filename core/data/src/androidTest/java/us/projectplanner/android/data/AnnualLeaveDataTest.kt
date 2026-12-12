@@ -333,6 +333,29 @@ class AnnualLeaveDataTest {
         assertEquals("+2 days", shown.adjustmentLabel)
     }
 
+    /**
+     * My leave's adjustments card (iOS `HolidayView` → `AnnualLeaveAdjustmentsCard(showAuthor: false)`): the person sees
+     * this leave year's adjustments (amount, reason, the organisation's day), oldest first, never who made them; last
+     * year's are left out.
+     */
+    @Test fun myAdjustmentsCardHasNoAuthor() = runTest(timeout = 120.seconds) {
+        val docs = christmas() + ("annualLeaveAdjustments" to listOf(
+            doc("adj-2", "userId" to "ollie", "days" to -1, "reason" to "Correction", "yearKey" to "2026-01-01", "createdBy" to "ada",
+                "createdAt" to Timestamp(Instant.parse("2026-10-05T08:00:00Z").epochSecond, 0)),
+            doc("adj-1", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada",
+                "createdAt" to Timestamp(Instant.parse("2026-09-01T08:00:00Z").epochSecond, 0)),
+            doc("adj-old", "userId" to "ollie", "days" to 3, "reason" to "Last year", "yearKey" to "2025-01-01", "createdBy" to "ada"),
+        ))
+        val shown = state("ollie", docs).balance as LeaveBalance.Shown
+        assertEquals(
+            listOf(
+                LeaveAdjustmentRow("adj-1", "Long service", "+2 days", 2.0, "1 Sept 2026", null),
+                LeaveAdjustmentRow("adj-2", "Correction", "−1 day", -1.0, "5 Oct 2026", null),
+            ),
+            shown.adjustments,
+        )
+    }
+
     @Test fun withoutTheBankHolidaysTheBalanceIsHidden() = runTest(timeout = 120.seconds) {
         val s = state("ollie", christmas(), nager = FakeNagerDate(failing = true))
         assertEquals(LeaveBalance.HolidaysMissing, s.balance)

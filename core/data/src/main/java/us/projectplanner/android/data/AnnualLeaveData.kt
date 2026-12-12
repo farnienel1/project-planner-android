@@ -54,13 +54,38 @@ data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: 
  */
 data class LeaveRecordRow(val record: JsonObject, val days: Double, val note: String? = null)
 
+/**
+ * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), every part the rulebook's: [reason] as
+ * `parseAnnualLeaveAdjustmentDocument` read it (may be empty), [label] `annualLeaveAdjustmentLabel(days)`, [days] the
+ * reader's days (only for the amount's colour), [dayText] the day it was made in the organisation's zone
+ * (`dayKeyInOrganizationZone`, then `englishDayKeyText` `dayShortMonthYear`; null with no creation time), [author]
+ * `annualLeaveAdjustmentAuthorName` on the person's page (null on My leave, where the person sees no author).
+ */
+data class LeaveAdjustmentRow(
+    val id: String,
+    val reason: String,
+    val label: String,
+    val days: Double,
+    val dayText: String?,
+    val author: String?,
+)
+
 /** The person's own balance (iOS `AnnualLeaveBalanceHero`), or why it is not shown. Never a guessed figure. */
 sealed interface LeaveBalance {
     /**
      * [balance] is `annualLeaveBalance`'s answer as given, [notes] `annualLeaveBalanceNotes`', [adjustmentLabel]
      * `annualLeaveAdjustmentLabel(adjustmentDays)` when this leave year has adjustments.
      */
-    data class Shown(val balance: JsonObject, val notes: JsonObject, val adjustmentLabel: String?) : LeaveBalance
+    data class Shown(
+        val balance: JsonObject,
+        val notes: JsonObject,
+        val adjustmentLabel: String?,
+        /**
+         * The adjustments card's rows (iOS `AnnualLeaveAdjustmentsCard`): the person's adjustments of this leave year,
+         * oldest first. Empty when there are none or the viewer may not see them (no card).
+         */
+        val adjustments: List<LeaveAdjustmentRow> = emptyList(),
+    ) : LeaveBalance
 
     /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */
     data object Loading : LeaveBalance
@@ -353,8 +378,11 @@ class AnnualLeaveData(
         // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
         val rangeStatus = rangeYears?.let { holidays.status(it) }
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
-            // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true).
-            LeaveBalanceInputs.shown(engine, balanceBase!!, mineRecords, nonWorking, adjustmentRows, showsEmploymentType = true)
+            // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true). Their
+            // adjustments card lists the ones read under the ids they go by, without who made them (iOS `HolidayView`
+            // `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
+            val card = LeaveBalanceInputs.AdjustmentsCard(ids.mapNotNull { (it as? JsonPrimitive)?.content }, authorRoster = null)
+            LeaveBalanceInputs.shown(engine, balanceBase!!, mineRecords, nonWorking, adjustmentRows, showsEmploymentType = true, card = card)
         } ?: return unavailable
 
         val rows = listOf(orgDoc, users, operatives, leave)

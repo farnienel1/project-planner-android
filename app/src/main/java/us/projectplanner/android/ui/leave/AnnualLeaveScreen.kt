@@ -306,7 +306,11 @@ internal enum class BalanceWording(val awaiting: Int, val holidaysHidden: Int, v
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(balance: BalanceUi?, wording: BalanceWording, tag: String) {
     when (balance) {
-        is BalanceUi.Shown -> item { BalanceHeroCard(balance.hero, wording, tag) }
+        is BalanceUi.Shown -> {
+            item { BalanceHeroCard(balance.hero, wording, tag) }
+            // iOS: the adjustments card right under the hero (`HolidayView.myLeavePage`, `OperativeAnnualLeaveCalendarView`).
+            balance.adjustments?.let { card -> item { AdjustmentsCard(card, tag) } }
+        }
         BalanceUi.HolidaysMissing -> item { Notice(stringResource(wording.holidaysHidden), "$tag.balance.holidaysMissing") }
         BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "$tag.balance.adjustmentsFailed") }
         BalanceUi.PayRecordUnavailable -> item { Notice(stringResource(wording.payUnavailable), "$tag.balance.payUnavailable") }
@@ -347,6 +351,43 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
         hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White) }
         hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("$tag.balance.adjusted")) }
         hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White) }
+    }
+}
+
+/**
+ * iOS `AnnualLeaveAdjustmentsCard`, read only: "Adjustments this leave year", the note while there is no paid allowance,
+ * then each adjustment's reason, its day (and who made it, on a Team person's page) and the amount, red when it takes
+ * days off. Tags `<tag>.adjustments`, `<tag>.adjustment.<id>`.
+ */
+@Composable
+private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("$tag.adjustments"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(stringResource(R.string.leave_adjustments_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        if (card.notCounted) {
+            Text(stringResource(R.string.leave_adjustments_not_counted), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.adjustments.notCounted"))
+        }
+        card.rows.forEach { row ->
+            val date = row.date ?: stringResource(R.string.leave_adjustment_saving)
+            val caption = row.author?.let { stringResource(R.string.leave_adjustment_caption_by, date, it) } ?: date
+            Row(
+                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("$tag.adjustment.${row.id}"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(row.reason ?: stringResource(R.string.leave_adjustment_no_reason), style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink)
+                    Text(caption, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
+                }
+                Text(
+                    row.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                    color = PPInk.textFor(if (row.takesOff) LeavePalette.Red else LeavePalette.Approved),
+                )
+            }
+        }
     }
 }
 

@@ -21,15 +21,22 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentDaysForYear
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentsForPerson
 import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.annualLeaveBalanceNotes
 import us.projectplanner.android.rulebook.annualLeaveBankHolidayRange
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.constant
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.valueOrNull
 
 /**
@@ -230,9 +237,18 @@ internal object LeaveBalanceInputs {
     }
 
     /**
+     * Whose adjustments the card lists and how (iOS `AnnualLeaveAdjustmentsCard`): [personIds] the ids the adjustments
+     * were read under (the person's, as iOS `rows(for:)`), [authorRoster] the organisation's users rows to name who made
+     * each one (`annualLeaveAdjustmentAuthorName`, iOS `showAuthor: true` on a Team person's page), or null on My leave
+     * (the person sees amount, reason and date only).
+     */
+    data class AdjustmentsCard(val personIds: List<String>, val authorRoster: List<JsonObject>?)
+
+    /**
      * `annualLeaveBalance` over [records] (the person's, as `leaveRecordsForAccount` gave them) with the region's bank
      * holidays and [adjustments], its notes (`annualLeaveBalanceNotes`, naming the employment type only when
-     * [showsEmploymentType]) and the adjustment label. Null when the engine had no answer.
+     * [showsEmploymentType]), the adjustment label and the adjustments card's rows ([adjustmentRows]). Null when the
+     * engine had no answer.
      */
     suspend fun shown(
         engine: RulebookEngine,
@@ -241,6 +257,7 @@ internal object LeaveBalanceInputs {
         nonWorking: List<String>,
         adjustments: List<JsonObject>,
         showsEmploymentType: Boolean,
+        card: AdjustmentsCard,
     ): LeaveBalance.Shown? {
         val bookings = records.map { record ->
             JsonObject(listOf("startDayKey", "endDayKey", "timeSlot", "status").mapNotNull { key -> record[key]?.let { key to it } }.toMap())
@@ -254,8 +271,54 @@ internal object LeaveBalanceInputs {
         val notes = engine.annualLeaveBalanceNotes(answer, showsEmploymentType) ?: return null
         val adjusted = answer["adjustmentDays"]?.takeIf { (it as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { d -> d != 0.0 } == true }
         val label = adjusted?.let { engine.annualLeaveAdjustmentLabel(it) ?: return null }
-        return LeaveBalance.Shown(answer, notes, label)
+        val yearKey = answer.text("yearKey") ?: return null
+        val zone = (base["timeZone"] as? JsonPrimitive)?.content ?: return null
+        val rows = adjustmentRows(engine, adjustments, yearKey, zone, card) ?: return null
+        return LeaveBalance.Shown(answer, notes, label, rows)
     }
+
+    /**
+     * The adjustments card's rows (iOS `AnnualLeaveAdjustmentsCard` over `AnnualLeaveAdjustmentsModel.rows(for:)`), every
+     * step the rulebook's: the person's adjustments oldest first (`annualLeaveAdjustmentsForPerson`), only those of the
+     * leave year shown ([yearKey], `annualLeaveBalance`'s): a row is listed when `annualLeaveAdjustmentDaysForYear` counts
+     * it in that year (asked with the row's `yearKey` and one day, so a stored 0 is still listed, as iOS lists it), the
+     * same match the balance adds them by. iOS and web compare `yearKey` in the view; there is no list export yet
+     * (proposal in the A63 adjustments PR). The amount is `annualLeaveAdjustmentLabel`, the day the organisation's day of
+     * `createdAtMs` (`dayKeyInOrganizationZone`, never the phone's zone) as `englishDayKeyText` `dayShortMonthYear`, the
+     * author `annualLeaveAdjustmentAuthorName` when [AdjustmentsCard.authorRoster] is given. Null when the engine had no
+     * answer.
+     */
+    suspend fun adjustmentRows(
+        engine: RulebookEngine,
+        adjustments: List<JsonObject>,
+        yearKey: String,
+        zone: String,
+        card: AdjustmentsCard,
+    ): List<LeaveAdjustmentRow>? {
+        if (adjustments.isEmpty() || card.personIds.isEmpty()) return emptyList()
+        val mine = engine.annualLeaveAdjustmentsForPerson(adjustments, card.personIds) ?: return null
+        return mine.mapNotNull { row ->
+            val probe = JsonObject(mapOf("days" to JsonPrimitive(1), "yearKey" to (row["yearKey"] ?: JsonNull)))
+            val inYear = engine.annualLeaveAdjustmentDaysForYear(listOf(probe), yearKey) ?: return null
+            if (inYear == 0.0) return@mapNotNull null
+            val days = row.number("days") ?: return null
+            val dayText = row.number("createdAtMs")?.let { ms ->
+                val dayKey = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(ms.toLong()), zone) ?: return null
+                engine.englishDayKeyText(dayKey, DAY_TEXT_STYLE) ?: return null
+            }
+            LeaveAdjustmentRow(
+                id = row.text("id") ?: return null,
+                reason = row.text("reason").orEmpty(),
+                label = engine.annualLeaveAdjustmentLabel(row["days"] ?: return null) ?: return null,
+                days = days,
+                dayText = dayText,
+                author = card.authorRoster?.let { engine.annualLeaveAdjustmentAuthorName(row, it) ?: return null },
+            )
+        }
+    }
+
+    /** `englishDayKeyText`'s style for an adjustment's day: "17 Nov 2026" (web `LeaveAdjustmentsList` `d MMM yyyy`). */
+    private const val DAY_TEXT_STYLE = "dayShortMonthYear"
 
     /**
      * Which balance to show: never a figure without the pay record, the bank holidays of its own leave years (a month

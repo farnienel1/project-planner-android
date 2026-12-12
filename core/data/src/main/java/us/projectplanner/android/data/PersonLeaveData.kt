@@ -135,7 +135,10 @@ internal data class PersonBalanceAccess(val payIds: List<String>?, val adjustmen
  * ([LeavePayRecords], [LeaveBalanceInputs]), so the two balances never differ in what they pass. Nothing is read for a
  * person the viewer may not open.
  *
- * Not here: the adjustments card and form, the day panel's book / change / approve / remove (writes), and iOS's
+ * The adjustments card (iOS `AnnualLeaveAdjustmentsCard`, read only): this leave year's adjustments with who made each,
+ * when `canViewAnnualLeaveAdjustments` allows ([LeaveBalanceInputs.adjustmentRows]).
+ *
+ * Not here: the adjustment form, the day panel's book / change / approve / remove (writes), and iOS's
  * Swift-only status split and "Upcoming" filter (proposal P20).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -309,7 +312,10 @@ class PersonLeaveData(
 
         // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
-            LeaveBalanceInputs.shown(engine, balanceBase!!, records, nonWorking, adjustmentRows, granted!!.showsEmploymentType)
+            // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
+            // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, each with who made it.
+            val card = LeaveBalanceInputs.AdjustmentsCard(granted!!.adjustmentIds.orEmpty(), authorRoster = users.items)
+            LeaveBalanceInputs.shown(engine, balanceBase!!, records, nonWorking, adjustmentRows, granted.showsEmploymentType, card)
         } ?: return unavailable
 
         val read = listOf(users, operatives, leave)

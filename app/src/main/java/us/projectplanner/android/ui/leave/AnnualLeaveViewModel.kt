@@ -91,9 +91,30 @@ data class BalanceHero(
     val notes: List<String>,
 )
 
+/**
+ * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), display only. [reason] null shows "No reason
+ * given", [date] null "Saving…" (iOS's words for a row with no creation time); [author] only on a Team person's page.
+ */
+data class AdjustmentRowUi(
+    val id: String,
+    val reason: String?,
+    val amount: String,
+    /** The amount takes days off (red), else adds them (green), as iOS colours it by the sign of the days. */
+    val takesOff: Boolean,
+    val date: String?,
+    val author: String?,
+)
+
+/**
+ * The adjustments card under the balance (iOS `AnnualLeaveAdjustmentsCard`): this leave year's adjustments, oldest first.
+ * [notCounted] when the person has no paid allowance (iOS "Kept, but not counted while there is no paid allowance.").
+ */
+data class AdjustmentsCardUi(val notCounted: Boolean, val rows: List<AdjustmentRowUi>)
+
 /** The balance part of My leave. */
 sealed interface BalanceUi {
-    data class Shown(val hero: BalanceHero) : BalanceUi
+    /** [adjustments] null: no card (none this leave year, or not the viewer's to see), as iOS draws nothing. */
+    data class Shown(val hero: BalanceHero, val adjustments: AdjustmentsCardUi? = null) : BalanceUi
     data object HolidaysMissing : BalanceUi
     data object AdjustmentsFailed : BalanceUi
 
@@ -245,6 +266,14 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
             val allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: return null) else null
             val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
             val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
+            val card = balance.adjustments.takeIf { it.isNotEmpty() }?.let { rows ->
+                AdjustmentsCardUi(
+                    notCounted = !hasAllowance,
+                    rows = rows.map { row ->
+                        AdjustmentRowUi(row.id, row.reason.ifBlank { null }, row.label, takesOff = row.days < 0, date = row.dayText, author = row.author)
+                    },
+                )
+            }
             return BalanceUi.Shown(BalanceHero(
                 yearLabel = "$start – $end",
                 hasAllowance = hasAllowance,
@@ -256,7 +285,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 carried = if (hasAllowance && carried > 0.001) days(carried) else null,
                 adjusted = if (hasAllowance) balance.adjustmentLabel else null,
                 notes = listOf("proRata", "notCounted", "noAllowance").mapNotNull { balance.notes.text(it)?.ifBlank { null } },
-            ))
+            ), card)
         }
 
         internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
