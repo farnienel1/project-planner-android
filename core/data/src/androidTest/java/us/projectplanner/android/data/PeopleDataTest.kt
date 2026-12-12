@@ -158,6 +158,16 @@ class PeopleDataTest {
         assertEquals(AccountTypeSyncNotice.Hidden, syncNotice("mia", withMembers(mapOf("mia" to "admin"))))
     }
 
+    @Test fun theManagersAndOperativesListsWorkOutNoNotice() = runTest(timeout = 120.seconds) {
+        // Known issue #107: the Managers and Operatives pages read `rosterLists`, the same lists with neither Manage
+        // Users notice worked out, even for an admin with someone out of sync.
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "admin", "ollie" to "operative", "gus" to "operative"))
+        val lists = data("ada", docs).rosterLists.first { it !is PeopleState.Loading } as PeopleState.Ready
+        assertEquals(AccountTypeSyncNotice.Loading, lists.accountTypeSync)
+        assertEquals(PayRateNotice.Loading, lists.payRate)
+        assertEquals(people("ada", docs).lists, lists.lists)
+    }
+
     // MARK: Parity A55, the pay-rate notice (`usersMissingPayRate` over the roster with its private-pay overlay)
 
     private suspend fun payNotice(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PayRateNotice =
