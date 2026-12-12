@@ -21,16 +21,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
-import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
-import us.projectplanner.android.rulebook.annualLeaveAdjustmentDaysForYear
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorNames
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentDaysForYearEach
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabels
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentsForPerson
 import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.annualLeaveBalanceNotes
 import us.projectplanner.android.rulebook.annualLeaveBankHolidayRange
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.constant
-import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
+import us.projectplanner.android.rulebook.englishDayKeyTexts
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parsePayProfileDocument
@@ -237,8 +238,8 @@ internal object LeaveBalanceInputs {
     }
 
     /**
-     * Whose adjustments the card lists and how (iOS `AnnualLeaveAdjustmentsCard`): [personIds] the ids the adjustments
-     * were read under (the person's, as iOS `rows(for:)`), [authorRoster] the organisation's users rows to name who made
+     * Whose adjustments the card lists and how (iOS `AnnualLeaveAdjustmentsCard`): [personIds] every id the person goes
+     * by (`personIdSet`, as iOS `adjustmentsModel.rows(for: RulebookPeople.ownerIds(…))`), [authorRoster] the organisation's users rows to name who made
      * each one (`annualLeaveAdjustmentAuthorName`, iOS `showAuthor: true` on a Team person's page), or null on My leave
      * (the person sees amount, reason and date only).
      */
@@ -285,8 +286,11 @@ internal object LeaveBalanceInputs {
      * same match the balance adds them by. iOS and web compare `yearKey` in the view; there is no list export yet
      * (proposal in the A63 adjustments PR). The amount is `annualLeaveAdjustmentLabel`, the day the organisation's day of
      * `createdAtMs` (`dayKeyInOrganizationZone`, never the phone's zone) as `englishDayKeyText` `dayShortMonthYear`, the
-     * author `annualLeaveAdjustmentAuthorName` when [AdjustmentsCard.authorRoster] is given. Null when the engine had no
-     * answer.
+     * author `annualLeaveAdjustmentAuthorName` when [AdjustmentsCard.authorRoster] is given. Each rule is asked for every
+     * row at once through its list wrapper ([annualLeaveAdjustmentDaysForYearEach], [annualLeaveAdjustmentLabels],
+     * [dayKeysInOrganizationZone], [englishDayKeyTexts], [annualLeaveAdjustmentAuthorNames], in trips of
+     * `batchInTrips`; the roster-carrying names by `tripSizeCarrying`), never one engine call per row. Null when the
+     * engine had no answer for any of them (no half-made card).
      */
     suspend fun adjustmentRows(
         engine: RulebookEngine,
@@ -297,22 +301,27 @@ internal object LeaveBalanceInputs {
     ): List<LeaveAdjustmentRow>? {
         if (adjustments.isEmpty() || card.personIds.isEmpty()) return emptyList()
         val mine = engine.annualLeaveAdjustmentsForPerson(adjustments, card.personIds) ?: return null
-        return mine.mapNotNull { row ->
-            val probe = JsonObject(mapOf("days" to JsonPrimitive(1), "yearKey" to (row["yearKey"] ?: JsonNull)))
-            val inYear = engine.annualLeaveAdjustmentDaysForYear(listOf(probe), yearKey) ?: return null
-            if (inYear == 0.0) return@mapNotNull null
-            val days = row.number("days") ?: return null
-            val dayText = row.number("createdAtMs")?.let { ms ->
-                val dayKey = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(ms.toLong()), zone) ?: return null
-                engine.englishDayKeyText(dayKey, DAY_TEXT_STYLE) ?: return null
-            }
+        // This leave year's rows: one trip of one-day probes (a stored 0 is still listed, as iOS lists it).
+        val probes = mine.map { row -> listOf(JsonObject(mapOf("days" to JsonPrimitive(1), "yearKey" to (row["yearKey"] ?: JsonNull)))) }
+        val inYear = engine.annualLeaveAdjustmentDaysForYearEach(probes, yearKey) ?: return null
+        val listed = mine.filterIndexed { i, _ -> inYear[i] != 0.0 }
+        if (listed.isEmpty()) return emptyList()
+        // Each row's parts, one list call per rule (every answer or none: one missing answer is no card).
+        val labels = engine.annualLeaveAdjustmentLabels(listed.map { it["days"] ?: return null }) ?: return null
+        val made = listed.map { it.number("createdAtMs") }
+        val timed = made.filterNotNull()
+        val dayKeys = engine.dayKeysInOrganizationZone(timed.map { DailyOverviewInput.iso(it.toLong()) }, zone) ?: return null
+        val dayTexts = engine.englishDayKeyTexts(dayKeys, DAY_TEXT_STYLE) ?: return null
+        val authors = card.authorRoster?.let { engine.annualLeaveAdjustmentAuthorNames(listed, it) ?: return null }
+        var nextTimed = 0
+        return listed.mapIndexed { i, row ->
             LeaveAdjustmentRow(
                 id = row.text("id") ?: return null,
                 reason = row.text("reason").orEmpty(),
-                label = engine.annualLeaveAdjustmentLabel(row["days"] ?: return null) ?: return null,
-                days = days,
-                dayText = dayText,
-                author = card.authorRoster?.let { engine.annualLeaveAdjustmentAuthorName(row, it) ?: return null },
+                label = labels[i],
+                days = row.number("days") ?: return null,
+                dayText = made[i]?.let { dayTexts[nextTimed++] },
+                author = authors?.get(i),
             )
         }
     }

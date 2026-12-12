@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -203,16 +202,12 @@ class AnnualLeaveData(
         .shareIn(scope, sharing, 1)
 
     /**
-     * The person's adjustments: one `userId ==` query per id they go by (iOS `listenAnnualLeaveAdjustments`, so one refused
-     * id never hides the others). The ids are the viewer's (`personIdSet`).
+     * The person's adjustments: `userId ==` their account id only, as iOS `HolidayView` (`adjustmentsModel.listen(userIds:
+     * [holidayProfileUser.id, …])`), web `PersonalLeave` (`useAnnualLeaveAdjustments(orgId, user.id)`) and My Profile's
+     * figures here. The read rule lets a person read only their own id's, so a query under a former or same-email id
+     * would be refused and hide the balance. The card keeps them by every id the person goes by (`personIdSet`, below).
      */
-    private val adjustments: Flow<LeaveAdjustments> = org.viewer
-        .map { (it as? ViewerState.Ready)?.viewer?.viewer?.get("ids") as? JsonArray }
-        .distinctUntilChanged()
-        .flatMapLatest { ids ->
-            if (ids == null) flowOf(LeaveAdjustments.Loading)
-            else reads.adjustments(ids.mapNotNull { (it as? JsonPrimitive)?.content })
-        }
+    private val adjustments: Flow<LeaveAdjustments> = reads.adjustments(listOf(session.uid))
         .onStart { emit(LeaveAdjustments.Loading) }
         .shareIn(scope, sharing, 1)
 
@@ -379,8 +374,8 @@ class AnnualLeaveData(
         val rangeStatus = rangeYears?.let { holidays.status(it) }
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
             // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true). Their
-            // adjustments card lists the ones read under the ids they go by, without who made them (iOS `HolidayView`
-            // `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
+            // adjustments card lists the ones read under their id, kept by every id they go by (`personIdSet`, iOS
+            // `rows(for: ownerIds)`), without who made them (iOS `HolidayView` `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
             val card = LeaveBalanceInputs.AdjustmentsCard(ids.mapNotNull { (it as? JsonPrimitive)?.content }, authorRoster = null)
             LeaveBalanceInputs.shown(engine, balanceBase!!, mineRecords, nonWorking, adjustmentRows, showsEmploymentType = true, card = card)
         } ?: return unavailable
