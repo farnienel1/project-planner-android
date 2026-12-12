@@ -298,7 +298,7 @@ private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().testTag(tag),
     ) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp))

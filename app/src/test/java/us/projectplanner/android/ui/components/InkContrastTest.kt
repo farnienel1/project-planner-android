@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.ui.booking.LeaveTones
+import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
@@ -19,7 +21,11 @@ import kotlin.math.pow
  * Small text (under 18sp, or under 14sp bold) needs 4.5:1, so it is drawn in [PPInk.Ink], [PPInk.Ink2] or a status
  * text variant ([PPInk.AmberText], [PPInk.GreenText], [PPInk.RedText], [PPInk.BlueText], [PPInk.VioletText], or
  * [PPInk.textFor] of a tone). [PPInk.Ink3] and the base status tones are kept for icons, dots, stripes, fills and large
- * text, which need 3:1 (known issue #23).
+ * text, which need 3:1 (known issue #23). Words on a solid fill (white on a pill, badge, selected chip or filled button)
+ * sit on a fill token deep enough for them ([PPInk.BrandFill], [PPInk.GreenFill], [PPInk.RedFill], [PPInk.BlueFill],
+ * [PPInk.VioletFill], [PPSystem.BlueFill], the leave screen's fills) or are dark ([PPInk.OnAmberFill]).
+ *
+ * Colours are Compose `Color`s, which keep 8 bits a channel, so a blend ([over]) is rounded as it is on screen.
  */
 class InkContrastTest {
     private val modes = listOf(ThemeChoice.Light, ThemeChoice.Dark)
@@ -120,6 +126,108 @@ class InkContrastTest {
                 }
             }
         }
+    }
+
+    /**
+     * Every tone [PPInk.textFor] lists (light lists in light mode, dark lists in dark mode) maps to words that read at
+     * 4.5:1 on the page, a card and the tone's own 16 % tint over either. A tone added to a list with a variant that
+     * does not reach it fails here.
+     */
+    @Test fun everyToneTextForListsReachesFourAndAHalfToOne() {
+        val light = PPInk.LightAmbers + PPInk.LightGreens + PPInk.LightReds + PPInk.LightViolets + PPInk.LightBlues + PPInk.LightSlate
+        val dark = PPInk.DarkBlues + PPInk.DarkGreens + PPInk.DarkPurples + PPInk.DarkReds
+        for ((mode, listed) in listOf(ThemeChoice.Light to light, ThemeChoice.Dark to dark)) inMode(mode) {
+            for (tone in listed) {
+                val text = PPInk.textFor(tone)
+                assertTrue("textFor($tone) in $mode is the tone itself: the list has no variant for it", text != tone)
+                for ((baseName, base) in listOf("Page" to PPInk.Page, "Card" to PPInk.Card)) {
+                    for ((surfaceName, surface) in listOf(baseName to base, "own tint on $baseName" to over(tone.copy(alpha = 0.16f), base))) {
+                        val ratio = contrast(text, surface)
+                        assertTrue("textFor($tone) on $surfaceName in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Words on a solid fill: white on the deep fill tokens, ink on the half-day green and the amber badges. */
+    private val wordsOnFills: List<Triple<String, () -> Color, () -> Color>> = listOf(
+        Triple("white on PPInk.BrandFill", { Color.White }, { PPInk.BrandFill }),
+        Triple("white on PPInk.BlueFill", { Color.White }, { PPInk.BlueFill }),
+        Triple("white on PPInk.GreenFill", { Color.White }, { PPInk.GreenFill }),
+        Triple("white on PPInk.RedFill", { Color.White }, { PPInk.RedFill }),
+        Triple("white on PPInk.VioletFill", { Color.White }, { PPInk.VioletFill }),
+        Triple("white on PPSystem.BlueFill", { Color.White }, { PPSystem.BlueFill }),
+        Triple("white on LeavePalette.ApprovedFill", { Color.White }, { LeavePalette.ApprovedFill }),
+        Triple("white on LeavePalette.ManyAway", { Color.White }, { LeavePalette.ManyAway }),
+        Triple("white on LeavePalette.LeaveFill", { Color.White }, { LeavePalette.LeaveFill }),
+        Triple("white on the hero's pane", { Color.White }, { over(LeavePalette.HeroPane, LeavePalette.LeaveFill) }),
+        Triple("ink on LeavePalette.ApprovedHalfFill", { LeavePalette.Ink }, { LeavePalette.ApprovedHalfFill }),
+        Triple("ink on LeavePalette.ApprovedTint", { LeavePalette.Ink }, { LeavePalette.ApprovedTint }),
+        Triple("OnAmberFill on LeavePalette.Amber", { PPInk.OnAmberFill }, { LeavePalette.Amber }),
+        Triple("OnAmberFill on PPColor.WarningAmber", { PPInk.OnAmberFill }, { PPColor.WarningAmber }),
+    )
+
+    @Test fun wordsOnFillsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            for ((name, text, fill) in wordsOnFills) {
+                val ratio = contrast(text(), fill())
+                assertTrue("$name in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+    }
+
+    /** The balance hero's large number ("over" in the red tint) is large text: 3:1 on the hero's fill. */
+    @Test fun leaveHeroLargeNumberReachesThreeToOne() {
+        for (mode in modes) inMode(mode) {
+            for (ink in listOf(Color.White, LeavePalette.RedTint)) {
+                val ratio = contrast(ink, LeavePalette.LeaveFill)
+                assertTrue("$ink on LeavePalette.LeaveFill in $mode: ${"%.2f".format(ratio)}:1 < 3:1", ratio >= 3.0)
+            }
+        }
+    }
+
+    /**
+     * The base tones that iOS fills under white words, and why the fill tokens exist: each is under 4.5:1 in at least
+     * one mode. If a base tone is ever deepened enough, this fails and its fill token can go.
+     */
+    @Test fun baseTonesAreTooLightForWhiteWords() {
+        inMode(ThemeChoice.Light) {
+            assertTrue(contrast(Color.White, PPInk.Green) < 4.5)
+            assertTrue(contrast(Color.White, LeavePalette.Leave) < 4.5)
+            assertTrue(contrast(Color.White, PPSystem.Blue) < 4.5)
+            assertTrue(contrast(Color.White, LeavePalette.Amber) < 4.5)
+        }
+        inMode(ThemeChoice.Dark) {
+            assertTrue(contrast(Color.White, PPColor.Brand) < 4.5)
+            assertTrue(contrast(Color.White, PPInk.Green) < 4.5)
+            assertTrue(contrast(Color.White, PPInk.Red) < 4.5)
+            assertTrue(contrast(Color.White, PPInk.Violet) < 4.5)
+            assertTrue(contrast(Color.White, PPInk.Blue) < 4.5)
+        }
+    }
+
+    /**
+     * The leave clash sheet's pending rows: the tint and border fade to [LeaveTones.PENDING_ALPHA] over the sheet, the
+     * words do not. The purple detail line reads at 4.5:1 on the faded tint; faded with it (iOS's 0.8 on the whole row)
+     * it would not in light mode. Sheet colours: Material's light `surfaceContainerLow` (#F7F2FA) or white, and dark
+     * mode's #1C1C1E.
+     */
+    @Test fun leaveClashPendingDetailReachesFourAndAHalfToOne() {
+        val cases = listOf(
+            Triple(LeaveTones.PurpleLight, LeaveTones.PurpleTintLight, listOf(Color(0xFFF7F2FA), Color.White)),
+            Triple(LeaveTones.PurpleDark, LeaveTones.PurpleTintDark, listOf(Color(0xFF1C1C1E))),
+        )
+        for ((tone, tint, sheets) in cases) {
+            for (sheet in sheets) {
+                val faded = over(tint.copy(alpha = LeaveTones.PENDING_ALPHA), sheet)
+                val ratio = contrast(tone, faded)
+                assertTrue("clash detail $tone on faded tint over $sheet: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+        val sheet = Color(0xFFF7F2FA)
+        val fadedWithRow = contrast(over(LeaveTones.PurpleLight.copy(alpha = LeaveTones.PENDING_ALPHA), sheet), over(LeaveTones.PurpleTintLight.copy(alpha = LeaveTones.PENDING_ALPHA), sheet))
+        assertTrue(fadedWithRow < 4.5)
     }
 
     /** People's role badges keep iOS's light tints in both modes, so their words are fixed light text colours. */

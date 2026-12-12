@@ -49,6 +49,12 @@ object PPSystem {
     val Gray: Color get() = Color(0xFF8E8E93)
 
     /**
+     * A filled button in [Blue] with white words (the Terms page's Accept and Welcome): #0070EB light, 4.6:1 ([Blue]
+     * #007AFF 4.0), #0072E6 dark, 4.6:1 ([Blue] #0A84FF 3.6). Known issue #23; `InkContrastTest`.
+     */
+    val BlueFill: Color get() = ppDynamic(Color(0xFF0070EB), Color(0xFF0072E6))
+
+    /**
      * `.label`, `.secondaryLabel`, `.tertiaryLabel`. The last two are for icons and chevrons only: in light mode they
      * are 3.3:1 and 1.7:1 on the grouped background, under 4.5:1 for small text, which uses `PPInk.Ink2` (known issue #23).
      */

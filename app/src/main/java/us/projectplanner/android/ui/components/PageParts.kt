@@ -129,6 +129,36 @@ object PPInk {
     /** #6A3FD0 light: 5.4:1 on the worst tint, 5.9 page ([Violet] 4.47 on its own tint). Dark: [Violet]'s own, 5.0+. */
     val VioletText: Color get() = ppDynamic(Color(0xFF6A3FD0), Color(0xFFA78BFF))
 
+    // Fills under white text (known issue #23). A solid status fill with white words on it (a pill, a badge, a selected
+    // chip, a filled button) needs the words at 4.5:1 too. Several base tones are too light for that (white on [Green]
+    // 3.0:1 light / 2.1 dark, on [PPColor.Brand] 3.2 dark, on [Red] 2.9 dark, on [Violet] 2.7 dark, on [Blue] 3.4 dark),
+    // so such a fill uses the token below: the same hue, deep enough for white. The base tones stay for dots, stripes,
+    // icons and fills with no words on them. Ratios are for white words, with Compose's 8-bit colour (`InkContrastTest`).
+
+    /** #2457D6 light ([PPColor.Brand]'s own, 6.2:1). #2A69FF dark: 4.6:1 ([PPColor.Brand] #5A8BFF 3.2). */
+    val BrandFill: Color get() = ppDynamic(PPColor.BrandLight, Color(0xFF2A69FF))
+
+    /** #2563C9 light ([Blue]'s own, 5.7:1). #2571E1 dark: 4.6:1 ([Blue] #4C8BE6 3.4). */
+    val BlueFill: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF2571E1))
+
+    /**
+     * #0B8562 light: 4.6:1 ([Green] #0EA97C 3.0). #20795A dark: 5.3:1 ([Green] #3BCB98 2.1), and 4.6:1 for dark mode's
+     * light ink (#EAF0F8), so one dark-mode fill serves white and ink words.
+     */
+    val GreenFill: Color get() = ppDynamic(Color(0xFF0B8562), Color(0xFF20795A))
+
+    /** #D93A3F in both modes ([PPColor.DangerLight], 4.5:1). Dark mode's [Red] #FF6369 is 2.9 under white. */
+    val RedFill: Color get() = PPColor.DangerLight
+
+    /** #7C4DDB light ([Violet]'s own, 5.3:1). #7D53FF dark: 4.6:1 ([Violet] #A78BFF 2.7). */
+    val VioletFill: Color get() = ppDynamic(Color(0xFF7C4DDB), Color(0xFF7D53FF))
+
+    /**
+     * Words on a solid amber fill (amber is too light for white in either mode: white on [Amber] is 3.1:1 light, 1.8
+     * dark; on [PPColor.WarningAmber] 1.8): the light ink, fixed, 5.8:1 or better on every amber the app fills with.
+     */
+    val OnAmberFill: Color get() = PPInkLight.Ink
+
     /**
      * The text variant of a status tone, for helpers that take one colour for a dot or icon and its label (pills,
      * badges, notes, counts): the icon keeps the tone, the words get this. A tone that already reads at 4.5:1 in this
@@ -153,17 +183,19 @@ object PPInk {
     }
 
     // The light values of the amber/orange, green/teal, red, violet and blue tones the app draws (PPInk, PPColor, iOS's
-    // system colours, the screens' own palettes), and the dark values that are under 4.5:1 on a tint.
-    private val LightAmbers = setOf(Color(0xFFC98400), Color(0xFFFFB547), Color(0xFFFF9500), Color(0xFFE08600), Color(0xFFE08A1E), Color(0xFFD97706), Color(0xFFE07B22))
-    private val LightGreens = setOf(Color(0xFF0EA97C), Color(0xFF34C759), Color(0xFF15A34A), Color(0xFF12A46A), Color(0xFF12A39A))
-    private val LightReds = setOf(Color(0xFFD93A3F), Color(0xFFD3453F), Color(0xFFFF3B30))
-    private val LightViolets = setOf(Color(0xFF7C4DDB), Color(0xFF7A5BF0), Color(0xFFAF52DE), Color(0xFF6D5AE6), Color(0xFF7C3AED))
-    private val LightBlues = setOf(Color(0xFF2563C9), Color(0xFF2457D6), Color(0xFF007AFF), Color(0xFF2F6BFF))
-    private val LightSlate = Color(0xFF64748B)
-    private val DarkBlues = setOf(Color(0xFF4C8BE6), Color(0xFF0A84FF), Color(0xFF5A8BFF))
-    private val DarkGreens = setOf(Color(0xFF15A34A))
-    private val DarkPurples = setOf(Color(0xFFBF5AF2), Color(0xFF9585F5))
-    private val DarkReds = setOf(Color(0xFFFF453A))
+    // system colours, the screens' own palettes), and the dark values that are under 4.5:1 on a tint. Internal so
+    // `InkContrastTest` checks that every tone listed here maps to a colour that reads at 4.5:1; a tone the app draws
+    // that is missing from these lists is checked by the test's own list of tones.
+    internal val LightAmbers = setOf(Color(0xFFC98400), Color(0xFFFFB547), Color(0xFFFF9500), Color(0xFFE08600), Color(0xFFE08A1E), Color(0xFFD97706), Color(0xFFE07B22))
+    internal val LightGreens = setOf(Color(0xFF0EA97C), Color(0xFF34C759), Color(0xFF15A34A), Color(0xFF12A46A), Color(0xFF12A39A))
+    internal val LightReds = setOf(Color(0xFFD93A3F), Color(0xFFD3453F), Color(0xFFFF3B30))
+    internal val LightViolets = setOf(Color(0xFF7C4DDB), Color(0xFF7A5BF0), Color(0xFFAF52DE), Color(0xFF6D5AE6), Color(0xFF7C3AED))
+    internal val LightBlues = setOf(Color(0xFF2563C9), Color(0xFF2457D6), Color(0xFF007AFF), Color(0xFF2F6BFF))
+    internal val LightSlate = Color(0xFF64748B)
+    internal val DarkBlues = setOf(Color(0xFF4C8BE6), Color(0xFF0A84FF), Color(0xFF5A8BFF))
+    internal val DarkGreens = setOf(Color(0xFF15A34A))
+    internal val DarkPurples = setOf(Color(0xFFBF5AF2), Color(0xFF9585F5))
+    internal val DarkReds = setOf(Color(0xFFFF453A))
 }
 
 /**

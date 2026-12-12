@@ -23,6 +23,9 @@ import us.projectplanner.android.R
 /** iOS `Color.blue` (system blue, light or dark with the app), which the legal pages use for their links and buttons. */
 internal val LegalBlue: Color get() = PPSystem.Blue
 
+/** The legal pages' filled buttons (white words): system blue deepened to 4.6:1 ([PPSystem.BlueFill], known issue #23). */
+internal val LegalBlueFill: Color get() = PPSystem.BlueFill
+
 /**
  * iOS `CustomerLegalWebLinks`: "Privacy on web", "Terms on web", "Processors on web" (subheadline semibold, system
  * blue, 6 apart), each opening `AppBranding`'s page in the browser. Used by the customer terms gate and Privacy & terms.

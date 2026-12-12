@@ -228,7 +228,7 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
                 stepTitles.forEachIndexed { index, stepTitle ->
                     if (index > 0) CardDivider(start = 0.dp)
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.step.$index"), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(PPColor.Brand), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(PPInk.BrandFill), contentAlignment = Alignment.Center) {
                             Text("${index + 1}", style = SettingsText.Footnote, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                         Spacer(Modifier.width(12.dp))

@@ -284,12 +284,16 @@ private fun subtitle(line: MaterialLineUi): String? {
     }
 }
 
-/** iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. */
+/**
+ * iOS `MaterialsStatusPill`: upper-case label; draft muted on well, quote white on primary, order white on success. The
+ * quote and order fills are the deep fills ([PPInk.BrandFill], [PPInk.GreenFill]) so the white words read at 4.5:1
+ * (iOS's green was 3.0:1 light / 2.1 dark, its dark brand 3.2; known issue #23).
+ */
 @Composable
 internal fun StatusPill(status: String, tag: String) {
     val (label, fg, bg) = when (status) {
-        "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, MaterialsTheme.Primary)
-        "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, MaterialsTheme.Success)
+        "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, PPInk.BrandFill)
+        "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, PPInk.GreenFill)
         else -> Triple(stringResource(R.string.materials_status_draft), PPInk.Ink2, MaterialsTheme.Well)
     }
     Text(

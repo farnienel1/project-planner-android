@@ -376,7 +376,7 @@ private fun Segment(text: String, selected: Boolean, tag: String, onClick: () ->
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         color = if (selected) Color.White else PPInk.Ink,
-        modifier = Modifier.clip(CircleShape).background(if (selected) PPColor.Brand else PPInk.Card)
+        modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BrandFill else PPInk.Card)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
     )
 }
