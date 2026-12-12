@@ -183,11 +183,6 @@ suspend fun RulebookEngine.bookingLoadStart(loadedFromDayKey: String?, neededDay
     return BookingLoadStart(startKey, row["reload"].asBool() ?: return null)
 }
 
-/** `organizationWeekDayKeys(dayKey, zone).startDayKey`: the organisation's Monday. iOS: `organizationWeekStartDayKey`. */
-suspend fun RulebookEngine.organizationWeekStartDayKey(dayKey: String, timeZone: String): String? =
-    (call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject)
-        ?.get("startDayKey").asText()?.takeIf { it.isNotEmpty() }
-
 /** `dayKeyInOrganizationZone(iso, zone)`: the organisation's day for a moment. iOS: same name. */
 suspend fun RulebookEngine.dayKeyInOrganizationZone(isoInstant: String, timeZone: String): String? =
     call("dayKeyInOrganizationZone", args(JsonPrimitive(isoInstant), JsonPrimitive(timeZone))).valueOrNull().asText()

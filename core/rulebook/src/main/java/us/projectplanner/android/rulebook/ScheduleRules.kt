@@ -42,9 +42,28 @@ suspend fun RulebookEngine.canOpenWeeklyReport(userDocument: JsonObject): Boolea
 
 // MARK: - Days and weeks (§1)
 
-/** `organizationWeekDayKeys(dayKey, timeZone)`: `{ startDayKey, endDayKey, dayKeys }`, Monday to Sunday. */
+/**
+ * `organizationWeekDayKeys(dayKey, timeZone)`: `{ startDayKey, endDayKey, dayKeys }`, Monday to Sunday (memoised). The one
+ * wrapper of this rule (known issue #122); a caller that needs one field reads it with [organizationWeekDayKeysOf] or
+ * [organizationWeekStartDayKeyOf]. iOS reads the same answer in `OrganizationWeekSupport.weekDayKeys(containing:)` and
+ * `CanonicalBusinessEngine.organizationWeekStartDayKey(containing:)` (`Rulebook+OrganizationWeek.swift`).
+ */
 suspend fun RulebookEngine.organizationWeek(dayKey: String, timeZone: String): JsonObject? =
     call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject
+
+/**
+ * The [organizationWeek] answer's `dayKeys`, only when they are seven texts; null otherwise. Asks nothing. iOS:
+ * `OrganizationWeekSupport.weekDayKeys(containing:)` takes `dayKeys` only when there are seven (else it falls back to a
+ * Swift Monday-first calendar; Android has no fallback, so its caller says "Couldn't load the rules").
+ */
+fun organizationWeekDayKeysOf(week: JsonObject): List<String>? =
+    (week["dayKeys"] as? JsonArray)?.map { it.asText() ?: return null }?.takeIf { it.size == 7 }
+
+/**
+ * The [organizationWeek] answer's `startDayKey` (the organisation's Monday), only when it is non-empty text; null
+ * otherwise. Asks nothing. iOS: `CanonicalBusinessEngine.organizationWeekStartDayKey(containing:)`.
+ */
+fun organizationWeekStartDayKeyOf(week: JsonObject): String? = week["startDayKey"].asText()?.takeIf { it.isNotEmpty() }
 
 /** `formatClockMinutes(minutes)`: "07:30". */
 suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =

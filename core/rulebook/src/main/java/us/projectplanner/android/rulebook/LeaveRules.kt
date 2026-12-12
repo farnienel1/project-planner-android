@@ -81,9 +81,28 @@ suspend fun RulebookEngine.leaveDecisionQueue(viewer: JsonObject, requests: List
 suspend fun RulebookEngine.catalogueOperativeSubjects(operatives: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? =
     call("catalogueOperativePaySubjects", args(JsonArray(operatives), JsonArray(roster))).valueOrNull().objects()
 
-/** `rosterPeople(users).people`: the roster's people with their same-email ids (`sameEmailUserIds`). */
-suspend fun RulebookEngine.rosterPeopleRows(users: List<JsonObject>): List<JsonObject>? =
-    ((call("rosterPeople", args(JsonArray(users))).valueOrNull() as? JsonObject)?.get("people")).objects()
+/**
+ * Both halves of one `rosterPeople(users)` answer. Each half is null when the answer has no readable value for it
+ * (`people` not a list of objects, `userIdAliases` not an object), so each caller keeps its own check: a caller that
+ * needs [people] stops when [people] is null, Daily Overview stops when [userIdAliases] is null.
+ */
+data class RosterPeople(
+    /** The roster's people, one per kept `users` document, with their same-email ids (`sameEmailUserIds`). */
+    val people: List<JsonObject>?,
+    /** Every folded same-email id → the id kept for that email. */
+    val userIdAliases: JsonObject?,
+)
+
+/**
+ * `rosterPeople(users)`: the roster's people and its same-email id aliases, from one engine call (not memoised).
+ * Null when the engine had no answer or the answer is not an object. iOS: `CanonicalBusinessEngine.rosterPeople(_:)`
+ * (`CanonicalBusinessEngine.swift` :3637), which also gives both halves; it treats a missing `userIdAliases` as `[:]`,
+ * where Android leaves it null and Daily Overview says "Couldn't load the rules" (known issue #121).
+ */
+suspend fun RulebookEngine.rosterPeople(users: List<JsonObject>): RosterPeople? {
+    val answer = call("rosterPeople", args(JsonArray(users))).valueOrNull() as? JsonObject ?: return null
+    return RosterPeople(people = answer["people"].objects(), userIdAliases = answer["userIdAliases"] as? JsonObject)
+}
 
 /**
  * [leaveRecordsForAccount] for many accounts in one trip to the engine (the Team calendar: iOS `teamLeaveRecords`).

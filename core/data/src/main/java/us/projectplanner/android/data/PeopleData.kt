@@ -40,7 +40,7 @@ import us.projectplanner.android.rulebook.personQualifications
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.rosterListFor
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterSegment
 import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.safeExternalUrl
@@ -462,7 +462,7 @@ class PeopleData(
 
     /** iOS `PersonQualifications.rows`: the person's rows, their qualifications, and the Warnings expiry rule's tone. */
     private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, zone: String): List<ProfileQualification>? {
-        val folded = engine.rosterPeopleRows(users) ?: return null
+        val folded = engine.rosterPeople(users)?.people ?: return null
         val sameEmail = folded.associate { it.text("id") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         fun rosterRow(row: JsonObject) = JsonObject(mapOf(
             "id" to (row["id"] ?: JsonNull),

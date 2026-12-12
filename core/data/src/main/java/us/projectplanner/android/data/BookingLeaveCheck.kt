@@ -16,7 +16,7 @@ import us.projectplanner.android.rulebook.bookingLeavePerson
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.resolveBookingPerson
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 
@@ -100,7 +100,7 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
         }
         // The roster as iOS `RulebookPeople.roster` / web `rulebookRoster` pass it: `rosterPeople` rows, with
         // `sameEmailUserIds`.
-        val roster = engine.rosterPeopleRows(people.users) ?: return LeaveCheck.RulesUnavailable
+        val roster = engine.rosterPeople(people.users)?.people ?: return LeaveCheck.RulesUnavailable
         val person = person(booking, roster, people, timeZone) ?: return LeaveCheck.RulesUnavailable
         val input = JsonObject(mapOf(
             "people" to JsonArray(listOf(person)),
