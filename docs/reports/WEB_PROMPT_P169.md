@@ -53,9 +53,10 @@ ASK
 2. Add and pack a function (name your choice; suggested onSiteHoursBetween). Both phones hold the editor's times as "HH:mm" text (iOS startText / endText; Android writes workStartTime / workEndTime), and that is how bookings store them, so take the two strings:
      onSiteHoursBetween(startTime: string, endTime: string) → number | null
    - Hours, finish minus start, clock time, rounded as the other hours helpers round (say which).
-   - null when either time is blank or not HH:mm, or when they are equal (no on-site figure; onSiteHoursText then gives the count alone).
+   - Read each time as parseClockMinutes (engine.ts :434) already reads it ("HH:mm" or "H:mm", or a number of minutes from 0 to 1440), so the apps and the rulebook agree on what a time is. null when either time is blank or not something parseClockMinutes accepts, or when the two are equal (no on-site figure; onSiteHoursText then gives the count alone).
    - A finish before the start: see the owner question below.
    Reuse the logic of wallHours / clockSpanHours (one copy: have them call the new function, or share a helper) rather than writing a third one. Plain JSON in and out.
+   The existing helpers must keep their current answers for equal or blank times: clockSpanHours (bookingHoursExplanation.ts :101) gives 24 h for equal times, and wallHours (payrollHours.ts :422–428) falls back to the slot's hours when the times are equal or blank. If they share code with the new function, share only the finish-minus-start (+24 h) step; the null for equal or blank times stays in the new public function only. Add tests that pin those old answers (equal and blank times through payrollHoursResult and the hours explanation) before refactoring.
 3. Optional, recommended: both phones show only "15h on site" (not onSiteHoursText's whole "17.5 hours · 15h on site" line). Add onSiteHoursLabel(startTime, endTime) → "15h on site", or "" when onSiteHoursBetween is null, using the same h() wording as onSiteHoursText. Keep onSiteHoursText as it is.
 
 OWNER QUESTION (ask the owner in plain English, with your recommendation; do not pick yourself)
@@ -75,7 +76,8 @@ RULES FOR THIS JOB
 TESTS (canonical.test.ts or bookingHoursText.test.ts, plus cross-platform-contract.json samples if this repo keeps them for hours helpers)
 - 07:30–17:00 → 9.5; 08:00–08:15 → 0.25; 22:00–02:00 → 4 (or null, per the owner's answer); 00:00–23:59 → 23.98 (or as rounded); 08:00–08:00 → null; "" or "8am" → null.
 - onSiteHoursLabel: "9.5h on site", "" for null.
-- wallHours / payrollHoursResult and the hours explanation give the same figures as before (existing tests stay green).
+- wallHours / payrollHoursResult and the hours explanation give the same figures as before (existing tests stay green), including new tests that pin today's answers for equal times (clockSpanHours 24 h; wallHours the slot's hours) and blank times (the slot's hours).
+- onSiteHoursBetween accepts what parseClockMinutes accepts: "7:30"–"17:00" → 9.5; 450 and 1020 (minutes) → 9.5; "25:00" → null.
 
 REPORT BACK: PR link, the new rulebook version, the function name(s) and exact signature(s), the rounding used, the owner's answer on a finish before the start, and the iOS hand-off file name. End with one line the owner can copy: "rulebook X.Y.Z merged".
 ```
