@@ -49,7 +49,7 @@ import us.projectplanner.android.ui.subcontractors.UploadDocumentsDialog
 import java.io.File
 
 /**
- * The dialogs and sheets of the newly tested screens at twice the font size ([SmallPhoneLargeFont]): their buttons can
+ * The dialogs and sheets of the newly tested screens at twice the font size ([LargeFontWindows]): their buttons can
  * still be seen and pressed, and a bar's title doesn't run into its buttons. They open in their own window (the CI
  * phone's full screen), so only the 2× text applies to them, not the 360 × 640 box; each test first checks that the
  * 2× really reached the dialog's text ([assertDrawnAtTwice]). Nothing on the phone itself is changed.
@@ -83,7 +83,7 @@ class LargeFontDialogsTest {
     }
 
     @Test fun chooseADaysDaysAndDoneCanStillBeReachedAndPressed() {
-        compose.setContent { SmallPhoneLargeFont { ChooseDayDialog("2026-12-08", onPicked = { calls += "picked" }, onDismiss = { calls += "dismiss" }) } }
+        compose.setContent { LargeFontWindows { ChooseDayDialog("2026-12-08", onPicked = { calls += "picked" }, onDismiss = { calls += "dismiss" }) } }
         assertDrawnAtTwice("Choose a day")
         compose.onNodeWithTag("schedule.chooseDay.done").assertIsDisplayed()
         compose.onNode(decemberDay(31)).scrollIntoReach().assertIsDisplayed()
@@ -102,7 +102,7 @@ class LargeFontDialogsTest {
     @Test fun uploadDocumentsButtonsAndExpirySwitchCanStillBeReachedAndPressed() {
         val files = listOf("Public liability insurance 2026-27.pdf", "Employers liability.pdf").map { PendingFile(UploadSource(File("/nonexistent/$it"), it, "application/pdf", false), it) }
         compose.setContent {
-            SmallPhoneLargeFont {
+            LargeFontWindows {
                 UploadDocumentsDialog(PendingUpload("insurance", "Insurance", files), false, "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onUpload = { calls += "upload:$it" })
             }
         }
@@ -117,7 +117,7 @@ class LargeFontDialogsTest {
 
     @Test fun editExpirySaveAndCancelCanStillBeReachedAndPressed() {
         val doc = SubcontractorDocument("d1", "p", "Public liability insurance 2026-27.pdf", "application/pdf", 1, "u", "2026-12-12")
-        compose.setContent { SmallPhoneLargeFont { EditExpiryDialog(ExpiryEdit("insurance", doc), "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" }) } }
+        compose.setContent { LargeFontWindows { EditExpiryDialog(ExpiryEdit("insurance", doc), "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" }) } }
         assertDrawnAtTwice("Edit expiry")
         compose.onNodeWithTag("subdocs.editExpiry.expiry.day").scrollIntoReach().assertIsDisplayed()
         compose.onNodeWithTag("subdocs.editExpiry.save").assertIsDisplayed().performClick()
@@ -129,7 +129,7 @@ class LargeFontDialogsTest {
 
     @Test fun syncListsBarTitleDoesntRunIntoDoneOrRetryNowAndARowsButtonsWork() {
         compose.setContent {
-            SmallPhoneLargeFont {
+            LargeFontWindows {
                 SyncQueueSheet(
                     OfflineSyncUi(changes = listOf(QueuedChange("a", "profile.own_fields", "unavailable", true))),
                     "Pending sync",
@@ -191,7 +191,7 @@ class LargeFontDialogsTest {
     @Test fun overtimeCogSheetsBarTitleDoesntRunIntoCancelOrSave() {
         val item = OvertimeLineItem(text("bookingId" to "b1"), text("id" to "b1"), "request")
         val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
-        compose.setContent { SmallPhoneLargeFont { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) } }
+        compose.setContent { LargeFontWindows { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) } }
         compose.waitForIdle()
         assertDrawnAtTwice("Change hours or overtime rate")
         val title = compose.onNodeWithText("Change hours or overtime rate").assertIsDisplayed().getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
@@ -209,7 +209,7 @@ class LargeFontDialogsTest {
             "back" to "Go back",
             "confirm" to "Remove booking",
         )
-        compose.setContent { SmallPhoneLargeFont { OvertimeWorkContent(overtime(confirm = OvertimeConfirm(warning, "b1", null)), Actions(calls), onBack = {}) } }
+        compose.setContent { LargeFontWindows { OvertimeWorkContent(overtime(confirm = OvertimeConfirm(warning, "b1", null)), Actions(calls), onBack = {}) } }
         assertDrawnAtTwice("Remove this booking?")
         assertApart("Go back and Remove booking", bounds("overtime.delete.back"), bounds("overtime.delete.confirm"))
         compose.onNodeWithTag("overtime.delete.back").performClick()
