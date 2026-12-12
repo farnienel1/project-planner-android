@@ -48,7 +48,7 @@ class ScheduleContentTest {
     @Test fun theManagerViewShowsTheDaysBookings() {
         show(ready(operative = false))
         rule.onNodeWithText("My Schedule").assertIsDisplayed()
-        rule.onNodeWithTag("schedule.day").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.day", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("schedule.booking.m1").assertIsDisplayed()
         rule.onNodeWithText("08:00 – 16:30 · 8h").assertIsDisplayed()
         rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))

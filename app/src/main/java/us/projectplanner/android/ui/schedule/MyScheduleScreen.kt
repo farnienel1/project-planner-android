@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,6 +68,7 @@ import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.dates.ChooseDayDialog
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -107,6 +109,7 @@ fun MyScheduleScreen(
                 onClose = onClose,
                 onShift = viewModel::shift,
                 onSelect = viewModel::select,
+                onPickDay = viewModel::pickDay,
                 onOpenWarnings = onOpenWarnings,
                 onEdit = { b -> viewModel.openEditor(b.id, labour = b.kind == MyScheduleViewModel.LABOUR) },
                 onDelete = { b -> viewModel.deleteRow(b.id, labour = b.kind == MyScheduleViewModel.LABOUR) },
@@ -129,6 +132,8 @@ internal fun MyScheduleContent(
     onShift: (Int) -> Unit,
     onSelect: (String) -> Unit,
     onOpenWarnings: () -> Unit,
+    /** A day picked in "Choose a day": the picker's UTC-midnight millis (the view model reads them, `PickedDay`). */
+    onPickDay: (Long) -> Unit = {},
     onEdit: (ScheduleBookingUi) -> Unit = {},
     onDelete: (ScheduleBookingUi) -> Unit = {},
     notice: BookingEditRouting.Notice? = null,
@@ -137,6 +142,8 @@ internal fun MyScheduleContent(
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
     // The row trash asks first (owner question Q22, suggested; iOS deletes at once), with Edit booking's own words.
     var deleting by remember { mutableStateOf<ScheduleBookingUi?>(null) }
+    // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
+    var choosingDay by rememberSaveable { mutableStateOf(false) }
     val rowActions = RowActions(onEdit = onEdit, onDelete = { deleting = it })
     Box(Modifier.fillMaxSize()) {
         val state: PageState<MyScheduleUi.Ready> = when (ui) {
@@ -153,7 +160,7 @@ internal fun MyScheduleContent(
                 when {
                     ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
                     ui is MyScheduleUi.Ready -> {
-                        DayNavigator(ui, onShift)
+                        DayNavigator(ui, onShift, onPickDay = { choosingDay = true })
                         WeekStrip(ui, onSelect)
                     }
                 }
@@ -176,6 +183,11 @@ internal fun MyScheduleContent(
             }
         }
         BookingEditNotice(notice, onNoticeShown, tag = "schedule.notice", modifier = Modifier.align(Alignment.BottomCenter))
+    }
+    // Manager view only (iOS `MyScheduleDayNavigatorCard`); it closes as soon as a day is picked (`onDayPicked`).
+    val pickable = (ui as? MyScheduleUi.Ready)?.takeUnless { it.operative }
+    if (choosingDay && pickable != null) {
+        ChooseDayDialog(selectedKey = pickable.selectedKey, onPicked = onPickDay, onDismiss = { choosingDay = false })
     }
     deleting?.let { b ->
         AlertDialog(
@@ -217,15 +229,27 @@ internal fun MyScheduleContent(
 // MARK: Manager view
 
 @Composable
-private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit) {
+private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickDay: () -> Unit) {
     Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.schedule_previous_day), "schedule.previous") { onShift(-1) }
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+        // The caption and the day open "Choose a day" (iOS `onSelectDay: { showingDayPicker = true }`).
+        Column(
+            Modifier.weight(1f).padding(horizontal = 10.dp).heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClick = onPickDay).testTag("schedule.pickDay"),
+            verticalArrangement = Arrangement.Center,
+        ) {
             Text(
                 stringResource(if (ui.selectedKey == ui.todayKey) R.string.schedule_today_caption else R.string.schedule_day_caption),
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
             )
-            Text(ScheduleFormat.dayTitle(ui.selectedKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("schedule.day"))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    ScheduleFormat.dayTitle(ui.selectedKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).testTag("schedule.day"),
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(16.dp))
+            }
         }
         RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_day), "schedule.next") { onShift(1) }
     }

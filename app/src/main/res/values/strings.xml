@@ -72,8 +72,8 @@
     <string name="close">Close</string>
     <string name="overview_title">Daily overview</string>
     <string name="overview_today">Today</string>
-    <string name="overview_today_caps">TODAY</string>
-    <string name="overview_day_caps">DAY</string>
+    <string name="overview_today_caps">TODAY · TAP TO CHANGE</string>
+    <string name="overview_day_caps">TAP TO CHANGE</string>
     <string name="overview_previous_day">Previous day</string>
     <string name="overview_next_day">Next day</string>
     <string name="overview_loading">Loading the day…</string>
