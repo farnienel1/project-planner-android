@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Known issue #98: the organisation's leave defaults are the document's top-level `annualLeaveDefaults` map, as iOS
+ * Known issue #103: the organisation's leave defaults are the document's top-level `annualLeaveDefaults` map, as iOS
  * `organizationSettingsFromOrgDocument` (`data["annualLeaveDefaults"]`) and web `organizationSettings.ts` read it.
  */
 class OrganizationLeaveDefaultsTest {

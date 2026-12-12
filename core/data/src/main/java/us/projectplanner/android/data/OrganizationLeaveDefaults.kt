@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
  *
  * Read where iOS and web read it, with no fallback: iOS `FirebaseBackend.organizationSettingsFromOrgDocument`
  * (`data["annualLeaveDefaults"]`), web `lib/settings/organizationSettings.ts` (`data.annualLeaveDefaults`) and
- * `useMyProfileSummary`. A map nested under `settings` is not read by either app (known issue #98).
+ * `useMyProfileSummary`. A map nested under `settings` is not read by either app (known issue #103).
  */
 internal fun organizationAnnualLeaveDefaultsMap(organizationDocument: JsonObject?): JsonObject? =
     organizationDocument?.get("annualLeaveDefaults") as? JsonObject

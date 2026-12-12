@@ -159,12 +159,12 @@ class AnnualLeaveDataTest {
 
     @Test fun theLeaveYearIsTheOrganisations() = runTest(timeout = 120.seconds) {
         assertEquals("2026-01-01" to "2026-12-31", state("ollie").let { it.yearStartKey to it.yearEndKey })
-        // The organisation document's top-level `annualLeaveDefaults`, as iOS and web read it (known issue #98).
+        // The organisation document's top-level `annualLeaveDefaults`, as iOS and web read it (known issue #103).
         val april = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3))
         assertEquals("2026-04-01" to "2027-03-31", state("ollie", stored(april)).let { it.yearStartKey to it.yearEndKey })
     }
 
-    /** Known issue #98: a map under `settings` is read by neither iOS nor web, so the leave year stays the default. */
+    /** Known issue #103: a map under `settings` is read by neither iOS nor web, so the leave year stays the default. */
     @Test fun nestedSettingsLeaveDefaultsAreNotRead() = runTest(timeout = 120.seconds) {
         val nested = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)))
         assertEquals("2026-01-01" to "2026-12-31", state("ollie", stored(nested)).let { it.yearStartKey to it.yearEndKey })
@@ -309,7 +309,7 @@ class AnnualLeaveDataTest {
     }
 
     /**
-     * Known issue #98: the allowance is the organisation document's top-level `annualLeaveDefaults.daysPerYear` (30),
+     * Known issue #103: the allowance is the organisation document's top-level `annualLeaveDefaults.daysPerYear` (30),
      * not a stray `settings.annualLeaveDefaults` (99). Ollie stores no allowance of his own.
      */
     @Test fun theAllowanceIsTheTopLevelLeaveDefaults() = runTest(timeout = 120.seconds) {

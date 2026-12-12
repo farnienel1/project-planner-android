@@ -238,7 +238,7 @@ class LeaveReportData(
         if (employment !is NullableAnswer.Value) return unavailable
 
         // iOS: `currentOrganization?.settings.annualLeaveDefaults ?? .default`, filled from the document's top-level
-        // `annualLeaveDefaults` (`organizationSettingsFromOrgDocument`, known issue #98).
+        // `annualLeaveDefaults` (`organizationSettingsFromOrgDocument`, known issue #103).
         val defaultsData = organizationAnnualLeaveDefaultsMap(orgDoc.items.firstOrNull())
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
         val monthsInput = buildMap<String, JsonElement> {
