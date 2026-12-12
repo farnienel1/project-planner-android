@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.ui.AppRoot
 import us.projectplanner.android.ui.applock.AndroidDeviceLock
 import us.projectplanner.android.ui.applock.AppLockService
+import us.projectplanner.android.ui.feedback.FeedbackHost
 import us.projectplanner.android.ui.offline.NotSyncedOpener
 import us.projectplanner.android.ui.push.PushTapInbox
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -112,8 +113,15 @@ class MainActivity : FragmentActivity() {
     private fun watchAppLock() {
         deviceLock.attach(this)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onResume(owner: LifecycleOwner) = appLock.appDidBecomeActive()
-            override fun onPause(owner: LifecycleOwner) = appLock.appWillResignActive()
+            override fun onResume(owner: LifecycleOwner) {
+                // Outcome haptics play on this window while it is showing (feedback guide §3).
+                FeedbackHost.attach(window.decorView)
+                appLock.appDidBecomeActive()
+            }
+            override fun onPause(owner: LifecycleOwner) {
+                FeedbackHost.detach(window.decorView)
+                appLock.appWillResignActive()
+            }
             override fun onStop(owner: LifecycleOwner) = appLock.appDidEnterBackground()
             override fun onDestroy(owner: LifecycleOwner) = deviceLock.detach(this@MainActivity)
         })

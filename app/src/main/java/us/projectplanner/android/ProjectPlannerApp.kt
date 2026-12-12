@@ -12,6 +12,8 @@ import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackCenter
 import us.projectplanner.android.ui.push.PushChannel
 import javax.inject.Inject
 
@@ -22,6 +24,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var storedFiles: StoredFileFetcher
     @Inject lateinit var auth: AuthRepository
     @Inject lateinit var authClaims: AuthClaimsMarker
+    @Inject lateinit var feedback: FeedbackCenter
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -30,6 +33,8 @@ class ProjectPlannerApp : Application() {
         super.onCreate()
         // Firebase itself starts from google-services.json before this runs; App Check goes in before any read.
         installAppCheck()
+        // Feedback sounds and haptics (iOS `Feedback.player = FeedbackCenter.shared`). Nothing loads until the first one plays.
+        Feedback.player = feedback
         // Warm the rule engine in the background at launch (about 0.6–0.7 s); screens wait for it to be ready.
         appScope.launch { engine.start() }
         // Changes made offline are sent when the phone is online with their account signed in (wave 1 slice 3).

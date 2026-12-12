@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.pay
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -260,6 +263,8 @@ class OvertimeController(
         val p = ready() ?: return@run
         val fallback = state.value.view?.submit?.message
         val result = actions.send(p, personChoices.value, fallback)
+        // Guide v1.1 §4 (owner decision 2): "Send for approval" plays `overtimeSent` (iOS `sendForApproval`).
+        Feedback.play(FeedbackOutcomes.overtime(result, FeedbackEvent.OVERTIME_SENT))
         if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) marks.withLock { personChoices.value = JsonObject(emptyMap()) }
         say(message(result, OvertimeMessage.Kind.Sent))
     }
@@ -267,7 +272,9 @@ class OvertimeController(
     /** Withdraw request (iOS `withdrawOvertimeRequest`; iOS shows no message once withdrawn). */
     fun withdraw(requestId: String) = run {
         val p = ready() ?: return@run
-        say(message(actions.withdraw(p, requestId), null))
+        val result = actions.withdraw(p, requestId)
+        Feedback.saved(FeedbackOutcomes.overtimeSave(result))
+        say(message(result, null))
     }
 
     /** Return overtime (iOS `returnRequest`), with the card's finished decisions; the message is the rulebook's. */
@@ -275,6 +282,8 @@ class OvertimeController(
         val p = ready() ?: return@run
         val card = state.value.view?.cards?.firstOrNull { it.card.id == requestId } ?: return@run
         val result = actions.returnRequest(p, requestId, card.decisions)
+        // Guide v1.1 §4 (owner decision 2): the Return plays `overtimeReturned` (iOS `returnRequest`).
+        Feedback.play(FeedbackOutcomes.overtime(result, FeedbackEvent.OVERTIME_RETURNED))
         if (result is OvertimeWriteResult.Saved || result is OvertimeWriteResult.PendingSync) {
             val done = card.card.lines.map { it.bookingId }.toSet()
             marks.withLock { deciderChoices.value = JsonObject(deciderChoices.value.filterKeys { it !in done }) }
@@ -286,6 +295,8 @@ class OvertimeController(
     fun generate() = run {
         val p = ready() ?: return@run
         val made = actions.generateReport(p)
+        // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
+        Feedback.play(FeedbackOutcomes.overtime(made.result, FeedbackEvent.TIMESHEET_SAVED))
         say(message(made.result, OvertimeMessage.Kind.ReportSaved))
         if (made.rows != null) local.update { it.copy(share = made.rows) }
     }

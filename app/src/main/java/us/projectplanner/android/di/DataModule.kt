@@ -21,6 +21,10 @@ import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
+import us.projectplanner.android.ui.feedback.FeedbackCenter
+import us.projectplanner.android.ui.feedback.SharedPreferencesFeedbackSettings
+import us.projectplanner.android.ui.feedback.SoundPoolFeedbackOutput
+import us.projectplanner.android.ui.feedback.ViewHapticOutput
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
 import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
 import us.projectplanner.android.ui.tabs.TabOrderPreference
@@ -262,6 +266,14 @@ object DataModule {
     @Provides @Singleton
     fun provideAppearancePreference(@ApplicationContext context: Context): AppearancePreference =
         AppearancePreference(SharedPreferencesAppearanceStore(context))
+
+    /**
+     * Feedback sounds and haptics (iOS `FeedbackCenter.shared`; guide v1.3): the Sounds and Haptics switches on this
+     * phone only (RULEBOOK §15, device only). Installed as `Feedback.player` at start-up (`ProjectPlannerApp`).
+     */
+    @Provides @Singleton
+    fun provideFeedbackCenter(@ApplicationContext context: Context): FeedbackCenter =
+        FeedbackCenter(SharedPreferencesFeedbackSettings(context), SoundPoolFeedbackOutput(context), ViewHapticOutput())
 
     /** Each account's bottom bar order on this phone (iOS `LocalLayoutPreferences.saveTabOrder`; display only). */
     @Provides @Singleton

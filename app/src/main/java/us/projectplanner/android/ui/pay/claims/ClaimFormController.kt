@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -281,6 +283,8 @@ class ClaimFormController(
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(saving = null) }
             }
+            // Guide §4 `timesheetSaved`: a price work or expense line is saved (iOS `PayeClaimsViews` save).
+            Feedback.play(FeedbackOutcomes.claimLine(outcome))
             if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
             _ui.update {
                 it?.copy(

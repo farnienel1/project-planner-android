@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.works
 
+import androidx.compose.ui.platform.LocalView
+import us.projectplanner.android.ui.feedback.AndroidHaptics
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -337,13 +339,19 @@ private fun PickerButton(kind: WorksKind, onClick: () -> Unit) {
 private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes label: Int, colour: Color, tint: Color, modifier: Modifier, onChoose: (String) -> Unit) {
     val selected = ui.tab == tab
     val shape = RoundedCornerShape(19.dp)
+    // iOS `.sensoryFeedback(.selection, trigger: selectionTick)` on the stats row: a selection tick on each tap (not
+    // under the Haptics switch on iOS either; the phone's own touch-feedback setting still applies).
+    val view = LocalView.current
     Row(
         modifier
             .height(IntrinsicSize.Min)
             .clip(shape)
             .background(if (selected) tint else PPInk.Card)
             .border(1.dp, if (selected) colour.copy(alpha = 0.32f) else Palette.Line, shape)
-            .clickable(role = Role.Tab) { onChoose(if (selected) "all" else tab) }
+            .clickable(role = Role.Tab) {
+                view.performHapticFeedback(AndroidHaptics.SELECT)
+                onChoose(if (selected) "all" else tab)
+            }
             .testTag("${kind.tag}.tile.$tab"),
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))

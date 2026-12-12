@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.works
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -248,7 +250,10 @@ class WorksListViewModel @Inject constructor(
         if (!open.ready || open.blocked != null) return
         closePicker()
         viewModelScope.launch {
-            note.value = when (val result = writer.saveMyWorksPicks(s, open.kind, open.ids)) {
+            val result = writer.saveMyWorksPicks(s, open.kind, open.ids)
+            // iOS `MyWorksPickerSheet`: saved → `saved(true)`, Pending sync → `saved(true, pendingSync: true)`, refused → `saved(false)`.
+            Feedback.saved(FeedbackOutcomes.own(result))
+            note.value = when (result) {
                 OwnSave.Saved, OwnSave.NothingToSave -> null
                 OwnSave.PendingSync -> engine.offlinePendingSyncLabel()?.let { PickerNote.PendingSync(it) }
                 OwnSave.Queued -> null

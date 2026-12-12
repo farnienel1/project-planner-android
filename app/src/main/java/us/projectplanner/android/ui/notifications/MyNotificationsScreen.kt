@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.notifications
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
+import us.projectplanner.android.ui.feedback.FeedbackSettingsCard
+import us.projectplanner.android.ui.feedback.FeedbackSettingsUi
+import us.projectplanner.android.ui.feedback.FeedbackSettingsViewModel
 import us.projectplanner.android.data.AccountData
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.NotificationToggle
@@ -143,6 +150,8 @@ class MyNotificationsViewModel @Inject constructor(
             var next = editState.value
             try {
                 val result = writer.saveNotificationToggles(s, changed)
+                // iOS `SettingsNotificationsHubView.save`: `Feedback.saved(true)` / `saved(false)`.
+                Feedback.saved(FeedbackOutcomes.own(result))
                 next = when (result) {
                     OwnSave.Saved, OwnSave.NothingToSave -> next.copy(draft = emptyMap())
                     OwnSave.PendingSync -> next.copy(draft = emptyMap(), pendingLabel = e.offlinePendingSyncLabel())
@@ -174,7 +183,13 @@ data class NotificationActions(
 )
 
 @Composable
-fun MyNotificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: MyNotificationsViewModel, onBack: () -> Unit) {
+fun MyNotificationsScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: MyNotificationsViewModel,
+    onBack: () -> Unit,
+    feedback: FeedbackSettingsViewModel = hiltViewModel(),
+) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
@@ -188,11 +203,13 @@ fun MyNotificationsScreen(session: Session, shared: SessionDataViewModel, viewMo
         permission = readNotificationPermission(context)
         onPauseOrDispose { }
     }
+    val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
     // Continue on "Unsaved changes" (and a clean Back) throws the drafts away before leaving.
     MyNotificationsContent(
         toggles, { viewModel.discard(); onBack() }, edit,
         NotificationActions(onFlip = viewModel::flip, onSave = viewModel::save, onDismissAlert = viewModel::dismissAlert),
         check = NotificationsCheckUi(permission) { openNotificationSettings(context) },
+        feedback = feedbackUi to feedback.actions,
     )
 }
 
@@ -208,6 +225,8 @@ internal fun MyNotificationsContent(
     actions: NotificationActions = NotificationActions(),
     /** The Notifications check card (A19); null leaves it out (a test of the switches alone). */
     check: NotificationsCheckUi? = null,
+    /** The Sounds & haptics card (A78, iOS `FeedbackSettingsCard`); null leaves it out. */
+    feedback: Pair<FeedbackSettingsUi, FeedbackSettingsActions>? = null,
 ) {
     val rows = (toggles as? AccountLoad.Ready)?.value
     // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while a switch is flipped and not saved.
@@ -255,6 +274,8 @@ internal fun MyNotificationsContent(
                 }
                 // iOS draws the card under the switches whatever state they are in (`SettingsHubSupportViews.swift` :686).
                 check?.let { item { NotificationsCheckCard(it) } }
+                // Then Sounds & haptics (iOS `SettingsHubSupportViews.swift` :688), device only, outside the Save.
+                feedback?.let { (ui, act) -> item { FeedbackSettingsCard(ui, act) } }
             }
         }
     }

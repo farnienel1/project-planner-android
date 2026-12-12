@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.subcontractors
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -175,6 +177,8 @@ class SubcontractorDocumentsController(
                     val outcome = editor.upload(session, firm, pending.kind, file.source, file.name, expiresOn)
                     wordsFor(outcome)?.let { failures += line(file.name, it) }
                 }
+                // One feedback for the whole upload (guide §1.3): every file saved, or the refusal. Not when cancelled.
+                Feedback.saved(failures.isEmpty())
             } finally {
                 pending.files.forEach(discard)
                 mutable.update {
@@ -206,6 +210,7 @@ class SubcontractorDocumentsController(
         mutable.update { it.copy(editing = edit.copy(saving = true, error = null)) }
         scope.launch {
             val outcome = editor.setExpiry(session, firm, edit.kind, edit.document.id, expiresOn)
+            Feedback.saved(FeedbackOutcomes.document(outcome))
             val error = wordsFor(outcome)
             mutable.update {
                 if (error == null) it.copy(editing = null, message = null)
@@ -219,7 +224,9 @@ class SubcontractorDocumentsController(
         val session = session ?: return
         val firm = firmId ?: return
         scope.launch {
-            val message = when (val outcome = editor.remove(session, firm, kind, document)) {
+            val outcome = editor.remove(session, firm, kind, document)
+            Feedback.saved(FeedbackOutcomes.document(outcome))
+            val message = when (outcome) {
                 // No `FILE_KEPT_ON_REMOVE_COPY` answer: the rulebook's words are missing, never a blank line.
                 is DocumentOutcome.SavedFileKept -> outcome.message ?: words.rulesUnavailable
                 else -> wordsFor(outcome)

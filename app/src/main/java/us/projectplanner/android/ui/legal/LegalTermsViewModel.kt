@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.legal
 
+import us.projectplanner.android.ui.feedback.Feedback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -63,6 +64,8 @@ class LegalTermsViewModel @Inject constructor(
                 version = pack.version,
                 authorisedToBind = isSuperAdmin && _ui.value.authorisedToBind,
             )
+            // iOS `PolicyAcceptanceView`: `Feedback.saved(true)` / `saved(false)`.
+            Feedback.saved(result == LegalPackWriter.Result.Saved)
             when (result) {
                 LegalPackWriter.Result.Saved -> {
                     _ui.update { it.copy(saving = false) }
