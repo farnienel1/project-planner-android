@@ -37,6 +37,12 @@ jobs:
         run: |
           bash scripts/test-check-no-rulebook-bypass.sh
           bash scripts/check-no-rulebook-bypass.sh
+      - name: No small text in the faint grey Ink3
+        # Ink3 is under 4.5:1 as small text in light mode (known issue #23). The self-test first proves Ink3 text is
+        # caught and icon tints, comments and "// ink3-ok: <reason>" lines are not.
+        run: |
+          bash scripts/test-check-no-faint-small-text.sh
+          bash scripts/check-no-faint-small-text.sh
       - name: Build, Lint and unit tests
         run: ./gradlew --console=plain assembleDebug lintDebug testDebugUnitTest
       - name: Compile the app's screen tests

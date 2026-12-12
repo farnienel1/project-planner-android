@@ -562,7 +562,7 @@ private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
 @Composable
 private fun Chip(text: String, fg: Color, bg: Color, mono: Boolean = false, tag: String? = null) {
     Text(
-        text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = fg, fontFamily = if (mono) FontFamily.Monospace else null,
+        text, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(fg), fontFamily = if (mono) FontFamily.Monospace else null,
         modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(bg).padding(horizontal = 6.dp, vertical = 1.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }

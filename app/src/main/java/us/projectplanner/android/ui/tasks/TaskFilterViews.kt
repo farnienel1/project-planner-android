@@ -112,7 +112,7 @@ internal fun TaskFilterSortBar(ui: TaskFilterUi, tag: String, onShowFilters: () 
                             .padding(horizontal = 10.dp, vertical = 6.dp).testTag("$tag.chip.${chip.id}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Blue)
+                        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.Rounded.Close, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(12.dp))
                     }
@@ -163,7 +163,7 @@ internal fun TaskFilterSheetContent(ui: TaskFilterUi, onFilters: (TaskFilterSet)
             ChoiceField(R.string.task_filter_due, "taskFilter.due", f.due, R.string.task_filter_any_time, ui.dues) { onFilters(f.copy(due = it)) }
             if (ui.count > 0) {
                 TextButton(onClick = { onFilters(ui.none) }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp).testTag("taskFilter.clearAll")) {
-                    Text(stringResource(R.string.task_filter_clear_all), color = PPInk.Red, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.task_filter_clear_all), color = PPInk.RedText, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

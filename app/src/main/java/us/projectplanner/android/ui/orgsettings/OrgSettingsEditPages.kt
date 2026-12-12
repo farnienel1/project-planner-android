@@ -195,7 +195,7 @@ internal fun OrgSettingsEditContent(
             text = { Text(stringResource(R.string.org_edit_cancel_scheduled_message)) },
             confirmButton = {
                 TextButton(onClick = { askCancel = false; actions.cancelScheduled() }, modifier = Modifier.testTag("$tag.confirmCancelScheduled")) {
-                    Text(stringResource(R.string.org_edit_cancel_change), color = PPInk.Red)
+                    Text(stringResource(R.string.org_edit_cancel_change), color = PPInk.RedText)
                 }
             },
             dismissButton = { TextButton(onClick = { askCancel = false }) { Text(stringResource(R.string.org_edit_keep)) } },
@@ -327,7 +327,7 @@ private fun LazyListScope.hoursPage(
         item { SettingsFooter(stringResource(R.string.org_hours_scheduled, dayLabel(from)), "$tag.scheduled") }
         item {
             TextButton(onClick = onCancel, enabled = enabled && gate == ActionGate.Enabled, modifier = Modifier.padding(horizontal = 8.dp).testTag("$tag.cancelScheduled")) {
-                Text(stringResource(R.string.org_edit_cancel_scheduled), color = PPInk.Red)
+                Text(stringResource(R.string.org_edit_cancel_scheduled), color = PPInk.RedText)
             }
         }
     }
@@ -398,7 +398,7 @@ private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEdit
                 CardDivider()
                 SwitchRow(item, d.customItemEnabled[item] ?: true, "$tag.custom.$index", enabled) { actions.schedule(d.copy(customItemEnabled = d.customItemEnabled + (item to it))) }
                 TextButton(onClick = { actions.removeItem(item) }, enabled = enabled, modifier = Modifier.padding(start = 8.dp).testTag("$tag.custom.$index.remove")) {
-                    Text(stringResource(R.string.org_edit_remove), color = PPInk.Red)
+                    Text(stringResource(R.string.org_edit_remove), color = PPInk.RedText)
                 }
             }
         }

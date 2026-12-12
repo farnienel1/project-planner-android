@@ -413,7 +413,7 @@ private fun ProfilePage(
                     if (p.organizationName != null) {
                         ValueRow(stringResource(R.string.profile_organisation), p.organizationName, "settingsProfileDetail.organisation")
                     } else {
-                        ValueRow(stringResource(R.string.profile_organisation), stringResource(R.string.profile_not_linked), "settingsProfileDetail.organisation", PPInk.Red)
+                        ValueRow(stringResource(R.string.profile_organisation), stringResource(R.string.profile_not_linked), "settingsProfileDetail.organisation", PPInk.RedText)
                     }
                     if (p.rate != null) {
                         CardDivider()
@@ -551,7 +551,7 @@ private fun SmallLink(text: String, colour: Color, tag: String, enabled: Boolean
         text,
         style = SettingsText.Caption,
         fontWeight = FontWeight.SemiBold,
-        color = if (enabled) colour else PPInk.Ink2,
+        color = if (enabled) PPInk.textFor(colour) else PPInk.Ink2,
         modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
     )
 }

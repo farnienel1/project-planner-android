@@ -190,7 +190,7 @@ private fun BucketPill(bucket: String, tag: String) {
 
 @Composable
 private fun Note(text: String, tag: String, colour: Color = PPInk.Ink2) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = colour, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
 }
 
 // MARK: - A65 Timesheets landing
@@ -519,10 +519,10 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
                         if (sheet.operativeSigned) {
                             Text(
                                 stringResource(R.string.pay_signed_by, sheet.operativeSignedBy.ifBlank { stringResource(R.string.pay_operative_fallback) }, PayFormat.day(sheet.operativeSignedDayKey)),
-                                color = PPInk.Green, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.signedBy"),
+                                color = PPInk.GreenText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.signedBy"),
                             )
                         } else {
-                            Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.Amber, modifier = Modifier.testTag("pay.sheet.notSigned"))
+                            Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.AmberText, modifier = Modifier.testTag("pay.sheet.notSigned"))
                         }
                         if (sheet.managerSigned) {
                             Text(
@@ -569,7 +569,7 @@ private fun DecisionLabel(decision: String) {
         "edited" -> stringResource(R.string.pay_decision_edited) to PPInk.Blue
         else -> stringResource(R.string.pay_decision_awaiting) to PPInk.Amber
     }
-    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colour)
+    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
 }
 
 // MARK: - A68 Overtime

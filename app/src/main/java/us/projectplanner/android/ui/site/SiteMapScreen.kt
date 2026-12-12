@@ -182,7 +182,7 @@ private fun JobCard(job: SiteMapJobView) {
         Text(
             stringResource(if (smallWorks) R.string.site_map_small_works else R.string.site_map_project),
             style = MaterialTheme.typography.labelMedium,
-            color = if (smallWorks) SmallWorksRed else ProjectBlue,
+            color = PPInk.textFor(if (smallWorks) SmallWorksRed else ProjectBlue),
             modifier = Modifier.padding(start = 32.dp, top = 2.dp),
         )
         InfoRow(stringResource(R.string.site_map_job_number), job.jobNumber.ifEmpty { na })

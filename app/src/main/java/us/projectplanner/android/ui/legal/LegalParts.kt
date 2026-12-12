@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
 
@@ -39,7 +40,7 @@ fun CustomerLegalWebLinks(modifier: Modifier = Modifier) {
             Text(
                 stringResource(title),
                 style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-                color = LegalBlue,
+                color = PPInk.textFor(LegalBlue),
                 modifier = Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(address) } }.testTag(tag),
             )
         }

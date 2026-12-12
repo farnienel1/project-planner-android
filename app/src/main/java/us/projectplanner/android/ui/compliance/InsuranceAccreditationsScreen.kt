@@ -304,7 +304,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
             text = { Text(labels["removeConfirm"].orEmpty()) },
             confirmButton = {
                 TextButton(onClick = { controller?.confirmRemove() }, modifier = Modifier.testTag("orgCompliance.remove.confirm")) {
-                    Text(labels["remove"].orEmpty(), color = PPInk.Red, fontWeight = FontWeight.SemiBold)
+                    Text(labels["remove"].orEmpty(), color = PPInk.RedText, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = { TextButton(onClick = { controller?.cancelRemove() }) { Text(labels["cancel"].orEmpty()) } },
@@ -376,7 +376,7 @@ internal fun InsuranceAccreditationsContent(
             item { Stats(page) }
             message?.let { text ->
                 item {
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Red, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.message"))
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.message"))
                 }
             }
             item { ZipBar(page, ui, actions) }
@@ -425,7 +425,7 @@ private fun Stats(page: CompliancePage) {
 @Composable
 private fun StatChip(value: String, label: String, colour: Color, tag: String, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag(tag)) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colour)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
     }
 }
@@ -496,7 +496,7 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(entry.statusLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = toneColour(entry.tone))
+            Text(entry.statusLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(toneColour(entry.tone)))
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("orgCompliance.menu.${entry.section}.${entry.id}")) {
@@ -513,7 +513,7 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
                     onClick = { menu = false; actions.onReplace(section, entry) }, modifier = Modifier.testTag("orgCompliance.replace.${entry.section}.${entry.id}"),
                 )
                 DropdownMenuItem(
-                    text = { Text(page.labels["remove"].orEmpty(), color = if (ui.mayChange) PPInk.Red else PPInk.Ink2) }, enabled = ui.mayChange,
+                    text = { Text(page.labels["remove"].orEmpty(), color = if (ui.mayChange) PPInk.RedText else PPInk.Ink2) }, enabled = ui.mayChange,
                     onClick = { menu = false; actions.onRemove(entry) }, modifier = Modifier.testTag("orgCompliance.remove.${entry.section}.${entry.id}"),
                 )
             }

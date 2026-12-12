@@ -73,7 +73,7 @@ fun SitePill(text: String, colour: Color, tint: Color, modifier: Modifier = Modi
         text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
-        color = colour,
+        color = PPInk.textFor(colour),
         modifier = modifier.clip(RoundedCornerShape(7.dp)).background(tint).padding(horizontal = 8.dp, vertical = 4.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )

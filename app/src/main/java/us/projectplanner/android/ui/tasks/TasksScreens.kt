@@ -96,7 +96,7 @@ private fun Capsule(text: String, tone: String, tag: String? = null) {
         text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
-        color = ink,
+        color = PPInk.textFor(ink),
         maxLines = 1,
         modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 9.dp, vertical = 3.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
@@ -138,7 +138,7 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
                 task.dueLabel,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = toneColour(task.dueTone).first,
+                color = PPInk.textFor(toneColour(task.dueTone).first),
                 modifier = Modifier.testTag("$tag.${task.id}.due"),
             )
             Text(
@@ -423,7 +423,7 @@ internal fun TaskDetailContent(
                 Text(
                     note,
                     style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Amber,
+                    color = PPInk.AmberText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.AmberTint).padding(12.dp).testTag("task.removedNote"),
                 )
             } }

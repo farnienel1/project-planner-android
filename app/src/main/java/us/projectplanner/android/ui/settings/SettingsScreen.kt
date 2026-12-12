@@ -174,7 +174,7 @@ internal fun SettingsContent(
                 Text(
                     text = stringResource(R.string.settings_footer, BuildConfig.VERSION_NAME),
                     style = SettingsText.Caption,
-                    color = SettingsColor.Tertiary,
+                    color = PPInk.Ink2,
                     modifier = Modifier.padding(top = 16.dp).testTag("settings.version"),
                 )
                 // `rulebookVersionLabel()`, shown only when it has text, as iOS.
@@ -182,7 +182,7 @@ internal fun SettingsContent(
                     Text(
                         text = label,
                         style = SettingsText.Caption,
-                        color = SettingsColor.Tertiary,
+                        color = PPInk.Ink2,
                         modifier = Modifier.padding(top = 2.dp).testTag("settings.rulesVersion"),
                     )
                 }
@@ -192,7 +192,7 @@ internal fun SettingsContent(
                     Text(
                         stringResource(R.string.account_job_document_counts, projects, smallWorks),
                         style = SettingsText.Caption2,
-                        color = SettingsColor.Tertiary,
+                        color = PPInk.Ink2,
                         modifier = Modifier.padding(top = 4.dp).testTag("settings.jobDocumentCounts"),
                     )
                 }

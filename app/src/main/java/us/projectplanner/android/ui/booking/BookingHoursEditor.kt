@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -194,7 +195,7 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
             text = { Text(stringResource(R.string.booking_delete_message)) },
             confirmButton = {
                 TextButton(onClick = actions.onConfirmDelete, modifier = Modifier.testTag("bookingEditor.deleteConfirm")) {
-                    Text(stringResource(R.string.booking_delete_confirm), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.booking_delete_confirm), color = PPInk.RedText)
                 }
             },
             dismissButton = {
@@ -437,7 +438,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error)
+                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText)
                     }
                 }
             }
@@ -702,10 +703,10 @@ private fun BreakdownCard(breakdown: Breakdown) {
             val total = row.kind == "total"
             Row(Modifier.padding(top = if (index == 0) 8.dp else 0.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(row.label, fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold, color = if (overtime) Color(0xFFD2760B) else MaterialTheme.colorScheme.onSurface)
+                    Text(row.label, fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold, color = if (overtime) PPInk.AmberText else MaterialTheme.colorScheme.onSurface)
                     row.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Text(row.value, fontWeight = FontWeight.Bold, color = if (overtime) Color(0xFFD2760B) else MaterialTheme.colorScheme.onSurface)
+                Text(row.value, fontWeight = FontWeight.Bold, color = if (overtime) PPInk.AmberText else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -848,7 +849,7 @@ private fun BreakWarningHost(ui: BookingEditorUi, warning: BreakWarning, actions
 @Composable
 fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFFD2760B), letterSpacing = 1.1.sp)
+        Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)
         Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(warning.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.breakWarning.message"))
         ui.timeline?.let { TimelineBar(it, onNavy = false) }

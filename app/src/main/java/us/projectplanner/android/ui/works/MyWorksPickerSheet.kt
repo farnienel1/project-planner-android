@@ -48,6 +48,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.PPInk
 
 /** One job in the ⚙ My list picker: its id, and what the row shows (iOS: the site name, else the job number). */
 data class PickerRow(val id: String, val title: String, val jobNumber: String, val job: JsonObject) {
@@ -151,7 +152,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             )
         }
         sheet.blocked?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
         }
         PickerSearch(projects, sheet.search, actions.onSearch)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -461,7 +461,7 @@ internal fun MaterialsWhatsAppContent(
                         val reason = row.row.reason
                         val digits = row.row.digits
                         if (!row.row.ok && reason != null) {
-                            Text(reason, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("materialsWhatsApp.reason"))
+                            Text(reason, fontSize = 12.sp, color = PPInk.RedText, modifier = Modifier.testTag("materialsWhatsApp.reason"))
                         } else if (digits != null) {
                             Text(stringResource(R.string.materials_whatsapp_opens_chat, digits), fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.testTag("materialsWhatsApp.number"))
                         }

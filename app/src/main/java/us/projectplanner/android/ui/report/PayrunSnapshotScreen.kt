@@ -97,7 +97,7 @@ internal fun PayrunSnapshotContent(
             }
             is PayrunSnapshotUiState.PayUnavailable -> item {
                 Column(Modifier.padding(24.dp)) {
-                    Text(stringResource(R.string.payrun_pay_unavailable), color = PPInk.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("payrunSnapshot.payUnavailable"))
+                    Text(stringResource(R.string.payrun_pay_unavailable), color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("payrunSnapshot.payUnavailable"))
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = onRetry, modifier = Modifier.testTag("payrunSnapshot.payRetry")) { Text(stringResource(R.string.try_again)) }
                 }
@@ -231,13 +231,17 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
     }
 }
 
-/** The colours of a cell tone (look only, iOS `PayrunSnapshotCellStyle`): good green, warn amber, blocked solid red. */
+/**
+ * The colours of a cell tone (look only, iOS `PayrunSnapshotCellStyle`): good green, warn amber, blocked solid red.
+ * The text and caption are the tone's text variant at full strength, not iOS's 80–85 % caption: at that alpha the
+ * caption was 3.5–4.0:1 on its tint, under 4.5:1 (known issue #23).
+ */
 private data class CellStyle(val fill: Color, val text: Color, val caption: Color)
 
 private fun cellStyle(tone: String) = when (tone) {
-    "good" -> CellStyle(PPInk.GreenTint, PPInk.Green, PPInk.Green.copy(alpha = 0.8f))
-    "warn" -> CellStyle(PPInk.AmberTint, PPInk.Amber, PPInk.Amber.copy(alpha = 0.85f))
-    "blocked" -> CellStyle(PPInk.Red, Color.White, Color.White.copy(alpha = 0.8f))
+    "good" -> CellStyle(PPInk.GreenTint, PPInk.GreenText, PPInk.GreenText)
+    "warn" -> CellStyle(PPInk.AmberTint, PPInk.AmberText, PPInk.AmberText)
+    "blocked" -> CellStyle(PPInk.Red, Color.White, Color.White)
     else -> CellStyle(PPInk.SlateTint, PPInk.Ink, PPInk.Ink2)
 }
 

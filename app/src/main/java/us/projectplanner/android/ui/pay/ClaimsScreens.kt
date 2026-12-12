@@ -263,7 +263,7 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
                         style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.claims.row.${row.id}.decision"),
                     )
                 }
-                outcome?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, fontWeight = FontWeight.SemiBold) }
+                outcome?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, fontWeight = FontWeight.SemiBold) }
                 if (review) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                         IconButton(onClick = { actions.onDecide(row.id, "rejected") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.reject")) {
@@ -281,7 +281,7 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
 
 @Composable
 private fun ClaimNote(text: String, tag: String, colour: androidx.compose.ui.graphics.Color = PPInk.Ink2) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = colour, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 }
 
 @Composable
@@ -358,7 +358,7 @@ private fun ClaimDetailDialog(
                         val offline = PayeClaimActions.SAVE in ui.blocked
                         OutlinedButton(onClick = onEdit, enabled = !ui.busy && !offline, modifier = Modifier.weight(1f).testTag("pay.claims.detail.edit")) { Text(words.editLabel) }
                         OutlinedButton(onClick = onAskDelete, enabled = !ui.busy && !offline, modifier = Modifier.weight(1f).testTag("pay.claims.detail.delete")) {
-                            Text(if (ui.busy) stringResource(R.string.pay_claims_deleting) else words.deleteLabel, color = PPInk.Red)
+                            Text(if (ui.busy) stringResource(R.string.pay_claims_deleting) else words.deleteLabel, color = PPInk.RedText)
                         }
                     }
                 }
@@ -371,7 +371,7 @@ private fun ClaimDetailDialog(
         AlertDialog(
             onDismissRequest = onCancelDelete,
             text = { Text(words.deleteConfirm) },
-            confirmButton = { TextButton(onClick = onDelete, modifier = Modifier.testTag("pay.claims.detail.deleteConfirm")) { Text(words.deleteLabel, color = PPInk.Red) } },
+            confirmButton = { TextButton(onClick = onDelete, modifier = Modifier.testTag("pay.claims.detail.deleteConfirm")) { Text(words.deleteLabel, color = PPInk.RedText) } },
             dismissButton = { TextButton(onClick = onCancelDelete) { Text(stringResource(R.string.pay_claims_keep_it)) } },
         )
     }
@@ -392,7 +392,7 @@ private fun EvidenceLine(name: String, tag: String, trailing: String? = null, on
             trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         onRemove?.let {
-            TextButton(onClick = it, modifier = Modifier.testTag("$tag.remove")) { Text(stringResource(R.string.pay_claims_remove), color = PPInk.Red) }
+            TextButton(onClick = it, modifier = Modifier.testTag("$tag.remove")) { Text(stringResource(R.string.pay_claims_remove), color = PPInk.RedText) }
         }
     }
 }

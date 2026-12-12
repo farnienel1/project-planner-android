@@ -36,16 +36,16 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 
 /**
- * The fill and ink for a rulebook tone (`scheduleCellKind`: "standard", "split", "otOnly", "halfDay"), as the grid's
+ * The fill and ink (the tone's text variant, 4.5:1 on the fill; known issue #23) for a rulebook tone (`scheduleCellKind`: "standard", "split", "otOnly", "halfDay"), as the grid's
  * tiles colour them; null for no tone. Display only: the tone is the rulebook's.
  */
 internal fun toneColours(tone: String?): Pair<Color, Color>? = when (tone) {
     null -> null
-    "split" -> PPInk.VioletTint to PPInk.Violet
-    "otOnly" -> PPInk.RedTint to PPInk.Red
-    "halfDay" -> PPInk.BlueTint to PPInk.Blue
-    "leave" -> PPInk.AmberTint to PPInk.Amber
-    else -> PPInk.GreenTint to PPInk.Green
+    "split" -> PPInk.VioletTint to PPInk.VioletText
+    "otOnly" -> PPInk.RedTint to PPInk.RedText
+    "halfDay" -> PPInk.BlueTint to PPInk.BlueText
+    "leave" -> PPInk.AmberTint to PPInk.AmberText
+    else -> PPInk.GreenTint to PPInk.GreenText
 }
 
 /**

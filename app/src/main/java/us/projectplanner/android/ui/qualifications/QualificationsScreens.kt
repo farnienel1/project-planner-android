@@ -320,7 +320,7 @@ internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: 
                                             )
                                             Text(
                                                 stringResource(if (q.hasCertificate) R.string.my_qualifications_certificate else R.string.my_qualifications_no_certificate),
-                                                style = MaterialTheme.typography.bodySmall, color = if (q.hasCertificate) PPInk.Green else PPInk.Ink2,
+                                                style = MaterialTheme.typography.bodySmall, color = if (q.hasCertificate) PPInk.GreenText else PPInk.Ink2,
                                                 modifier = Modifier.testTag("myQualifications.row.${q.id}.certificate"),
                                             )
                                         }

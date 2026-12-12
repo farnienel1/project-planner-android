@@ -403,7 +403,7 @@ private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
             }
             SiteAuditReportNotice.Failed -> Text(
                 stringResource(R.string.viewer_cannot_open),
-                color = PPInk.Red,
+                color = PPInk.RedText,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp).testTag("siteAuditDetail.share.failed"),
             )
@@ -565,7 +565,7 @@ private fun SharePersonalPdfRow(share: PersonalAuditShareUi, onShare: () -> Unit
         if (share.failed) {
             Text(
                 stringResource(R.string.personal_audit_pdf_failed),
-                color = PPInk.Red,
+                color = PPInk.RedText,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp).testTag("personalAudit.share.failed"),
             )

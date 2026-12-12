@@ -325,7 +325,7 @@ private fun RedLine(text: String, tag: String) {
     Text(
         text,
         style = SettingsText.Subheadline,
-        color = PPColor.Danger,
+        color = PPInk.RedText,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
     )
 }

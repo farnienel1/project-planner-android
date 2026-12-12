@@ -205,7 +205,7 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (row.unresolved) {
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.Amber, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
+                    Text(stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.AmberText, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
                 }
             }
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -225,7 +225,7 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
 private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
     // `scheduleCellKind`'s tones ("otOnly" is an overtime-only day, as iOS fills it in the overtime colour).
     val (fill, ink) = when {
-        tile.leave != null && tile.tone == null -> PPInk.AmberTint to PPInk.Amber
+        tile.leave != null && tile.tone == null -> PPInk.AmberTint to PPInk.AmberText
         else -> toneColours(tile.tone) ?: ((if (tile.weekend) PPInk.SlateTint else PPInk.Page) to PPInk.Ink2)
     }
     Column(
@@ -236,7 +236,7 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
         tile.headline?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Bold, color = ink, maxLines = 2, textAlign = TextAlign.Center) }
         tile.caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1) }
         if (tile.tone == "split") tile.overtimeText?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1) }
-        tile.leave?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Amber, maxLines = 1) }
+        tile.leave?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText, maxLines = 1) }
     }
 }
 

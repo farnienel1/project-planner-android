@@ -52,6 +52,7 @@ import androidx.compose.material3.Icon
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -274,7 +275,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
 
 @Composable
 internal fun Notice(text: String, tag: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
 }
 
 /** iOS `AnnualLeaveBalanceHero`: the leave year, days left (or taken), taken / awaiting / allowance, and the notes. */
@@ -393,9 +394,9 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ink)
+        Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink))
         if (cell.off.isNotEmpty()) {
-            Text(cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
+            Text(cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink), maxLines = 1)
         }
     }
 }
@@ -513,7 +514,7 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
-        Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = text)
+        Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = PPInk.textFor(text))
         if (cell.bankHoliday != null && cell.kind == "none") {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("$tag.day.${cell.dayKey}.bankHoliday"))
         }
@@ -546,7 +547,7 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
                 if (cancellation) {
                     Text(
                         stringResource(R.string.leave_cancellation_tag),
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.Violet,
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.VioletText,
                         modifier = Modifier.clip(CircleShape).background(LeavePalette.VioletTint).padding(horizontal = 8.dp, vertical = 4.dp).testTag("$tag.cancellation"),
                     )
                 }

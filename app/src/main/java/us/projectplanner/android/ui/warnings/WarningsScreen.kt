@@ -152,7 +152,7 @@ internal fun WarningsContent(
             }
             stateItems(state, "warnings") { r ->
                 r.fallbackNotice?.let { text ->
-                    item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
+                    item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                 }
                 val rows = r.active.filter { row ->
                     when (filter) {

@@ -113,7 +113,7 @@ internal fun CatalogueRemoveButton(blocked: String?, busy: Boolean, onRemove: ()
                 val tint = if (blocked == null && !busy) PPInk.Red else PPInk.Ink3
                 Icon(Icons.Rounded.Delete, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.catalogue_remove_from), color = tint, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.catalogue_remove_from), color = PPInk.textFor(tint), fontWeight = FontWeight.Medium)
             }
         }
         blocked?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "catalogueItem.offline") } }
@@ -128,7 +128,7 @@ internal fun CatalogueRemoveConfirm(onRemove: () -> Unit, onCancel: () -> Unit) 
         title = { Text(stringResource(R.string.catalogue_remove_confirm), modifier = Modifier.testTag("catalogueItem.removeConfirm")) },
         confirmButton = {
             TextButton(onClick = onRemove, modifier = Modifier.testTag("catalogueItem.removeConfirm.remove")) {
-                Text(stringResource(R.string.catalogue_remove), color = PPInk.Red)
+                Text(stringResource(R.string.catalogue_remove), color = PPInk.RedText)
             }
         },
         dismissButton = {
@@ -247,7 +247,7 @@ internal fun CatalogueEditorContent(
             }
         }
         ui.contentError?.let { error ->
-            item { Text(error, fontSize = 13.sp, color = PPInk.Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("catalogueEditor.contentError")) }
+            item { Text(error, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("catalogueEditor.contentError")) }
         }
         item {
             Column(Modifier.padding(top = 10.dp)) {
@@ -288,7 +288,7 @@ private fun Field(label: String, value: String, required: Boolean = false, place
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
         Row {
             Text(label, fontSize = 10.sp, color = PPInk.Ink2)
-            if (required) Text("*", fontSize = 10.sp, color = PPInk.Red)
+            if (required) Text("*", fontSize = 10.sp, color = PPInk.RedText)
         }
         OutlinedTextField(
             value = value,

@@ -127,7 +127,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
             }
             section.state.message?.let { message ->
                 item(key = "$tag.message") {
-                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Red, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("$tag.message"))
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("$tag.message"))
                 }
             }
             (gate as? ActionGate.Disabled)?.let { off ->
@@ -147,11 +147,11 @@ private fun RulesUnavailableRow(tag: String, onRetry: () -> Unit) {
     }
 }
 
-/** iOS colours for the rulebook's expiry state (presentation only). */
+/** iOS colours for the rulebook's expiry state (presentation only), as text variants (4.5:1; known issue #23). */
 private fun expiryColour(state: String): Color = when (state) {
-    "expired", "expiresToday" -> PPInk.Red
-    "expiringSoon" -> PPInk.Amber
-    "valid" -> PPInk.Green
+    "expired", "expiresToday" -> PPInk.RedText
+    "expiringSoon" -> PPInk.AmberText
+    "valid" -> PPInk.GreenText
     else -> PPInk.Ink2
 }
 
@@ -177,7 +177,7 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_view)) }, onClick = { menu = false; section.onView(doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.view"))
                 DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_edit_expiry)) }, enabled = enabled, onClick = { menu = false; section.onEditExpiry(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.editExpiry"))
-                DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_remove), color = if (enabled) PPInk.Red else Color.Unspecified) }, enabled = enabled, onClick = { menu = false; section.onRemove(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.remove"))
+                DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_remove), color = if (enabled) PPInk.RedText else Color.Unspecified) }, enabled = enabled, onClick = { menu = false; section.onRemove(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.remove"))
             }
         }
     }
@@ -235,7 +235,7 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
             modifier = Modifier.testTag("$tag.toggle"),
         )
     }
-    if (unavailable) Text(stringResource(R.string.engine_failed), color = PPInk.Red, style = MaterialTheme.typography.bodySmall)
+    if (unavailable) Text(stringResource(R.string.engine_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall)
     if (day != null) {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled) { picking = true }.padding(vertical = 10.dp).testTag("$tag.day"),
@@ -314,7 +314,7 @@ internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(edit.document.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 ExpiryField(expiryLabel, day, !edit.saving, viewModel, "subdocs.editExpiry.expiry") { day = it }
-                edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Red, modifier = Modifier.testTag("subdocs.editExpiry.error")) }
+                edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("subdocs.editExpiry.error")) }
             }
         },
         confirmButton = {

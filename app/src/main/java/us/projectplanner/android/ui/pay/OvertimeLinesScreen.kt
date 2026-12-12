@@ -121,7 +121,7 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimeController, onBack: 
             text = { Text(listOfNotNull(w.text("summary"), w.text("body"), w.text("footnote")).filter(String::isNotBlank).joinToString("\n\n")) },
             dismissButton = { TextButton(onClick = c::dismissConfirm, modifier = Modifier.testTag("overtime.delete.back")) { Text(w.text("back").orEmpty()) } },
             confirmButton = {
-                TextButton(onClick = c::confirmDelete, modifier = Modifier.testTag("overtime.delete.confirm")) { Text(w.text("confirm").orEmpty(), color = PPInk.Red) }
+                TextButton(onClick = c::confirmDelete, modifier = Modifier.testTag("overtime.delete.confirm")) { Text(w.text("confirm").orEmpty(), color = PPInk.RedText) }
             },
         )
     }
@@ -211,7 +211,7 @@ private fun MessageText(message: OvertimeMessage, c: OvertimeController) {
         OvertimeMessage.Kind.PendingSync -> Note(stringResource(R.string.ot_pending_sync), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.NothingOutside -> Note(stringResource(R.string.ot_nothing_outside), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.RulesUnavailable -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("overtime.message.rulesUnavailable")) {
-            Text(stringResource(R.string.engine_failed), color = PPInk.Red)
+            Text(stringResource(R.string.engine_failed), color = PPInk.RedText)
             TextButton(onClick = c::retry) { Text(stringResource(R.string.try_again)) }
         }
     }
@@ -434,7 +434,7 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimeController) {
                 "overtime.cog.rate",
             ) { multiplier = it }
             Text(stringResource(R.string.ot_cog_hours).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-            error?.let { Text(it, color = PPInk.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error")) }
+            error?.let { Text(it, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error")) }
             Text(stringResource(if (changed) R.string.ot_cog_before else R.string.ot_cog_now), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             Text(
                 preview?.text("beforeText").orEmpty(),
@@ -497,5 +497,5 @@ private fun Primary(label: String, enabled: Boolean, tag: String, onClick: () ->
 
 @Composable
 private fun Note(text: String, tag: String, colour: Color = PPInk.Ink2) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = colour, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
 }
