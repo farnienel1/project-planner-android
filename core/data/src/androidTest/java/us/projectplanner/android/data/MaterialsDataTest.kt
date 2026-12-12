@@ -169,6 +169,29 @@ class MaterialsDataTest {
         assertEquals(0, sent.sentDaysAgo)
     }
 
+    /**
+     * Pull to refresh (iOS `MaterialsView` `.refreshable`, :63): the lines are read again through
+     * `parseMaterialLineDocument` over what the listener holds, the listener is kept, and the page is the same.
+     */
+    @Test fun aPullReadsTheHeldLinesAgainAndKeepsTheListener() = runTest(timeout = 120.seconds) {
+        val session = session("ada")
+        var materialListens = 0
+        val counting = object : PlannedListener by listener {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+                if (queries.any { it.collection == "materials" }) materialListens++
+                return listener.listen(organizationId, queries, dateFromMs)
+            }
+        }
+        val data = JobMaterialsData(engine, org(session), counting, session, "job1", scope, now)
+        val page = data.state(0, null)
+        val before = ready(page)
+        data.refresh()
+        val after = ready(page)
+        assertEquals(before, after)
+        assertEquals(listOf("m-today-new", "m-today-old"), after.dayLines.map { it.row.text("id") })
+        assertEquals("the materials listener was kept", 1, materialListens)
+    }
+
     @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {
         materials("ada").let { assertEquals(true, it.canViewHistory); assertEquals(false, it.operativeMode) }
         materials("ollie").let { assertEquals(false, it.canViewHistory); assertEquals(true, it.operativeMode) }

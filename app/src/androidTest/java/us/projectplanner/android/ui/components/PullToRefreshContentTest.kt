@@ -22,6 +22,7 @@ import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.ui.home.HomeRefreshButton
 import us.projectplanner.android.ui.leave.AnnualLeaveContent
 import us.projectplanner.android.ui.leave.LeaveUi
+import us.projectplanner.android.ui.materials.JobMaterialsContent
 import us.projectplanner.android.ui.notifications.NotificationsInboxContent
 import us.projectplanner.android.ui.people.ManageUsersContent
 import us.projectplanner.android.ui.people.RosterContent
@@ -101,6 +102,11 @@ class PullToRefreshContentTest {
 
     @Test fun pullingManageUsersRefreshes() = pull("manageUsers.page") {
         ManageUsersContent(PageState.Loading, {}, {}, {}, {}, refresh = refresh)
+    }
+
+    /** iOS `MaterialsView` `.refreshable { await loadMaterials(isInitial: false) }`. */
+    @Test fun pullingMaterialsRefreshes() = pull("materials.page") {
+        JobMaterialsContent(PageState.Loading, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, refresh = refresh)
     }
 
     /** iOS `SwitchOrganisationView` `.refreshable { await reloadMemberships() }`. */
