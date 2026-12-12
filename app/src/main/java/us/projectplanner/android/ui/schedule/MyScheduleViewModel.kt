@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -456,7 +458,8 @@ class MyScheduleViewModel @Inject constructor(
                 ) {
                     viewModelScope.launch {
                         post(BookingEditRouting.saveOutcome(
-                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
+                                .withFeedback(FeedbackEvent.BOOKING_EDITED),
                         ))
                     }
                 }
@@ -491,7 +494,7 @@ class MyScheduleViewModel @Inject constructor(
     private suspend fun deleteNow(session: Session, access: BookingAccess, booking: EditableBooking, dayKey: String, place: String): BookingEditRouting.Outcome {
         val people = shown?.state
         return BookingDeleteWarning.deleteOutcome(
-            delete = { bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, dayKey, place)) },
+            delete = { bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, dayKey, place)).withFeedback(FeedbackEvent.BOOKING_DELETED) },
             outcome = { BookingEditRouting.deleteOutcome(it, labour = booking.collection == BookingCollection.LABOUR) },
             sheets = { people?.let { signedTimesheets.sheets(session.organizationId, booking, it.users, it.operatives, session.timeZone) } },
             warning = { sheets -> bookingEditor.deleteWarning(booking, session.timeZone, sheets)?.value },

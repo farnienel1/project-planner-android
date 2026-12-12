@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.overview
 
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -544,7 +546,8 @@ class DailyOverviewViewModel @Inject constructor(
                 ) {
                     viewModelScope.launch {
                         post(BookingEditRouting.saveOutcome(
-                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
+                                .withFeedback(FeedbackEvent.BOOKING_EDITED),
                         ))
                     }
                 }
@@ -563,7 +566,7 @@ class DailyOverviewViewModel @Inject constructor(
                     // `bookingDeleteSignedTimesheetWarning` (known issue #57).
                     val people = leavePeople(session, historic)
                     post(BookingDeleteWarning.deleteOutcome(
-                        delete = { bookingEditor.delete(session, target.access, target.booking, summary) },
+                        delete = { bookingEditor.delete(session, target.access, target.booking, summary).withFeedback(FeedbackEvent.BOOKING_DELETED) },
                         outcome = { BookingEditRouting.deleteOutcome(it, labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE) },
                         sheets = {
                             people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }

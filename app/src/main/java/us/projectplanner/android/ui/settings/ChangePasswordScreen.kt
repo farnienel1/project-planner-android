@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.settings
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -156,6 +158,8 @@ class ChangePasswordViewModel @Inject constructor(
         val result = auth.changePassword(start.current, start.new)
         // The person left while this was sending: the form is already empty, and nothing more is shown.
         if (generation != discards) return
+        // iOS `ChangePasswordView`: `Feedback.saved(true)` / `saved(false)`.
+        Feedback.saved(FeedbackOutcomes.password(result))
         when (result) {
             PasswordChangeResult.Changed -> {
                 // The typed passwords are cleared at once; only "Password changed successfully" stays.

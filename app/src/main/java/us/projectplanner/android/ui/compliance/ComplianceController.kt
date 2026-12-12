@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.compliance
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -283,6 +285,7 @@ class ComplianceController(
             is ComplianceFormMode.Replace -> editor.replace(session, section, mode.entry.id, details, file!!.source)
             is ComplianceFormMode.Edit -> editor.update(session, section, mode.entry.id, details)
         }
+        Feedback.saved(FeedbackOutcomes.compliance(outcome))
         return problemOf(outcome)
     }
 
@@ -319,7 +322,9 @@ class ComplianceController(
         val entry = _ui.value.removing ?: return
         _ui.update { it.copy(removing = null) }
         scope.launch {
-            val problem = problemOf(editor.remove(session, entry.section, entry.id))
+            val outcome = editor.remove(session, entry.section, entry.id)
+            Feedback.saved(FeedbackOutcomes.compliance(outcome))
+            val problem = problemOf(outcome)
             _ui.update { it.copy(problem = problem, selected = if (problem == null) it.selected - key(entry) else it.selected) }
         }
     }

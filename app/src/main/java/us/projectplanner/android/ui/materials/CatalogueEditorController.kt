@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -140,6 +142,8 @@ class CatalogueEditorController(
             val result = if (ui.editingId == null) editing.create(session, ui.input)
             else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
             _editor.update { it?.copy(busy = false) }
+            // iOS `EditMaterialView` / `MaterialsCatalogueFlow`: `Feedback.saved(true)` / `saved(false)`.
+            Feedback.saved(FeedbackOutcomes.catalogue(result))
             when (result) {
                 CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _editor.value = null
                 is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
@@ -168,6 +172,7 @@ class CatalogueEditorController(
         scope.launch {
             val result = editing.delete(session, id)
             _removing.value = false
+            Feedback.saved(FeedbackOutcomes.catalogue(result))
             when (result) {
                 CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _removed.value = true
                 CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable { remove(id) }

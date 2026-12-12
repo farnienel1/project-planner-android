@@ -1,0 +1,189 @@
+package us.projectplanner.android.ui.feedback
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.data.ClashApprovalResult
+import us.projectplanner.android.data.ComplianceOutcome
+import us.projectplanner.android.data.DeletionOutcome
+import us.projectplanner.android.data.DocumentOutcome
+import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnSave
+import us.projectplanner.android.data.PasswordChangeResult
+import us.projectplanner.android.data.PersonalAuditOutcome
+import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.write.WriteResult
+
+/**
+ * The event table (guide §4, iOS `FeedbackEvent.sound` / `.haptic`) and every result → feedback choice (iOS
+ * `FeedbackDecision`). Each choice reads a result the app already has.
+ */
+class FeedbackDecisionTest {
+    private val savedHaptic: SaveFeedback = SaveFeedback.SavedHaptic
+    private val offline: SaveFeedback = SaveFeedback.Event(FeedbackEvent.SAVED_OFFLINE)
+    private val refused: SaveFeedback = SaveFeedback.Event(FeedbackEvent.ACTION_REFUSED)
+
+    @Test fun eventTableMatchesTheGuide() {
+        val expected = mapOf(
+            FeedbackEvent.BOOKING_SAVED to (FeedbackSound.SUCCESS to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.BOOKING_EDITED to (FeedbackSound.SUCCESS to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.BOOKING_REQUESTED to (FeedbackSound.SENT to FeedbackHaptic.SENT),
+            FeedbackEvent.BOOKING_APPROVED to (FeedbackSound.APPROVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.BOOKING_DECLINED to (FeedbackSound.REMOVED to FeedbackHaptic.REMOVED),
+            FeedbackEvent.BOOKING_DELETED to (FeedbackSound.REMOVED to FeedbackHaptic.REMOVED),
+            FeedbackEvent.LEAVE_REQUESTED to (FeedbackSound.SENT to FeedbackHaptic.SENT),
+            FeedbackEvent.LEAVE_BOOKED to (FeedbackSound.SUCCESS to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.LEAVE_APPROVED to (FeedbackSound.APPROVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.LEAVE_DECLINED to (FeedbackSound.REMOVED to FeedbackHaptic.REMOVED),
+            FeedbackEvent.WARNING_RESOLVED to (FeedbackSound.RESOLVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.ALL_WARNINGS_CLEAR to (FeedbackSound.APPROVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.TIMESHEET_SIGNED to (FeedbackSound.APPROVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.TIMESHEET_SAVED to (FeedbackSound.SUCCESS to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.USER_INVITED to (FeedbackSound.SENT to FeedbackHaptic.SENT),
+            FeedbackEvent.SAVED_OFFLINE to (FeedbackSound.QUEUED to FeedbackHaptic.SENT),
+            FeedbackEvent.LEAVE_EDITED to (FeedbackSound.SUCCESS to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.LEAVE_REMOVED to (FeedbackSound.REMOVED to FeedbackHaptic.REMOVED),
+            FeedbackEvent.OVERTIME_SENT to (FeedbackSound.SENT to FeedbackHaptic.SENT),
+            FeedbackEvent.OVERTIME_RETURNED to (FeedbackSound.APPROVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.CLAIMS_APPROVED to (FeedbackSound.APPROVED to FeedbackHaptic.SUCCESS),
+            FeedbackEvent.CLAIMS_DECLINED to (FeedbackSound.REMOVED to FeedbackHaptic.REMOVED),
+            FeedbackEvent.ACTION_REFUSED to (FeedbackSound.ERROR to FeedbackHaptic.ERROR),
+            FeedbackEvent.WARNING_SHOWN to (null to FeedbackHaptic.WARN),
+        )
+        assertEquals(FeedbackEvent.entries.toSet(), expected.keys)
+        expected.forEach { (event, pair) -> assertEquals(event.name, pair, event.sound to event.haptic) }
+    }
+
+    @Test fun everySoundHasItsFile() {
+        assertEquals(FeedbackSound.entries.toSet(), SoundPoolFeedbackOutput.FILES.keys)
+    }
+
+    @Test fun bookingResults() {
+        val e = FeedbackEvent.BOOKING_EDITED
+        assertEquals(e, FeedbackDecision.booking(BookingEditResult.Confirmed, e))
+        assertEquals(FeedbackEvent.BOOKING_DELETED, FeedbackDecision.booking(BookingEditResult.DroppedLocal, FeedbackEvent.BOOKING_DELETED))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.booking(BookingEditResult.PendingSync, e))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.booking(BookingEditResult.Queued, e))
+        assertNull(FeedbackDecision.booking(BookingEditResult.NothingToSave, e))
+        listOf(
+            BookingEditResult.NotAllowed,
+            BookingEditResult.RulesUnavailable,
+            BookingEditResult.Refused("no"),
+            BookingEditResult.OnlineOnly("offline"),
+            BookingEditResult.Invalid("bad"),
+            BookingEditResult.WaitsForUpdate("later"),
+        ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.booking(it, e)) }
+    }
+
+    @Test fun withFeedbackPlaysAndHandsTheResultBack() {
+        val played = mutableListOf<FeedbackEvent>()
+        val before = Feedback.player
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { played += event }
+            override fun playHaptic(haptic: FeedbackHaptic) = Unit
+            override fun soundsEnabled() = true
+        }
+        try {
+            assertEquals(BookingEditResult.Confirmed, BookingEditResult.Confirmed.withFeedback(FeedbackEvent.BOOKING_DELETED))
+            assertEquals(BookingEditResult.NothingToSave, BookingEditResult.NothingToSave.withFeedback(FeedbackEvent.BOOKING_EDITED))
+        } finally {
+            Feedback.player = before
+        }
+        assertEquals(listOf(FeedbackEvent.BOOKING_DELETED), played)
+    }
+
+    @Test fun writeResults() {
+        val e = FeedbackEvent.TIMESHEET_SIGNED
+        assertEquals(e, FeedbackDecision.write(WriteResult.Saved, e))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.write(WriteResult.PendingSync, e))
+        assertNull(FeedbackDecision.write(WriteResult.NothingToWrite, e))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.write(WriteResult.Refused("no"), e))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.write(WriteResult.Failed("x"), e))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.write(WriteResult.RulesUnavailable, e))
+        assertEquals(savedHaptic, FeedbackDecision.save(WriteResult.Saved))
+        assertEquals(offline, FeedbackDecision.save(WriteResult.PendingSync))
+        assertNull(FeedbackDecision.save(WriteResult.NothingToWrite))
+        assertEquals(refused, FeedbackDecision.save(WriteResult.NotAllowed))
+    }
+
+    @Test fun iosHelpers() {
+        assertEquals(FeedbackEvent.ALL_WARNINGS_CLEAR, FeedbackDecision.warningResolved(0))
+        assertEquals(FeedbackEvent.WARNING_RESOLVED, FeedbackDecision.warningResolved(2))
+        assertEquals(FeedbackEvent.CLAIMS_APPROVED, FeedbackDecision.claimsReviewed(1))
+        assertEquals(FeedbackEvent.CLAIMS_DECLINED, FeedbackDecision.claimsReviewed(0))
+        assertEquals(FeedbackEvent.USER_INVITED, FeedbackDecision.refusal(null, FeedbackEvent.USER_INVITED))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.refusal("no", FeedbackEvent.USER_INVITED))
+        assertEquals(savedHaptic, FeedbackDecision.save(true))
+        assertEquals(refused, FeedbackDecision.save(false))
+        assertEquals(offline, FeedbackDecision.save(succeeded = true, pendingSync = true))
+        assertEquals(refused, FeedbackDecision.save(succeeded = false, pendingSync = true))
+    }
+
+    @Test fun ownSaves() {
+        assertEquals(savedHaptic, FeedbackOutcomes.own(OwnSave.Saved))
+        assertEquals(offline, FeedbackOutcomes.own(OwnSave.PendingSync))
+        assertEquals(offline, FeedbackOutcomes.own(OwnSave.Queued))
+        assertNull(FeedbackOutcomes.own(OwnSave.NothingToSave))
+        assertEquals(refused, FeedbackOutcomes.own(OwnSave.Failed("x")))
+        assertEquals(refused, FeedbackOutcomes.own(OwnSave.Invalid("TOO_LONG")))
+        assertEquals(refused, FeedbackOutcomes.own(OwnSave.OnlineOnly("offline")))
+        assertEquals(refused, FeedbackOutcomes.own(OwnSave.RulesUnavailable))
+        // One Save, several writes: a refusal wins, then "kept for sync", then saved; nothing written plays nothing.
+        assertEquals(refused, FeedbackOutcomes.own(listOf(OwnSave.Saved, OwnSave.Failed("x"))))
+        assertEquals(offline, FeedbackOutcomes.own(listOf(OwnSave.Saved, OwnSave.Queued)))
+        assertEquals(savedHaptic, FeedbackOutcomes.own(listOf(OwnSave.NothingToSave, OwnSave.Saved)))
+        assertNull(FeedbackOutcomes.own(listOf(OwnSave.NothingToSave)))
+        assertNull(FeedbackOutcomes.own(emptyList()))
+    }
+
+    @Test fun otherSaves() {
+        assertEquals(savedHaptic, FeedbackOutcomes.password(PasswordChangeResult.Changed))
+        assertEquals(refused, FeedbackOutcomes.password(PasswordChangeResult.Offline))
+        assertEquals(savedHaptic, FeedbackOutcomes.compliance(ComplianceOutcome.Saved))
+        assertEquals(refused, FeedbackOutcomes.compliance(ComplianceOutcome.Failed(null)))
+        assertEquals(savedHaptic, FeedbackOutcomes.document(DocumentOutcome.SavedFileKept(null)))
+        assertEquals(refused, FeedbackOutcomes.document(DocumentOutcome.DocumentGone))
+        assertEquals(savedHaptic, FeedbackOutcomes.personalAudit(PersonalAuditOutcome.Saved("a1")))
+        assertEquals(refused, FeedbackOutcomes.personalAudit(PersonalAuditOutcome.NotSaveable))
+        assertEquals(savedHaptic, FeedbackOutcomes.fileReport(FileReportOutcome.Sent))
+        assertEquals(offline, FeedbackOutcomes.fileReport(FileReportOutcome.PendingSync))
+        assertEquals(refused, FeedbackOutcomes.fileReport(FileReportOutcome.NotSent(null)))
+        assertEquals(savedHaptic, FeedbackOutcomes.orgSettings(SettingsSave.Saved))
+        assertNull(FeedbackOutcomes.orgSettings(SettingsSave.NothingToSave))
+        assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.ReadOnly))
+        assertEquals(savedHaptic, FeedbackOutcomes.catalogue(CatalogueSave.Saved))
+        assertEquals(offline, FeedbackOutcomes.catalogue(CatalogueSave.PendingSync))
+        assertNull(FeedbackOutcomes.catalogue(CatalogueSave.NothingToSave))
+        assertEquals(refused, FeedbackOutcomes.catalogue(CatalogueSave.Invalid("x")))
+        assertEquals(savedHaptic, FeedbackOutcomes.accountDeletion(DeletionOutcome.Deleted))
+        assertEquals(refused, FeedbackOutcomes.accountDeletion(DeletionOutcome.Refused("no")))
+    }
+
+    @Test fun claimsAndOvertime() {
+        assertEquals(FeedbackEvent.TIMESHEET_SAVED, FeedbackOutcomes.claimLine(ClaimOutcome.Saved))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.claimLine(ClaimOutcome.Offline("offline")))
+        assertEquals(FeedbackEvent.CLAIMS_APPROVED, FeedbackOutcomes.claimsReview(ClaimOutcome.SavedWithMessage("Approved 1 of 2."), 1))
+        assertEquals(FeedbackEvent.CLAIMS_DECLINED, FeedbackOutcomes.claimsReview(ClaimOutcome.SavedWithMessage("Nothing was approved"), 0))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.claimsReview(ClaimOutcome.Failed(null), 3))
+        assertEquals(savedHaptic, FeedbackOutcomes.claim(ClaimOutcome.Saved))
+        assertEquals(refused, FeedbackOutcomes.claim(ClaimOutcome.RulesUnavailable))
+        assertEquals(FeedbackEvent.OVERTIME_SENT, FeedbackOutcomes.overtime(OvertimeWriteResult.Saved(), FeedbackEvent.OVERTIME_SENT))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackOutcomes.overtime(OvertimeWriteResult.PendingSync, FeedbackEvent.OVERTIME_SENT))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.overtime(OvertimeWriteResult.NotAllowed, FeedbackEvent.OVERTIME_RETURNED))
+        assertEquals(savedHaptic, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Saved("x")))
+        assertEquals(refused, FeedbackOutcomes.overtimeSave(OvertimeWriteResult.Refused("no")))
+    }
+
+    @Test fun clashApprovals() {
+        assertEquals(FeedbackEvent.ALL_WARNINGS_CLEAR, FeedbackOutcomes.clashApproval(ClashApprovalResult.Saved, 0))
+        assertEquals(FeedbackEvent.WARNING_RESOLVED, FeedbackOutcomes.clashApproval(ClashApprovalResult.Saved, 3))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackOutcomes.clashApproval(ClashApprovalResult.PendingSync, 0))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.clashApproval(ClashApprovalResult.OnlineOnly, 0))
+        assertEquals(savedHaptic, FeedbackOutcomes.clashUnapproval(ClashApprovalResult.Saved))
+        assertEquals(refused, FeedbackOutcomes.clashUnapproval(ClashApprovalResult.Failed("x", null)))
+    }
+}

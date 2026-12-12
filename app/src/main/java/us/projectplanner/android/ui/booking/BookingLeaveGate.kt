@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.booking
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import us.projectplanner.android.data.BookingLeaveCheck
@@ -83,6 +85,9 @@ class BookingLeaveGate {
             onBook.remove(next.id)
             return false
         }
+        // Feedback guide §4 `warningShown` (iOS `BookingConflictGate.runChoices`): the leave list stops this save
+        // (haptic only).
+        Feedback.play(FeedbackEvent.WARNING_SHOWN)
         return true
     }
 
