@@ -189,7 +189,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 waitingCount = state.waiting.size,
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays),
+                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys),
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
                 mine = state.mine.map { row(it.record, null, it.days, it.note) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
@@ -197,22 +197,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 teamEmptyMessage = state.teamEmptyMessage,
                 teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),
                 teamLeadingBlanks = YearMonth.parse(state.teamMonthKey).atDay(1).dayOfWeek.value - 1,
-                teamDays = state.teamDays.map { (key, entries) ->
-                    val date = LocalDate.parse(key)
-                    TeamDayCell(
-                        dayKey = key,
-                        day = date.dayOfMonth,
-                        title = date.format(dayFormat),
-                        off = entries.map { entry ->
-                            val full = entry.kind == "approvedFull" || entry.kind == "pendingFull"
-                            // As iOS: a half day shows its record's own slot, PM or else AM.
-                            TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.kind.startsWith("pending"))
-                        },
-                        isToday = key == state.todayKey,
-                        isWeekend = date.dayOfWeek.value >= 6,
-                        bankHoliday = state.bankHolidays[key],
-                    )
-                },
+                teamDays = teamCells(state),
                 awayToday = state.awayToday,
                 offline = state.failedSources > 0,
                 balance = balance(state.balance),
@@ -276,12 +261,14 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
 
         internal fun day(key: String?): String = key?.let { runCatching { LocalDate.parse(it).format(dayFormat) }.getOrNull() } ?: ""
 
-        /** The month's cells for `leaveDayKind`'s answers (display only: weekday from the day key). */
+        /** The month's cells for `leaveDayKind`'s answers (display only: the day of the month from the day key). */
         internal fun dayCells(
             dayKinds: Map<String, JsonObject>,
             todayKey: String,
             /** The region's bank holidays (day key → name), for the day's label. */
             bankHolidays: Map<String, String> = emptyMap(),
+            /** The days the rulebook calls a weekend (`isWeekendDayKey`, [AnnualLeaveState.Ready.weekendDayKeys]): shading only. */
+            weekendDayKeys: Set<String> = emptySet(),
         ): List<LeaveDayCell> = dayKinds.map { (key, answer) ->
             val date = LocalDate.parse(key)
             LeaveDayCell(
@@ -289,8 +276,26 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 day = date.dayOfMonth,
                 kind = answer.text("kind") ?: "none",
                 isToday = key == todayKey,
-                isWeekend = date.dayOfWeek.value >= 6,
+                isWeekend = key in weekendDayKeys,
                 bankHoliday = bankHolidays[key],
+            )
+        }
+
+        /** The Team month's cells: who is off each day, and the rulebook's weekend days ([AnnualLeaveState.Ready.weekendDayKeys]) for shading. */
+        internal fun teamCells(state: AnnualLeaveState.Ready): List<TeamDayCell> = state.teamDays.map { (key, entries) ->
+            val date = LocalDate.parse(key)
+            TeamDayCell(
+                dayKey = key,
+                day = date.dayOfMonth,
+                title = date.format(dayFormat),
+                off = entries.map { entry ->
+                    val full = entry.kind == "approvedFull" || entry.kind == "pendingFull"
+                    // As iOS: a half day shows its record's own slot, PM or else AM.
+                    TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.kind.startsWith("pending"))
+                },
+                isToday = key == state.todayKey,
+                isWeekend = key in state.weekendDayKeys,
+                bankHoliday = state.bankHolidays[key],
             )
         }
 

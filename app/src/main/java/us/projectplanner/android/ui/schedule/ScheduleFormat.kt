@@ -38,9 +38,6 @@ object ScheduleFormat {
 
     /** "7 Dec 2026". */
     fun fullDay(key: String): String = date(key)?.format(full) ?: key
-
-    /** Saturday or Sunday on the calendar (shading only, never a business rule). */
-    fun isWeekendShade(key: String): Boolean = (date(key)?.dayOfWeek?.value ?: 0) >= 6
 }
 
 /**

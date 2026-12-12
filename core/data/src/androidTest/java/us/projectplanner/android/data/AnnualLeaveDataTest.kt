@@ -149,6 +149,8 @@ class AnnualLeaveDataTest {
         assertEquals("none", kind(s, "2026-12-21"))
         // Mia's leave is not on Ollie's calendar.
         assertEquals("none", kind(s, "2026-12-22"))
+        // Cell shading for both months (known issue #116): the rulebook's `isWeekendDayKey`, not Kotlin's.
+        assertEquals(setOf("2026-12-05", "2026-12-06", "2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-26", "2026-12-27"), s.weekendDayKeys)
     }
 
     @Test fun theMonthMovesFromTheOrganisationsToday() = runTest(timeout = 120.seconds) {

@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.jobScheduleLeaveMarks
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.organizationWeek
@@ -109,6 +110,8 @@ sealed interface JobScheduleState {
         val leave: List<JsonObject> = emptyList(),
         val users: List<JsonObject> = emptyList(),
         val operatives: List<JsonObject> = emptyList(),
+        /** The days of [dayKeys] the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): tile shading only. */
+        val weekendDayKeys: Set<String> = emptySet(),
     ) : JobScheduleState
 }
 
@@ -302,6 +305,8 @@ class JobScheduleData(
         }.sortedBy { it.name.lowercase() }
 
         val legend = engine.constantStrings("JOB_SCHEDULE_LEGEND") ?: return unavailable
+        // Which tiles are shaded as a weekend is the rulebook's answer, as every other rule on the grid: none, no grid.
+        val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
         return JobScheduleState.Ready(
             job = job,
             todayKey = today,
@@ -320,6 +325,7 @@ class JobScheduleData(
             leave = leave.items,
             users = users.items,
             operatives = operatives.items,
+            weekendDayKeys = weekend,
         )
     }
 
