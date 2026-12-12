@@ -81,10 +81,18 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 @Composable
-fun MyScheduleScreen(session: Session, shared: SessionDataViewModel, viewModel: MyScheduleViewModel, onClose: () -> Unit, onOpenWarnings: () -> Unit) {
+fun MyScheduleScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: MyScheduleViewModel,
+    /** The page's `dayKey` argument (a notification's day; known issue #52): the visit opens on it. Null: today. */
+    dayKey: String? = null,
+    onClose: () -> Unit,
+    onOpenWarnings: () -> Unit,
+) {
     // This visit of the page (kept across rotation and Warnings above it, new when My Schedule is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit) }
+    LaunchedEffect(session, visit) { viewModel.open(session, shared, visit, dayKey) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's day: never show it.

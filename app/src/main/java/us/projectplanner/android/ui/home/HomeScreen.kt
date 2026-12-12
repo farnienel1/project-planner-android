@@ -138,7 +138,7 @@ fun HomeScreen(
             // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, 16 below the greeting row.
             HomeOverviewTitle(homeState, modifier = Modifier.padding(top = 16.dp))
             if (canOpen == true) {
-                TodayCard(today, onOpen = { overview.goToToday(); nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
+                TodayCard(today, onOpen = { nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
             }
         }
         // iOS `ppContentSheet`: the light sheet, top corners 28, overlapping the navy by 24, gutter 16.

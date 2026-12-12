@@ -12,6 +12,11 @@
     <string name="unsaved_cancel">Cancel</string>
     <string name="unsaved_continue">Continue</string>
 
+    <!-- Before the open pages are closed for a tab (iOS ContentView "Discard unsaved changes?", SettingsUnsavedDrafts). -->
+    <string name="unsaved_discard_title">Discard unsaved changes?</string>
+    <string name="unsaved_discard_keep">Keep editing</string>
+    <string name="unsaved_discard_confirm">Discard</string>
+
     <!-- My Profile (iOS SettingsProfileDetailView). -->
     <string name="profile_mobile_hint">Add your mobile number</string>
     <string name="profile_mobile_saved">Mobile number saved.</string>
