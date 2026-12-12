@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.activePaymentRunSummary
 import us.projectplanner.android.rulebook.bankHolidayCountryTitle
@@ -31,6 +32,7 @@ import us.projectplanner.android.rulebook.payePayday
 import us.projectplanner.android.rulebook.payePaydayHelp
 import us.projectplanner.android.rulebook.payePayrunLabel
 import us.projectplanner.android.rulebook.payePayrunPeriod
+import us.projectplanner.android.rulebook.payrollPolicyHistoryRows
 import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
@@ -73,6 +75,12 @@ data class WorkingHoursView(
     val sunday: String,
     /** A change is scheduled (`payrollTimePolicyTimeline.scheduled`); its editing is a write and comes later. */
     val scheduledFrom: String?,
+    /**
+     * The Working hours history (A72): `payrollPolicyHistoryRows({ state: payrollTimePolicyTimeline(...), todayKey })`,
+     * newest first, for the admins' card. Null when the rulebook did not answer. Who sees it is the page's
+     * (`permissionLevelOf == "admin"`, as iOS `showsHistory: isRosterAdmin`).
+     */
+    val history: List<PayrollPolicyHistoryRow>? = emptyList(),
 )
 
 /** Annual leave defaults (`parseAnnualLeaveDefaults`). */
@@ -255,6 +263,9 @@ class OrganisationSettingsData(
             saturday = engine.weekendDayPreview(policy, "saturday", zone)?.text("summary") ?: return unavailable,
             sunday = engine.weekendDayPreview(policy, "sunday", zone)?.text("summary") ?: return unavailable,
             scheduledFrom = timeline.obj("scheduled")?.text("effectiveFrom"),
+            // iOS passes `payrollPolicyState(document:)`, the same timeline for the organisation's today. No answer
+            // holds back only the card, never the page.
+            history = engine.payrollPolicyHistoryRows(timeline, today),
         )
 
         val leaveDefaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(org)) ?: return unavailable

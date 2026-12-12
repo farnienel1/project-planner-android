@@ -5,7 +5,10 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.AuthClaimsMarker
+import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -17,6 +20,8 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var engine: RulebookEngine
     @Inject lateinit var outboxSync: OutboxSync
     @Inject lateinit var storedFiles: StoredFileFetcher
+    @Inject lateinit var auth: AuthRepository
+    @Inject lateinit var authClaims: AuthClaimsMarker
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -29,6 +34,10 @@ class ProjectPlannerApp : Application() {
         appScope.launch { engine.start() }
         // Changes made offline are sent when the phone is online with their account signed in (wave 1 slice 3).
         outboxSync.start(appScope)
+        // RULEBOOK 1.32.4 §16: follow the signed-in person's auth-claims marker and refresh the ID token when it names
+        // newer claims (iOS `watchAuthClaimsMarker`, from its auth state listener): replaced on another account, stopped
+        // on sign-out, kept across a switch of organisation.
+        authClaims.start(appScope, auth.user.map { it?.uid })
         // ... and each time the app comes back to the foreground (iOS `willEnterForegroundNotification`, parity A81).
         registerActivityLifecycleCallbacks(
             AppForegroundCallbacks(AppForegroundTracker(processStartedInForeground(), outboxSync::appForegrounded)),
