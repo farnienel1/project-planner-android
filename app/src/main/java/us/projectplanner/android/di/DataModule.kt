@@ -12,6 +12,9 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.AuthClaimsMarker
+import us.projectplanner.android.data.AuthClaimsRefreshes
+import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.ClashApprovals
@@ -335,7 +338,20 @@ object DataModule {
 
     /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
     @Provides @Singleton
-    fun providePlannedListener(): PlannedListener = FirestorePlannedListener(Firebase.firestore)
+    fun providePlannedListener(claims: AuthClaimsRefreshes): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = claims.refreshes)
+
+    /** Said each time the ID token was refreshed for newer claims (iOS `.authClaimsDidRefresh`, RULEBOOK §16). */
+    @Provides @Singleton
+    fun provideAuthClaimsRefreshes(): AuthClaimsRefreshes = AuthClaimsRefreshes()
+
+    /**
+     * The signed-in person's auth-claims marker listener (iOS `watchAuthClaimsMarker`), started by the app for the
+     * whole process ([us.projectplanner.android.ProjectPlannerApp]). Read only.
+     */
+    @Provides @Singleton
+    fun provideAuthClaimsMarker(engine: RulebookEngine, listener: PlannedListener, claims: AuthClaimsRefreshes): AuthClaimsMarker =
+        AuthClaimsMarker(engine, listener, FirebaseIdTokenSource(Firebase.auth), claims)
 
     /**
      * The data check's server counts (parity A25, RULEBOOK §27; owner Q51): `count()` of the listeners' own queries,
