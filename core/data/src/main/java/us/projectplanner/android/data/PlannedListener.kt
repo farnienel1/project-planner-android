@@ -152,6 +152,10 @@ class FirestorePlannedListener(private val db: FirebaseFirestore) : PlannedListe
                     if (snapshot.exists()) listOf(StoredDocument(snapshot.id, FirestoreJson.document(snapshot.data))) else emptyList(),
                     fromCache = snapshot.metadata.isFromCache,
                     pendingWrites = snapshot.metadata.hasPendingWrites(),
+                    // A job document (an operative's read plan) is a row of the jobs list: RULEBOOK §27's cache rule, as
+                    // iOS `ProjectStore` merges the whole slice (`liveWorkSliceResult`). The organisation and settings
+                    // documents are not lists: each snapshot replaces, as before.
+                    liveMerge = !source.retry,
                 )
                 emit()
             }

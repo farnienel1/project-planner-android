@@ -47,8 +47,10 @@ import java.util.concurrent.atomic.AtomicReference
  * and a sequence of listener events. iOS `DataParityFixtureTests` and web `lib/dataParity/dataParityFixture.test.ts` feed
  * them through their own stores; this feeds them through Android's:
  *
- * - each event goes through [PlannedSourceStates], the merge [FirestorePlannedListener] runs for every listener (a
- *   refused listener is [PlannedSourceStates.failed]: Android keeps its last rows, as the fixture says);
+ * - each event goes through [PlannedSourceStates], the merge [FirestorePlannedListener] runs for every listener: a
+ *   server snapshot replaces, a cache snapshot goes through RULEBOOK §27's cache-snapshot rule ([LiveSnapshotMerge.apply],
+ *   the twin of iOS `LiveSnapshotMerge.apply` and `DataParityListenerLedger.merge`), and a refused listener is
+ *   [PlannedSourceStates.failed] (Android keeps its last rows, as the fixture says);
  * - [OrganizationData] reads them as the app does, with the real packed rulebook: projects and small works through
  *   `parseJobDocument` (the reader's kept ids noted in [DataParityLedger]), users through `parseUserDocument`, bookings
  *   through `parseBookingDocument`; operatives, managers and clients (`rawLists`) are held as the listener's documents
@@ -57,14 +59,12 @@ import java.util.concurrent.atomic.AtomicReference
  * - the data check is [DataParityMonitor]'s own first look (`dataParityCheck`) with the database's counts as the server.
  *
  * After every step the held lists must be `expectedHeld` (ids without case, except `rawLists`), the visible lists
- * `expectedVisible`, and the check's `reloadKeys` `expectedParityMismatches`.
+ * `expectedVisible`, and the check's `reloadKeys` `expectedParityMismatches`. Any difference fails, with every
+ * difference of the run listed.
  *
- * **Known issue #85:** Android's listener has no cache-snapshot rule (RULEBOOK §27 "Cache snapshots": a cache snapshot
- * only adds and updates; only a server snapshot removes a row). Each snapshot replaces what the listener held, so the
- * fixture's partial and empty cache snapshots shrink Android's lists, and operatives (no later server snapshot in the
- * fixture) stay short to the end. Those differences, and only those, are listed in [KNOWN_GAP_85] with exactly what
- * Android gives today (the ids held or shown, the check's `reloadKeys` in order): a different value, any other
- * difference, or a listed one that no longer happens (then #85 is fixed and its entry goes) fails. Owner question Q137.
+ * Known issue #85 (fixed): before [LiveSnapshotMerge], each snapshot replaced what the listener held, so the fixture's
+ * partial and empty cache snapshots shrank 22 of these comparisons (the test then listed them as `KNOWN_GAP_85`). Built
+ * on the recommended answer to owner question Q137; owner to confirm.
  *
  * The admin of the fixture company is signed in (every list is read whole, as for iOS's and web's stores). Collections
  * the fixture does not hold (tasks, leave, manager site bookings…) answer empty from the server.
@@ -131,7 +131,7 @@ class DataParityFixtureTest {
         override fun save(organizationId: String, log: List<JsonObject>) = Unit
     }
 
-    @Test fun everyStepHoldsExactlyTheDatabaseExceptTheKnownCacheGap() = runBlocking {
+    @Test fun everyStepHoldsExactlyTheDatabase() = runBlocking {
         val organizationId = fixture.getValue("organizationId").jsonPrimitive.content
         val zone = fixture.getValue("timeZone").jsonPrimitive.content
         val lists = strings(fixture["lists"])
@@ -239,19 +239,11 @@ class DataParityFixtureTest {
                 if (check.reloadKeys != wantReload) differences["$stepId check"] = check.reloadKeys to wantReload
             }
 
-            // Every difference must be listed with exactly what Android gives today; anything else, or a listed
-            // difference that no longer happens (#85 fixed: remove it), fails.
-            val wrong = differences.filter { (key, value) -> KNOWN_GAP_85[key] != value.first }
-            val gone = KNOWN_GAP_85.keys - differences.keys
-            if (wrong.isNotEmpty() || gone.isNotEmpty()) {
-                fail(buildString {
-                    if (wrong.isNotEmpty()) {
-                        append("Android's data layer differs from the fixture other than as known issue #85 lists:\n")
-                        append(wrong.entries.joinToString("\n") { (key, value) ->
-                            "  $key: Android ${value.first}, fixture ${value.second}, KNOWN_GAP_85 ${KNOWN_GAP_85[key]}"
-                        })
-                    }
-                    if (gone.isNotEmpty()) append("\nNo longer different (known issue #85 fixed? remove from KNOWN_GAP_85): $gone")
+            // "step held|visible list" is the ids held or shown (case folded and sorted, except the raw lists, which keep
+            // their case); "step check" is the data check's `reloadKeys`, in `DATA_PARITY_CHECKS` order.
+            if (differences.isNotEmpty()) {
+                fail("Android's data layer differs from the fixture:\n" + differences.entries.joinToString("\n") { (key, value) ->
+                    "  $key: Android ${value.first}, fixture ${value.second}"
                 })
             }
         } finally {
@@ -306,36 +298,5 @@ class DataParityFixtureTest {
         val NOW: Long = Instant.parse("2026-11-20T12:00:00Z").toEpochMilli()
         const val SETTLE_MS = 30_000L
         const val POLL_MS = 50L
-
-        /**
-         * Known issue #85 (no cache-snapshot rule on Android): every difference from the fixture, with exactly what
-         * Android gives today. "step held|visible list" is the ids held or shown (case folded and sorted, except the raw
-         * lists, which keep their case); "step check" is the data check's `reloadKeys`, in `DATA_PARITY_CHECKS` order.
-         * Each entry goes when #85 is fixed; the map is then empty.
-         */
-        val KNOWN_GAP_85: Map<String, List<String>> = mapOf(
-            "cache-partial held projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
-            "cache-partial held bookings" to listOf("e5000000-0000-4000-8000-000000000001"),
-            "cache-partial held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
-            "cache-partial visible projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
-            "cache-partial check" to listOf("projects", "operatives", "bookings"),
-            "cache-empty held projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
-            "cache-empty held smallWorks" to emptyList(),
-            "cache-empty held users" to emptyList(),
-            "cache-empty held bookings" to listOf("e5000000-0000-4000-8000-000000000001"),
-            "cache-empty held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
-            "cache-empty held clients" to emptyList(),
-            "cache-empty visible projects" to listOf("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"),
-            "cache-empty visible smallWorks" to emptyList(),
-            "cache-empty check" to listOf("projects", "smallWorks", "users", "operatives", "clients", "bookings"),
-            "server-changes held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
-            "server-changes check" to listOf("operatives"),
-            "refused held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
-            "refused check" to listOf("projects", "operatives"),
-            "reattach held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
-            "reattach check" to listOf("operatives"),
-            "twin-removal held operatives" to listOf("F6000000-0000-4000-8000-0000000000AB"),
-            "twin-removal check" to listOf("operatives"),
-        )
     }
 }
