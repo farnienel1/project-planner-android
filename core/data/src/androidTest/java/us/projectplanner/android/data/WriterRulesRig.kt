@@ -23,6 +23,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.authClaimsMarkerPath
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -165,9 +166,13 @@ internal class WriterRulesRig(private val tag: String) {
         authAdmin("accounts:update", rigObj("localId" to who.uid, "customAttributes" to claims.toString()))
     }
 
-    /** The marker the Cloud Function writes, `users/{uid}/private/authClaims` `{ v }` (created or replaced; rules not applied). */
-    fun setAuthClaimsMarker(uid: String, v: Long) {
-        val name = "projects/$PROJECT/databases/(default)/documents/users/$uid/private/authClaims"
+    /**
+     * The marker the Cloud Function writes, at the rulebook's `authClaimsMarkerPath` (`users/{uid}/private/authClaims`),
+     * `{ v }` (created or replaced; rules not applied).
+     */
+    suspend fun setAuthClaimsMarker(uid: String, v: Long) {
+        val path = checkNotNull(TestEngine.engine.authClaimsMarkerPath(uid)) { "the rulebook gave no marker path" }
+        val name = "projects/$PROJECT/databases/(default)/documents/$path"
         val write = JsonObject(mapOf("update" to JsonObject(mapOf("name" to JsonPrimitive(name), "fields" to fields(rigObj("v" to v))))))
         post(
             URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents:commit"),

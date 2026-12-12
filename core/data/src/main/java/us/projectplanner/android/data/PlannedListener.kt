@@ -187,6 +187,9 @@ class FirestorePlannedListener(
 
         worker.execute { if (!closed) sources.indices.forEach(::attachSource) }
         // New claims on the ID token: the sources waiting for a retry are attached again now, from their first query.
+        // A query source restarts from its bounded query (attempt 0), not the unbounded fallback it may have been retrying,
+        // so while Firestore is still building that index a re-attach can cost one extra FAILED_PRECONDITION before the
+        // fallback is attached again.
         launch {
             reattachNow.collect {
                 try {

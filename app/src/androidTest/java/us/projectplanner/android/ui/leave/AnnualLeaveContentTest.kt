@@ -60,6 +60,20 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.mine.h1.status").assertIsDisplayed()
     }
 
+    /** Parity A61: iOS `HolidayRowView`'s "Note: …" (the rulebook's `parseHolidayDecisionNote`) under the status. */
+    @Test fun myRecordShowsTheDecisionNote() {
+        show(ready().copy(mine = listOf(mine.copy(status = "rejected", note = "Too many off that week"))))
+        scrollTo("leave.mine.h1")
+        rule.onNodeWithTag("leave.mine.h1.note").assertIsDisplayed()
+        rule.onNodeWithText("Note: Too many off that week").assertIsDisplayed()
+    }
+
+    @Test fun noNoteShowsNothing() {
+        show(ready())
+        scrollTo("leave.mine.h1")
+        rule.onNodeWithTag("leave.mine.h1.note").assertDoesNotExist()
+    }
+
     @Test fun theMonthButtonsMoveTheMonth() {
         show(ready())
         rule.onNodeWithTag("leave.month.next").performClick()

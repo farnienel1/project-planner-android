@@ -67,6 +67,23 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.report").assertDoesNotExist()
     }
 
+    /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page says so. */
+    @Test fun theBankHolidaysOnThePersonsCalendar() {
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        val shown = person().value
+        show(PageState.Ready(shown.copy(days = withHoliday)))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-25"))
+        rule.onNodeWithTag("personLeave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("personLeave.holidaysMissing").assertDoesNotExist()
+    }
+
+    @Test fun missingBankHolidaysOnThePersonsCalendarSaySo() {
+        val shown = person().value
+        show(PageState.Ready(shown.copy(holidaysMissing = true)))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.holidaysMissing"))
+        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
+    }
+
     @Test fun someoneOffTheTeamIsNotShown() {
         show(PageState.Ready(PersonLeavePage.NotOnTeam))
         rule.onNodeWithTag("personLeave.notOnTeam").assertIsDisplayed()
@@ -111,6 +128,12 @@ class PersonLeaveContentTest {
         showReport(report(rows = listOf(ReportRow("h2", "2 Jun 2025 – 2 Jun 2025", 1.0)), total = 1.5))
         rule.onNodeWithText("1.5 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithText("1 day").assertIsDisplayed()
+    }
+
+    @Test fun missingBankHolidaysOnTheReportSaySo() {
+        showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))
+        rule.onNodeWithTag("leaveReport.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
     }
 
     @Test fun theReportIsOnlyForTheTeam() {

@@ -9,6 +9,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -96,10 +98,17 @@ class PersonLeaveDataTest {
         return Triple(session, org, listener)
     }
 
-    private suspend fun person(uid: String, personId: String, docs: Map<String, List<StoredDocument>> = stored(), monthOffset: Int = 0): PersonLeaveState {
-        val (session, org, _) = setUp(uid, docs)
-        val data = PersonLeaveData(engine, org, session, flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
-        return data.state(personId, monthOffset).first { it !is PersonLeaveState.Loading }
+    private suspend fun person(
+        uid: String,
+        personId: String,
+        docs: Map<String, List<StoredDocument>> = stored(),
+        monthOffset: Int = 0,
+        nager: NagerDateSource = FakeNagerDate(),
+    ): PersonLeaveState {
+        val (session, org, listener) = setUp(uid, docs)
+        val data = PersonLeaveData(engine, org, listener, session, BankHolidays(engine, nager), CoroutineScope(Dispatchers.Default), nowMs = now)
+        // Settled: the bank holidays of the month and the records have answered.
+        return data.state(personId, monthOffset).first { it !is PersonLeaveState.Loading && (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loading }
     }
 
     private suspend fun report(
@@ -108,10 +117,11 @@ class PersonLeaveDataTest {
         docs: Map<String, List<StoredDocument>> = stored(),
         year: String? = null,
         config: JsonObject = JsonObject(emptyMap()),
+        nager: NagerDateSource = FakeNagerDate(),
     ): LeaveReportState {
         val (session, org, listener) = setUp(uid, docs, config)
         val snapshot = PlatformConfigSnapshot(config, fromCache = false, failed = false)
-        val data = LeaveReportData(engine, org, listener, session, flowOf(snapshot), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
+        val data = LeaveReportData(engine, org, listener, session, flowOf(snapshot), BankHolidays(engine, nager), CoroutineScope(Dispatchers.Default), nowMs = now)
         return data.state(userId, year).first { it !is LeaveReportState.Loading }
     }
 
@@ -124,7 +134,7 @@ class PersonLeaveDataTest {
     ): Pair<LeaveReportState, Long> = withContext(Dispatchers.Default) {
         val (session, org, listener) = setUp("mia", docs, documents = payProfile?.let { mapOf(PAY_PATH to it) } ?: emptyMap())
         val data = LeaveReportData(
-            engine, org, listener, session, config, flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now, switchWaitMs = waitMs,
+            engine, org, listener, session, config, BankHolidays(engine, FakeNagerDate()), CoroutineScope(Dispatchers.Default), nowMs = now, switchWaitMs = waitMs,
         )
         val started = System.nanoTime()
         val state = data.state("ollie", null).first { it !is LeaveReportState.Loading }
@@ -241,6 +251,78 @@ class PersonLeaveDataTest {
         assertEquals(true, ready(person("ada", "ollie")).canOpenReport)
         assertEquals(true, ready(person("mia", "ollie")).canOpenReport)
         assertEquals(true, ready(person("ada", "mia")).canOpenReport)
+    }
+
+    // MARK: Bank holidays (known issue #95: the region's, not an empty list)
+
+    /** Ollie's 24–29 December, over Christmas Day and Boxing Day (GB, England & Wales by default). */
+    private fun christmas() = stored().let { base ->
+        base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-xmas", "ollie", "2026-12-24", "2026-12-29", "Approved"))
+    }
+
+    @Test fun theCalendarCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {
+        val nager = FakeNagerDate()
+        val s = ready(person("mia", "ollie", christmas(), nager = nager))
+        // 24, 29 December: Christmas Day and Boxing Day are not leave, nor the weekend.
+        assertEquals(2.0, s.records.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+        assertEquals("none", s.dayKinds.getValue("2026-12-25").text("kind"))
+        assertEquals("approvedFull", s.dayKinds.getValue("2026-12-29").text("kind"))
+        assertEquals("Christmas Day", s.bankHolidays["2026-12-25"])
+        assertEquals(HolidayStatus.Loaded, s.bankHolidayStatus)
+        // The country is the rulebook's; the years are the month's and the records' (2025's June record too).
+        assertTrue(nager.asked.all { it.second == "GB" })
+        assertTrue(nager.asked.map { it.first }.containsAll(listOf(2025, 2026)))
+    }
+
+    @Test fun withoutTheBankHolidaysTheCalendarSaysSo() = runTest(timeout = 120.seconds) {
+        val s = ready(person("mia", "ollie", christmas(), nager = FakeNagerDate(failing = true)))
+        assertEquals(HolidayStatus.Missing, s.bankHolidayStatus)
+        assertTrue(s.bankHolidays.isEmpty())
+        // Counted without them (as iOS with none loaded), and the page shows a notice.
+        assertEquals(4.0, s.records.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+    }
+
+    /** As iOS, the calendar never waits for Nager.Date: it shows at once and is counted again when they arrive. */
+    @Test fun theCalendarShowsWhileTheBankHolidaysLoad() = runTest(timeout = 120.seconds) {
+        val (session, org, listener) = setUp("mia", christmas())
+        val data = PersonLeaveData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(delayMs = 1_500)), CoroutineScope(Dispatchers.Default), nowMs = now)
+        val states = withContext(Dispatchers.Default) {
+            data.state("ollie", 0).transformWhile { emit(it); (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded }.toList()
+        }.filterIsInstance<PersonLeaveState.Ready>()
+        assertEquals(HolidayStatus.Loading, states.first().bankHolidayStatus)
+        assertEquals(2.0, states.last().records.first { it.record.text("id") == "h-xmas" }.days, 0.0)
+    }
+
+    @Test fun theReportCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {
+        val nager = FakeNagerDate()
+        val s = ready(report("mia", "ollie", christmas(), nager = nager))
+        val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
+        assertEquals(setOf("h-approved", "h-xmas"), rows.map { it.text("id") }.toSet())
+        // 3 (11–15 Dec) + 2 (24–29 Dec without Christmas and Boxing Day).
+        assertEquals(5.0, (s.report?.get("totalDays") as JsonPrimitive).content.toDouble(), 0.0)
+        assertEquals(false, s.holidaysMissing)
+        assertTrue(nager.asked.all { it.second == "GB" && it.first == 2026 })
+    }
+
+    @Test fun withoutTheBankHolidaysTheReportSaysSo() = runTest(timeout = 120.seconds) {
+        val s = ready(report("mia", "ollie", christmas(), nager = FakeNagerDate(failing = true)))
+        assertEquals(true, s.holidaysMissing)
+        assertEquals(7.0, (s.report?.get("totalDays") as JsonPrimitive).content.toDouble(), 0.0)
+    }
+
+    /** The report is only figures: it waits for the year's bank holidays rather than show a total that changes. */
+    @Test fun theReportWaitsForTheBankHolidays() = runTest(timeout = 120.seconds) {
+        val (session, org, listener) = setUp("mia", christmas())
+        val data = LeaveReportData(
+            engine, org, listener, session, flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)),
+            BankHolidays(engine, FakeNagerDate(delayMs = 1_500)), CoroutineScope(Dispatchers.Default), nowMs = now,
+        )
+        val states = withContext(Dispatchers.Default) {
+            data.state("ollie", null).transformWhile { emit(it); it is LeaveReportState.Loading }.toList()
+        }
+        val readies = states.filterIsInstance<LeaveReportState.Ready>()
+        assertEquals(1, readies.size)
+        assertEquals(5.0, (readies.single().report?.get("totalDays") as JsonPrimitive).content.toDouble(), 0.0)
     }
 
     // MARK: Private pay is read from the server
