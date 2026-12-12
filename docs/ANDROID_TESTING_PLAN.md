@@ -22,6 +22,7 @@ The full plan is `docs/ANDROID_ARCHITECTURE.md` §12. This file says what exists
 | Firestore writes only in `core/data/.../write/`: in every shipped source set, the common write shapes (write-only types, batch or transaction, set / update / delete / add on a reference, also through `let` / `apply` / `with`) fail unless the file is on the script's allowlist; `--self-test` proves each shape is caught and `File.delete()`, `store.set(…)` aren't. Not every shape is seen (gaps in the script's header) (iOS nearest twin: `RulebookBypassGuardTests`) | `scripts/check-write-path.sh` | Mac / Linux | `build-and-test` |
 | The legal pack asset is web main's `customerLegalPack.ts` and `processors.ts`, rebuilt with the sync script's transform (`scripts/legal-pack-transform.mjs`); only the stamped commit is ignored | `scripts/check-legal-pack-matches-web.mjs` | Node + network | `legal-pack-intact` (main, daily, by hand, PRs that touch the pack or its scripts) |
 | PR body has the 4-factor table and the other sections | `scripts/check-pr-body.test.mjs` | Node | `pr-body` |
+| Every `core/data` writer rules test (`*EmulatorTest`, 14 classes, 90 tests) against web's real `firestore.rules` and `storage.rules` on the Firebase emulators (Firestore, Auth, Storage; project `demo-pp-rules`), the rules downloaded read only from the web commit that published our pack (daily: web main). Red if a class ran nothing or a test was skipped, except the two 15½-minute undo-window waits | `scripts/fetch-web-firebase-rules.mjs` + the `*EmulatorTest` classes | Emulator + Firebase emulators | `firebase-rules-tests` (PRs that change `core/` or Gradle, main, daily, by hand) |
 | The app's screen, gate and dark-mode tests (64 classes in `app/src/androidTest`, made-up states, no Firebase or network): each page shows what it is given and calls back on each tap. The job lists each class as "N run, M skipped, K failed" in its summary and keeps the emulator's log | `:app:connectedDebugAndroidTest` | Emulator (API 36, Pixel 6 size) | `app-ui-tests` (`.github/workflows/app-ui-tests.yml`: main, by hand, and PRs that change `app/`, `core/` or the Gradle files) |
 
 ## How to run
@@ -32,7 +33,7 @@ The full plan is `docs/ANDROID_ARCHITECTURE.md` §12. This file says what exists
 
 ## Still to come
 
-- Firebase Emulator Suite tests (listeners, write fields, security rules per level, outbox replay, the data-parity fixture) with the data layer.
+- More Firebase Emulator Suite tests (listeners, outbox replay). The writer rules tests and the data-parity fixture already run in CI (`firebase-rules-tests`); on the Mac: `firebase emulators:start --only firestore,auth,storage --project demo-pp-rules --config ../project-planner-web/firebase.json`, then `./gradlew :core:data:connectedDebugAndroidTest`.
 - Screenshot tests (light, dark, largest font, TalkBack). The Compose UI tests run in CI (`app-ui-tests`).
 - Cross-app checks against web and iPhone for the test organisation, starting with Daily Overview.
 - A real Android 10 phone and a budget phone before any tester build.

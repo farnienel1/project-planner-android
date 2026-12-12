@@ -1,0 +1,188 @@
+name: Firebase rules tests
+
+# Android's writer tests against web's REAL security rules: core/data's *EmulatorTest classes, run on the API 36
+# Google APIs phone emulator (as rulebook-parity and app-ui-tests) while the Firebase emulators (Firestore, Auth,
+# Storage) run on the runner with web's firebase.json, firestore.rules and storage.rules. The phone reaches them as
+# 10.0.2.2. rulebook-parity runs the same classes without the Firebase emulators, so there they are all skipped; here
+# they must run, and the job is red if any of them was skipped (except the two 15½-minute "undo window" waits,
+# which run only when asked).
+#
+# Web's rules are downloaded read only by scripts/fetch-web-firebase-rules.mjs into the runner's temp folder
+# ($RUNNER_TEMP/web-firebase-rules, outside the checkout), never into this repo (owner answer Q7: Android keeps no
+# copy). On pull requests and main: the web commit that published the rulebook pack Android mirrors, so the rules
+# move only with a "Sync rulebook x.y.z" PR. Daily and by hand: web main (by hand, another branch or commit can be
+# typed in, or the box cleared for the pinned commit), the alarm for a web rules change that refuses an Android write.
+# The project is demo-pp-rules: a demo- project needs no credentials and never touches a real Firebase project.
+#
+# On a pull request it runs when the PR changes core/ (the writers, the rulebook, the tests), the Gradle files, the
+# fetch script or this file. Because of those path filters it must not be made a required status check: a PR that
+# doesn't match would wait for it forever.
+
+on:
+  pull_request:
+    paths:
+      - 'core/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'scripts/fetch-web-firebase-rules.mjs'
+      - '.github/workflows/firebase-rules-tests.yml'
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      web_ref:
+        description: Web branch or commit whose rules to test against. Defaults to main; clear it to test against the web commit that published Android's rulebook pack
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('firebase-rules-pr-{0}', github.event.pull_request.number) || format('firebase-rules-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  firebase-rules-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FIREBASE_PROJECT: demo-pp-rules
+    steps:
+      - uses: actions/checkout@v7
+      - name: Where web's rules go (the runner's temp folder, outside the checkout)
+        # Set here because the job's env can't read the runner context.
+        run: echo "RULES_DIR=$RUNNER_TEMP/web-firebase-rules" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Web's Firebase config and rules (read only, outside this repo)
+        id: rules
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WEB_REF: ${{ github.event_name == 'schedule' && 'main' || inputs.web_ref || '' }}
+        run: |
+          node scripts/fetch-web-firebase-rules.mjs "$RULES_DIR"
+          sha256sum "$RULES_DIR"/*
+      - name: Firebase CLI
+        # Pinned; the emulators it downloads need Java 21. Don't move to firebase-tools 16 without setup-java 25:
+        # version 16 needs Java 25.
+        run: |
+          npm install -g firebase-tools@15.39.0
+          firebase --version
+      - name: Which test classes
+        # Every core/data class named *EmulatorTest; the summary below checks each one ran.
+        id: classes
+        run: |
+          classes=$(find core/data/src/androidTest -name '*EmulatorTest.kt' -exec basename {} .kt \; | sort | sed 's/^/us.projectplanner.android.data./' | paste -sd, -)
+          test -n "$classes"
+          echo "list=$classes" >> "$GITHUB_OUTPUT"
+          tr , '\n' <<<"$classes"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the test APK
+        # Before the emulators start, so they aren't idling while Gradle compiles.
+        run: ./gradlew --console=plain :core:data:assembleDebugAndroidTest
+      - name: Writer tests on a phone emulator, against web's rules on the Firebase emulators
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CLASSES: ${{ steps.classes.outputs.list }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # emulators:exec starts Firestore, Auth and Storage with web's firebase.json (its ports: 8080, 9099, 9199;
+          # its rules files, beside it), runs Gradle, then stops them. The runner runs each line on its own and stops
+          # at the first that fails, hence the marker file.
+          script: |
+            adb logcat -G 16M
+            adb logcat -c
+            firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && ./gradlew --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || touch core/data/build/rules-tests-failed
+            adb logcat -d -v time > core/data/build/rules-logcat.txt
+            test ! -f core/data/build/rules-tests-failed
+      - name: Show the failed tests
+        # The reports are only in the artifact; print each failure's name and message in the log too.
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("core/data/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  for failure in list(case.iter("failure")) + list(case.iter("error")):
+                      print(f"::error::{case.get('classname')}.{case.get('name')}")
+                      print((failure.text or failure.get("message") or "")[:3000])
+          PY
+          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime|WriterRulesRig" core/data/build/rules-logcat.txt | head -400 || true
+      - name: Count the tests run per class
+        # Each class with how many of its tests ran, were skipped and failed. Red when no result file was written,
+        # when an *EmulatorTest class is missing or ran nothing, or when a test was skipped that is not one of the
+        # two undo-window waits: a skipped rules test checked nothing (the Firebase emulators were not reached).
+        if: always()
+        shell: bash
+        env:
+          CLASSES: ${{ steps.classes.outputs.list }}
+          WEB_COMMIT: ${{ steps.rules.outputs.commit }}
+        run: |
+          set -o pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import collections, glob, os, xml.etree.ElementTree as ET
+          # Run only when asked (they wait 15½ minutes each); every other skip is a failure here.
+          MAY_SKIP = {
+              ("us.projectplanner.android.data.PayeClaimRulesEmulatorTest", "theUploaderMayNotDeleteAfterTheUndoWindow"),
+              ("us.projectplanner.android.data.PersonalSiteAuditEmulatorTest", "theOwnerMayNotDeleteAfterTheUndoWindow"),
+          }
+          expected = [c for c in os.environ.get("CLASSES", "").split(",") if c]
+          ran, skipped, failed = collections.Counter(), collections.Counter(), collections.Counter()
+          bad_skips = []
+          files = sorted(glob.glob("core/data/build/outputs/androidTest-results/connected/**/*.xml", recursive=True))
+          for path in files:
+              for case in ET.parse(path).iter("testcase"):
+                  name, test = case.get("classname"), case.get("name")
+                  if case.find("skipped") is not None:
+                      skipped[name] += 1
+                      if (name, test) not in MAY_SKIP:
+                          bad_skips.append(f"{name}.{test}")
+                  else:
+                      ran[name] += 1
+                      if case.find("failure") is not None or case.find("error") is not None:
+                          failed[name] += 1
+          print(f"Writer tests against web's rules (web commit {os.environ.get('WEB_COMMIT') or '?'}), per class:\n")
+          for name in sorted(set(ran) | set(skipped) | set(expected)):
+              print(f"- {name}: {ran[name]} run, {skipped[name]} skipped, {failed[name]} failed")
+          print(f"\nTotal: {sum(ran.values())} run, {sum(skipped.values())} skipped, {sum(failed.values())} failed, from {len(files)} result file(s)")
+          problems = []
+          if not files:
+              problems.append("no result file was written")
+          problems += [f"{c} ran no test" for c in expected if ran[c] == 0]
+          problems += [f"skipped: {t}" for t in bad_skips]
+          if problems:
+              print("\n**Not proven against the rules:**\n")
+              for p in problems:
+                  print(f"- {p}")
+              raise SystemExit(1)
+          PY
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: firebase-rules-test-reports
+          path: |
+            core/data/build/reports/androidTests/
+            core/data/build/outputs/androidTest-results/
+            core/data/build/rules-logcat.txt
+            firestore-debug.log
+            firebase-debug.log
+          retention-days: 14

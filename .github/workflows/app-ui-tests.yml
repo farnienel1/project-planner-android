@@ -76,13 +76,12 @@ jobs:
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
           # The phone's log lines for crashes and failed tests (the whole log is in the artifact).
-          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime|PPDIAG" app/build/app-logcat.txt | head -400 || true
+          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime" app/build/app-logcat.txt | head -400 || true
       - name: Count the tests run per class
         # Read only, as in rulebook.yml: each app test class with how many of its tests ran, were skipped and failed,
-        # so a reviewer can see a new class ran. pipefail turns the step red if Python crashes; continue-on-error
-        # keeps the job result as the tests left it.
+        # so a reviewer can see a new class ran. It turns the job red when no result file was written or no test ran
+        # (a run that checked nothing is not a pass); pipefail also turns it red if Python crashes.
         if: always()
-        continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
@@ -110,6 +109,9 @@ jobs:
           for (cls, test), n in sorted(seen.items()):
               if n > 1:
                   print(f"- reported {n} times: {cls}.{test}")
+          if not files or sum(ran.values()) == 0:
+              print(f"\n**No app test ran** ({len(files)} result file(s), {sum(ran.values())} run): nothing was checked.")
+              raise SystemExit(1)
           PY
       - name: Keep the reports
         if: always()

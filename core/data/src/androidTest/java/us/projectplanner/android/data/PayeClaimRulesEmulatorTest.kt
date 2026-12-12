@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
@@ -80,6 +79,8 @@ class PayeClaimRulesEmulatorTest {
         val org = "org-claims-" + UUID.randomUUID().toString().take(8)
         /** The organisation document is made once per run (a second create of the same id is refused). */
         var seeded = false
+        /** The Auth emulator accounts made this run (each is made once). */
+        val accounts = mutableSetOf<String>()
 
         fun reachable(port: Int): Boolean = runCatching { Socket().use { it.connect(InetSocketAddress(HOST, port), 500) } }.isSuccess
     }
@@ -167,24 +168,38 @@ class PayeClaimRulesEmulatorTest {
         return Person(uid, document)
     }
 
+    /**
+     * Signs [who] in **with an email and a password**, as the app does, so the rules see `request.auth.token.email`
+     * (`claimReviewSubjectIsCaller` reads it; a custom-token sign-in has no email and the rule cannot evaluate). Their
+     * claims are the rulebook's `authClaimsForPerson`, set on the Auth emulator account with its admin access, as
+     * [WriterRulesRig] does.
+     */
     private suspend fun signIn(auth: FirebaseAuth, who: Person) {
         val input = obj(
             "uid" to who.uid, "user" to who.document,
             "organizations" to obj(org to obj("name" to "Claim rules")), "memberships" to obj(),
         )
         val answer = engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
+        val email = (who.document["email"] as JsonPrimitive).content
+        val password = "pw-${who.uid}-pw"
+        if (accounts.add(who.uid)) authAdmin("accounts", obj("localId" to who.uid, "email" to email, "password" to password))
+        authAdmin("accounts:update", obj("localId" to who.uid, "customAttributes" to (answer["claims"] as JsonObject).toString()))
         auth.signOut()
-        auth.signInWithCustomToken(unsignedToken(who.uid, answer["claims"] as JsonObject)).await()
+        auth.signInWithEmailAndPassword(email, password).await()
     }
 
-    private fun unsignedToken(uid: String, claims: JsonObject): String {
-        fun part(json: String) = Base64.encodeToString(json.toByteArray(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-        val now = System.currentTimeMillis() / 1000
-        val payload = obj(
-            "aud" to "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
-            "iat" to now, "exp" to now + 3600, "uid" to uid, "claims" to claims,
-        )
-        return part("""{"alg":"none","typ":"JWT"}""") + "." + part(payload.toString()) + "."
+    /** An Auth emulator admin call (`accounts`, `accounts:update`; `Authorization: Bearer owner`). */
+    private fun authAdmin(path: String, body: JsonObject) {
+        val url = URL("http://$HOST:9099/identitytoolkit.googleapis.com/v1/projects/$PROJECT/$path")
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer owner")
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = connection.responseCode
+        connection.disconnect()
+        assertTrue("auth $path: $code", code in 200..299)
     }
 
     private fun writer(db: FirebaseFirestore) = FirestoreWriter(engine, FirestoreWriteSink(db), PendingWrites())
@@ -195,14 +210,24 @@ class PayeClaimRulesEmulatorTest {
     private fun evidence(uid: String, name: String = "${uid}_${System.currentTimeMillis()}.jpg") =
         obj("path" to "organizations/$org/payeClaims/$uid/$name", "name" to "Photo 1", "kind" to "photo", "contentType" to "image/jpeg")
 
-    private suspend fun priceWork(me: Person, manager: Person, approver: String = manager.uid, ev: JsonObject = evidence(me.uid)): JsonObject {
+    /**
+     * A valid price work document from the rulebook (`priceWorkWriteFields`, with evidence in my own folder); then
+     * [approver] and, when given, [ev]'s path replace one field each, so a refusal is the rule's. (The rulebook itself refuses
+     * a draft whose evidence is in someone else's folder, so that case cannot come from the builder.)
+     */
+    private suspend fun priceWork(me: Person, manager: Person, approver: String = manager.uid, ev: JsonObject? = null): JsonObject {
         val draft = obj(
             "title" to "Tiling", "details" to "", "jobNumber" to "J1", "startDate" to "2026-12-01", "endDate" to "2026-12-02",
-            "approvedByUserId" to manager.uid, "amount" to "120.5", "evidence" to listOf(ev),
+            "approvedByUserId" to manager.uid, "amount" to "120.5", "evidence" to listOf(evidence(me.uid)),
         )
         val roster = listOf(parsed(me), parsed(manager))
         val fields = engine.priceWorkWriteFields(me.uid, draft, parsed(me), roster, "GBP", org)!!.value!!
-        return JsonObject(fields + ("approvedByUserId" to JsonPrimitive(approver)))
+        // The builder's own evidence entry, with only its path moved to [ev]'s folder.
+        val swapped = if (ev == null) fields else {
+            val built = (fields["evidence"] as JsonArray).single() as JsonObject
+            fields + ("evidence" to JsonArray(listOf(JsonObject(built + ("path" to ev["path"]!!)))))
+        }
+        return JsonObject(swapped + ("approvedByUserId" to JsonPrimitive(approver)))
     }
 
     private suspend fun expense(me: Person, files: List<JsonObject>): JsonObject {

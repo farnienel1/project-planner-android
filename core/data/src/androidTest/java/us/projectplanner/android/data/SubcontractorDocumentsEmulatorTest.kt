@@ -307,7 +307,11 @@ class SubcontractorDocumentsEmulatorTest {
     @Test fun storageTakesStaffUploadsOnly() = runBlocking<Unit> {
         val rig = setup()
         val operative = person("operative")
-        val modeManager = person("manager", mapOf("subContractors" to true, "permissions" to obj("operativeMode" to true)))
+        // Operative mode stored as the rulebook writes it (`accountTypeChangeWrites`: top level and `permissions.{key}`).
+        // storage.rules `isOperativeHere` reads only the top-level flag, so a document with `permissions.operativeMode`
+        // alone uploads here while Firestore (`plainOperative`) and the rulebook read it as operative: a web proposal
+        // (docs/HANDOVER.md, firebase-rules-tests), not an Android write.
+        val modeManager = person("manager", mapOf("subContractors" to true, "operativeMode" to true, "permissions" to obj("operativeMode" to true)))
         val manager = person("manager", mapOf("subContractors" to true))
         val id = firm()
         val folder = "organizations/$org/subcontractors/$id/documents"
