@@ -303,6 +303,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.DEADLINE -> DeadlineDetailScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
             onBack = nav::back,
+            // iOS `attachmentCard` opens the linked audit's `SiteAuditView`; Android's page for it is the job's audit page.
+            onOpenAudit = { audit -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty()) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
             session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),

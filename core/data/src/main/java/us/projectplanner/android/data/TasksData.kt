@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.filterTasks
 import us.projectplanner.android.rulebook.keyLabelList
 import us.projectplanner.android.rulebook.liveCollection
 import us.projectplanner.android.rulebook.parseTasks
+import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.sortTasksForTab
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskAssigneeDisplay
@@ -218,7 +219,25 @@ sealed interface TaskDetailState {
         val ticked: List<Boolean>,
         /** `TASK_COPY.detail.reassign`: the note shown when someone on the task was removed. */
         val reassignNote: String,
+        /**
+         * The completion proof (`parseTaskDocument`'s `completionImages` and `completionFiles`), each stored link with
+         * `safeExternalUrl`'s answer (null: refused, so no link shows), in the reader's order. iOS
+         * `CompletedTaskDetailView.completionSummarySection` opens them in `TaskAttachmentViewerSheet`.
+         */
+        val completionImages: List<StoredLink> = emptyList(),
+        val completionFiles: List<StoredLink> = emptyList(),
     ) : TaskDetailState
+}
+
+/**
+ * One stored file link as the record holds it ([ref], for "Report a problem with this file", as iOS passes it) and the
+ * link `safeExternalUrl` accepts for it ([link]; null when the rulebook refused it, so the screen shows no link).
+ */
+data class StoredLink(val ref: String, val link: String?)
+
+/** The strings of a reader's list field ([name]), in order; anything that is not a string is left out. */
+private fun JsonObject.linkList(name: String): List<String> =
+    (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
 }
 
 /**
@@ -456,6 +475,11 @@ class TasksData(
         val ticked = engine.taskItemsTicked(task, itemIds) ?: return null
         val copy = engine.constant("TASK_COPY").valueOrNull() as? JsonObject ?: return null
         val reassign = (copy["detail"] as? JsonObject)?.text("reassign") ?: return null
-        return TaskDetailState.Ready(b, task, created.second, completed.second, ticked, reassign)
+        // The completion proof's links, one rulebook trip for both lists (`safeExternalUrl`, RULEBOOK §24).
+        val images = task.linkList("completionImages")
+        val files = task.linkList("completionFiles")
+        val safe = engine.safeExternalUrls(images + files) ?: return null
+        val links = (images + files).mapIndexed { index, ref -> StoredLink(ref, safe.getOrNull(index)) }
+        return TaskDetailState.Ready(b, task, created.second, completed.second, ticked, reassign, links.take(images.size), links.drop(images.size))
     }
 }
