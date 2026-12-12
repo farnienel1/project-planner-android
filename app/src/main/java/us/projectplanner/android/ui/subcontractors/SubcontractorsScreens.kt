@@ -350,7 +350,7 @@ internal fun SubcontractorsContent(ui: PageState<SubcontractorsUi>, onBack: () -
                             Icon(Icons.Rounded.Engineering, null, tint = Color.White)
                         }
                         Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                        Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
             } else items(value.firms, key = { it.id }) { firm -> FirmCard(firm, tag) { onFirm(firm.id) } }
@@ -373,7 +373,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(firm.trade, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colours.foreground, modifier = Modifier.clip(CircleShape).background(colours.background).padding(horizontal = 8.dp, vertical = 3.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
@@ -389,7 +389,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                             Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1)
                             person.email?.let {
                                 Spacer(Modifier.width(8.dp))
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1)
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1)
                             }
                         }
                     }
@@ -470,14 +470,14 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: 
     ) {
         stateItems(ui, tag) { value ->
             if (value == null) {
-                item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink3, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
+                item { Text(stringResource(R.string.firm_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
                 return@stateItems
             }
             item { GroupTitle(stringResource(R.string.firm_operatives_section, value.people.size)) }
             item {
                 PPCard(tag = "$tag.operatives") {
                     if (value.people.isEmpty()) {
-                        Text(stringResource(R.string.firm_no_operatives), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(14.dp))
+                        Text(stringResource(R.string.firm_no_operatives), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
                     } else value.people.forEachIndexed { index, person ->
                         if (index > 0) RowDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp).testTag("$tag.person.${person.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -487,7 +487,7 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: 
                             Spacer(Modifier.width(13.dp))
                             Column {
                                 Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                                person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                                person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                             }
                         }
                     }
@@ -520,7 +520,7 @@ private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
         }
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(title, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(title, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         }
     }

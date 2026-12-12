@@ -144,7 +144,7 @@ internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, o
         },
     ) {
         item {
-            Text(stringResource(R.string.site_map_list_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("siteMap.note"))
+            Text(stringResource(R.string.site_map_list_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("siteMap.note"))
         }
         stateItems(state, "siteMap") { ready ->
             if (ready.jobs.isEmpty()) item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }

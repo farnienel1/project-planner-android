@@ -106,7 +106,7 @@ fun HelpScreen(onBack: () -> Unit, onTopic: (HelpTopic) -> Unit) {
             ChromeCard {
                 Column(Modifier.padding(vertical = 12.dp).testTag("help.intro"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.help_intro_title), style = SettingsText.Body, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Text(stringResource(R.string.help_intro_body), style = SettingsText.Footnote, color = PPInk.Ink3)
+                    Text(stringResource(R.string.help_intro_body), style = SettingsText.Footnote, color = PPInk.Ink2)
                 }
             }
         }
@@ -172,7 +172,7 @@ private fun TopicRow(title: String, subtitle: String, icon: ImageVector, tag: St
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = SettingsText.Body, color = PPInk.Ink)
-            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink3)
+            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = SettingsColor.Tertiary, modifier = Modifier.size(20.dp))
@@ -197,7 +197,7 @@ private fun FaqRow(index: Int, question: String, answer: String) {
                 modifier = Modifier.size(20.dp),
             )
         }
-        if (open) Text(answer, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.testTag("help.faq.$index.answer"))
+        if (open) Text(answer, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("help.faq.$index.answer"))
     }
 }
 
@@ -218,7 +218,7 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.topic"), verticalAlignment = Alignment.Top) {
                     FamilyTile(topic.icon, PPFamily.Plan, 36.dp)
                     Spacer(Modifier.width(13.dp))
-                    Text(stringResource(topic.description), style = SettingsText.Subheadline, color = PPInk.Ink3, modifier = Modifier.weight(1f))
+                    Text(stringResource(topic.description), style = SettingsText.Subheadline, color = PPInk.Ink2, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -234,7 +234,7 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(stepTitle, style = SettingsText.Body, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                            Text(stepDescriptions.getOrElse(index) { "" }, style = SettingsText.Footnote, color = PPInk.Ink3)
+                            Text(stepDescriptions.getOrElse(index) { "" }, style = SettingsText.Footnote, color = PPInk.Ink2)
                         }
                     }
                 }
@@ -249,7 +249,7 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp).testTag("categoryHelp.tip.$index"), verticalAlignment = Alignment.Top) {
                             Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = TipAmber, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(10.dp))
-                            Text(tip, style = SettingsText.Subheadline, color = PPInk.Ink3, modifier = Modifier.weight(1f))
+                            Text(tip, style = SettingsText.Subheadline, color = PPInk.Ink2, modifier = Modifier.weight(1f))
                         }
                     }
                 }

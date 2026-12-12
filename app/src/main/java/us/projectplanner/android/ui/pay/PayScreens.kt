@@ -183,7 +183,7 @@ private fun BucketPill(bucket: String, tag: String) {
         "exported" -> Triple(stringResource(R.string.pay_exported), PPInk.Slate, PPInk.SlateTint)
         "signed" -> Triple(stringResource(R.string.pay_signed_off), PPInk.Green, PPInk.GreenTint)
         "awaiting" -> Triple(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint)
-        else -> Triple(stringResource(R.string.pay_pill_not_signed), PPInk.Ink3, PPInk.SlateTint)
+        else -> Triple(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint)
     }
     StatusPill(text, colour, tint, Modifier.testTag(tag))
 }
@@ -228,7 +228,7 @@ internal fun TimesheetsLandingContent(
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(stringResource(R.string.pay_unavailable_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                                Text(stringResource(R.string.pay_unavailable_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                Text(stringResource(R.string.pay_unavailable_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                             }
                         }
                     }
@@ -243,7 +243,7 @@ internal fun TimesheetsLandingContent(
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(R.string.pay_disabled_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         }
-                        Text(stringResource(R.string.pay_disabled_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 10.dp))
+                        Text(stringResource(R.string.pay_disabled_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
             }
@@ -375,7 +375,7 @@ private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, onOpen
                     RevisionBadge(row.revisionLabel, "pay.mine.sheet.${row.documentId}.rev")
                 }
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.mine.sheet.${row.documentId}.status"))
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         }
     }
@@ -456,10 +456,10 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
             } else period
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
             }
-            row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3) }
+            row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
         BucketPill(row.bucket, "pay.users.row.${row.key}.status")
     }
@@ -491,7 +491,7 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
     ) {
         stateItems(state, "pay.sheet") { sheet ->
             item { GroupTitle(stringResource(R.string.pay_this_period)) }
-            item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink3) }
+            item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
             if (sheet.total != null) item {
                 PPCard(tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
@@ -541,7 +541,7 @@ private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int,
     item { GroupTitle(stringResource(title)) }
     item {
         PPCard(tag = tag) {
-            if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink3, modifier = Modifier.padding(14.dp))
+            if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink2, modifier = Modifier.padding(14.dp))
             entries.forEachIndexed { i, entry ->
                 if (i > 0) RowDivider()
                 Row(Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
@@ -550,7 +550,7 @@ private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int,
                     Column(Modifier.weight(1f)) {
                         Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = if (entry.decision == "declined") TextDecoration.LineThrough else null)
                         if (entry.details.isNotBlank()) Text(entry.details, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                        entry.dayKey?.let { Text(PayFormat.day(it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                        entry.dayKey?.let { Text(PayFormat.day(it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                         DecisionLabel(entry.decision)
                     }
                     entry.amount?.let { Text(it, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.${entry.id}.amount")) }
@@ -683,7 +683,7 @@ internal fun PayRangesContent(
                         Icons.Rounded.CalendarMonth,
                         "overtime.range.current",
                         { if (current != null) onRange(current.start, current.end) },
-                        titleColor = if (current == null) PPInk.Ink3 else PPInk.Ink,
+                        titleColor = if (current == null) PPInk.Ink2 else PPInk.Ink,
                     )
                 }
             }
@@ -734,7 +734,7 @@ internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () ->
                 PPCard(tag = "pay.lines.row.${line.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(line.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(listOf(line.dayLabel, line.clock).filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(listOf(line.dayLabel, line.clock).filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         if (line.figures.isNotBlank()) Text(line.figures, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         val (colour, tint) = when (line.state) {
                             "confirmed", "returnedApproved" -> PPInk.Green to PPInk.GreenTint

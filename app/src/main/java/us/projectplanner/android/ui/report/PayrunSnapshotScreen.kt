@@ -105,7 +105,7 @@ internal fun PayrunSnapshotContent(
             is PayrunSnapshotUiState.Ready -> {
                 val ui = state.ui
                 if (state.offline) item {
-                    Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("payrunSnapshot.lastUpdated"))
+                    Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("payrunSnapshot.lastUpdated"))
                 }
                 item { SectionTitle(stringResource(R.string.payrun_period)) }
                 item {
@@ -124,12 +124,12 @@ internal fun PayrunSnapshotContent(
                     }
                 }
                 item {
-                    Text(ui.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).testTag("payrunSnapshot.periodLabel"))
+                    Text(ui.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).testTag("payrunSnapshot.periodLabel"))
                 }
                 if (ui.hasPeriod) {
                     item { SectionTitle(ui.label) }
                     if (ui.rows.isEmpty()) item {
-                        Text(ui.emptyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp).testTag("payrunSnapshot.empty"))
+                        Text(ui.emptyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).testTag("payrunSnapshot.empty"))
                     }
                     ui.rows.forEach { row ->
                         item(key = row.row.personId) { PersonCard(row, ui.columns, onOpen) }
@@ -174,11 +174,11 @@ private fun PeriodRow(option: PayrunPeriodOption, selected: Boolean, onClick: ()
             Text(option.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             val detail = option.detail ?: if (option.id == "custom") stringResource(R.string.payrun_custom_detail) else null
             detail?.takeIf(String::isNotEmpty)?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("payrunSnapshot.period.${option.id}.detail"))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("payrunSnapshot.period.${option.id}.detail"))
             }
         }
         if (!option.enabled) {
-            Text(stringResource(R.string.payrun_not_available), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.padding(start = 8.dp))
+            Text(stringResource(R.string.payrun_not_available), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -210,11 +210,11 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("payrunSnapshot.row.${row.personId}.name"))
                         if (!row.active) {
-                            Text(stringResource(R.string.payrun_not_active), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 6.dp))
+                            Text(stringResource(R.string.payrun_not_active), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 6.dp))
                         }
                     }
-                    Text("${row.levelLabel} · ${row.employmentLabel}", style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
-                    if (row.employmentNote.isNotEmpty()) Text(row.employmentNote, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                    Text("${row.levelLabel} · ${row.employmentLabel}", style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                    if (row.employmentNote.isNotEmpty()) Text(row.employmentNote, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -238,7 +238,7 @@ private fun cellStyle(tone: String) = when (tone) {
     "good" -> CellStyle(PPInk.GreenTint, PPInk.Green, PPInk.Green.copy(alpha = 0.8f))
     "warn" -> CellStyle(PPInk.AmberTint, PPInk.Amber, PPInk.Amber.copy(alpha = 0.85f))
     "blocked" -> CellStyle(PPInk.Red, Color.White, Color.White.copy(alpha = 0.8f))
-    else -> CellStyle(PPInk.SlateTint, PPInk.Ink, PPInk.Ink3)
+    else -> CellStyle(PPInk.SlateTint, PPInk.Ink, PPInk.Ink2)
 }
 
 @Composable

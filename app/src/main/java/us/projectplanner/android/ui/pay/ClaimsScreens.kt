@@ -198,7 +198,7 @@ internal fun PayeClaimsContent(
                         item {
                             ClaimNote(
                                 stringResource(if (claims.reviewer) R.string.pay_claims_adds_themselves_review else R.string.pay_claims_adds_themselves, claims.personName),
-                                "pay.claims.help", PPInk.Ink3,
+                                "pay.claims.help", PPInk.Ink2,
                             )
                         }
                     }
@@ -232,7 +232,7 @@ internal fun PayeClaimsContent(
                             }
                         }
                     }
-                    ui.offlineMessage?.takeIf { claims.writable || claims.reviewer }?.let { item { ClaimNote(it, "pay.claims.offline", PPInk.Ink3) } }
+                    ui.offlineMessage?.takeIf { claims.writable || claims.reviewer }?.let { item { ClaimNote(it, "pay.claims.offline", PPInk.Ink2) } }
                     ui.notice?.let { notice -> item { NoticeRow(notice, "pay.claims.notice") } }
                 }
             }
@@ -249,7 +249,7 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
                 Text(row.figure, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("pay.claims.row.${row.id}.figure"))
             }
             val subtitle = listOf(row.subtitle, row.evidenceText).filter(String::isNotBlank).joinToString(" · ")
-            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val (colour, tint) = when (row.reviewState) {
                     "approved" -> PPInk.Green to PPInk.GreenTint
@@ -260,7 +260,7 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
                 decision?.let {
                     Text(
                         stringResource(if (it == "approved") R.string.pay_claims_ticked else R.string.pay_claims_crossed),
-                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("pay.claims.row.${row.id}.decision"),
+                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.claims.row.${row.id}.decision"),
                     )
                 }
                 outcome?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Amber, fontWeight = FontWeight.SemiBold) }
@@ -363,7 +363,7 @@ private fun ClaimDetailDialog(
                     }
                 }
             }
-            if (row.editable) ui.blocked[PayeClaimActions.SAVE]?.let { item { ClaimNote(it, "pay.claims.detail.offline", PPInk.Ink3) } }
+            if (row.editable) ui.blocked[PayeClaimActions.SAVE]?.let { item { ClaimNote(it, "pay.claims.detail.offline", PPInk.Ink2) } }
             ui.notice?.let { notice -> item { NoticeRow(notice, "pay.claims.detail.notice") } }
         }
     }
@@ -389,7 +389,7 @@ private fun EvidenceLine(name: String, tag: String, trailing: String? = null, on
         Icon(Icons.Rounded.Description, contentDescription = if (name.isBlank()) stringResource(R.string.task_file) else null, tint = PPInk.Ink3)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             if (name.isNotBlank()) Text(name, color = PPInk.Ink)
-            trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         onRemove?.let {
             TextButton(onClick = it, modifier = Modifier.testTag("$tag.remove")) { Text(stringResource(R.string.pay_claims_remove), color = PPInk.Red) }
@@ -517,8 +517,8 @@ private fun ClaimFormDialog(
                 }
                 if (priceWork) {
                     item { FormCardTitle(stringResource(R.string.pay_claims_approved_by)) }
-                    item { ClaimNote(words.approverNote, "pay.claims.form.approverNote", PPInk.Ink3) }
-                    if (ui.approvers.isEmpty()) item { ClaimNote(stringResource(R.string.pay_claims_choose_approver), "pay.claims.form.noApprovers", PPInk.Ink3) }
+                    item { ClaimNote(words.approverNote, "pay.claims.form.approverNote", PPInk.Ink2) }
+                    if (ui.approvers.isEmpty()) item { ClaimNote(stringResource(R.string.pay_claims_choose_approver), "pay.claims.form.noApprovers", PPInk.Ink2) }
                     ui.approvers.forEach { approver ->
                         item {
                             Row(
@@ -535,7 +535,7 @@ private fun ClaimFormDialog(
                 item { FormField(words.amountLabel, ui.fields.amount, "pay.claims.form.amount", number = true) { v -> form.edit { it.copy(amount = v) } } }
                 // The heading is CLAIM_EVIDENCE_HEADING alone (P92 interim: no "(at least one)" / "(optional)").
                 item { FormCardTitle(words.evidenceHeading) }
-                item { ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink3) }
+                item { ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink2) }
                 ui.kept.forEachIndexed { i, entry ->
                     item {
                         val audit = entry.text("kind") == "personalSiteAudit"
@@ -556,8 +556,8 @@ private fun ClaimFormDialog(
                         )
                     }
                 }
-                if (ui.evidenceCount == 0) item { ClaimNote(words.noEvidence, "pay.claims.form.noEvidence", PPInk.Ink3) }
-                if (ui.evidenceMax != null && ui.evidenceCount >= ui.evidenceMax) item { ClaimNote(words.evidenceLimit, "pay.claims.form.limit", PPInk.Ink3) }
+                if (ui.evidenceCount == 0) item { ClaimNote(words.noEvidence, "pay.claims.form.noEvidence", PPInk.Ink2) }
+                if (ui.evidenceMax != null && ui.evidenceCount >= ui.evidenceMax) item { ClaimNote(words.evidenceLimit, "pay.claims.form.limit", PPInk.Ink2) }
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -581,10 +581,10 @@ private fun ClaimFormDialog(
                     }
                 }
                 ui.evidenceError?.let { item { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) } }
-                if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink3) }
+                if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink2) }
                 ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }
                 if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check") { form.edit { it } } }
-                ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink3) } }
+                ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink2) } }
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -662,9 +662,9 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
     var creating by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
-            item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink3) }
+            item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
-                SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink3) }
+                SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }
                 SiteState.RulesUnavailable -> item { ClaimNote(stringResource(R.string.engine_failed), "pay.claims.audits.rulesUnavailable", PPInk.Ink2) }
                 is SiteState.Ready -> {
                     // Wave 7 slice 1 (Q36): "Create Personal Site Audit" here too; once saved it is in this list to pick.
@@ -680,7 +680,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
                             PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.claims.audits.${audit.id}", onClick = { onPick(audit) }) {
                                 Column(Modifier.padding(14.dp)) {
                                     Text(audit.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                    Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                 }
                             }
                         }
@@ -716,7 +716,7 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
             item { RulesUnavailableRow("pay.ranges.reports", retry) }
         }
         if (rows.isNotEmpty() && ready != null) {
-            item { Text(stringResource(R.string.pay_claims_saved_reports), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) }
+            item { Text(stringResource(R.string.pay_claims_saved_reports), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) }
             item {
                 PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.ranges.reports") {
                     rows.forEachIndexed { i, row: ClaimReportRow ->
@@ -725,7 +725,7 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
                             Modifier.fillMaxWidth().clickable(enabled = !busy) { controller.share(row, ready) }.padding(14.dp).testTag("pay.ranges.reports.${row.id}"),
                         ) {
                             Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                            Text(if (busy) stringResource(R.string.pay_claims_making_pdf) else row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                            Text(if (busy) stringResource(R.string.pay_claims_making_pdf) else row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         }
                     }
                 }

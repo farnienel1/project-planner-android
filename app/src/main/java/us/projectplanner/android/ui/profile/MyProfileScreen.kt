@@ -394,7 +394,7 @@ private fun ProfilePage(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(stringResource(R.string.profile_photo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                            Text(stringResource(R.string.profile_photo_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                            Text(stringResource(R.string.profile_photo_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         }
                     }
                 }
@@ -478,7 +478,7 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (value.isEmpty()) {
-                Text(stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.End)
+                Text(stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
             BasicTextField(
                 value = value,
@@ -486,7 +486,7 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink3, textAlign = TextAlign.End),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink2, textAlign = TextAlign.End),
                 modifier = Modifier.fillMaxWidth().testTag("settingsProfileDetail.mobileNumber"),
             )
         }
@@ -512,7 +512,7 @@ private fun SensitiveEditor(
     var revealed by rememberSaveable(tag) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = SettingsText.Caption2, color = PPInk.Ink3, modifier = Modifier.weight(1f))
+            Text(label, style = SettingsText.Caption2, color = PPInk.Ink2, modifier = Modifier.weight(1f))
             if (saved.isNotEmpty() && !draft.removed) {
                 Text(if (revealed) saved else masked, style = SettingsText.Footnote, color = PPInk.Ink, modifier = Modifier.testTag("sensitiveField.$tag.value"))
                 Spacer(Modifier.width(8.dp))
@@ -520,7 +520,7 @@ private fun SensitiveEditor(
                 Spacer(Modifier.width(8.dp))
                 SmallLink(stringResource(R.string.profile_sensitive_remove), PPInk.Red, "sensitiveField.$tag.remove", enabled) { onRemoved(true) }
             } else if (draft.removed && saved.isNotEmpty()) {
-                Text(stringResource(R.string.profile_sensitive_will_remove), style = SettingsText.Footnote, color = PPInk.Ink3)
+                Text(stringResource(R.string.profile_sensitive_will_remove), style = SettingsText.Footnote, color = PPInk.Ink2)
                 Spacer(Modifier.width(8.dp))
                 SmallLink(stringResource(R.string.profile_sensitive_undo), PPColor.Brand, "sensitiveField.$tag.undo", enabled) { onRemoved(false) }
             }
@@ -530,7 +530,7 @@ private fun SensitiveEditor(
                 val hint = if (saved.isNotEmpty() && !draft.removed && masked.isNotEmpty()) {
                     stringResource(R.string.profile_sensitive_saved_hint, masked)
                 } else placeholder
-                Text(hint, style = SettingsText.Footnote, color = PPInk.Ink3)
+                Text(hint, style = SettingsText.Footnote, color = PPInk.Ink2)
             }
             BasicTextField(
                 value = draft.typed,
@@ -551,7 +551,7 @@ private fun SmallLink(text: String, colour: Color, tag: String, enabled: Boolean
         text,
         style = SettingsText.Caption,
         fontWeight = FontWeight.SemiBold,
-        color = if (enabled) colour else PPInk.Ink3,
+        color = if (enabled) colour else PPInk.Ink2,
         modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
     )
 }

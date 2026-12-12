@@ -395,7 +395,7 @@ private fun ZipBar(page: CompliancePage, ui: ComplianceUi, actions: ComplianceAc
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp).testTag("orgCompliance.zipBar"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             if (count == 0) stringResource(R.string.compliance_tick_hint) else stringResource(R.string.compliance_selected, count),
-            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.selection"),
+            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.selection"),
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = actions.onZip, enabled = count > 0 && ui.mayZip, modifier = Modifier.testTag("orgCompliance.zip")) {
@@ -406,9 +406,9 @@ private fun ZipBar(page: CompliancePage, ui: ComplianceUi, actions: ComplianceAc
             if (ui.zipping) CircularProgressIndicator(Modifier.size(20.dp).testTag("orgCompliance.zipping"), strokeWidth = 2.dp)
         }
         when {
-            ui.gateUnavailable -> Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.offline"))
-            ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.offline"))
-            ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.gateUnavailable -> Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
         }
     }
 }
@@ -426,7 +426,7 @@ private fun Stats(page: CompliancePage) {
 private fun StatChip(value: String, label: String, colour: Color, tag: String, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag(tag)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colour)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
     }
 }
 
@@ -435,7 +435,7 @@ private fun SectionHeader(section: ComplianceSectionView, uploadLabel: String, e
     Row(Modifier.fillMaxWidth().testTag("orgCompliance.section.${section.key}"), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
             GroupTitle("${section.title} · ${section.entries.size}")
-            Text(section.helper, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 6.dp))
+            Text(section.helper, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 6.dp))
         }
         TextButton(onClick = onUpload, enabled = enabled, modifier = Modifier.padding(end = 12.dp).testTag("orgCompliance.upload.${section.key}")) {
             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -451,7 +451,7 @@ private fun SectionCard(section: ComplianceSectionView, page: CompliancePage, ui
         if (section.entries.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(14.dp).testTag("orgCompliance.empty.${section.key}")) {
                 Text(section.emptyTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(section.emptyBody, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(section.emptyBody, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         } else {
             section.entries.forEachIndexed { index, entry ->
@@ -467,7 +467,7 @@ private fun toneColour(tone: String): Color = when (tone) {
     "red" -> PPInk.Red
     "amber" -> PPColor.WarningAmber
     "green" -> PPInk.Green
-    else -> PPInk.Ink3
+    else -> PPInk.Ink2
 }
 
 @Composable
@@ -495,7 +495,7 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(entry.statusLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = toneColour(entry.tone))
         }
         Box {
@@ -513,7 +513,7 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
                     onClick = { menu = false; actions.onReplace(section, entry) }, modifier = Modifier.testTag("orgCompliance.replace.${entry.section}.${entry.id}"),
                 )
                 DropdownMenuItem(
-                    text = { Text(page.labels["remove"].orEmpty(), color = if (ui.mayChange) PPInk.Red else PPInk.Ink3) }, enabled = ui.mayChange,
+                    text = { Text(page.labels["remove"].orEmpty(), color = if (ui.mayChange) PPInk.Red else PPInk.Ink2) }, enabled = ui.mayChange,
                     onClick = { menu = false; actions.onRemove(entry) }, modifier = Modifier.testTag("orgCompliance.remove.${entry.section}.${entry.id}"),
                 )
             }

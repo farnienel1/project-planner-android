@@ -148,7 +148,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimeCo
     }
     val view = ui.view ?: return
     val labels = ui.labels ?: return
-    ui.offlineMessage?.let { item { Note(it, "overtime.lines.offline", PPInk.Ink3) } }
+    ui.offlineMessage?.let { item { Note(it, "overtime.lines.offline", PPInk.Ink2) } }
     if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
     items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
     if (page.lines.isNotEmpty()) {
@@ -160,13 +160,13 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimeCo
         view.submit?.let { submit ->
             item {
                 Primary(labels.send, submit.ready && ui.enabled(OvertimeOfflineAction.SEND), "overtime.sendForApproval", c::send)
-                if (!submit.ready && page.lines.isNotEmpty()) submit.message?.let { Note(it, "overtime.sendForApproval.note", PPInk.Ink3) }
+                if (!submit.ready && page.lines.isNotEmpty()) submit.message?.let { Note(it, "overtime.sendForApproval.note", PPInk.Ink2) }
             }
         }
         view.generate?.let { generate ->
             item {
                 Primary(labels.generate, generate.ready && ui.enabled(OvertimeOfflineAction.REPORT), "overtime.generateReport", c::generate)
-                if (!generate.ready && page.lines.isNotEmpty()) generate.message?.let { Note(it, "overtime.generateReport.note", PPInk.Ink3) }
+                if (!generate.ready && page.lines.isNotEmpty()) generate.message?.let { Note(it, "overtime.generateReport.note", PPInk.Ink2) }
             }
         }
         items(page.pending.size) { i ->
@@ -192,7 +192,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimeCo
                         Text(
                             listOf(report.rows.text("generated").orEmpty(), stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
-                            color = PPInk.Ink3,
+                            color = PPInk.Ink2,
                         )
                         if (report.outOfDate) StatusPill(labels.outOfDate, PPInk.Amber, PPInk.AmberTint, Modifier.testTag("overtime.report.outOfDate"))
                     }
@@ -233,7 +233,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimeControll
                         color = PPInk.Ink,
                         textDecoration = if (line.gone) TextDecoration.LineThrough else null,
                     )
-                    Text(lineDetail(l), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    Text(lineDetail(l), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
                 Spacer(Modifier.width(8.dp))
                 FigureStack(line.figure.ifEmpty { "0h" }, line.struck, line.replacement, "overtime.line.${item.bookingId}.figure")
@@ -245,7 +245,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimeControll
                     StatusPill(l.text("stateLabel").orEmpty(), colour, tint, Modifier.testTag("overtime.line.${item.bookingId}.state"))
                     val sentLook = line.look
                     if (line.unsent && sentLook != null) {
-                        Text(stringResource(R.string.ot_not_sent, sentLook.label), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                        Text(stringResource(R.string.ot_not_sent, sentLook.label), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
                     }
                 }
                 val look = line.look
@@ -288,7 +288,7 @@ private fun FigureStack(current: String, struck: Boolean, replacement: String?, 
         Text(
             current,
             fontWeight = if (struck) FontWeight.Normal else FontWeight.Bold,
-            color = if (struck) PPInk.Ink3 else PPInk.Ink,
+            color = if (struck) PPInk.Ink2 else PPInk.Ink,
             textDecoration = if (struck) TextDecoration.LineThrough else null,
         )
         replacement?.let { Text(it, fontWeight = FontWeight.Bold, color = PPInk.Ink) }
@@ -343,7 +343,7 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                                     color = PPInk.Ink2,
                                 )
                             }
-                            line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                            line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                         }
                         val look = line.look
                         if (look != null && look.cog == FILLED && look.newFigure != null) {
@@ -379,7 +379,7 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                 }
             }
             if (page.canDecide) {
-                if (!card.ready) card.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                if (!card.ready) card.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                 Button(
                     onClick = { c.returnRequest(card.card.id) },
                     enabled = card.ready && ui.enabled(OvertimeOfflineAction.DECIDE),
@@ -387,7 +387,7 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("overtime.returnRequest"),
                 ) { Text(labels.returnLabel, fontWeight = FontWeight.Bold) }
             } else {
-                Text(stringResource(R.string.ot_waiting_decider), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(stringResource(R.string.ot_waiting_decider), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         }
     }
@@ -422,7 +422,7 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimeController) {
                     modifier = Modifier.testTag("overtime.cog.save"),
                 ) { Text(stringResource(R.string.ot_save), fontWeight = FontWeight.Bold) }
             }
-            Text(stringResource(R.string.ot_cog_hours_and_rate).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+            Text(stringResource(R.string.ot_cog_hours_and_rate).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
             Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start") { start = it }
             Picker(stringResource(R.string.ot_cog_finish), end, clockChoices(end), { it }, "overtime.cog.finish") { end = it }
             val customLabels = rates.associateWith { stringResource(R.string.ot_cog_custom, rateText(it)) }
@@ -433,13 +433,13 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimeController) {
                 { rate -> if (rate == null) target.start.organizationLabel else customLabels[rate].orEmpty() },
                 "overtime.cog.rate",
             ) { multiplier = it }
-            Text(stringResource(R.string.ot_cog_hours).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+            Text(stringResource(R.string.ot_cog_hours).uppercase(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
             error?.let { Text(it, color = PPInk.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error")) }
-            Text(stringResource(if (changed) R.string.ot_cog_before else R.string.ot_cog_now), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(stringResource(if (changed) R.string.ot_cog_before else R.string.ot_cog_now), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             Text(
                 preview?.text("beforeText").orEmpty(),
                 textDecoration = if (changed) TextDecoration.LineThrough else null,
-                color = if (changed) PPInk.Ink3 else PPInk.Ink,
+                color = if (changed) PPInk.Ink2 else PPInk.Ink,
                 modifier = Modifier.testTag("overtime.cog.before"),
             )
             if (changed) {

@@ -128,7 +128,7 @@ internal fun DataHealthContent(state: AccountLoad<DataHealth>, onBack: () -> Uni
                             modifier = Modifier.testTag("dataHealth.dataCheck.title"),
                         )
                         summary.lines.forEachIndexed { i, line ->
-                            Text(line, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, modifier = Modifier.testTag("dataHealth.dataCheck.line.$i"))
+                            Text(line, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.testTag("dataHealth.dataCheck.line.$i"))
                         }
                     }
                 }

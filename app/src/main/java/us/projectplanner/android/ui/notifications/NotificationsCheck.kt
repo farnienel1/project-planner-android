@@ -116,7 +116,7 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
             Text(
                 stringResource(value),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (check.permission == NotificationPermission.TurnedOff) PPInk.Red else PPInk.Ink3,
+                color = if (check.permission == NotificationPermission.TurnedOff) PPInk.Red else PPInk.Ink2,
                 textAlign = TextAlign.End,
                 modifier = Modifier.testTag("notificationsCheck.permission.value"),
             )
@@ -125,7 +125,7 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
         Text(
             stringResource(R.string.notifications_check_later),
             style = MaterialTheme.typography.bodySmall,
-            color = PPInk.Ink3,
+            color = PPInk.Ink2,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("notificationsCheck.comingLater"),
         )
         if (check.permission == NotificationPermission.TurnedOff) {

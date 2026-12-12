@@ -496,7 +496,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }
     item {
         SettingsCard {
-            Text(settings.payRuns.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+            Text(settings.payRuns.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
             NumberText(stringResource(R.string.org_pay_paye), d.payePayday, "$tag.paye", enabled) { actions.payRuns(d.copy(payePayday = it)) }
         }
     }
@@ -560,7 +560,7 @@ private fun SwitchRow(title: String, on: Boolean, tag: String, enabled: Boolean,
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         Switch(checked = on, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.testTag(tag))
@@ -578,7 +578,7 @@ private fun ChoiceRow(title: String, choices: List<OrgChoice>, selected: String,
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             Spacer(Modifier.width(12.dp).weight(1f))
-            Text(choices.firstOrNull { it.id == selected }?.title ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+            Text(choices.firstOrNull { it.id == selected }?.title ?: stringResource(R.string.org_edit_choose), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { c ->

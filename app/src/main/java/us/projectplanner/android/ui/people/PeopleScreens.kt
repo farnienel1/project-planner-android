@@ -264,13 +264,13 @@ private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onCl
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
-                else if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
-                row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+                else if (row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                row.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                 row.mobile?.let {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Phone, null, tint = PPInk.Ink3, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
                 }
                 Pill(segmentTitle(row.segment), segmentColour(row.segment), modifier = Modifier.padding(top = 2.dp).testTag("$tag.row.${row.id}.segment"))
@@ -358,9 +358,9 @@ internal fun ManageUsersContent(
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
-                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                            Text(roleTitle(value.tab).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                             Spacer(Modifier.weight(1f))
-                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.listCount"))
+                            if (value.rows.isNotEmpty()) Text(pluralStringResource(R.plurals.people_count_people, value.rows.size, value.rows.size), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.listCount"))
                         }
                     }
                     if (value.rows.isEmpty()) item {
@@ -373,7 +373,7 @@ internal fun ManageUsersContent(
                                 Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
                                     stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
-                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
                                 )
                             }
                         }
@@ -449,7 +449,7 @@ private fun AccessDenied(tag: String) {
         Spacer(Modifier.height(18.dp))
         Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
     }
 }
 
@@ -484,7 +484,7 @@ private fun Notice(title: String, message: String?, names: List<String>, tag: St
                 Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             }
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Blue) }
     }
 }
@@ -503,7 +503,7 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (tab) {
                         RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PeopleColors.Rose, background = PeopleColors.RoseTint)
@@ -548,7 +548,7 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCe
                 PersonUi.NotFound -> item {
                     Column(Modifier.fillMaxWidth().padding(top = 60.dp).testTag("$tag.notFound"), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.person_not_found), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(stringResource(R.string.person_not_found_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        Text(stringResource(R.string.person_not_found_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                         Text(
                             stringResource(R.string.person_go_back),
                             color = PPInk.Blue,
@@ -595,7 +595,7 @@ private fun CardTitle(text: String) {
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.4.sp,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
     )
 }
@@ -636,7 +636,7 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                 IconChip(row.icon, PPInk.Blue, PPInk.BlueTint)
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                    Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
                     Text(row.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 }
             }
@@ -651,7 +651,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
             Text(
                 stringResource(if (rows == null) R.string.person_qualifications_unavailable else R.string.person_no_qualifications),
                 fontSize = 13.sp,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.noQualifications"),
             )
         } else rows.forEachIndexed { index, row ->
@@ -669,7 +669,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                     val (fg, bg) = when (row.tone) {
                         "expired" -> PPInk.Red to PPInk.RedTint
                         "expiringSoon" -> PPInk.Amber to PPInk.AmberTint
-                        else -> PPInk.Ink3 to PPInk.SlateTint
+                        else -> PPInk.Ink2 to PPInk.SlateTint
                     }
                     Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg)
                 }
@@ -681,7 +681,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                         modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.padding(6.dp).testTag("$tag.viewCertificate"),
                     )
                 } else {
-                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink3)
+                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
                 }
             }
         }

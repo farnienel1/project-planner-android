@@ -577,7 +577,7 @@ internal fun OrgSettingsPageContent(
                     item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }
                     item {
                         SettingsCard {
-                            Text(p.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                            Text(p.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
                             Text(
                                 p.paye ?: stringResource(R.string.org_pay_paye_none),
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
@@ -642,7 +642,7 @@ private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
                 HistoryCard.Hidden -> Unit
                 HistoryCard.RulesUnavailable -> Text(
                     stringResource(R.string.engine_failed),
-                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.rulesUnavailable"),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"),
                 )
                 is HistoryCard.Rows -> card.rows.forEach { row -> HistoryRow(row, "$tag.${row.effectiveFrom}") }
             }

@@ -149,7 +149,7 @@ private fun UpNextSection(days: List<HomeUpNextDay>, onOpenSchedule: () -> Unit)
             Text(
                 stringResource(R.string.home_up_next_empty),
                 fontSize = 15.sp,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.padding(vertical = 10.dp).testTag("home.upNext.empty"),
             )
         } else {
@@ -159,7 +159,7 @@ private fun UpNextSection(days: List<HomeUpNextDay>, onOpenSchedule: () -> Unit)
                     day.heading,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = PPInk.Ink3,
+                    color = PPInk.Ink2,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = if (index == 0) 14.dp else 22.dp, bottom = 8.dp)
                         .testTag("home.upNext.day.${day.dayKey}"),
                 )
@@ -199,7 +199,7 @@ private fun UpNextRow(row: HomeUpNextRow, onClick: () -> Unit) {
             Text(
                 row.subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("home.row.${row.id}.subtitle"),
@@ -264,7 +264,7 @@ private fun MapKey(colour: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(5.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
     }
 }
 
@@ -305,7 +305,7 @@ private fun MaintenanceTeaser() {
                         .padding(horizontal = 7.dp, vertical = 3.dp).testTag("home.maintenance.badge"),
                 )
             }
-            Text(stringResource(R.string.home_maintenance_subtitle), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.home_maintenance_subtitle), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }

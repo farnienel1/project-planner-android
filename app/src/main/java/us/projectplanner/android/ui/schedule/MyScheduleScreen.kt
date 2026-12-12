@@ -181,7 +181,7 @@ internal fun MyScheduleContent(
             stateItems(state, "schedule") { ready ->
                 // Bank holidays that could not be loaded (Q149's recommended answer; the person calendar's notice).
                 if (ready.holidaysMissing) item(key = "holidaysMissing") {
-                    Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
+                    Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
                 }
                 if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions) { marker = it }
             }
@@ -314,7 +314,7 @@ private fun LeaveRow(day: ScheduleDayUi) {
                 stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
                 style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
             )
-            Text(day.leaveSlot.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(day.leaveSlot.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
@@ -374,7 +374,7 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
 
 @Composable
 private fun Caption(text: String) =
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
 
 // MARK: Shared rows
 
@@ -401,7 +401,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                     .then(if (canEdit && actions != null) Modifier.clickable(role = Role.Button) { actions.onEdit(b) }.testTag("schedule.booking.${b.id}.open") else Modifier),
             ) {
                 Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
                 if (b.pendingSync && pendingLabel != null) PendingSyncBadge(pendingLabel, tag = "schedule.booking.${b.id}.pendingSync")
                 b.overtime?.let {
                     Text(

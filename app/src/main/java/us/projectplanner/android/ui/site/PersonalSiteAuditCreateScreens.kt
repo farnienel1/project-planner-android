@@ -263,7 +263,7 @@ internal fun PersonalSiteAuditCreateContent(
             Text(
                 "${words.note} ${stringResource(R.string.personal_audit_not_linked)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("personalAuditCreate.note"),
             )
         }
@@ -291,7 +291,7 @@ internal fun PersonalSiteAuditCreateContent(
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         PhotoPreview(photo.source.file, "personalAuditCreate.photo.${photo.id}.preview")
                         ui.taken[photo.id]?.takeIf { it.isNotBlank() }?.let {
-                            Text(stringResource(R.string.site_audit_photo_taken, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("personalAuditCreate.photo.${photo.id}.taken"))
+                            Text(stringResource(R.string.site_audit_photo_taken, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personalAuditCreate.photo.${photo.id}.taken"))
                         }
                         AuditField(words.label("title"), photo.title, null, ui.counters[PersonalAuditFormUi.counterKey("title", photo.id)], "personalAuditCreate.photo.${photo.id}.title", enabled) { v -> onEditPhoto(photo.id) { it.copy(title = v) } }
                         AuditField(words.label("location"), photo.location, null, ui.counters[PersonalAuditFormUi.counterKey("location", photo.id)], "personalAuditCreate.photo.${photo.id}.location", enabled) { v -> onEditPhoto(photo.id) { it.copy(location = v) } }
@@ -314,7 +314,7 @@ internal fun PersonalSiteAuditCreateContent(
             }
         }
         ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
-        ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink3) } }
+        ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
         ui.notice?.let { item { AuditNotice(it) } }
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -363,7 +363,7 @@ private fun AuditField(
             Text(
                 it.label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (it.over) PPInk.Red else PPInk.Ink3,
+                color = if (it.over) PPInk.Red else PPInk.Ink2,
                 modifier = Modifier.align(Alignment.End).testTag("$tag.counter"),
             )
         }
@@ -400,7 +400,7 @@ private const val PREVIEW_EDGE_PX = 1024
 @Composable
 private fun LabelledValue(label: String, value: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         Text(value, color = PPInk.Ink)
     }
 }
@@ -413,7 +413,7 @@ private fun AuditDayField(label: String, dayKey: String, shown: String, tag: Str
     Column(
         Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         Text(shown.ifBlank { dayKey }, color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("$tag.value"))
     }
     if (open) {

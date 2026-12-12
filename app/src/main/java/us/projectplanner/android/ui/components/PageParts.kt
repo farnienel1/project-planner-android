@@ -75,7 +75,18 @@ import us.projectplanner.android.ui.theme.ppDynamic
  */
 object PPInk {
     val Ink: Color get() = ppDynamic(PPInkLight.Ink, Color(0xFFEAF0F8))
+    /**
+     * Secondary text, and every small text that should look quiet (captions, notes, "Last updated", empty-state
+     * lines). At least 6.3:1 on every page, card and tint surface in light mode and 7.0:1 in dark (WCAG AA 4.5:1 for
+     * normal text; `InkContrastTest`).
+     */
     val Ink2: Color get() = ppDynamic(PPInkLight.Ink2, Color(0xFFAFBBCE))
+
+    /**
+     * Icons, chevrons and large text only (18sp+, or 14sp+ bold). Never small text: in light mode it is 3.6:1 on a
+     * card and 3.3:1 on the page, under the 4.5:1 normal-text target (known issue #23); use [Ink2]. It meets the 3:1
+     * target for icons and large text on every surface (`InkContrastTest`).
+     */
     val Ink3: Color get() = ppDynamic(PPInkLight.Ink3, Color(0xFF7E8CA5))
     val Line: Color get() = ppDynamic(PPInkLight.Line, Color(0xFF24314B))
     val Page: Color get() = ppDynamic(Color(0xFFF2F4F8), Color(0xFF0B1220))
@@ -248,7 +259,7 @@ fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, ready: LazyLi
         }
         is PageState.Ready -> {
             if (state.offline) item {
-                Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
+                Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"))
             }
             ready(state.value)
         }
@@ -260,7 +271,7 @@ fun LoadingRow(tag: String) {
     Row(Modifier.padding(24.dp).testTag("$tag.loading"), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.loading), color = PPInk.Ink3)
+        Text(stringResource(R.string.loading), color = PPInk.Ink2)
     }
 }
 
@@ -269,14 +280,14 @@ fun LoadingRow(tag: String) {
 fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = null) {
     Column(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
         Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
     }
 }
 
 /** A small caps group title ("NAVIGATE", "PERSONAL"). */
 @Composable
 fun GroupTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink3, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
 }
 
 /** A white rounded card on the page (iOS grouped card, radius 16). */
@@ -334,9 +345,9 @@ fun MenuRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 8.dp)) }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp)) }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
     }
 }
@@ -351,7 +362,7 @@ fun RowDivider(start: Dp = 60.dp) {
 @Composable
 fun InfoRow(label: String, value: String?, tag: String? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
         Spacer(Modifier.width(12.dp))
         Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
@@ -373,7 +384,7 @@ fun EmptyCard(text: String, tag: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(18.dp).testTag(tag),
     )
 }

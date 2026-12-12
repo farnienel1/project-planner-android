@@ -262,7 +262,7 @@ fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPSystem.Orange, modifier = Modifier.size(28.dp))
-                    Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     Button(onClick = actions.onRetry, modifier = Modifier.testTag("fileReport.retry")) { Text(stringResource(R.string.try_again)) }
                 }
                 is FileReportPhase.Sent -> Column(
@@ -272,7 +272,7 @@ fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Green, modifier = Modifier.size(44.dp))
                     Text(phase.copy, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("fileReport.sentCopy"))
-                    phase.pending?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("fileReport.pending")) }
+                    phase.pending?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("fileReport.pending")) }
                 }
                 is FileReportPhase.Form -> FormBody(phase, actions)
             }
@@ -287,7 +287,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
         Text(
             stringResource(R.string.file_report_header),
             style = MaterialTheme.typography.bodySmall,
-            color = PPInk.Ink3,
+            color = PPInk.Ink2,
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp).testTag("fileReport.header"),
         )
         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card)) {
@@ -311,7 +311,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
         Text(
             stringResource(R.string.file_report_details),
             style = MaterialTheme.typography.bodySmall,
-            color = PPInk.Ink3,
+            color = PPInk.Ink2,
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp),
         )
         OutlinedTextField(
@@ -334,7 +334,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
             Text(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).testTag("fileReport.offline"),
             )
         }

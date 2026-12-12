@@ -251,7 +251,7 @@ private fun Empty(title: String, message: String, tag: String) {
     PPCard(tag = tag) {
         Column(Modifier.padding(18.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -270,7 +270,7 @@ private fun IssueCard(issue: HsIssueView) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
                 val meta = listOfNotNull(issue.reference?.takeIf { it.isNotEmpty() }, issue.trade?.takeIf { it.isNotEmpty() }).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 val week = issue.weekText?.let { stringResource(R.string.hs_week, it) }
                     ?: issue.sentText?.let { stringResource(R.string.hs_sent, it) }
                 week?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
@@ -304,8 +304,8 @@ private fun DocumentRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1)
-                uploaded?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1) }
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1)
+                uploaded?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1) }
             }
             Spacer(Modifier.width(6.dp))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -327,7 +327,7 @@ private fun DocumentRow(
                     Text(
                         stringResource(R.string.hs_no_file),
                         style = MaterialTheme.typography.labelLarge,
-                        color = PPInk.Ink3,
+                        color = PPInk.Ink2,
                         modifier = Modifier.clip(shape).background(PPInk.SlateTint).padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.noFile"),
                     )
                 }

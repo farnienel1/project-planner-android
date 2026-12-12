@@ -147,7 +147,7 @@ internal fun WarningsContent(
         ) {
             if (ui == WarningsUi.Loading) {
                 item {
-                    Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
+                    Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
                 }
             }
             stateItems(state, "warnings") { r ->
@@ -176,7 +176,7 @@ internal fun WarningsContent(
                 if (r.approved.isNotEmpty() && (filter == FILTER_ALL || filter == FILTER_CLASHES)) {
                     item { SectionTitle(stringResource(R.string.warnings_approved_section)) }
                     item {
-                        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+                        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
                     }
                     for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
                 }
@@ -214,7 +214,7 @@ private fun WarningsMessageHost(message: WarningsMessage?, onShown: (Long) -> Un
 @Composable
 private fun GateReason(gate: ActionGate, tag: String) {
     if (gate is ActionGate.Disabled) {
-        Text(gate.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp).testTag(tag))
+        Text(gate.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp).testTag(tag))
     }
 }
 
@@ -228,7 +228,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
             }
             Text(
@@ -241,7 +241,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Column(Modifier.weight(1f)) {
                         Text(b.place, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         val (start, end) = b.start to b.end
-                        Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        Text(if (start != null && end != null) stringResource(R.string.warnings_booking_row, start, end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     }
                 }
             }
@@ -289,7 +289,7 @@ private fun NoticeRowView(row: NoticeRow) {
                     Text(detail, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.detail"))
                 }
                 if (row.dayKey.isNotEmpty()) {
-                    Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
+                    Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
                 }
             }
         }

@@ -231,7 +231,7 @@ internal fun ChangePasswordContent(
                         Text(
                             stringResource(R.string.password_intro),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = PPInk.Ink3,
+                            color = PPInk.Ink2,
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
                         )
                         SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
@@ -262,7 +262,7 @@ internal fun SecureRow(label: String, placeholder: String, value: String, enable
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 if (value.isEmpty()) {
-                    Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                    Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 }
                 BasicTextField(
                     value = value,

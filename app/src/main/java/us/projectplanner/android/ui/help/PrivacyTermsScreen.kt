@@ -61,7 +61,7 @@ fun PrivacyTermsScreen(pack: LegalPack, onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(document.title, style = SettingsText.Headline, color = PPInk.Ink)
-                    Text(document.intro, style = SettingsText.Subheadline, color = PPInk.Ink3)
+                    Text(document.intro, style = SettingsText.Subheadline, color = PPInk.Ink2)
                     LegalDocumentBody(document, PPInk.Ink)
                 }
             }

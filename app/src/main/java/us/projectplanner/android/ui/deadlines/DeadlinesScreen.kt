@@ -123,7 +123,7 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onTab: (Strin
                     PPCard(tag = "deadlines.empty", modifier = Modifier.padding(top = 12.dp)) {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(stringResource(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-                            Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                            Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }
@@ -179,7 +179,7 @@ private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(card.statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.testTag("deadlines.row.${card.id}.status"))
             Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+            Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
         }
         if (card.critical) Text(stringResource(R.string.deadline_critical), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Red, modifier = Modifier.padding(top = 4.dp))
     }

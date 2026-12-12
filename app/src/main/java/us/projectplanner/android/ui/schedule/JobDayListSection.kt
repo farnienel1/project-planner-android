@@ -64,7 +64,7 @@ internal fun JobDayCard(day: JobDayUi, open: Boolean, pendingLabel: String?, onT
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (day.today) PPInk.Blue else PPInk.Ink, modifier = Modifier.weight(1f))
             if (day.rows.isEmpty()) {
-                Text(stringResource(R.string.jobdays_none), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.none"))
+                Text(stringResource(R.string.jobdays_none), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.none"))
                 Spacer(Modifier.width(6.dp))
             }
             Icon(
@@ -100,16 +100,16 @@ private fun JobDayRow(row: JobDayRowUi, pendingLabel: String?, tag: String, onTa
                     },
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
             )
             // RULEBOOK §2: a change still on this phone (iOS `PendingSyncIndicator`); the words are the rulebook's.
             if (row.pending) pendingLabel?.let { PendingSyncBadge(it, tag = "$tag.pendingSync") }
         }
         if (row.start != null && row.end != null) {
-            Text(stringResource(R.string.jobdays_times, row.start, row.end), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 6.dp))
+            Text(stringResource(R.string.jobdays_times, row.start, row.end), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 6.dp))
         }
         if (row.hours.isNotBlank()) {
-            val (fill, ink) = toneColours(row.tone) ?: (PPInk.Card to PPInk.Ink3)
+            val (fill, ink) = toneColours(row.tone) ?: (PPInk.Card to PPInk.Ink2)
             Text(
                 row.hours,
                 style = MaterialTheme.typography.labelSmall,

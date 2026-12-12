@@ -121,9 +121,9 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             item {
                 PPCard(tag = "report.invoicingCard", onClick = { onPick(QuickRange.Invoicing) }) {
                     Column(Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.report_current_invoicing), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                        Text(stringResource(R.string.report_current_invoicing), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                         Text(r.invoicingPeriod.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 4.dp))
-                        Text(stringResource(R.string.report_invoicing_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp))
+                        Text(stringResource(R.string.report_invoicing_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -145,7 +145,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
                     Button(onClick = { showGenerateNote = true }, modifier = Modifier.fillMaxWidth().testTag("report.generate")) { Text(stringResource(R.string.report_generate)) }
                     if (showGenerateNote) {
-                        Text(stringResource(R.string.report_generate_later), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 8.dp).testTag("report.generateLater"))
+                        Text(stringResource(R.string.report_generate_later), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 8.dp).testTag("report.generateLater"))
                     }
                 }
             }
@@ -179,7 +179,7 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.detail"))
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
         }
         if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.testTag("$tag.selected"))
     }

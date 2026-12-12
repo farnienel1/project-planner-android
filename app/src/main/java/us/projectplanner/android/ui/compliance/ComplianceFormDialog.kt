@@ -75,7 +75,7 @@ internal fun ComplianceFormDialog(
                         }
                         // A file the picker gave no name shows no name line (the stored name comes from `orgComplianceFileName`).
                         form.file?.takeIf { it.name.isNotBlank() }?.let {
-                            Text(it.name, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 10.dp).testTag("orgCompliance.form.fileName"))
+                            Text(it.name, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 10.dp).testTag("orgCompliance.form.fileName"))
                         }
                     }
                 }
@@ -126,7 +126,7 @@ internal fun ComplianceFormDialog(
 
 @Composable
 private fun Note(text: String, tag: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 }
 
 @Composable

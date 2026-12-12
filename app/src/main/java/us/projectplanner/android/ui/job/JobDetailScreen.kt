@@ -185,7 +185,7 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                         Icons.Rounded.Description,
                         PPInk.Slate to PPInk.SlateTint,
                         "job.details.description",
-                        valueColour = if (job.description == null) PPInk.Ink3 else PPInk.Ink,
+                        valueColour = if (job.description == null) PPInk.Ink2 else PPInk.Ink,
                         multiline = true,
                     )
                     RowDivider()
@@ -225,7 +225,7 @@ private fun DetailRow(
         IconTile(icon, colours.first, colours.second)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             Text(
                 value,
                 style = MaterialTheme.typography.bodyLarge,
@@ -376,7 +376,7 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
                     Text(
                         job.location ?: stringResource(R.string.job_site_location_unavailable),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (job.location == null) PPInk.Ink3 else PPInk.Ink,
+                        color = if (job.location == null) PPInk.Ink2 else PPInk.Ink,
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (job.location == null) 16.dp else 10.dp).testTag("jobLocation.address"),
                     )
                     job.location?.let { place ->
