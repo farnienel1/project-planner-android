@@ -2,9 +2,16 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -80,6 +87,12 @@ sealed interface MyScheduleState {
          * booking's leave clash check (`bookingLeaveConflicts`, known issue #56).
          */
         val leave: List<JsonObject> = emptyList(),
+        /**
+         * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
+         * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
+         * Q149, known issue #23).
+         */
+        val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
     ) : MyScheduleState
 }
 
@@ -92,7 +105,16 @@ sealed interface MyScheduleState {
  * `signedInAccountIds`), compared with `normalizeDocumentId`. Cancelled labour bookings are left out
  * (`bookingOccupiesDay`). Hours: `payrollHoursResult` under the working hours in effect that day
  * (`dailyOverviewSettings`), with `bookingHoursLabel` and `payrollMultipliedHours`. Leave: `leaveRecordsForAccount`
- * and `leaveDayKind`. Clash markers: `myScheduleClashMarkers` with the Warnings inputs.
+ * and `leaveDayKind`, with the organisation region's bank holidays as the non-working days ([bankHolidays]). Clash
+ * markers: `myScheduleClashMarkers` with the Warnings inputs.
+ *
+ * Bank holidays (known issue #23): the region is `parseCompanyDetails(...).bankHolidayRegionId`, the country
+ * `bankHolidayNagerCountry`, the days `bankHolidaysForRegion` ([BankHolidays.watch]), for the calendar years of the week
+ * shown only. iOS `MyScheduleView` (`myHolidayBookings(on:)` and `holiday(on:)` → `LeaveRecordDays.covers` →
+ * `leaveRecordDayKeys(..., OrganizationBankHolidays.dayKeys)`) counts with the holidays loaded so far and never waits;
+ * so does this: the week shows at once and is worked out again as each year arrives. A year that could not be loaded
+ * is left out and [MyScheduleState.Ready.bankHolidayStatus] says so; the page then shows the bank holiday notice
+ * (built on owner question Q149's recommended answer, as the person calendar and the leave report; iOS shows none).
  *
  * Not here (Swift-only on iPhone, so left out for a web proposal): the day's total hours and the week's "days booked"
  * count (iOS sums the bookings in Swift, `mergedDaySegments`), the timeline bar.
@@ -101,16 +123,31 @@ sealed interface MyScheduleState {
 class MyScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
+    bankHolidays: BankHolidays,
 ) {
     private val org = sources.org
     private val session = sources.session
     private val zone get() = sources.zone
 
+    /** The calendar years of the weeks opened so far. */
+    private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
+
+    /**
+     * The region's bank holidays, loaded on their own (starts with nothing known), one watch for the page shared by
+     * every day and week it shows (as `PersonLeaveData`), so a day tap or a new week keeps the years already loaded.
+     * Only a read organisation document is passed on, so the region is never asked of an empty one while the document
+     * is still loading.
+     */
+    private val holidays: StateFlow<BankHolidayYears> = bankHolidays.watch(
+        sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }.filterNotNull(),
+        holidayYears,
+    ).stateIn(sources.scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
+
     /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
     fun week(dayKey: String): Flow<MyScheduleState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
-            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight,
+            org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
@@ -122,6 +159,7 @@ class MyScheduleData(
         val lists = values.subList(1, 9).map { it as Live? }
         val decisions = values[9] as DecisionsState
         val now = values[10] as Long
+        val holidaysLoaded = values[11] as BankHolidayYears
         val unavailable = MyScheduleState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || decisions is DecisionsState.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready) return MyScheduleState.Loading
@@ -130,6 +168,8 @@ class MyScheduleData(
         val managers = rows[7]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else MyScheduleState.Loading
+        // The region, its country or the filter had no rulebook answer (as the person calendar and the job grid).
+        if (holidaysLoaded.rulesUnavailable) return unavailable
         val read = viewer.viewer
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
@@ -137,6 +177,10 @@ class MyScheduleData(
         val weekStart = week.text("startDayKey") ?: return unavailable
         val weekEnd = week.text("endDayKey") ?: return unavailable
         val dayKeys = (week["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
+        // The region's bank holidays for the week's calendar years (a week can cross the new year): asked for here.
+        val years = holidayYearsOf(dayKeys) ?: return unavailable
+        holidayYears.update { it + years }
+        val nonWorking = holidaysLoaded.dayKeys
         // The day before too: an overnight booking runs into Monday morning (iOS passes the day before, review 11 Nov).
         val dayBefore = engine.addCalendarDayKeys(weekStart, -1) ?: return unavailable
         val settings = sources.settings(orgData, listOf(dayBefore) + dayKeys, now) ?: return unavailable
@@ -182,8 +226,8 @@ class MyScheduleData(
         val myLeave = engine.leaveRecordsForAccount(leave.items, account, operativeRows) ?: return unavailable
 
         val days = dayKeys.map { key ->
-            // Known issue #9: no bank holidays yet, so none are passed as non-working days.
-            val kind = engine.leaveDayKind(myLeave, key, zone, emptyList()) ?: return unavailable
+            // The region's bank holidays loaded so far are the non-working days (iOS `OrganizationBankHolidays.dayKeys`).
+            val kind = engine.leaveDayKind(myLeave, key, zone, nonWorking) ?: return unavailable
             val record = kind.text("recordId")?.let { id -> myLeave.firstOrNull { it.text("id") == id } }
             val scheduleLeave = record?.let {
                 val slot = engine.leaveHalfDayLabel(it.text("timeSlot").orEmpty(), policyOn(key)) ?: return unavailable
@@ -219,6 +263,7 @@ class MyScheduleData(
             users = users.items,
             operatives = operatives.items,
             leave = leave.items,
+            bankHolidayStatus = holidaysLoaded.status(years),
         )
     }
 
@@ -335,6 +380,14 @@ class MyScheduleData(
 
     companion object {
         const val PROJECT_BOOKING = "Project booking"
+
+        /**
+         * The calendar years whose bank holidays a week needs: the year part of each of its organisation-zone day keys
+         * (`organizationWeek`'s `dayKeys`), so a week over the new year asks for both. Null when a key has no year
+         * (then the rulebook's answer was not a day key). Plumbing only: which days are holidays is the rulebook's.
+         */
+        fun holidayYearsOf(dayKeys: List<String>): Set<Int>? =
+            dayKeys.map { key -> key.takeIf { it.length >= 4 }?.take(4)?.toIntOrNull() ?: return null }.toSet()
 
         /** "P-104 Acme House" (iOS `"\(jobNumber) \(siteName)"`). Display only. */
         fun jobLabel(job: JsonObject): String = listOfNotNull(job.text("jobNumber"), job.text("siteName")).filter { it.isNotBlank() }.joinToString(" ")

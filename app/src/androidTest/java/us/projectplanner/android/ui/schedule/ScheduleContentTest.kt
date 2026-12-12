@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -96,6 +99,20 @@ class ScheduleContentTest {
     @Test fun noRulesSaysSo() {
         show(MyScheduleUi.RulesUnavailable)
         rule.onNodeWithTag("schedule.rulesUnavailable").assertIsDisplayed()
+    }
+
+    /** Q149: bank holidays that could not be loaded show the notice, in both views; loaded, no notice. */
+    @Test fun missingBankHolidaysShowTheNotice() {
+        var ui by mutableStateOf<MyScheduleUi>(ready(operative = false).copy(holidaysMissing = true))
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
+        rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
+        ui = ready(operative = true).copy(holidaysMissing = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
+        ui = ready(operative = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("schedule.holidaysMissing").assertDoesNotExist()
     }
 
     private fun tile(day: String, tone: String?, headline: String?) = GridTileUi(day, tone, headline, null, null, null, null, false)

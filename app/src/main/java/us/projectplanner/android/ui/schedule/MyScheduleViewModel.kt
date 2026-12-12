@@ -53,6 +53,7 @@ import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.ui.dates.PickedDay
 import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -117,6 +118,12 @@ sealed interface MyScheduleUi {
         val offline: Boolean,
         /** `OFFLINE_PENDING_SYNC_LABEL` when a row is pending; null otherwise, or with no rulebook answer (no mark then). */
         val pendingLabel: String? = null,
+        /**
+         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them, and the
+         * page shows `holidays_not_counted` (built on owner question Q149's recommended answer, as the person calendar and the
+         * leave report; iOS shows none).
+         */
+        val holidaysMissing: Boolean = false,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -198,7 +205,7 @@ class MyScheduleViewModel @Inject constructor(
             }
             if (next != Mode.Locked) {
                 val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
-                data.value = MyScheduleData(engine, sources)
+                data.value = MyScheduleData(engine, sources, shared.bankHolidays)
                 need = { days -> shared.need("mySchedule", days) }
                 // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
                 // downloaded is the one shown.
@@ -273,6 +280,7 @@ class MyScheduleViewModel @Inject constructor(
                 days = days,
                 offline = state.failedSources > 0,
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
+                holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )
         }
     }
