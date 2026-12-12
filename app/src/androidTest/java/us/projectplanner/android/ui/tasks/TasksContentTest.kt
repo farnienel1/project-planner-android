@@ -1,12 +1,16 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -176,6 +180,53 @@ class TasksContentTest {
         rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
         rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** iOS `completionSummarySection` draws no "Completed by" line without a name, and no date line without a date. */
+    @Test fun proofWithNoCompletedByOrDayShowsNoCompletedByRow() {
+        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completedBy").assertDoesNotExist()
+        rule.onNodeWithTag("task.completedDay").assertDoesNotExist()
+        rule.onAllNodesWithText("Completed by").assertCountEquals(0)
+    }
+
+    @Test fun aDayAloneShowsTheDateButNoCompletedBy() {
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList(), by = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completedBy").assertDoesNotExist()
+        rule.onNodeWithTag("task.completedDay").assertIsDisplayed()
+        rule.onNodeWithText("5 Dec").assertIsDisplayed()
+        rule.onAllNodesWithText("Completed by").assertCountEquals(0)
+    }
+
+    @Test fun aNameAloneShowsCompletedByButNoDate() {
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList()).copy(completedDay = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completedBy").assertIsDisplayed()
+        rule.onNodeWithText("Al Op").assertIsDisplayed()
+        rule.onNodeWithTag("task.completedDay").assertDoesNotExist()
+    }
+
+    /** Proof and attachment rows carry the name only: no "—" value placeholder ("Photo 1 —"). */
+    @Test fun proofAndAttachmentRowsShowNoDash() {
+        rule.setContent {
+            TaskDetailContent(
+                completed(
+                    photos = listOf(StoredLink("https://files.test/proof.jpg", "https://files.test/proof.jpg")),
+                    files = listOf(StoredLink("javascript:alert(1)", null)),
+                ).copy(photos = 1, hasFile = true, fileName = null, imageUrls = listOf("https://files.test/p1.jpg"), fileUrl = "https://files.test/spec.pdf"),
+                onBack = {},
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
+        rule.onNodeWithTag("task.attachment.image.1.value", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("task.attachment.file.value", useUnmergedTree = true).assertTextEquals("File")
+        rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.attachments")), useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completion.image.1.value", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("task.completion.file.1.value", useUnmergedTree = true).assertTextEquals("File")
+        rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.completion")), useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun noProofShowsNoProofRows() {

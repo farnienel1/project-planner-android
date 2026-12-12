@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material3.Icon
@@ -34,9 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,15 +42,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
-import us.projectplanner.android.ui.filereport.FileReportMenuState
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
-import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -359,34 +354,6 @@ private fun AttachedCard(
                 onClick = { onOpenAudit(auditId) },
             )
         }
-    }
-}
-
-/** One row of the Attached card (iOS `DLFieldRow`): icon, label, value, and a chevron on a row that opens a page. */
-@Composable
-private fun AttachedRow(
-    icon: ImageVector,
-    tint: Color,
-    label: String,
-    value: String,
-    chevron: Boolean,
-    tag: String,
-    menu: FileReportMenuState?,
-    onClick: (() -> Unit)?,
-) {
-    val tap = when {
-        menu != null -> Modifier.reportableClickable(menu, onClick)
-        onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
-        else -> Modifier
-    }
-    Row(tap.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
-        }
-        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp))
     }
 }
 
