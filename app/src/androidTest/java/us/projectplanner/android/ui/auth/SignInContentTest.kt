@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.auth
 
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -20,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -60,6 +64,39 @@ class SignInContentTest {
         return calls
     }
 
+    /**
+     * Typing focuses a field, which asks for the on-screen keyboard. It comes up a moment later (seconds, the first
+     * time on a fresh CI phone), outside what the Compose test waits for, and the form's `imePadding` then shrinks the
+     * scrolling page above it. A tap aimed at a button just scrolled into view could then land under the keyboard,
+     * outside the page, and do nothing (CI, PR #165: `expected:<1> but was:<0>`). So, after typing, this waits until
+     * the keyboard is fully up and the page has laid out around it. On a phone with a hardware keyboard (no on-screen
+     * keyboard comes) it does not wait; if none comes within 10 s it goes on, and the tap's own checks decide.
+     */
+    private fun awaitKeyboardSettled() {
+        val view = rule.activity.window.decorView
+        fun imeBottom(): Int? = rule.runOnUiThread {
+            ViewCompat.getRootWindowInsets(view)?.takeIf { it.isVisible(WindowInsetsCompat.Type.ime()) }
+                ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom
+        }
+        val onScreenKeyboard = rule.runOnUiThread { view.resources.configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO }
+        if (!onScreenKeyboard) return
+        var last: Int? = null
+        var steady = 0
+        try {
+            // Up, and the same height for three looks in a row (its slide-in has finished).
+            rule.waitUntil(10_000) {
+                val now = imeBottom()
+                steady = if (now != null && now > 0 && now == last) steady + 1 else 0
+                last = now
+                if (steady < 3) Thread.sleep(100)
+                steady >= 3
+            }
+        } catch (_: ComposeTimeoutException) {
+            // No on-screen keyboard came: nothing will move the page.
+        }
+        rule.waitForIdle()
+    }
+
     @Test fun theEmptyFormShowsBothFieldsAndTheLinks() {
         show(SignInUi())
         rule.onNodeWithText("PROJECT").assertIsDisplayed()
@@ -82,7 +119,8 @@ class SignInContentTest {
         // focus moves on; what matters is that each field passed on what was typed.
         assertEquals("s", calls.emails.first())
         assertEquals("p", calls.passwords.first())
-        rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsEnabled().performClick()
+        awaitKeyboardSettled()
+        rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, calls.signIns)
         rule.onNodeWithTag("signIn.forgotPassword").performScrollTo().performClick()
         assertEquals(1, calls.forgots)
