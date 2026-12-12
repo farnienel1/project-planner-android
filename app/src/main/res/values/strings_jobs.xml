@@ -80,6 +80,8 @@
     <string name="task_attachments_caps">ATTACHMENTS · %1$d files</string>
     <string name="task_completion_caps">COMPLETION</string>
     <string name="task_completed_by">Completed by</string>
+    <!-- iOS completionSummarySection shows the completion date as its own line, apart from "Completed by" -->
+    <string name="task_completed_on">Completed</string>
     <string name="task_completion_notes">Notes</string>
     <string name="task_photo">Photo %1$d</string>
     <string name="task_file">File</string>

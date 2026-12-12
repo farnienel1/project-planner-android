@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
@@ -51,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.TaskFilterSet
+import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
@@ -74,7 +77,6 @@ import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
-import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.components.PageRefresh
@@ -457,12 +459,12 @@ internal fun TaskDetailContent(
                             val url = task.imageUrls.getOrNull(number - 1)
                             // iOS passes no file name for an attached image (`reportFileName: ""`).
                             val report = url?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it) }
-                            AttachmentRow(url, label, "task.attachment.image.$number", onOpenAttachment, report, onReportFile) { InfoRow(label, null) }
+                            AttachmentRow(url, label, label, Icons.Rounded.Image, "task.attachment.image.$number", onOpenAttachment, report, onReportFile)
                         }
                         if (task.hasFile) {
                             val title = task.fileName ?: stringResource(R.string.task_file)
                             val report = task.fileUrl?.let { FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, it, task.fileName.orEmpty()) }
-                            AttachmentRow(task.fileUrl, title, "task.attachment.file", onOpenAttachment, report, onReportFile) { InfoRow(stringResource(R.string.task_file), task.fileName) }
+                            AttachmentRow(task.fileUrl, title, title, Icons.Rounded.Description, "task.attachment.file", onOpenAttachment, report, onReportFile)
                         }
                     }
                 }
@@ -472,7 +474,10 @@ internal fun TaskDetailContent(
                 item { GroupTitle(stringResource(R.string.task_completion_caps)) }
                 item {
                     PPCard(tag = "task.completion") {
-                        InfoRow(stringResource(R.string.task_completed_by), listOfNotNull(task.completedBy, task.completedDay).joinToString(" · "))
+                        // iOS draws "Completed by <name>" only when there is a name, and the completion date as its own line
+                        // only when there is one; neither shows an empty placeholder.
+                        task.completedBy?.let { InfoRow(stringResource(R.string.task_completed_by), it, tag = "task.completedBy") }
+                        task.completedDay?.let { InfoRow(stringResource(R.string.task_completed_on), it, tag = "task.completedDay") }
                         task.completionNotes?.let { InfoRow(stringResource(R.string.task_completion_notes), it) }
                         // iOS `completionSummarySection`: each proof photo opens `TaskAttachmentViewerItem(url:, title: "Proof
                         // photo")` and each file the viewer too, with `completionReportTarget(url)` (surface "task_attachment",
@@ -481,14 +486,14 @@ internal fun TaskDetailContent(
                         task.completionPhotos.forEachIndexed { index, photo ->
                             val label = stringResource(R.string.task_photo, index + 1)
                             val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, photo.ref)
-                            AttachmentRow(photo.link, proofTitle, "task.completion.image.${index + 1}", onOpenAttachment, report, onReportFile) { InfoRow(label, null) }
+                            AttachmentRow(photo.link, proofTitle, label, Icons.Rounded.Image, "task.completion.image.${index + 1}", onOpenAttachment, report, onReportFile)
                         }
                         // The rulebook's reader gives no file name for a completion file, so the row says the app's "File"
                         // (iOS names it from the link's last part in Swift, `completionFileLabel`; not copied).
                         val fileLabel = stringResource(R.string.task_file)
                         task.completionFiles.forEachIndexed { index, file ->
                             val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, file.ref)
-                            AttachmentRow(file.link, fileLabel, "task.completion.file.${index + 1}", onOpenAttachment, report, onReportFile) { InfoRow(fileLabel, null) }
+                            AttachmentRow(file.link, fileLabel, fileLabel, Icons.Rounded.Description, "task.completion.file.${index + 1}", onOpenAttachment, report, onReportFile)
                         }
                     }
                 }
@@ -498,22 +503,25 @@ internal fun TaskDetailContent(
 }
 
 /**
- * One attachment row: a tap opens the attachment viewer with the stored link (the viewer asks `safeExternalUrl`); a long
- * press offers "Report a problem with this file" when the rulebook allows it for [report] (iOS `.fileReportContextMenu`).
+ * One attachment row ([AttachedRow], as the deadline's Attached card): [label] with no value placeholder, and a chevron
+ * only when there is a link to open. A tap opens the attachment viewer with the stored link and [title] (the viewer asks
+ * `safeExternalUrl`); a long press offers "Report a problem with this file" when the rulebook allows it for [report]
+ * (iOS `.fileReportContextMenu`).
  */
 @Composable
 private fun AttachmentRow(
     url: String?,
     title: String,
+    label: String,
+    icon: ImageVector,
     tag: String,
     onOpen: (String, String) -> Unit,
     report: FileReportTarget?,
     onReport: (FileReportTarget) -> Unit,
-    content: @Composable () -> Unit,
 ) {
     val menu = rememberFileReportMenu(report)
     Box {
-        Box(Modifier.reportableClickable(menu, url?.let { { onOpen(it, title) } }).testTag(tag)) { content() }
+        AttachedRow(icon, PPInk.Blue, null, label, chevron = url != null, tag = tag, menu = menu, onClick = url?.let { { onOpen(it, title) } })
         FileReportMenu(menu, tag, onReport)
     }
 }

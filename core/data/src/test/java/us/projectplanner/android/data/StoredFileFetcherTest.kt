@@ -201,6 +201,20 @@ class StoredFileFetcherTest {
         assertEquals(null, engine(setOf("storedFileKind")).openableStoredFileRefs(listOf(refs.getValue("gs")), listOf(null)))
     }
 
+    /** Deadlines ask `safeExternalUrl` only for the rows that have a file; each answer goes back to its own row. */
+    @Test fun onlyPresentReferencesAreAskedAndAnswersKeepTheirRows() = runTest {
+        val e = engine()
+        val input = listOf(refs.getValue("tokened"), null, refs.getValue("http"), null, refs.getValue("plain"))
+        assertEquals(listOf(refs.getValue("tokened"), null, null, null, refs.getValue("plain")), e.safeExternalUrlsOfPresent(input))
+        assertEquals(listOf("safeExternalUrl", "safeExternalUrl", "safeExternalUrl"), e.asked)
+        // No file anywhere: nothing is asked, every row stays without a link.
+        val none = engine()
+        assertEquals(listOf(null, null), none.safeExternalUrlsOfPresent(listOf(null, null)))
+        assertTrue(none.asked.isEmpty())
+        // All or nothing: no answer for one reference is no answer for the list.
+        assertEquals(null, engine(setOf("safeExternalUrl")).safeExternalUrlsOfPresent(input))
+    }
+
     @Test fun noAnswerForTheFilesTypeIsRulesUnavailableAndTheFileIsDeleted() = runTest {
         val url = refs.getValue("tokened")
         val f = fetcher(engine(setOf("detectUploadContentType")), FakeLinks(emptyMap()), FakeDownloader(mapOf(url to (200 to pdf))))

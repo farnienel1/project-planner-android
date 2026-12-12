@@ -21,7 +21,6 @@ import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.keyLabelList
 import us.projectplanner.android.rulebook.liveCollection
 import us.projectplanner.android.rulebook.parseDeadlineDocument
-import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 
 /** One deadline with its rulebook answers. */
@@ -133,7 +132,7 @@ class DeadlinesData(
         val groups = engine.keyLabelList("DEADLINE_GROUPS") ?: return no
         // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
         val fileRefs = items.map { it.text("fileURL") }
-        val safe = engine.safeExternalUrls(fileRefs) ?: return no
+        val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
         val fileLinks = engine.openableStoredFileRefs(fileRefs, safe) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
         for ((index, item) in items.withIndex()) {
