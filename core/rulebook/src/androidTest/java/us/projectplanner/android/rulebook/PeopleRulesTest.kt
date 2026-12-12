@@ -74,6 +74,35 @@ class PeopleRulesTest {
         assertEquals("Not set", engine.lineManagerSummaryLabel(roster[4], roster))
     }
 
+    /** Parity A55: the Manage Users pay-rate notice (RULEBOOK 1.14.0 §8, §11). Expected ids are node's answers. */
+    @Test fun selfEmployedPeopleWithNoRateAreListed() = runTest {
+        val pay = objsOf(
+            """[{"id":"se1","email":"a@x.test","isActive":true,"employmentType":"self_employed","payBasis":null,"dayRate":null,"hourlyRate":null},
+               {"id":"se2","email":"b@x.test","isActive":true,"employmentType":"self_employed","payBasis":"day","dayRate":150,"hourlyRate":null},
+               {"id":"paye","email":"c@x.test","isActive":true,"employmentType":"paye"},
+               {"id":"none","email":"d@x.test","isActive":true},
+               {"id":"off","email":"e@x.test","isActive":false,"employmentType":"self_employed"},
+               {"id":"hr0","email":"f@x.test","isActive":true,"employmentType":"self_employed","payBasis":"hourly","hourlyRate":0,"dayRate":200},
+               {"id":"hr12","email":"h@x.test","isActive":true,"employmentType":"self_employed","payBasis":"hourly","hourlyRate":12.5},
+               {"id":"new","email":"g@x.test","isActive":true,"employmentType":"self_employed","formerUserIds":["inv"],"dayRate":null},
+               {"id":"inv","email":"g@x.test","isActive":true,"employmentType":"self_employed","dayRate":120},
+               {"id":" pad ","email":"p@x.test","isActive":true,"employmentType":"self_employed"},
+               {"id":"","email":"q@x.test","isActive":true,"employmentType":"self_employed"}]""",
+        )
+        // No rate (a missing employment type reads as self-employed); an hourly basis with 0 per hour counts as none
+        // even with a day rate; one person's former-id row with a rate covers them; ids come back trimmed; no id, no row.
+        assertEquals(listOf("se1", "none", "hr0", "pad"), engine.usersMissingPayRate(pay))
+        assertEquals(emptyList<String>(), engine.usersMissingPayRate(emptyList()))
+        assertEquals("Set a day rate or hourly rate — self-employed people are paid from it.", engine.payRateRequiredMessage())
+        // A users document stripped by private pay reads as no rate; with its pay profile laid over, it has one.
+        val stripped = objOf("""{"firstName":"Sam","employmentType":"self_employed","isActive":true,"passwordSet":true,"role":"operative","permissions":{"operativeMode":true}}""")
+        val profile = answered(engine.parsePayProfileDocument("inv-sam", objOf("""{"payBasis":"day","dayRate":180,"firstName":"x"}""")))
+        val strippedRow = answered(engine.parseUsers(listOf(StoredDocument("sam", stripped)), null, "Europe/London"))
+        assertEquals(listOf("sam"), engine.usersMissingPayRate(strippedRow))
+        val laid = answered(engine.overlayPayProfile(stripped, profile))
+        assertEquals(emptyList<String>(), engine.usersMissingPayRate(answered(engine.parseUsers(listOf(StoredDocument("sam", laid)), null, "Europe/London"))))
+    }
+
     @Test fun whoManagesOperativesAndSubcontractors() = runTest {
         assertEquals(true, engine.canManageOperatives(roster[0]))
         assertEquals(true, engine.canManageOperatives(roster[1]))

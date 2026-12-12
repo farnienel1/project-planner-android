@@ -353,7 +353,8 @@ internal fun ManageUsersContent(
                     if (value.missingLineManager.isNotEmpty()) item {
                         Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager")
                     }
-                    // iOS order: line manager, pay rate (not on Android yet), partly saved user type, no user level.
+                    // iOS order: line manager, pay rate, partly saved user type, no user level.
+                    payRateItem(value.payRate, tag)
                     accountTypeSyncItem(value.accountTypeSync, tag)
                     if (value.missingLevel.isNotEmpty()) item {
                         Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel")
@@ -467,6 +468,24 @@ private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: Stri
             Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.accountTypeOutOfSync.rulesUnavailable", Icons.Rounded.Warning)
         }
         AccountTypeSyncUi.Loading, AccountTypeSyncUi.Hidden -> Unit
+    }
+}
+
+/**
+ * iOS `usersMissingPayRateNotice`: "N self-employed people need a pay rate" with a banknote (`Payments`), the rulebook's
+ * `PAY_RATE_REQUIRED_MESSAGE`, then the names. Nothing until the pay the people show is known (the private-pay
+ * overlay read) or when nobody is missing a rate; "Couldn't load the rules — try again" when the engine had no answer.
+ * iOS opens Edit user from a name; Edit user is not built here, so the names are text, as on the other notices.
+ */
+private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String) {
+    when (pay) {
+        is PayRateUi.Shown -> item {
+            Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.names.size, pay.names.size), pay.message, pay.names, "$tag.usersMissingPayRate", Icons.Rounded.Payments)
+        }
+        PayRateUi.RulesUnavailable -> item {
+            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.usersMissingPayRate.rulesUnavailable", Icons.Rounded.Payments)
+        }
+        PayRateUi.Loading, PayRateUi.Hidden -> Unit
     }
 }
 
