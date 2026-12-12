@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -100,6 +102,18 @@ private const val TERMS_OF_SERVICE_URL = "https://www.projectplanner.us/terms"
 @Composable
 fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    SignInContent(ui, onEmail = viewModel::onEmail, onPassword = viewModel::onPassword, onSignIn = viewModel::signIn, onForgotPassword = onForgotPassword)
+}
+
+/** The sign-in page for a given [ui] (no view model, no Firebase): what [SignInScreen] shows. */
+@Composable
+fun SignInContent(
+    ui: SignInUi,
+    onEmail: (String) -> Unit,
+    onPassword: (String) -> Unit,
+    onSignIn: () -> Unit,
+    onForgotPassword: () -> Unit,
+) {
     var showPassword by rememberSaveable { mutableStateOf(false) }
     val passwordFocus = remember { FocusRequester() }
     val formValid = AuthFormValidation.loginMessages(ui.email, ui.password).isEmpty()
@@ -127,7 +141,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
             FieldGroup(stringResource(R.string.email)) { focused ->
                 LoginField(
                     value = ui.email,
-                    onValueChange = viewModel::onEmail,
+                    onValueChange = onEmail,
                     placeholder = stringResource(R.string.email_placeholder),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
@@ -140,11 +154,11 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LoginField(
                         value = ui.password,
-                        onValueChange = viewModel::onPassword,
+                        onValueChange = onPassword,
                         placeholder = stringResource(R.string.password_placeholder),
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { viewModel.signIn() }),
+                        keyboardActions = KeyboardActions(onDone = { onSignIn() }),
                         focused = focused,
                         modifier = Modifier.weight(1f).focusRequester(passwordFocus).testTag("signIn.password"),
                     )
@@ -191,7 +205,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 LinkText(stringResource(R.string.forgot_password), Modifier.testTag("signIn.forgotPassword"), onForgotPassword)
             }
 
-            SignInButton(busy = ui.busy, formValid = formValid, onClick = viewModel::signIn)
+            SignInButton(busy = ui.busy, formValid = formValid, onClick = onSignIn)
             Spacer(Modifier.height(24.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -366,6 +380,7 @@ private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit)
     val colors = if (bright) listOf(LoginBrand.blue, LoginBrand.blueMid, LoginBrand.blueDark)
     else listOf(LoginBrand.blue.copy(alpha = 0.4f), LoginBrand.blueDark.copy(alpha = 0.4f))
     val glow = LoginBrand.blue.copy(alpha = if (formValid) 0.45f else 0.15f)
+    val label = stringResource(R.string.sign_in)
     Box(
         Modifier
             .fillMaxWidth()
@@ -374,13 +389,16 @@ private fun SignInButton(busy: Boolean, formValid: Boolean, onClick: () -> Unit)
             .clip(shape)
             .background(Brush.horizontalGradient(colors))
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+            // While the spinner stands in for the words, the button keeps its name for TalkBack (it was a nameless
+            // "button" then).
+            .then(if (busy) Modifier.semantics { contentDescription = label } else Modifier)
             .testTag("signIn.signIn"),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
         } else {
-            Text(stringResource(R.string.sign_in), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
+            Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
         }
     }
 }

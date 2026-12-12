@@ -19,7 +19,15 @@ data class LegalTermsUi(
     val authorisedToBind: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
-)
+) {
+    /**
+     * iOS `PolicyAcceptanceView.canWelcome`: every document of [pack] ticked, the authority switch on for a super admin,
+     * and no save running. Form completeness (which boxes are ticked), not a business rule: whether the terms must be
+     * accepted at all is the rulebook's `legalPackNeedsAcceptance`.
+     */
+    fun canWelcome(pack: LegalPack, isSuperAdmin: Boolean): Boolean =
+        pack.documents.all { it.id in accepted } && (!isSuperAdmin || authorisedToBind) && !saving
+}
 
 /** iOS `PolicyAcceptanceView` + `PolicyAcceptanceDraft`: the ticks survive a rebuild, and clear for another person. */
 @HiltViewModel
@@ -40,10 +48,7 @@ class LegalTermsViewModel @Inject constructor(
 
     fun dismissError() = _ui.update { it.copy(error = null) }
 
-    fun canWelcome(isSuperAdmin: Boolean): Boolean {
-        val ui = _ui.value
-        return pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
-    }
+    fun canWelcome(isSuperAdmin: Boolean): Boolean = _ui.value.canWelcome(pack, isSuperAdmin)
 
     /** One partial update of `users/{uid}`; then [onSaved] opens the session again, which now finds the terms accepted. */
     fun welcome(session: Session, isSuperAdmin: Boolean, onSaved: () -> Unit) {
