@@ -16,7 +16,7 @@ private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.ma
 
 private fun strings(values: List<String>) = JsonArray(values.map(::JsonPrimitive))
 
-/** `parseAnnualLeaveDefaults(settings.annualLeaveDefaults)`: the organisation's `{ daysPerYear, startMonth, endMonth, … }`. */
+/** `parseAnnualLeaveDefaults(annualLeaveDefaults)` (the organisation document's top-level map): the organisation's `{ daysPerYear, startMonth, endMonth, … }`. */
 suspend fun RulebookEngine.parseAnnualLeaveDefaults(data: JsonObject?): JsonObject? =
     call("parseAnnualLeaveDefaults", args(data ?: JsonNull)).valueOrNull() as? JsonObject
 
@@ -99,7 +99,7 @@ suspend fun RulebookEngine.leaveRecordsForAccounts(records: List<JsonObject>, ac
 
 /**
  * `parseUserDocument(id, data, { timeZone, annualLeaveDefaults })`: the person with their leave settings resolved over
- * the organisation's `settings.annualLeaveDefaults` map (as stored; the reader parses it). iOS:
+ * the organisation document's top-level `annualLeaveDefaults` map (as stored; the reader parses it). iOS:
  * `CanonicalBusinessEngine.parseUserDocument(documentId:data:annualLeaveDefaults:)`.
  */
 suspend fun RulebookEngine.parseUserWithLeaveDefaults(documentId: String, data: JsonObject, timeZone: String, annualLeaveDefaults: JsonObject?): JsonObject? {

@@ -159,8 +159,15 @@ class AnnualLeaveDataTest {
 
     @Test fun theLeaveYearIsTheOrganisations() = runTest(timeout = 120.seconds) {
         assertEquals("2026-01-01" to "2026-12-31", state("ollie").let { it.yearStartKey to it.yearEndKey })
-        val april = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)))
+        // The organisation document's top-level `annualLeaveDefaults`, as iOS and web read it (known issue #103).
+        val april = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3))
         assertEquals("2026-04-01" to "2027-03-31", state("ollie", stored(april)).let { it.yearStartKey to it.yearEndKey })
+    }
+
+    /** Known issue #103: a map under `settings` is read by neither iOS nor web, so the leave year stays the default. */
+    @Test fun nestedSettingsLeaveDefaultsAreNotRead() = runTest(timeout = 120.seconds) {
+        val nested = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)))
+        assertEquals("2026-01-01" to "2026-12-31", state("ollie", stored(nested)).let { it.yearStartKey to it.yearEndKey })
     }
 
     @Test fun anOperativeHasNoTeam() = runTest(timeout = 120.seconds) {
@@ -299,6 +306,19 @@ class AnnualLeaveDataTest {
         // The country asked for is the rulebook's (GB), for the years the balance and the month need.
         assertTrue(nager.asked.all { it.second == "GB" })
         assertTrue(nager.asked.any { it.first == 2026 })
+    }
+
+    /**
+     * Known issue #103: the allowance is the organisation document's top-level `annualLeaveDefaults.daysPerYear` (30),
+     * not a stray `settings.annualLeaveDefaults` (99). Ollie stores no allowance of his own.
+     */
+    @Test fun theAllowanceIsTheTopLevelLeaveDefaults() = runTest(timeout = 120.seconds) {
+        val org = doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
+            "annualLeaveDefaults" to mapOf("daysPerYear" to 30, "startMonth" to 1, "endMonth" to 12),
+            "settings" to mapOf("annualLeaveDefaults" to mapOf("daysPerYear" to 99, "startMonth" to 1, "endMonth" to 12)))
+        val shown = state("ollie", christmas(org)).balance as LeaveBalance.Shown
+        // 30 − 5 taken − 0.5 waiting.
+        assertEquals(24.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
     }
 
     @Test fun anAdjustmentIsInTheBalance() = runTest(timeout = 120.seconds) {
