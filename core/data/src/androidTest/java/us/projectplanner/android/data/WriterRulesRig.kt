@@ -1,0 +1,275 @@
+package us.projectplanner.android.data
+
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.write.CreateGuard
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.permissionLevelOf
+import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.valueOrNull
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+
+/**
+ * The Firebase emulator rig of the writer rules tests ([BookingWriteRulesEmulatorTest], [OwnAccountRulesEmulatorTest]):
+ * web's real `firestore.rules`, read in place by the emulator (owner answer Q7, never copied), and one signed-in
+ * Firebase app per person.
+ *
+ * Each person signs in **with an email and a password**, as the app does, so the rules see `request.auth.token.email`
+ * (the Operatives row and `userEmails` rules read it; a custom-token sign-in has no email). Their custom claims are the
+ * rulebook's own `authClaimsForPerson` (RULEBOOK §16), set on the Auth emulator account with its admin access
+ * (`Authorization: Bearer owner`), so the claim-based rules (`callerOrg`, `callerHomeFlags`) see what production would.
+ * The starting documents are put in the same way; every write under test goes through the rules.
+ *
+ * The phone emulator reaches the Mac as 10.0.2.2. `demo-` projects never touch a real Firebase project.
+ */
+internal class WriterRulesRig(private val tag: String) {
+    companion object {
+        const val HOST = "10.0.2.2"
+        const val PROJECT = "demo-pp-rules"
+        const val ZONE = "Europe/London"
+        const val SKIPPED = "SKIPPED, NOT PASSED: Firebase emulators not running on the Mac (see the class comment)"
+
+        private fun reachable(port: Int): Boolean = runCatching {
+            Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
+        }.isSuccess
+
+        /**
+         * Firestore (8080) and Auth (9099) emulators answer. Without them every test is skipped, not failed, and
+         * Gradle still says BUILD SUCCESSFUL: a skipped run proves nothing. So the skip is logged once, loudly, and
+         * the owner checks the test report shows 0 skipped.
+         */
+        val emulatorsUp: Boolean by lazy {
+            val up = reachable(8080) && reachable(9099)
+            if (!up) Log.w("WriterRulesRig", "$SKIPPED. Every writer rules test is skipped; nothing was checked against the rules.")
+            up
+        }
+    }
+
+    class Person(
+        val key: String,
+        val uid: String,
+        val email: String,
+        val organizationId: String,
+        /** The `users/{uid}` document as seeded. */
+        val document: JsonObject,
+        val db: FirebaseFirestore,
+    )
+
+    val run: String = UUID.randomUUID().toString().take(8)
+    val org: String = "org-$tag-$run"
+    val orgName: String = "Writer rules $tag"
+    private val password = "pw-$run-pw"
+    val people = mutableListOf<Person>()
+
+    /** The organisation documents (GB, so `organizationTimeZone` is [ZONE]). */
+    fun organisation(id: String = org, name: String = orgName) =
+        seed("organizations", id, rigObj("name" to name, "country" to "GB"))
+
+    /**
+     * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
+     * Firebase app and Firestore (memory cache only, so every read is the server's).
+     */
+    suspend fun person(key: String, role: String, organizationId: String = org): Person {
+        val uid = "$key-$run"
+        val email = "$key-$run@example.test"
+        val document = JsonObject(buildMap {
+            put("firstName", JsonPrimitive(key.replaceFirstChar(Char::uppercase)))
+            put("lastName", JsonPrimitive("Tester"))
+            put("email", JsonPrimitive(email))
+            put("role", JsonPrimitive(role))
+            put("organizationId", JsonPrimitive(organizationId))
+            put("isActive", JsonPrimitive(true))
+            put("passwordSet", JsonPrimitive(true))
+            if (role == "admin") put("adminAccess", JsonPrimitive(true))
+            if (role == "manager") put("manager", JsonPrimitive(true))
+            if (role == "operative") {
+                put("operativeMode", JsonPrimitive(true))
+                put("permissions", JsonObject(mapOf("operativeMode" to JsonPrimitive(true))))
+            }
+        })
+        seed("users", uid, document)
+        val claims = claimsFor(uid, document, organizationId)
+        authAdmin("accounts", rigObj("localId" to uid, "email" to email, "password" to password))
+        authAdmin("accounts:update", rigObj("localId" to uid, "customAttributes" to claims.toString()))
+
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "writerRules-$tag-$key-$run"
+        val app = FirebaseApp.getApps(context).firstOrNull { it.name == name } ?: FirebaseApp.initializeApp(
+            context,
+            FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key").build(),
+            name,
+        )
+        val auth = FirebaseAuth.getInstance(app).apply { useEmulator(HOST, 9099) }
+        val db = FirebaseFirestore.getInstance(app).apply {
+            useEmulator(HOST, 8080)
+            firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+        }
+        auth.signInWithEmailAndPassword(email, password).await()
+        return Person(key, uid, email, organizationId, document, db).also { people += it }
+    }
+
+    /** The rulebook's claims (`authClaimsForPerson`, §16) for a person whose home organisation is [organizationId]. */
+    private suspend fun claimsFor(uid: String, user: JsonObject, organizationId: String): JsonObject {
+        val input = JsonObject(mapOf(
+            "uid" to JsonPrimitive(uid),
+            "user" to user,
+            "organizations" to JsonObject(mapOf(organizationId to JsonObject(mapOf("name" to JsonPrimitive(orgName))))),
+            "memberships" to JsonObject(emptyMap()),
+        ))
+        val answer = TestEngine.engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
+        return answer["claims"] as JsonObject
+    }
+
+    /** The app's own writer over [db]. [guard] is the app's ([CreateGuard.UntilP51]) unless a test says why not. */
+    fun writer(db: FirebaseFirestore, guard: CreateGuard = CreateGuard.UntilP51) =
+        FirestoreWriter(TestEngine.engine, FirestoreWriteSink(db), PendingWrites(), createGuard = guard)
+
+    /**
+     * The app's sink, keeping the server's answer to each partial `update`: the path and the error code (null when
+     * accepted). For a writer whose result hides the code (`LegalPackWriter`) or that sends in the background
+     * (`NotificationReadWriter`), so the test sees the write was sent and how the rules answered it.
+     */
+    class RecordingSink(private val inner: WriteSink) : WriteSink by inner {
+        val answers = Channel<Pair<String, String?>>(Channel.UNLIMITED)
+
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) =
+            inner.update(path, fields) { error ->
+                answers.trySend(path to error?.let { inner.errorCode(it) ?: it.toString() })
+                onComplete(error)
+            }
+
+        /** The next answer from the server, within 15 seconds. */
+        suspend fun next(): Pair<String, String?> = withTimeout(15_000) { answers.receive() }
+    }
+
+    fun recordingWriter(db: FirebaseFirestore): Pair<FirestoreWriter, RecordingSink> {
+        val sink = RecordingSink(FirestoreWriteSink(db))
+        return FirestoreWriter(TestEngine.engine, sink, PendingWrites(), createGuard = CreateGuard.UntilP51) to sink
+    }
+
+    /** The person as the app's session holds them: `parseUserDocument` and `permissionLevelOf`, in [ZONE]. */
+    suspend fun session(who: Person): Session {
+        val user = TestEngine.engine.parseUserDocument(who.uid, who.document, ZONE)!!
+        return Session(
+            who.uid, who.email, who.organizationId, orgName, ZONE,
+            TestEngine.engine.permissionLevelOf(user)!!, user, who.document,
+        )
+    }
+
+    /** Every seeded person of [org] as `parseUsers` reads them (the roster). */
+    suspend fun roster(): List<JsonObject> = TestEngine.engine.parseUsers(
+        people.filter { it.organizationId == org }.map { StoredDocument(it.uid, it.document) }, ZONE,
+    )!!
+
+    /**
+     * The read plans' `JobAccessViewer` for [who], built as `OrganizationData.buildViewer` builds it (`taskViewerRole`,
+     * `effectivePermissions`, `personIdSet`; iOS `buildJobAccessViewer`).
+     */
+    suspend fun viewer(who: Person): JsonObject {
+        val engine = TestEngine.engine
+        val user = engine.parseUserDocument(who.uid, who.document, ZONE)!!
+        val role = engine.taskViewerRole(who.document)!!
+        val permissions = engine.effectivePermissions(who.document)!!
+        val ids = engine.personIdSet(user, JsonArray(roster()))!!
+        return JsonObject(mapOf(
+            "role" to role,
+            "toggles" to JsonObject(mapOf(
+                "projects" to JsonPrimitive(permissions.flag("projects") == true),
+                "smallWorks" to JsonPrimitive(permissions.flag("smallWorks") == true),
+            )),
+            "uid" to JsonPrimitive(who.uid),
+            "ids" to JsonArray(ids.map(::JsonPrimitive)),
+            "email" to (user.text("emailKey")?.ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
+        ))
+    }
+
+    /** The document at [path] as the server holds it, as rulebook JSON, or null when it is missing. */
+    suspend fun stored(db: FirebaseFirestore, path: String): JsonObject? =
+        db.document(path).get().await().takeIf { it.exists() }?.let { FirestoreJson.document(it.data) }
+
+    // MARK: - Emulator admin access (rules not applied)
+
+    /**
+     * Puts a starting document in with the Firestore emulator's admin access. A field whose value is
+     * `{"__seconds": n}` is stored as a timestamp.
+     */
+    fun seed(parent: String, id: String, data: JsonObject) {
+        val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$parent?documentId=${URLEncoder.encode(id, "UTF-8")}")
+        post(url, JsonObject(mapOf("fields" to fields(data))), "seeding $parent/$id")
+    }
+
+    /** An Auth emulator admin call (`accounts`, `accounts:update`). */
+    private fun authAdmin(path: String, body: JsonObject) {
+        post(URL("http://$HOST:9099/identitytoolkit.googleapis.com/v1/projects/$PROJECT/$path"), body, "auth $path")
+    }
+
+    private fun post(url: URL, body: JsonObject, what: String) {
+        val connection = url.openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer owner")
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = connection.responseCode
+        connection.disconnect()
+        check(code in 200..299) { "$what answered $code" }
+    }
+
+    private fun fields(data: JsonObject) = JsonObject(data.mapValues { value(it.value) })
+
+    private fun value(v: JsonElement): JsonObject = when {
+        v is JsonNull -> JsonObject(mapOf("nullValue" to JsonNull))
+        v is JsonObject && v.containsKey("__seconds") ->
+            JsonObject(mapOf("timestampValue" to JsonPrimitive(java.time.Instant.ofEpochSecond((v["__seconds"] as JsonPrimitive).longOrNull ?: 0).toString())))
+        v is JsonObject -> JsonObject(mapOf("mapValue" to JsonObject(mapOf("fields" to fields(v)))))
+        v is JsonArray -> JsonObject(mapOf("arrayValue" to JsonObject(mapOf("values" to JsonArray(v.map(::value))))))
+        v is JsonPrimitive && v.isString -> JsonObject(mapOf("stringValue" to v))
+        v is JsonPrimitive && (v.content == "true" || v.content == "false") -> JsonObject(mapOf("booleanValue" to v))
+        v is JsonPrimitive && v.longOrNull != null -> JsonObject(mapOf("integerValue" to JsonPrimitive(v.content)))
+        else -> JsonObject(mapOf("doubleValue" to v))
+    }
+}
+
+/** A JSON object from plain values (strings, numbers, booleans, null, lists, maps, or JSON already). */
+internal fun rigObj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to rigJson(v) })
+
+internal fun rigJson(v: Any?): JsonElement = when (v) {
+    null -> JsonNull
+    is JsonElement -> v
+    is String -> JsonPrimitive(v)
+    is Number -> JsonPrimitive(v)
+    is Boolean -> JsonPrimitive(v)
+    is List<*> -> JsonArray(v.map(::rigJson))
+    is Map<*, *> -> JsonObject(v.entries.associate { (k, x) -> k.toString() to rigJson(x) })
+    else -> error("not JSON: $v")
+}
