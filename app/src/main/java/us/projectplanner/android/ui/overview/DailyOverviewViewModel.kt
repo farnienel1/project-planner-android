@@ -370,8 +370,9 @@ class DailyOverviewViewModel @Inject constructor(
             val pendingRows = if (withEdits) pendingRows(session, state, queued) else emptySet()
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
             val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
-            if (label == null) OverviewUi.RulesUnavailable
-            else OverviewUi.Ready(OverviewView.from(state, label, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel))
+            // No label or no hours texts (`formatOverviewHours` inside `dailyOverviewDay`): "Couldn't load the rules".
+            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel) }
+            if (view == null) OverviewUi.RulesUnavailable else OverviewUi.Ready(view)
         }
     }
 

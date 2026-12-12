@@ -90,6 +90,9 @@ class BookingEditorOptionsTest {
                     val b = args[2].jsonObject
                     byKey(base, "warn", "${text(b["workStartTime"])}-${text(b["workEndTime"])}-${text(b["isBreakRemoved"])}")
                 }
+                // Every eighth of an hour from 0 to 24, as the packed script answers it (the canned `overviewHours`).
+                "formatOverviewHours" -> base["overviewHours"]!!.jsonObject.entries
+                    .firstOrNull { it.key.toDouble() == text(args[0])!!.toDouble() }?.value ?: JsonNull
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(value)
