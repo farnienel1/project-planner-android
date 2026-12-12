@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.AccountTypeSyncNotice
 import us.projectplanner.android.data.PeopleData
 import us.projectplanner.android.data.PeopleState
 import us.projectplanner.android.data.PersonState
@@ -64,6 +65,23 @@ data class RosterUi(
     val listEmpty: Boolean,
 )
 
+/**
+ * The Manage Users notice of people whose user type was only partly saved (iOS `accountTypeOutOfSyncNotice`; rulebook
+ * `accountTypeSyncState`, `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`).
+ */
+sealed interface AccountTypeSyncUi {
+    /** Waiting for the organisation's `members` map: nothing shows, as iOS. */
+    data object Loading : AccountTypeSyncUi
+
+    /** "Couldn't load the rules — try again" in the notice. */
+    data object RulesUnavailable : AccountTypeSyncUi
+
+    data object Hidden : AccountTypeSyncUi
+
+    /** [message] the rulebook's words; [names] each person's name, or email when they have none (iOS). */
+    data class Shown(val message: String, val names: List<String>) : AccountTypeSyncUi
+}
+
 /** Manage Users (iOS `ManageUsersView`), read only. */
 sealed interface ManageUsersUi {
     data object AccessDenied : ManageUsersUi
@@ -79,6 +97,7 @@ sealed interface ManageUsersUi {
         val missingLineManager: List<String>,
         val missingLevel: List<String>,
         val missingLevelMessage: String,
+        val accountTypeSync: AccountTypeSyncUi = AccountTypeSyncUi.Hidden,
     ) : ManageUsersUi
 }
 
@@ -205,8 +224,17 @@ class ManageUsersViewModel @Inject constructor(private val config: PlatformConfi
             missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::nameOf) else emptyList(),
             missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::nameOf) else emptyList(),
             missingLevelMessage = ready.missingLevelMessage,
+            accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
         )
     }
+}
+
+/** Display only: the data layer's [AccountTypeSyncNotice] with each person's name. */
+internal fun accountTypeSyncUi(notice: AccountTypeSyncNotice): AccountTypeSyncUi = when (notice) {
+    AccountTypeSyncNotice.Loading -> AccountTypeSyncUi.Loading
+    AccountTypeSyncNotice.RulesUnavailable -> AccountTypeSyncUi.RulesUnavailable
+    AccountTypeSyncNotice.Hidden -> AccountTypeSyncUi.Hidden
+    is AccountTypeSyncNotice.Shown -> AccountTypeSyncUi.Shown(notice.message, notice.people.map(::nameOf))
 }
 
 /** One person's profile summary, read only. */
