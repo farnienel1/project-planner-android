@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Home's ↻ button (iOS HomeView `home.refresh`: label "Refresh", hint as iOS). -->
+    <!-- Home's ↻ button (iOS HomeView `home.refresh`: label "Refresh"). -->
     <string name="home_refresh">Refresh</string>
-    <string name="home_refresh_hint">Checks your connection and syncs changes waiting on this device</string>
 </resources>

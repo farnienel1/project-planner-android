@@ -159,4 +159,39 @@ class OfflineSyncControlTest {
         assertFalse(control.syncing.value)
         assertTrue(sink.written.isNotEmpty())
     }
+
+    /** A pass that throws mid-run (the queue file can't be saved) ends "Syncing…" and lets the refresh return. */
+    @Test fun aPassThatThrowsNeverLeavesTheSpinnerOn() = runTest {
+        val failing = object : OutboxFile {
+            var fail = false
+            private val inner = MemoryOutboxFile()
+            override fun read(): String? = inner.read()
+            override fun write(text: String) {
+                if (fail) throw java.io.IOException("disk full")
+                inner.write(text)
+            }
+            override fun keepAside(text: String) = inner.keepAside(text)
+        }
+        val broken = OutboxStore(engine, failing, Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(broken, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+        val control = OfflineSyncControl(broken, replayer, online, backgroundScope, finishSyncMillis = 5_000)
+        broken.enqueue(partialEntry(id = "a"))
+        failing.fail = true
+        val start = testScheduler.currentTime
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertTrue(testScheduler.currentTime - start < 5_000)
+        assertFalse(replayer.syncing.value)
+        assertFalse(replayer.passRunning.value)
+    }
+
+    /** A pass that never ends: the refresh still returns at the limit (as Sync now before sign-out). */
+    @Test fun refreshConnectionAndSyncNeverWaitsLongerThanTheLimit() = runTest {
+        val slow = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 60_000), engine, backgroundScope)
+        val control = OfflineSyncControl(store, slow, online, backgroundScope, finishSyncMillis = 5_000)
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry(id = "a"))
+        val start = testScheduler.currentTime
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertEquals(5_000, testScheduler.currentTime - start)
+    }
 }

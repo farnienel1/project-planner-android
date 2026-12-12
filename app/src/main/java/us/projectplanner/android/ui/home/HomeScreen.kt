@@ -93,7 +93,8 @@ fun HomeScreen(
     val canOpen by overview.canOpen.collectAsStateWithLifecycle()
     val today by overview.today.collectAsStateWithLifecycle()
     // iOS `refreshHomeConnection`: the ↻ button and pull to refresh send what is waiting (online only), then Home's
-    // figures are asked again from the lists the listeners hold (`refreshHomeDerivedData`). No listener is restarted.
+    // figures are asked again from the lists the listeners hold (`refreshHomeDerivedData`). The asks reuse the attached
+    // listeners: a repeated answer is dropped before it reaches a listener's switch (`HomeCardsData`'s compliance).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val refresh = {
         refresher.refresh {
@@ -233,19 +234,18 @@ private fun greetingName(session: Session): String =
 
 /**
  * iOS `home.refresh`: `arrow.clockwise` in `PPOnNavyCircleButtonStyle`, a spinner and no taps while [busy]; accessibility
- * label "Refresh" with iOS's hint.
+ * label "Refresh" (Compose has no hint; TalkBack says "Refresh, button").
  */
 @Composable
 internal fun HomeRefreshButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.home_refresh)
-    val hint = stringResource(R.string.home_refresh_hint)
     Box(
         modifier
             .size(40.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
             .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-            .clickable(enabled = !busy, role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("home.refresh"),
         contentAlignment = Alignment.Center,
