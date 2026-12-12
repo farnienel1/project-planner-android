@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.auth
 
 import android.content.res.Configuration
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -147,7 +148,7 @@ class SignInContentTest {
         // Typing may open a keyboard (with a hardware keyboard, sometimes only a short bar). Close it, as a person does
         // to reach a button it covers, before the tap: first give it time to come up (so it can't arrive after the tap
         // was aimed; on a phone where none comes this waits 5 s), then take the focus away and let it go.
-        awaitKeyboard(shown = true, timeoutMs = 5_000)
+        awaitKeyboard(shown = true, timeoutMs = 5_000) // false (no keyboard came) is fine: nothing to close then
         rule.runOnIdle { focus.clearFocus() }
         assertTrue("The keyboard did not close: ${layoutReport()}", awaitKeyboard(shown = false, timeoutMs = 10_000))
         rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
@@ -218,6 +219,8 @@ class SignInContentTest {
         rule.onNodeWithTag("signIn.signIn").performScrollTo()
         rule.waitForIdle()
         val report = layoutReport()
+        // Logged on a pass too, so the phone's log shows the real keyboard height and where Sign In ended up.
+        Log.i("SignInContentTest", "keyboard open: $report")
         val bottom = rule.onNodeWithTag("signIn.signIn").fetchSemanticsNode().boundsInWindow.bottom
         val keyboardTop = rule.runOnUiThread { window.decorView.height } - (keyboardHeight() ?: 0)
         assertTrue("Sign In is not fully above the keyboard: $report", bottom <= keyboardTop + 1f)
