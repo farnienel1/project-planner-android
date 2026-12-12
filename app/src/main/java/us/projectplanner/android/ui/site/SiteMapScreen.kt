@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
 import javax.inject.Inject
@@ -115,8 +116,9 @@ fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: Session
     SiteMapContent(state.asPage(), onBack, onShift = viewModel::shift)
 }
 
-private val ProjectBlue = Color(0xFF007AFF)
-private val SmallWorksRed = Color(0xFFFF3B30)
+/** iOS system `.blue` / `.red` (light or dark with the app). */
+private val ProjectBlue: Color get() = PPSystem.Blue
+private val SmallWorksRed: Color get() = PPSystem.Red
 
 /** The page for one state (tests drive this): the day, its jobs as the iPhone's info cards, and a note that the map comes later. */
 @Composable

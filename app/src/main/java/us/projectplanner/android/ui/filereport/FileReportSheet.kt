@@ -68,6 +68,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReporter
@@ -225,7 +226,7 @@ fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
     val form = phase as? FileReportPhase.Form
     Surface(Modifier.fillMaxSize().testTag("fileReport"), color = PPInk.Page) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Box(Modifier.fillMaxWidth().height(52.dp).background(Color.White).padding(horizontal = 4.dp)) {
+            Box(Modifier.fillMaxWidth().height(52.dp).background(PPInk.Card).padding(horizontal = 4.dp)) {
                 if (phase !is FileReportPhase.Sent) {
                     TextButton(
                         onClick = actions.onCancel,
@@ -260,7 +261,7 @@ fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFF9500), modifier = Modifier.size(28.dp))
+                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPSystem.Orange, modifier = Modifier.size(28.dp))
                     Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center)
                     Button(onClick = actions.onRetry, modifier = Modifier.testTag("fileReport.retry")) { Text(stringResource(R.string.try_again)) }
                 }
@@ -289,7 +290,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
             color = PPInk.Ink3,
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp).testTag("fileReport.header"),
         )
-        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White)) {
+        Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card)) {
             form.form.reasons.forEachIndexed { index, reason ->
                 if (index > 0) HorizontalDivider(color = PPInk.Line, modifier = Modifier.padding(start = 16.dp))
                 val chosen = form.reason == reason.code

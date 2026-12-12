@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
@@ -82,7 +83,8 @@ internal object PeopleColors {
     val GreenTint = Color(0xFFE9F9EF)
     val Rose = Color(0xFFE11D48)
     val RoseTint = Color(0xFFFDECF1)
-    val NoticeTint = Color(0xFFFF9500).copy(alpha = 0.12f)
+    /** iOS `Color.orange.opacity(0.12)`: system orange at 12%, light or dark with the app. */
+    val NoticeTint: Color get() = PPSystem.Orange.copy(alpha = 0.12f)
 }
 
 @Composable

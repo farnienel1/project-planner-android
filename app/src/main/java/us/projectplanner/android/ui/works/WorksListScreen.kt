@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,49 +74,54 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /** The two job lists (iOS `WorksDashboardListStyle`): title, subtitle and accent. */
 enum class WorksKind(
     val key: String,
     @StringRes val title: Int,
     @StringRes val subtitle: Int,
-    val accent: Color,
-    val tint: Color,
     val tag: String,
     @StringRes val searchPlaceholder: Int,
     @StringRes val noMatch: Int,
 ) {
-    Projects("projects", R.string.works_projects_title, R.string.works_projects_subtitle, Color(0xFF0EA97C), Color(0xFFE1F7EF), "projects", R.string.works_search_projects, R.string.works_no_match_projects),
-    SmallWorks("smallWorks", R.string.works_small_works_title, R.string.works_small_works_subtitle, Color(0xFFE07B22), Color(0xFFFCEEE1), "smallWorks", R.string.works_search_small_works, R.string.works_no_match_small_works),
+    Projects("projects", R.string.works_projects_title, R.string.works_projects_subtitle, "projects", R.string.works_search_projects, R.string.works_no_match_projects),
+    SmallWorks("smallWorks", R.string.works_small_works_title, R.string.works_small_works_subtitle, "smallWorks", R.string.works_search_small_works, R.string.works_no_match_small_works);
+
+    /** iOS `WorksDashboardListStyle.accent` / `accentTint`: `proj` and `sw`, light or dark with the app's mode. */
+    val accent: Color get() = if (this == Projects) Palette.Proj else Palette.Sw
+    val tint: Color get() = if (this == Projects) Palette.ProjTint else Palette.SwTint
 }
 
-/** iOS `WorksDashboardPalette`. */
+/** iOS `WorksDashboardPalette`: each token with its light and dark value (Settings → Appearance). */
 private object Palette {
-    val Ink = Color(0xFF0E1726)
-    val Ink2 = Color(0xFF46556B)
-    val Ink3 = Color(0xFF7A879B)
-    val Line = Color(0xFFE2E8F2)
-    val Blue = Color(0xFF2563C9)
-    val BlueTint = Color(0xFFE6EFFC)
-    val Slate = Color(0xFF64748B)
-    val SlateTint = Color(0xFFEDF1F6)
-    val Soft2 = Color(0xFFE3EAF4)
-    val Proj = Color(0xFF0EA97C)
-    val ProjTint = Color(0xFFE1F7EF)
-    val Sw = Color(0xFFE07B22)
-    val SwTint = Color(0xFFFCEEE1)
-    val Amber = Color(0xFFC98400)
-    val AmberTint = Color(0xFFFCF3DA)
-    val Violet = Color(0xFF7A5BF0)
-    val VioletTint = Color(0xFFEEEAFE)
-    val Teal = Color(0xFF12A39A)
-    val TealTint = Color(0xFFE0F5F3)
-    val Red = Color(0xFFD3453F)
-    val RedTint = Color(0xFFFBE8E7)
+    val Ink: Color get() = ppDynamic(Color(0xFF0E1726), Color(0xFFEAF0F8))
+    val Ink2: Color get() = ppDynamic(Color(0xFF46556B), Color(0xFFAFBBCE))
+    val Ink3: Color get() = ppDynamic(Color(0xFF7A879B), Color(0xFF7E8CA5))
+    val Line: Color get() = ppDynamic(Color(0xFFE2E8F2), Color(0xFF24314B))
+    val Blue: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF4C8BE6))
+    val BlueTint: Color get() = ppDynamic(Color(0xFFE6EFFC), Color(0xFF172C4D))
+    val Slate: Color get() = ppDynamic(Color(0xFF64748B), Color(0xFF94A3B8))
+    val SlateTint: Color get() = ppDynamic(Color(0xFFEDF1F6), Color(0xFF1B2436))
+    val Soft2: Color get() = ppDynamic(Color(0xFFE3EAF4), Color(0xFF1E2A44))
+    val Proj: Color get() = ppDynamic(Color(0xFF0EA97C), Color(0xFF3BCB98))
+    val ProjTint: Color get() = ppDynamic(Color(0xFFE1F7EF), Color(0xFF11322A))
+    val Sw: Color get() = ppDynamic(Color(0xFFE07B22), Color(0xFFF59A45))
+    val SwTint: Color get() = ppDynamic(Color(0xFFFCEEE1), Color(0xFF3A2512))
+    val Amber: Color get() = ppDynamic(Color(0xFFC98400), Color(0xFFF5B93A))
+    val AmberTint: Color get() = ppDynamic(Color(0xFFFCF3DA), Color(0xFF3A2C0C))
+    val Violet: Color get() = ppDynamic(Color(0xFF7A5BF0), Color(0xFFA78BFF))
+    val VioletTint: Color get() = ppDynamic(Color(0xFFEEEAFE), Color(0xFF241C4A))
+    val Teal: Color get() = ppDynamic(Color(0xFF12A39A), Color(0xFF34CDBB))
+    val TealTint: Color get() = ppDynamic(Color(0xFFE0F5F3), Color(0xFF0E3330))
+    val Red: Color get() = ppDynamic(Color(0xFFD3453F), Color(0xFFFF6B6B))
+    val RedTint: Color get() = ppDynamic(Color(0xFFFBE8E7), Color(0xFF3D1717))
 
     /** The rulebook's `jobTypeSwatch` names (iOS `WorksDashboardPalette`): colour and tint. Anything else is slate. */
     fun swatch(name: String): Pair<Color, Color> = when (name) {
@@ -240,7 +246,7 @@ internal fun WorksListContent(
                                 Button(
                                     onClick = onOpenPicker,
                                     shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = PPColor.BrandLight, contentColor = Color.White),
+                                    colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
                                     modifier = Modifier.padding(bottom = 28.dp).testTag("${kind.tag}.myList.choose"),
                                 ) { Text(ui.myEmptyAction, fontWeight = FontWeight.SemiBold) }
                             }
@@ -318,7 +324,7 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
         modifier
             .height(IntrinsicSize.Min)
             .clip(shape)
-            .background(if (selected) tint else Color.White)
+            .background(if (selected) tint else PPInk.Card)
             .border(1.dp, if (selected) colour.copy(alpha = 0.32f) else Palette.Line, shape)
             .clickable(role = Role.Tab) { onChoose(if (selected) "all" else tab) }
             .testTag("${kind.tag}.tile.$tab"),
@@ -376,7 +382,7 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White)
+            .background(PPInk.Card)
             .border(1.dp, Palette.Line, shape)
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -390,6 +396,7 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
                 onValueChange = onSearch,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Ink),
+                cursorBrush = SolidColor(Palette.Ink),
                 modifier = Modifier.fillMaxWidth().testTag("${kind.tag}.search"),
             )
         }
@@ -405,7 +412,8 @@ private fun Chip(kind: WorksKind, tab: String, title: String, selectedTab: Strin
         title,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
-        color = if (selected) Palette.Ink else Color.White,
+        // The selected chip is the accent with dark text in both modes (the header is the same in both).
+        color = if (selected) PPInkLight.Ink else Color.White,
         modifier = Modifier
             .clip(CircleShape)
             .background(if (selected) kind.accent else PPColor.OnNavyFill)
@@ -428,7 +436,7 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
             // iOS: black 6 %, radius 10, 6 points down.
             .shadow(6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
             .clip(shape)
-            .background(Color.White)
+            .background(PPInk.Card)
             .border(1.dp, Palette.Line, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("${kind.tag}.row.${row.id}"),

@@ -126,7 +126,7 @@ fun SwitchOrganisationContent(
                     stringResource(error),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
-                    color = PPColor.DangerLight,
+                    color = PPColor.Danger,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("switchOrganisation.error"),
                 )
             }
@@ -186,12 +186,12 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
                 stringResource(R.string.switch_org_active),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = PPColor.BrandLight,
-                modifier = Modifier.clip(CircleShape).background(PPColor.BrandLight.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp)
+                color = PPColor.Brand,
+                modifier = Modifier.clip(CircleShape).background(PPColor.Brand.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("switchOrganisation.row.${row.id}.active"),
             )
             !row.subscriptionHasAccess -> Unit
-            row.opensOnAndroid == false -> Icon(Icons.Rounded.Lock, contentDescription = null, tint = PPColor.DangerLight.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+            row.opensOnAndroid == false -> Icon(Icons.Rounded.Lock, contentDescription = null, tint = PPColor.Danger.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
             else -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
         }
     }

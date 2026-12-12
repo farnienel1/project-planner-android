@@ -325,7 +325,7 @@ private fun RedLine(text: String, tag: String) {
     Text(
         text,
         style = SettingsText.Subheadline,
-        color = PPColor.DangerLight,
+        color = PPColor.Danger,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
     )
 }
@@ -340,7 +340,7 @@ private fun DeleteButton(deleting: Boolean, enabled: Boolean, onClick: () -> Uni
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled || deleting) PPColor.DangerLight else PPColor.DangerLight.copy(alpha = 0.45f))
+            .background(if (enabled || deleting) PPColor.Danger else PPColor.Danger.copy(alpha = 0.45f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag("deleteMyAccount.submit"),
         contentAlignment = Alignment.Center,

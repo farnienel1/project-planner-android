@@ -274,10 +274,10 @@ internal fun OrgSettingsHubContent(
             }
             item { GroupTitle(stringResource(R.string.org_section_danger)) }
             item {
-                SettingsCard(border = PPColor.DangerLight.copy(alpha = 0.35f)) {
+                SettingsCard(border = PPColor.Danger.copy(alpha = 0.35f)) {
                     FamilyMenuRow(
                         stringResource(R.string.org_delete), Icons.Rounded.Delete, PPFamily.Alert, "organisationSettingsHub.delete", { deleteInfo = true },
-                        stringResource(R.string.org_delete_subtitle), titleColor = PPColor.DangerLight,
+                        stringResource(R.string.org_delete_subtitle), titleColor = PPColor.Danger,
                     )
                 }
             }

@@ -394,8 +394,8 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                         }
                     }
                     Row {
-                        Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
-                        if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.BrandLight)
+                        Text(stringResource(R.string.subcontractors_more), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+                        if (firm.people.size > 3) Text(" " + stringResource(R.string.subcontractors_more_count, firm.people.size - 3), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
                     }
                 }
             }
@@ -516,7 +516,7 @@ private fun NavyPill(text: String) {
 private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.BlueTint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = PPColor.BrandLight, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column {

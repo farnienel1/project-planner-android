@@ -1,9 +1,10 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,12 +114,13 @@ private object LeaveTones {
     val PurpleTintDark = Color(0xFF2E224A)
     val OrangeLight = Color(0xFFD97706)
     val OrangeDark = Color(0xFFFBB45E)
-    val ConfirmBlue = Color(0xFF2457D6)
+    val ConfirmBlue: Color get() = PPColor.Brand
 }
 
 @Composable
 private fun Legend() {
-    val dark = isSystemInDarkTheme()
+    // The app's mode (Settings → Appearance), not the phone's.
+    val dark = PPAppearance.isDark
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         LegendDot(if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight, stringResource(R.string.leave_gate_legend_booked))
         LegendDot(if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight, stringResource(R.string.leave_gate_legend_leave))
@@ -136,7 +138,7 @@ private fun LegendDot(color: Color, title: String) {
 
 @Composable
 private fun LeaveRow(row: LeaveClashRow, decision: LeaveDecision?, onDecide: (String, LeaveDecision) -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val dark = PPAppearance.isDark
     val tone = if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight
     val tint = if (dark) LeaveTones.PurpleTintDark else LeaveTones.PurpleTintLight
     val dropped = decision == LeaveDecision.DROP

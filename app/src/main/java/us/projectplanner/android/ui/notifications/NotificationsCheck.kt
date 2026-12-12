@@ -133,7 +133,7 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
                 onClick = check.onOpenSettings,
                 modifier = Modifier.padding(start = 4.dp, bottom = 4.dp).testTag("notificationsCheck.openSettings"),
             ) {
-                Text(stringResource(R.string.notifications_check_open_settings), color = PPColor.BrandLight)
+                Text(stringResource(R.string.notifications_check_open_settings), color = PPColor.Brand)
             }
         }
     }

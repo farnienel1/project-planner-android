@@ -465,13 +465,13 @@ private fun SensitiveEditor(
             if (saved.isNotEmpty() && !draft.removed) {
                 Text(if (revealed) saved else masked, style = SettingsText.Footnote, color = PPInk.Ink, modifier = Modifier.testTag("sensitiveField.$tag.value"))
                 Spacer(Modifier.width(8.dp))
-                SmallLink(stringResource(if (revealed) R.string.profile_sensitive_hide else R.string.profile_sensitive_show), PPColor.BrandLight, "sensitiveField.$tag.toggle") { revealed = !revealed }
+                SmallLink(stringResource(if (revealed) R.string.profile_sensitive_hide else R.string.profile_sensitive_show), PPColor.Brand, "sensitiveField.$tag.toggle") { revealed = !revealed }
                 Spacer(Modifier.width(8.dp))
                 SmallLink(stringResource(R.string.profile_sensitive_remove), PPInk.Red, "sensitiveField.$tag.remove", enabled) { onRemoved(true) }
             } else if (draft.removed && saved.isNotEmpty()) {
                 Text(stringResource(R.string.profile_sensitive_will_remove), style = SettingsText.Footnote, color = PPInk.Ink3)
                 Spacer(Modifier.width(8.dp))
-                SmallLink(stringResource(R.string.profile_sensitive_undo), PPColor.BrandLight, "sensitiveField.$tag.undo", enabled) { onRemoved(false) }
+                SmallLink(stringResource(R.string.profile_sensitive_undo), PPColor.Brand, "sensitiveField.$tag.undo", enabled) { onRemoved(false) }
             }
         }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {

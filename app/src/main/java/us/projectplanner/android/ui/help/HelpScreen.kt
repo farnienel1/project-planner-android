@@ -62,6 +62,7 @@ import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsColor
 import us.projectplanner.android.ui.settings.SettingsSectionTitle
 import us.projectplanner.android.ui.settings.SettingsText
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -120,7 +121,7 @@ fun HelpScreen(onBack: () -> Unit, onTopic: (HelpTopic) -> Unit) {
                         onValueChange = { search = it },
                         singleLine = true,
                         textStyle = SettingsText.Body.copy(color = PPInk.Ink),
-                        cursorBrush = SolidColor(PPColor.BrandLight),
+                        cursorBrush = SolidColor(PPColor.Brand),
                         modifier = Modifier.weight(1f).testTag("help.searchTopics"),
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
@@ -167,7 +168,7 @@ private fun TopicRow(title: String, subtitle: String, icon: ImageVector, tag: St
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GradientTile(icon, Brush.verticalGradient(listOf(PPColor.BrandLight.copy(alpha = 0.82f), PPColor.BrandLight)))
+        GradientTile(icon, Brush.verticalGradient(listOf(PPColor.Brand.copy(alpha = 0.82f), PPColor.Brand)))
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = SettingsText.Body, color = PPInk.Ink)
@@ -227,7 +228,7 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
                 stepTitles.forEachIndexed { index, stepTitle ->
                     if (index > 0) CardDivider(start = 0.dp)
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.step.$index"), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(PPColor.BrandLight), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(PPColor.Brand), contentAlignment = Alignment.Center) {
                             Text("${index + 1}", style = SettingsText.Footnote, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                         Spacer(Modifier.width(12.dp))
@@ -257,5 +258,5 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
     }
 }
 
-/** iOS `ProjectWorksRevampColors.upcomingAmber` (light). */
-private val TipAmber = Color(0xFF854F0B)
+/** iOS `ProjectWorksRevampColors.upcomingAmber`, light and dark. */
+private val TipAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4C460))

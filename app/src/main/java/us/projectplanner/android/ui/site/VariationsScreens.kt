@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
@@ -172,13 +173,13 @@ class VariationsViewModel @Inject constructor(
     }
 }
 
-/** iOS system colours of the three statuses (orange, green, red). */
+/** iOS system colours of the three statuses (orange, green, red), light or dark with the app. */
 internal object VariationColors {
-    val Open = Color(0xFFFF9500)
-    val Submitted = Color(0xFF34C759)
-    val Closed = Color(0xFFFF3B30)
-    val Blue = Color(0xFF2563C9)
-    val Purple = Color(0xFFAF52DE)
+    val Open: Color get() = PPSystem.Orange
+    val Submitted: Color get() = PPSystem.Green
+    val Closed: Color get() = PPSystem.Red
+    val Blue: Color get() = PPInk.Blue
+    val Purple: Color get() = PPSystem.Purple
 
     fun of(status: String) = when (status) {
         "submitted" -> Submitted
@@ -375,7 +376,7 @@ private fun Segment(text: String, selected: Boolean, tag: String, onClick: () ->
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         color = if (selected) Color.White else PPInk.Ink,
-        modifier = Modifier.clip(CircleShape).background(if (selected) PPColor.BrandLight else PPInk.Card)
+        modifier = Modifier.clip(CircleShape).background(if (selected) PPColor.Brand else PPInk.Card)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
     )
 }
@@ -516,7 +517,7 @@ internal fun VariationDetailContent(
                     Text(
                         stringResource(R.string.variation_no_evidence),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = PPColor.DangerLight,
+                        color = PPColor.Danger,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(16.dp).testTag("variation.noEvidence"),
                     )
                 }
@@ -635,7 +636,7 @@ private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.BrandLight, PPInk.BlueTint, size = 36.dp)
+            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.Brand, PPInk.BlueTint, size = 36.dp)
             Spacer(Modifier.height(6.dp))
             Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, maxLines = 2)
