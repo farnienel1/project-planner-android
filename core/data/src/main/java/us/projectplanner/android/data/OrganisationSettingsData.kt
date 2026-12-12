@@ -222,7 +222,8 @@ class OrganisationSettingsData(
         // that never ends; a later snapshot with the document replaces this state.
         val org = doc.items.firstOrNull() ?: return unavailable
         val zone = session.timeZone
-        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        val nowIso = DailyOverviewInput.iso(now)
+        val today = engine.dayKeyInOrganizationZone(nowIso, zone) ?: return unavailable
 
         val details = engine.parseCompanyDetails(org) ?: return unavailable
         val name = engine.displayOrganizationName(details.text("name")) ?: return unavailable
@@ -282,7 +283,7 @@ class OrganisationSettingsData(
         val locations = engine.enabledScheduleLocations(settings?.obj("myScheduleOptions"))?.mapNotNull { it.text("title") } ?: return unavailable
 
         val invoicingRaw = org.obj("invoicing")
-        val summary = engine.activePaymentRunSummary(invoicingRaw, now, zone) ?: return unavailable
+        val summary = engine.activePaymentRunSummary(invoicingRaw, nowIso, zone) ?: return unavailable
         val runLabel = summary.takeUnless { it.flag("notConfigured") == true }?.text("label")
 
         val detection = engine.parseWarningDetection(org.obj("warningDetection")) ?: return unavailable

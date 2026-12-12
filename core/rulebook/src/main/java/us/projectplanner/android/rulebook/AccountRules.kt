@@ -82,7 +82,11 @@ suspend fun RulebookEngine.readStoredRates(person: JsonObject): JsonObject? =
 suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String?): String? =
     answer("formatMoney", JsonPrimitive(amount), str(currencyCode)).asText()
 
-/** `resolveOrganizationCurrency(orgDocument)`. iOS: `CanonicalBusinessEngine.resolveOrganizationCurrency`. */
+/**
+ * `resolveOrganizationCurrency(orgDocument)`: the organisation's currency code (`{}` when there is no document). iOS:
+ * `CanonicalBusinessEngine.resolveOrganizationCurrency(orgDocument:)`, held as `OrganizationRulebookContext.currencyCode`.
+ * The one wrapper for this rule (known issue #112): Pay, People, Organisation settings, Compliance, Account and Variations.
+ */
 suspend fun RulebookEngine.resolveOrganizationCurrency(organization: JsonObject?): String? =
     answer("resolveOrganizationCurrency", organization ?: JsonObject(emptyMap())).asText()
 

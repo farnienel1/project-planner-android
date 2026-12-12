@@ -196,14 +196,12 @@ class VariationRulesTest {
         // A currency the rulebook doesn't offer is drawn in pounds.
         assertEquals(listOf("£1,234.50"), engine.formatMoneyEach(listOf(1234.5), "CHF"))
         assertEquals(emptyList<String>(), engine.formatMoneyEach(emptyList(), "GBP"))
-        assertEquals("EUR", engine.organizationCurrencyCode(objOf("""{"currencyCode":"eur"}""")))
-        assertEquals("USD", engine.organizationCurrencyCode(objOf("""{"settings":{"currencyCode":"USD"}}""")))
-        assertEquals("GBP", engine.organizationCurrencyCode(objOf("""{"currency":"xyz"}""")))
-        assertEquals("GBP", engine.organizationCurrencyCode(null))
-        // Known issue #112: AccountRules.kt's `resolveOrganizationCurrency` wraps the same rule; the two must agree.
-        for (org in objsOf("""[{"currencyCode":"eur"},{"settings":{"currencyCode":"USD"}},{"currency":"xyz"},{}]""")) {
-            assertEquals(engine.resolveOrganizationCurrency(org), engine.organizationCurrencyCode(org))
-        }
+        // Variations reads the currency through the one wrapper, AccountRules.kt's `resolveOrganizationCurrency` (known issue #112).
+        assertEquals("EUR", engine.resolveOrganizationCurrency(objOf("""{"currencyCode":"eur"}""")))
+        assertEquals("USD", engine.resolveOrganizationCurrency(objOf("""{"settings":{"currencyCode":"USD"}}""")))
+        assertEquals("GBP", engine.resolveOrganizationCurrency(objOf("""{"currency":"xyz"}""")))
+        assertEquals("GBP", engine.resolveOrganizationCurrency(objOf("{}")))
+        assertEquals("GBP", engine.resolveOrganizationCurrency(null))
         assertEquals(
             listOf("https://example.test/a.pdf", "https://example.test/b", null, "http://localhost:8080/x", null, null, null, null),
             engine.safeExternalUrls(
