@@ -6,6 +6,17 @@
     <string name="schedule_locked">Office and site attendance booking is only available to administrators and managers.</string>
     <string name="schedule_today_caption">Today · Tap to pick a day</string>
     <string name="schedule_day_caption">Tap to pick a day</string>
+    <!-- "Choose a day" (iOS MyScheduleView `.sheet(isPresented: $showingDayPicker)`) -->
+    <string name="schedule_choose_day">Choose a day</string>
+    <string name="day_picker_done">Done</string>
+    <!-- Daily Overview: "View by date", Date Overview and the job card footer (iOS DailyOverviewView) -->
+    <string name="overview_view_by_date">View by date</string>
+    <string name="overview_date_overview_title">Date Overview</string>
+    <string name="overview_select_date">Select date</string>
+    <string name="overview_historic_today">Today</string>
+    <string name="overview_historic_daily_overview">Daily overview</string>
+    <string name="overview_open_project">Open project</string>
+    <string name="overview_open_small_works">Open small works</string>
     <string name="schedule_previous_day">Previous day</string>
     <string name="schedule_next_day">Next day</string>
     <string name="schedule_previous_week">Previous week</string>

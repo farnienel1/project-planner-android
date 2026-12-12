@@ -55,6 +55,12 @@ data class OverviewView(
      */
     val pendingRowIds: Set<String> = emptySet(),
     val pendingLabel: String? = null,
+    /**
+     * The By project cards' jobs that are loaded, by `jobId`, with the collection their reader gives
+     * (`parseJobDocument`'s `collection`: "projects" or "smallWorks"): their card shows "Open project →" / "Open small
+     * works →" (iOS `liveProjectRevampCard` shows it only `if let project`, the loaded job). An "Unknown job" card has none.
+     */
+    val jobCollections: Map<String, String> = emptyMap(),
 ) {
     companion object {
         fun from(
@@ -65,6 +71,7 @@ data class OverviewView(
             pendingRowIds: Set<String> = emptySet(),
             pendingLabel: String? = null,
         ): OverviewView {
+            val cardJobs = state.day.objects("jobCards").mapNotNull { it.text("jobId") }.toSet()
             val d = state.day
             return OverviewView(
                 dayKey = state.dayKey,
@@ -95,6 +102,11 @@ data class OverviewView(
                 editableRowIds = editableRowIds,
                 pendingRowIds = if (pendingLabel == null) emptySet() else pendingRowIds,
                 pendingLabel = pendingLabel,
+                jobCollections = state.jobs.mapNotNull { job ->
+                    val id = job.text("id")?.takeIf { it in cardJobs } ?: return@mapNotNull null
+                    val collection = job.text("collection")?.takeIf { it == "projects" || it == "smallWorks" } ?: return@mapNotNull null
+                    id to collection
+                }.toMap(),
             )
         }
     }

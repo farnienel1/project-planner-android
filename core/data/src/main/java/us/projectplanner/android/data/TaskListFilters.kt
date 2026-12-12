@@ -100,7 +100,7 @@ class TaskListFilters(private val engine: RulebookEngine, private val timeZone: 
     /**
      * "Assigned to": each person on [tasks] once (their `taskPersonKeys` key, named as the task card names them with
      * `taskAssigneeDisplay`), with how many of [tasks] `filterTasks` keeps for them. iOS `TaskAssigneeFilterChoices.build`
-     * (web `TaskList` assignee options); the rulebook has no export for this list (known issue #86), so the count is the
+     * (web `TaskList` assignee options); the rulebook has no export for this list (known issue #87), so the count is the
      * rulebook's own filter answer rather than a Kotlin count. Ordered by name for display, as iOS.
      */
     private suspend fun assignees(board: TaskBoardState.Ready, tasks: List<JsonObject>, context: JsonObject): List<TaskFilterChoice>? {

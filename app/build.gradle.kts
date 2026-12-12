@@ -45,7 +45,7 @@ val uploadStoreFile: File? = uploadKey["PP_UPLOAD_STORE_FILE"]?.let { path ->
 android {
     namespace = "us.projectplanner.android"
     // Compose 1.13 needs the Android 17 QPR2 platform (37.2) to compile. This is not the phones it runs on:
-    // that is minSdk (29) and targetSdk (36).
+    // that is minSdk (29). targetSdk (37) is the Android whose rules the app follows (known issue #2).
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -55,7 +55,8 @@ android {
         applicationId = "us.projectplanner.android"
         // Android 10: Android 8 and 9 no longer get WebView updates, so the rule engine can't run there.
         minSdk = 29
-        targetSdk = 36
+        // Android 17. Each Android 17 change for apps that target it was checked: docs/ANDROID_KNOWN_ISSUES.md #2.
+        targetSdk = 37
         // versionCode is the build number web's minimumAndroidBuild compares with (rulebook §18). Set by hand (Q115):
         // raise it by one, in its own PR, before every build uploaded to Play (docs/release/RELEASE_GUIDE.md, "Version numbers").
         versionCode = 1

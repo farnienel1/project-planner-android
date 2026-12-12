@@ -51,6 +51,7 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
+import us.projectplanner.android.ui.dates.PickedDay
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -223,6 +224,17 @@ class MyScheduleViewModel @Inject constructor(
             val keys = (week["dayKeys"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
             neededDays.value = (listOf(before) + keys).sorted()
         }
+    }
+
+    /**
+     * A day picked in "Choose a day" (iOS `MyScheduleView` `applySelectedDay`): the picker's UTC-midnight millis read as
+     * a `YYYY-MM-DD` day in UTC only, then through the rulebook's `pageDayKey` ([PickedDay.pick]), then shown like any
+     * other day ([select]: its week and the day before go into the booking download, as iOS `coverSchedule` /
+     * `noteScheduleNeedsDate`). No answer from the engine: the day shown stays.
+     */
+    fun pickDay(utcMillis: Long) {
+        if (session == null) return
+        visits.scope.launch { PickedDay.pick(engine, utcMillis)?.let(::select) }
     }
 
     /** The day before or after (manager view), or the week before or after (operative view: ±7). */
