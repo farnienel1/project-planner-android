@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.annualLeaveBankHolidayRange
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
+import us.projectplanner.android.rulebook.parseHolidayDecisionNote
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUserWithLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
@@ -59,8 +60,11 @@ import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
  */
 data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: String?)
 
-/** One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days). */
-data class LeaveRecordRow(val record: JsonObject, val days: Double)
+/**
+ * One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days) and, on My
+ * leave, the manager's decision note (`parseHolidayDecisionNote`, iOS `HolidayRowView` "Note: …"), null when none.
+ */
+data class LeaveRecordRow(val record: JsonObject, val days: Double, val note: String? = null)
 
 /** The person's own balance (iOS `AnnualLeaveBalanceHero`), or why it is not shown. Never a guessed figure. */
 sealed interface LeaveBalance {
@@ -403,7 +407,9 @@ class AnnualLeaveData(
         val mine = mineRecords.map { record ->
             val start = record.text("startDayKey") ?: return unavailable
             val end = record.text("endDayKey") ?: return unavailable
-            LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable)
+            // The manager's note as the rulebook reads it (iOS `HolidayRowView`: `parseHolidayDecisionNote(booking.decisionNote)`).
+            val note = engine.parseHolidayDecisionNote(record["decisionNote"]) ?: return unavailable
+            LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable, note.value)
         }
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }

@@ -609,9 +609,10 @@ internal sealed interface HistoryCard {
 }
 
 /**
- * iOS `showsHistory, !historyRows.isEmpty` (`OrganisationWorkingHoursView`): admins only ([mayEdit], the rulebook's
- * `permissionLevelOf == "admin"`, as iOS `isRosterAdmin`; no answer is not an admin), hidden when the rulebook gave no
- * row. Where iOS hides the card because the script did not answer, an admin here sees "Couldn't load the rules — try
+ * iOS `showsHistory, !historyRows.isEmpty` (`OrganisationWorkingHoursView`): admins only, hidden when the rulebook gave
+ * no row. The gate is the rulebook's `permissionLevelOf == "admin"` ([mayEdit]; no answer is not an admin), which is
+ * broader than iOS's Swift `isRosterAdmin` (it also counts a stored role `super_admin` / `superadmin`; known issue #99 (2),
+ * proposal P161). Where iOS hides the card because the script did not answer, an admin here sees "Couldn't load the rules — try
  * again" (AGENTS.md rule 3).
  */
 internal fun historyCard(mayEdit: Boolean?, rows: List<PayrollPolicyHistoryRow>?): HistoryCard = when {

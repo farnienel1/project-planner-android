@@ -41,6 +41,17 @@ class LeaveReportPresentTest {
         assertEquals(3.0, page.totalDays, 0.0)
     }
 
+    /** Known issue #95: while the year's bank holidays load the report waits; without them it says so. */
+    @Test fun theBankHolidayStatesAreShown() {
+        assertEquals(PageState.Loading, LeaveReportViewModel.present(LeaveReportState.Loading))
+        val counted = (LeaveReportViewModel.present(state(JsonPrimitive(3))) as PageState.Ready).value as LeaveReportPage.Shown
+        assertEquals(false, counted.holidaysMissing)
+        val missing = (LeaveReportViewModel.present(state(JsonPrimitive(3)).copy(holidaysMissing = true)) as PageState.Ready).value as LeaveReportPage.Shown
+        assertEquals(true, missing.holidaysMissing)
+        // The rulebook's figures are still shown, counted without the bank holidays that did not load.
+        assertEquals(3.0, missing.totalDays, 0.0)
+    }
+
     @Test fun aMissingFigureIsNeverGuessed() {
         assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(null)))
         assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(JsonPrimitive(1), total = JsonPrimitive("x"))))

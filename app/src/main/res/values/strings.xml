@@ -225,6 +225,8 @@
     <string name="leave_status_pending">Pending approval</string>
     <string name="leave_status_approved">Approved</string>
     <string name="leave_status_rejected">Rejected</string>
+    <!-- iOS `HolidayRowView`: the manager's decision note (`parseHolidayDecisionNote`), shown for any status (known issue #96). -->
+    <string name="leave_decision_note">Note: %1$s</string>
     <string name="leave_status_cancellation">Cancellation requested</string>
     <string name="leave_waiting_title">Waiting for you</string>
     <string name="leave_waiting_empty">Nothing is waiting for you. New leave requests and cancellation requests from your team will appear here.</string>

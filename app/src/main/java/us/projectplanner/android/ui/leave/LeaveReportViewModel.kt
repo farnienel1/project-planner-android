@@ -43,6 +43,8 @@ sealed interface LeaveReportPage {
         val selected: ReportYear?,
         val totalDays: Double,
         val rows: List<ReportRow>,
+        /** Some bank holidays of the year could not be loaded, so the days were counted without them: a notice. */
+        val holidaysMissing: Boolean = false,
     ) : LeaveReportPage
 }
 
@@ -66,8 +68,9 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
                 // No path from the rules: no config to read (the switches read as off after the wait).
                 if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path)
             }
-        // Known issue #9 / proposal P18: no bank holidays until the rulebook shares the region filter.
-        source.value = LeaveReportData(engine, shared.organization(session), shared.listener, session, platformConfig, flowOf(emptyList()), viewModelScope) to userId
+        // The organisation region's bank holidays (`bankHolidaysForRegion`), as Annual leave's: the report waits for
+        // the chosen year's, then counts with them (iOS `OrganizationBankHolidays.dayKeys`).
+        source.value = LeaveReportData(engine, shared.organization(session), shared.listener, session, platformConfig, shared.bankHolidays, viewModelScope) to userId
     }
 
     fun selectYear(startDayKey: String) {
@@ -107,6 +110,7 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
                         selected = state.selected?.let(::yearTitle),
                         totalDays = total,
                         rows = rows,
+                        holidaysMissing = state.holidaysMissing,
                     ),
                     offline = state.failedSources > 0,
                 )

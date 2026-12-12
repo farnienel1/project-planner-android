@@ -78,6 +78,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
                     item { LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave") }
+                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     item {
                         Text(
                             stringResource(R.string.person_leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3,
@@ -165,6 +166,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                 LeaveReportPage.NotOnTeam -> item { EmptyCard(stringResource(R.string.leave_report_not_on_team), "leaveReport.notOnTeam") }
                 is LeaveReportPage.Shown -> {
                     val yearTitle = page.selected?.title
+                    if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "leaveReport.holidaysMissing") }
                     item { GroupTitle(stringResource(R.string.leave_report_summary)) }
                     item {
                         PPCard(tag = "leaveReport.summary") {

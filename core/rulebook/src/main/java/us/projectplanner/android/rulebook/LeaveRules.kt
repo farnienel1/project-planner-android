@@ -43,6 +43,20 @@ suspend fun RulebookEngine.leaveDaysInRange(record: JsonObject, startDayKey: Str
         args(record, JsonObject(mapOf("startDayKey" to JsonPrimitive(startDayKey), "endDayKey" to JsonPrimitive(endDayKey))), JsonPrimitive(timeZone), strings(nonWorkingDayKeys)),
     ).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
 
+/**
+ * `parseHolidayDecisionNote(value)`: the manager's decision note as the rulebook reads it (trimmed text), or
+ * `Answered(null)` when there is none; null when the script did not answer. iOS:
+ * `CanonicalBusinessEngine.parseHolidayDecisionNote` (`Rulebook+AnnualLeave.swift`), shown as "Note: …" on
+ * `HolidayRowView`.
+ */
+suspend fun RulebookEngine.parseHolidayDecisionNote(value: JsonElement?): Answered<String>? =
+    when (val answer = call("parseHolidayDecisionNote", args(value ?: JsonNull)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonPrimitive -> if (answer.isString) Answered(answer.content) else null
+        else -> null
+    }
+
 /** `annualLeaveTeamPeople({ viewer, people, roster })`: the people on this viewer's Team list, in input order. */
 suspend fun RulebookEngine.annualLeaveTeamPeople(input: JsonObject): List<JsonObject>? =
     call("annualLeaveTeamPeople", args(input)).valueOrNull().objects()

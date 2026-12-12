@@ -273,7 +273,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
 }
 
 @Composable
-private fun Notice(text: String, tag: String) {
+internal fun Notice(text: String, tag: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
 }
 
@@ -583,6 +583,13 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                 style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3,
             )
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
+            // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.
+            row.note?.let {
+                Text(
+                    stringResource(R.string.leave_decision_note, it), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
+                    modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
+                )
+            }
         }
     }
 }
