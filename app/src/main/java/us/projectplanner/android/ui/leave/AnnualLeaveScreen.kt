@@ -72,8 +72,11 @@ private object LeavePalette {
     val AmberTint: Color get() = ppDynamic(Color(0xFFFCF3DA), Color(0xFF3A2C0C))
     val Red: Color get() = ppDynamic(Color(0xFFD93A3F), Color(0xFFFF6B6B))
     val Weekend: Color get() = ppDynamic(Color(0xFFEDF1F6), Color(0xFF20222A))
-    /** iOS `AnnualLeavePalette.manyAway`: two or more on leave. Fixed in both modes on iOS (white text on it). */
-    val ManyAway = Color(0xFF2563C9)
+    /**
+     * iOS `AnnualLeavePalette.manyAway` (`Color(red: 0.145, green: 0.388, blue: 0.922)` = #2563EB): two or more on
+     * leave. Fixed in both modes on iOS (white text on it).
+     */
+    val ManyAway = Color(0xFF2563EB)
     /** iOS `AnnualLeavePalette.violet` / `violetTint`: bank holidays. */
     val Violet: Color get() = ppDynamic(Color(0xFF7A5BF0), Color(0xFFA78BFF))
     val VioletTint: Color get() = ppDynamic(Color(0xFFEEEAFE), Color(0xFF241C4A))

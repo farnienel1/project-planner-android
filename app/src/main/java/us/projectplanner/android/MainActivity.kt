@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity() {
             // privacy cover included (they are drawn inside this theme). Generated PDFs and .xlsx files never read it.
             val dark = PPAppearance.isDark
             DisposableEffect(dark) {
-                systemBars(dark)
+                windowColours(dark)
                 onDispose {}
             }
             ProjectPlannerTheme {
@@ -67,26 +67,32 @@ class MainActivity : FragmentActivity() {
 
     /**
      * The saved mode and the phone's own mode, read on every create. The phone switching between light and dark
-     * recreates this activity, so "System" follows it at once (iOS `.unspecified`). The window behind Compose follows the
-     * app's mode too, so a phone in the other mode never flashes its own colour before the first frame.
+     * recreates this activity, so "System" follows it at once (iOS `.unspecified`). From here on the window behind
+     * Compose and the system bars follow the app's mode. The starting window (and the Android 12+ splash) is drawn by
+     * the system before this runs, from the phone's own mode (`values` / `values-night`), so a phone in the other mode
+     * can show its own colour for a moment at launch (known issue #83).
      */
     private fun applyAppearance() {
         PPAppearance.systemDark =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         PPAppearance.choice = appearance.load()
-        window.setBackgroundDrawable(ColorDrawable(if (PPAppearance.isDark) Color.BLACK else WINDOW_LIGHT))
-        systemBars(PPAppearance.isDark)
+        windowColours(PPAppearance.isDark)
     }
 
     /**
+     * The window behind Compose and the system bars, in the app's mode. Runs at create and again whenever the mode
+     * changes (Settings → Appearance), so the window never keeps the old mode's colour.
+     *
      * Every screen starts with the navy header (iOS Midnight), the same in both modes, so the status bar icons are
      * always light. The navigation bar sits on the page or the tab bar, so its icons follow the app's mode, not the
-     * phone's (Android's default would follow the phone, which is wrong when the person picked a mode).
+     * phone's (Android's default would follow the phone, which is wrong when the person picked a mode). With gesture
+     * navigation the bar stays clear; with three-button navigation Android adds its own scrim.
      */
-    private fun systemBars(dark: Boolean) {
+    private fun windowColours(dark: Boolean) {
+        window.setBackgroundDrawable(ColorDrawable(if (dark) Color.BLACK else WINDOW_LIGHT))
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = if (dark) SystemBarStyle.dark(NAV_DARK_SCRIM) else SystemBarStyle.light(NAV_LIGHT_SCRIM, NAV_DARK_SCRIM),
+            navigationBarStyle = SystemBarStyle.auto(NAV_LIGHT_SCRIM, NAV_DARK_SCRIM) { dark },
         )
     }
 
@@ -132,7 +138,11 @@ class MainActivity : FragmentActivity() {
         /** `@color/window_background` (light). */
         val WINDOW_LIGHT = Color.rgb(0xF2, 0xF2, 0xF7)
 
-        /** androidx.activity's own default scrims for three-button navigation (gesture navigation stays clear). */
+        /**
+         * androidx.activity's own default scrims. `SystemBarStyle.auto` uses them only below Android 10; this app starts
+         * at Android 10, where the bar is clear with gesture navigation and Android draws its own scrim behind three
+         * buttons. Kept so the call matches androidx's defaults.
+         */
         val NAV_LIGHT_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
         val NAV_DARK_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
     }

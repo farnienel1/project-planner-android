@@ -192,7 +192,7 @@ All paths are under `/Users/farnienel/Developer/project-planner-ios/Project Plan
 #### App root / launch gate stack (`Project_PlannerApp.swift`, `ProjectPlannerRootView.swift`, `AppBranding.swift`)
 - Opened from: app launch. The root is a ZStack whose layers are decided in this order (`ProjectPlannerRootView.swift:460-542`).
 - [ ] `WindowGroup` content fills the whole window and ignores the safe area. Each screen measures its own status-bar overlap (`StatusBarOverlap`).
-- [x] Theme: `appSettings.settings.theme.applyToKeyWindows()` sets the window's light/dark/unspecified style. It runs on change, and Home applies it 0.4 s after first draw. Never apply it on the first frame (that gave a black window).
+- [x] Theme: `appSettings.settings.theme.applyToKeyWindows()` sets the window's light/dark/unspecified style. It runs on change, and Home applies it 0.4 s after first draw. Never apply it on the first frame (that gave a black window). **Android (deliberate difference):** the activity applies the saved mode in `onCreate`, before the first frame, and again on every change; the 0.4 s delay is an iOS window workaround Android does not need (no black window here). The launch window before that follows the phone's mode (known issue #83 (7)).
 - [ ] Not signed in → `AuthenticationView`.
 - [ ] Signed in, in priority order:
   1. `userStore.isDeactivatedForLastUsedOrganization` → `AccountDeactivatedView`

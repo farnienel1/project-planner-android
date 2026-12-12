@@ -117,7 +117,13 @@ private val LightColors = lightColorScheme(
     surface = Color.White,
 )
 
-/** iOS's dark system colours: label white, secondary label, grouped backgrounds, separator. */
+/**
+ * iOS's dark system colours: label white, secondary label, grouped backgrounds, separator. Material's own dark
+ * defaults are purple; every slot a Material part draws with (the tab bar and its indicator, dialogs, date and time
+ * pickers, menus, sheets, text field borders) is set to an iOS grey instead: `systemGroupedBackground` (black),
+ * `secondarySystemGroupedBackground` (#1C1C1E), `tertiarySystemGroupedBackground` / `systemGray5` (#2C2C2E),
+ * `systemGray4` (#3A3A3C) and `.separator` (#545458).
+ */
 private val DarkColors = darkColorScheme(
     primary = PPColor.BrandDark,
     onPrimary = Color.Black,
@@ -132,6 +138,23 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Color(0xFF2C2C2E),
     onSurfaceVariant = Color(0x99EBEBF5),
     outlineVariant = Color(0x99545458),
+    outline = Color(0xFF545458),
+    secondaryContainer = Color(0xFF3A3A3C),
+    onSecondaryContainer = Color.White,
+    primaryContainer = Color(0xFF2C2C2E),
+    onPrimaryContainer = Color.White,
+    tertiaryContainer = Color(0xFF2C2C2E),
+    onTertiaryContainer = Color.White,
+    surfaceTint = Color(0xFF1C1C1E),
+    surfaceDim = Color.Black,
+    surfaceBright = Color(0xFF2C2C2E),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF1C1C1E),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    inverseSurface = Color.White,
+    inverseOnSurface = Color.Black,
 )
 
 /**

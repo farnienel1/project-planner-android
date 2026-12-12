@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.ui.theme.PPAppearance
 
 /**
  * Settings → Appearance on this phone, after iOS `ThemePreference` and `AppSettingsStore`: the raw values `light`,
@@ -67,5 +68,27 @@ class AppearancePreferenceTest {
     @Test fun systemFollowsThePhone() {
         assertFalse(ThemeChoice.System.isDark(systemDark = false))
         assertTrue(ThemeChoice.System.isDark(systemDark = true))
+    }
+
+    /** Picking a mode on the Appearance page saves it on the phone and applies it to the app at once. */
+    @Test fun chooseSavesTheChoiceAndAppliesIt() {
+        val store = MemoryStore()
+        val before = PPAppearance.choice
+        try {
+            val viewModel = AppearanceViewModel(AppearancePreference(store))
+            viewModel.choose(ThemeChoice.Dark)
+            assertEquals("dark", store.value)
+            assertEquals(ThemeChoice.Dark, PPAppearance.choice)
+            assertTrue(PPAppearance.isDark)
+            viewModel.choose(ThemeChoice.Light)
+            assertEquals("light", store.value)
+            assertEquals(ThemeChoice.Light, PPAppearance.choice)
+            assertFalse(PPAppearance.isDark)
+            viewModel.choose(ThemeChoice.System)
+            assertEquals("system", store.value)
+            assertEquals(ThemeChoice.System, PPAppearance.choice)
+        } finally {
+            PPAppearance.choice = before
+        }
     }
 }
