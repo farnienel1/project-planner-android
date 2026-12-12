@@ -246,13 +246,19 @@ class OwnAccountRulesEmulatorTest {
         assertEquals("New booking", stored.getString("title"))
     }
 
-    /** A colleague's or a manager's phone sends the same `{ isRead: true }` for my row: refused, the row stays unread. */
+    /**
+     * A colleague's, a manager's or another company's phone sends the same `{ isRead: true }` for my row: the write is
+     * sent (the recording sink hears the server) and refused with permission-denied; the row stays unread.
+     */
     @Test fun someoneElseCannotMarkMyNotificationRead() = runBlocking<Unit> {
         rig()
         val id = notification(me)
         val path = "organizations/${rig().org}/notifications/$id"
         for (who in listOf(colleague, manager, outsider)) {
-            assertEquals(NotificationReadWriter.Result.Sending, markRead(who, id))
+            val (writer, sink) = rig().recordingWriter(who.db)
+            val result = coroutineScope { NotificationReadWriter(engine, writer, online, this).markRead(rig().org, id, wasRead = false, uid = who.uid) }
+            assertEquals(NotificationReadWriter.Result.Sending, result)
+            assertEquals(who.key, path to "permission-denied", sink.next())
             assertEquals(who.key, false, me.db.document(path).get().await().getBoolean("isRead"))
         }
     }
@@ -322,8 +328,11 @@ class OwnAccountRulesEmulatorTest {
     @Test fun nobodyAcceptsTheLegalPackForSomeoneElse() = runBlocking<Unit> {
         val r = rig()
         for ((who, forWhom) in listOf(colleague to me, outsider to admin, manager to me)) {
-            val result = LegalPackWriter(engine, r.writer(who.db)).accept(forWhom.uid, forWhom.email, r.orgName, "2099-01-01", authorisedToBind = false)
+            val (writer, sink) = r.recordingWriter(who.db)
+            val result = LegalPackWriter(engine, writer).accept(forWhom.uid, forWhom.email, r.orgName, "2099-01-01", authorisedToBind = false)
             assertTrue("${who.key} for ${forWhom.key}: $result", result is LegalPackWriter.Result.Failed)
+            // The result carries only a message; the sink shows the server's code.
+            assertEquals("${who.key} for ${forWhom.key}", "users/${forWhom.uid}" to "permission-denied", sink.next())
             assertFalse(admin.db.document("users/${forWhom.uid}").get().await().getString("legalPackVersion") == "2099-01-01")
         }
     }

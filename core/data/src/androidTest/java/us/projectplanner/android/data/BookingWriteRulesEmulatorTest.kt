@@ -221,10 +221,16 @@ class BookingWriteRulesEmulatorTest {
         assertEquals("android", stone.getString("deletedFrom"))
         assertTrue(stone.get("deletedAt") is Timestamp)
         assertNull("a tombstone carries no write metadata (RULEBOOK §2)", stone.get("updatedBy"))
-        // A tombstoned booking id is closed: an edit of it is refused, even by the job's manager.
-        val write = RulebookWrite.fromAnswer(engine.bookingUpdateWriteFields(null, newHours))!!
-        val late = r.writer(manager.db).update(path(id), write, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
-        assertTrue("$late", late is WriteResult.Failed || late is WriteResult.Refused)
+        // A tombstoned booking id is closed: creating it again is refused, even for the job's manager, whose create of
+        // a fresh id is accepted (theJobsManagersReplaceIsAccepted). The create guard is lifted here only (web P51).
+        val (fields, tokens) = createFields(manager, id)
+        val again = r.writer(manager.db, guard = CreateGuard { true }).transaction(manager.uid, SyncWriteTrigger.USER_ACTION) {
+            read(path(id))
+            create(path(id), fields, withMetadata = true, tokens = tokens)
+            Unit
+        }
+        assertEquals("$again", "permission-denied", (again as TransactionResult.Failed).code)
+        assertFalse(admin.db.document(path(id)).get().await().exists())
     }
 
     @Test fun anAdminDeletesAndLeavesTheTombstone() = runBlocking<Unit> {
@@ -242,7 +248,7 @@ class BookingWriteRulesEmulatorTest {
             val id = booking()
             assertEquals(BookingEditResult.NotAllowed, editor(who).delete(r.session(who), access(who), editable(who, id)))
             val sent = editor(who).delete(r.session(who), access(who, viewerOf = admin), editable(who, id))
-            assertTrue("${who.key}: $sent", sent is BookingEditResult.Failed)
+            assertEquals("${who.key}: $sent", "permission-denied", (sent as BookingEditResult.Failed).code)
             assertTrue(admin.db.document(path(id)).get().await().exists())
             assertFalse(admin.db.document(tombstone(id)).get().await().exists())
         }
@@ -364,23 +370,37 @@ class BookingWriteRulesEmulatorTest {
     }
 
     /**
-     * The commit a Replace sends once P51 lets the create through, exactly as `BookingReplay.replace` builds it: the
-     * new booking (plain create, with the write metadata) and, from `bookingReplaceWrites`' plan, the replaced booking's
-     * delete and its tombstone (no metadata, server `deletedAt`), as one transaction.
-     *
-     * Two things here are the test's, not the app's: the create guard is lifted (the app keeps it until P51), and the
-     * builder's `date` and `createdAt` (millisecond numbers) are written as Timestamps, the Firestore-ready shape P51
-     * asks web to give. Android never guesses this conversion in the app (known issue #49).
+     * The new booking's create fields from `bookingWriteFields`, with its `date` and `createdAt` (millisecond numbers)
+     * written as Timestamps, the Firestore-ready shape P51 asks web to give. That conversion is the test's: Android
+     * never guesses it in the app (known issue #49).
      */
-    private suspend fun sendReplace(who: WriterRulesRig.Person, old: String, newId: String): TransactionResult<Unit> {
-        val r = rig()
-        val plan = engine.bookingReplaceWrites(r.org, BookingRef(BookingCollection.LABOUR, newId), listOf(BookingRef(BookingCollection.LABOUR, old)), who.uid)!!.value!!
+    private suspend fun createFields(who: WriterRulesRig.Person, newId: String): Pair<JsonObject, Map<String, Any>> {
         val dateToken = "__replaceTestDate__"
         val createdToken = "__replaceTestCreatedAt__"
         val fields = JsonObject(newBookingFields(newId, who.uid) - "updatedAt" + mapOf(
             "date" to JsonPrimitive(dateToken), "createdAt" to JsonPrimitive(createdToken),
         ))
-        val tokens = mapOf(dateToken to Timestamp(daySeconds, 0), createdToken to Timestamp.now())
+        return fields to mapOf(dateToken to Timestamp(daySeconds, 0), createdToken to Timestamp.now())
+    }
+
+    /**
+     * The commit a Replace sends once P51 lets the create through: the new booking (plain create, with the write
+     * metadata) and, from `bookingReplaceWrites`' plan, the replaced booking's delete and its tombstone (no metadata,
+     * server `deletedAt`), as one transaction.
+     *
+     * This is a hand-built copy of `BookingReplay.replace`, not the app's code path, because the app's create waits
+     * for P51. It differs from `BookingReplay.replace` in these ways:
+     * - the create guard is lifted (the app keeps it until P51);
+     * - it does not read the new booking's tombstone (`newTombstoneAt`);
+     * - it does not ask `offlineReplaceReplayDecision`, so it always applies the whole plan;
+     * - the builder's `updatedAt` is dropped (the writer's metadata adds the server one) and `date` / `createdAt` are
+     *   Timestamps from [createFields], where the app passes the payload's `serverTimeFields`.
+     * Once P51 lands, these tests should drive `OutboxReplayer` itself (known issue #91 follow-up).
+     */
+    private suspend fun sendReplace(who: WriterRulesRig.Person, old: String, newId: String): TransactionResult<Unit> {
+        val r = rig()
+        val plan = engine.bookingReplaceWrites(r.org, BookingRef(BookingCollection.LABOUR, newId), listOf(BookingRef(BookingCollection.LABOUR, old)), who.uid)!!.value!!
+        val (fields, tokens) = createFields(who, newId)
         return r.writer(who.db, guard = CreateGuard { true }).transaction(who.uid, SyncWriteTrigger.OFFLINE_REPLAY) {
             read(plan.bookingPath)
             plan.deletes.forEach { read(it.path); read(it.tombstonePath) }

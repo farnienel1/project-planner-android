@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -7,7 +8,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -18,6 +21,7 @@ import us.projectplanner.android.data.write.CreateGuard
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.flag
@@ -53,14 +57,22 @@ internal class WriterRulesRig(private val tag: String) {
         const val HOST = "10.0.2.2"
         const val PROJECT = "demo-pp-rules"
         const val ZONE = "Europe/London"
-        const val SKIPPED = "Firebase emulators not running on the Mac (see the class comment)"
+        const val SKIPPED = "SKIPPED, NOT PASSED: Firebase emulators not running on the Mac (see the class comment)"
 
         private fun reachable(port: Int): Boolean = runCatching {
             Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
         }.isSuccess
 
-        /** Firestore (8080) and Auth (9099) emulators answer. Without them every test is skipped, not failed. */
-        val emulatorsUp: Boolean by lazy { reachable(8080) && reachable(9099) }
+        /**
+         * Firestore (8080) and Auth (9099) emulators answer. Without them every test is skipped, not failed, and
+         * Gradle still says BUILD SUCCESSFUL: a skipped run proves nothing. So the skip is logged once, loudly, and
+         * the owner checks the test report shows 0 skipped.
+         */
+        val emulatorsUp: Boolean by lazy {
+            val up = reachable(8080) && reachable(9099)
+            if (!up) Log.w("WriterRulesRig", "$SKIPPED. Every writer rules test is skipped; nothing was checked against the rules.")
+            up
+        }
     }
 
     class Person(
@@ -141,6 +153,29 @@ internal class WriterRulesRig(private val tag: String) {
     /** The app's own writer over [db]. [guard] is the app's ([CreateGuard.UntilP51]) unless a test says why not. */
     fun writer(db: FirebaseFirestore, guard: CreateGuard = CreateGuard.UntilP51) =
         FirestoreWriter(TestEngine.engine, FirestoreWriteSink(db), PendingWrites(), createGuard = guard)
+
+    /**
+     * The app's sink, keeping the server's answer to each partial `update`: the path and the error code (null when
+     * accepted). For a writer whose result hides the code (`LegalPackWriter`) or that sends in the background
+     * (`NotificationReadWriter`), so the test sees the write was sent and how the rules answered it.
+     */
+    class RecordingSink(private val inner: WriteSink) : WriteSink by inner {
+        val answers = Channel<Pair<String, String?>>(Channel.UNLIMITED)
+
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) =
+            inner.update(path, fields) { error ->
+                answers.trySend(path to error?.let { inner.errorCode(it) ?: it.toString() })
+                onComplete(error)
+            }
+
+        /** The next answer from the server, within 15 seconds. */
+        suspend fun next(): Pair<String, String?> = withTimeout(15_000) { answers.receive() }
+    }
+
+    fun recordingWriter(db: FirebaseFirestore): Pair<FirestoreWriter, RecordingSink> {
+        val sink = RecordingSink(FirestoreWriteSink(db))
+        return FirestoreWriter(TestEngine.engine, sink, PendingWrites(), createGuard = CreateGuard.UntilP51) to sink
+    }
 
     /** The person as the app's session holds them: `parseUserDocument` and `permissionLevelOf`, in [ZONE]. */
     suspend fun session(who: Person): Session {
