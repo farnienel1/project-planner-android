@@ -26,8 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -527,6 +529,8 @@ fun PersonalSiteAuditScreen(viewModel: PersonalSiteAuditsViewModel, session: Ses
         photos = photos,
         onPhoto = { loader?.request(it) },
         onRetryPhoto = { loader?.retry(it) },
+        onPhotoShown = { loader?.show(it) },
+        onPhotoGone = { loader?.release(it) },
     )
     // iOS `HSDocumentActivityView(activityItems: [url])`: the drawn PDF, once.
     LaunchedEffect(share.share) {
@@ -548,6 +552,8 @@ internal fun PersonalSiteAuditContent(
     photos: Map<String, AuditPhoto<ImageBitmap>> = emptyMap(),
     onPhoto: (String) -> Unit = {},
     onRetryPhoto: (String) -> Unit = {},
+    onPhotoShown: (String) -> Unit = {},
+    onPhotoGone: (String) -> Unit = {},
 ) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
@@ -575,7 +581,7 @@ internal fun PersonalSiteAuditContent(
                         if (item.takenText.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personalAudit.item.${item.id}.taken"))
                         if (item.location.isNotEmpty()) Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
-                        PersonalAuditPhoto(item, photos, onPhoto, onRetryPhoto)
+                        PersonalAuditPhoto(item, photos, onPhoto, onRetryPhoto, onPhotoShown, onPhotoGone)
                     }
                 }
             }
@@ -590,7 +596,14 @@ internal fun PersonalSiteAuditContent(
  * known issue #78 (8)). No tap and no "Report a problem with this file": iOS offers neither here.
  */
 @Composable
-private fun PersonalAuditPhoto(item: PersonalAuditItemView, photos: Map<String, AuditPhoto<ImageBitmap>>, onPhoto: (String) -> Unit, onRetry: (String) -> Unit) {
+private fun PersonalAuditPhoto(
+    item: PersonalAuditItemView,
+    photos: Map<String, AuditPhoto<ImageBitmap>>,
+    onPhoto: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    onShown: (String) -> Unit,
+    onGone: (String) -> Unit,
+) {
     val tag = "personalAudit.item.${item.id}"
     if (item.photoRefused) {
         PhotoFailed(tag)
@@ -598,6 +611,13 @@ private fun PersonalAuditPhoto(item: PersonalAuditItemView, photos: Map<String, 
     }
     val ref = item.photoRef ?: return
     val photo = photos[ref]
+    // Held while the row is on screen; a fetch still waiting or under way is cancelled when the row leaves.
+    val shown by rememberUpdatedState(onShown)
+    val gone by rememberUpdatedState(onGone)
+    DisposableEffect(ref) {
+        shown(ref)
+        onDispose { gone(ref) }
+    }
     // Asked again if it was let go (only a few decoded photos are held at once).
     LaunchedEffect(ref, photo == null) { if (photo == null) onPhoto(ref) }
     when (photo) {

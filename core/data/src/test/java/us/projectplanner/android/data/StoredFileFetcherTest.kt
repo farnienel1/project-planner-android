@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -215,6 +216,15 @@ class StoredFileFetcherTest {
         assertEquals(null, engine(setOf("safeExternalUrl")).safeExternalUrlsOfPresent(input))
     }
 
+    @Test fun answersThatDoNotMatchThePresentReferencesAreNoAnswerForTheList() {
+        val input = listOf("a", null, "b")
+        assertEquals(listOf("A", null, null), placeAnswersOfPresent(input, listOf("A", null)))
+        // One answer short, or one too many: the rows can't be matched, so nothing is shown rather than a shifted list.
+        assertEquals(null, placeAnswersOfPresent(input, listOf("A")))
+        assertEquals(null, placeAnswersOfPresent(input, listOf("A", "B", "C")))
+        assertEquals(listOf(null, null), placeAnswersOfPresent(listOf(null, null), emptyList()))
+    }
+
     @Test fun noAnswerForTheFilesTypeIsRulesUnavailableAndTheFileIsDeleted() = runTest {
         val url = refs.getValue("tokened")
         val f = fetcher(engine(setOf("detectUploadContentType")), FakeLinks(emptyMap()), FakeDownloader(mapOf(url to (200 to pdf))))
@@ -241,6 +251,25 @@ class StoredFileFetcherTest {
         val f = fetcher(engine(), FakeLinks(emptyMap()), SlowDownloader())
         val job = launch { f.fetch(refs.getValue("plain"), FetchMode.Document) }
         advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(1, File(temp.root, "viewer").listFiles()!!.size)
+        job.cancel()
+        job.join()
+        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+    }
+
+    @Test fun cancelledWhileTheTypeIsReadDeletesTheFile() = runTest {
+        val url = refs.getValue("tokened")
+        val canned = engine()
+        // The rulebook is still reading the file's type when the caller goes away.
+        val slowType = object : RulebookEngine by canned {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                if (function == "detectUploadContentType") awaitCancellation() else canned.call(function, args, memo)
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+                if (calls.any { it.function == "detectUploadContentType" }) awaitCancellation() else canned.batch(calls)
+        }
+        val f = fetcher(slowType, FakeLinks(emptyMap()), FakeDownloader(mapOf(url to (200 to pdf))))
+        val job = launch { f.fetch(url, FetchMode.Document) }
         runCurrent()
         assertEquals(1, File(temp.root, "viewer").listFiles()!!.size)
         job.cancel()

@@ -470,7 +470,7 @@ fun InfoRow(label: String, value: String?, tag: String? = null) {
 
 /**
  * One file or link row (iOS `DLFieldRow` on the deadline's Attached card; the task's attachment and completion-proof
- * rows): icon, an optional small label, the value, and a chevron on a row that opens something. With [menu] a long
+ * rows): icon, an optional small label, the value, and a chevron (tagged `<tag>.chevron`) on a row that opens something. With [menu] a long
  * press offers "Report a problem with this file" (iOS `.fileReportContextMenu`); the caller places the menu itself.
  */
 @Composable
@@ -496,7 +496,7 @@ fun AttachedRow(
             label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
         }
-        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp))
+        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp).testTag("$tag.chevron"))
     }
 }
 

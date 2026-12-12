@@ -197,7 +197,13 @@ class StoredFileFetcher(
         val contentType = if (head.isEmpty()) {
             null
         } else {
-            val answer = engine.detectUploadContentType(head) ?: run {
+            // Cancelled while the rulebook reads the type (the viewer closed, a row left the screen): delete the file.
+            val answer = try {
+                engine.detectUploadContentType(head)
+            } catch (e: CancellationException) {
+                target.delete()
+                throw e
+            } ?: run {
                 target.delete()
                 return FetchOutcome.RulesUnavailable
             }
@@ -230,15 +236,27 @@ class StoredFileFetcher(
 }
 
 /**
- * `safeExternalUrl` of each reference, asking the rulebook (one trip) only about the references that are there: a
- * missing one keeps null in its place, as the rulebook answers for it (`typeof url !== "string"` gives null). Null for
- * the whole list when the engine had no answer, so the caller shows "Couldn't load the rules" rather than a partial list.
+ * `safeExternalUrl` of each reference, asking the rulebook only about the references that are there (through
+ * `safeExternalUrls`, which sends them in trips of 250 with `batchInTrips`): a missing one keeps null in its place, as
+ * the rulebook answers for it (`typeof url !== "string"` gives null). Null for the whole list when the engine had no
+ * answer, so the caller shows "Couldn't load the rules" rather than a partial list.
  */
 suspend fun RulebookEngine.safeExternalUrlsOfPresent(refs: List<String?>): List<String?>? {
+    val present = refs.filterNotNull()
+    val answers = safeExternalUrls(present) ?: return null
+    return placeAnswersOfPresent(refs, answers)
+}
+
+/**
+ * Puts [answers] (one per non-null entry of [refs], in order) back in the rows they belong to; a null entry stays null.
+ * Null when the count does not match, so the all-or-nothing promise of [safeExternalUrlsOfPresent] holds here and does
+ * not rest on how `safeExternalUrls` batches its trips.
+ */
+internal fun placeAnswersOfPresent(refs: List<String?>, answers: List<String?>): List<String?>? {
     val present = refs.withIndex().filter { it.value != null }
-    val answers = safeExternalUrls(present.map { it.value }) ?: return null
+    if (answers.size != present.size) return null
     val safe = arrayOfNulls<String>(refs.size)
-    present.forEachIndexed { asked, (index, _) -> safe[index] = answers.getOrNull(asked) }
+    present.forEachIndexed { asked, (index, _) -> safe[index] = answers[asked] }
     return safe.toList()
 }
 
