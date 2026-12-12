@@ -24,6 +24,9 @@ object ScheduleFormat {
     /** "Tue 8 Dec". */
     fun shortDay(key: String): String = date(key)?.format(short) ?: key
 
+    /** "Tue · 8 Dec" (iOS `schedulingShortDayTitle`, "EEE · d MMM"). */
+    fun listDay(key: String): String = date(key)?.let { "${it.format(weekday)} · ${it.format(dayMonth)}" } ?: key
+
     /** "Tue". */
     fun weekday(key: String): String = date(key)?.format(weekday) ?: ""
 
