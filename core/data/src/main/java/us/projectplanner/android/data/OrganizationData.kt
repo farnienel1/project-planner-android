@@ -3,6 +3,9 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -14,6 +17,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -269,6 +273,24 @@ class OrganizationData(
         .map { now -> engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) }
         .distinctUntilChanged()
 
+    /** Bumped by [retryDownloadStart]: the days needed are put to the rulebook again. */
+    private val downloadStartAttempts = MutableStateFlow(0)
+
+    private val downloadStartUnansweredState = MutableStateFlow(false)
+
+    /**
+     * True while the screens need a day the download does not hold and the rulebook gave no answer for where it should
+     * start (`bookingLoadStart`, or `organizationDayStartMs` for its start): the earlier download stays, as on iOS
+     * (`noteScheduleNeedsDate` leaves it as it is), but a screen waiting for that day can say "Couldn't load the rules —
+     * try again" instead of loading for ever (known issue #97 a). False again once an answer comes.
+     */
+    val downloadStartUnanswered: StateFlow<Boolean> = downloadStartUnansweredState.asStateFlow()
+
+    /** "Try again" for [downloadStartUnanswered]: asks `bookingLoadStart` again for the days the screens need. */
+    fun retryDownloadStart() {
+        downloadStartAttempts.update { it + 1 }
+    }
+
     /**
      * `bookingLoadStart` over the days the screens need, and always today: a list (Projects, Small works) opened before
      * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
@@ -277,25 +299,32 @@ class OrganizationData(
     val downloadStart: Flow<DownloadStart> = flow {
         var loadedFrom: String? = null
         var started = false
+        downloadStartUnansweredState.value = false
         emit(DownloadStart.Loading)
-        combine(neededDayKeys, today) { needed, today -> (needed + listOfNotNull(today)).distinct().sorted() }
+        combine(neededDayKeys, today, downloadStartAttempts) { needed, today, attempt ->
+            (needed + listOfNotNull(today)).distinct().sorted() to attempt
+        }
             .distinctUntilChanged()
-            .filter { it.isNotEmpty() }
-            .collect { needed ->
+            .filter { (needed, _) -> needed.isNotEmpty() }
+            .collect { (needed, _) ->
             val start = engine.bookingLoadStart(loadedFrom, needed)
             if (start == null) {
-                if (!started) emit(DownloadStart.RulesUnavailable)
+                if (!started) emit(DownloadStart.RulesUnavailable) else downloadStartUnansweredState.value = true
                 return@collect
             }
-            if (started && !start.reload) return@collect
+            if (started && !start.reload) {
+                downloadStartUnansweredState.value = false
+                return@collect
+            }
             val key = start.startDayKey
             val ms = if (key == null) null else engine.organizationDayStartMs(key, zone)
             if (key != null && ms == null) {
-                if (!started) emit(DownloadStart.RulesUnavailable)
+                if (!started) emit(DownloadStart.RulesUnavailable) else downloadStartUnansweredState.value = true
                 return@collect
             }
             loadedFrom = key
             started = true
+            downloadStartUnansweredState.value = false
             emit(DownloadStart.From(ms))
         }
     }.distinctUntilChanged().shareIn(scope, sharing, 1)

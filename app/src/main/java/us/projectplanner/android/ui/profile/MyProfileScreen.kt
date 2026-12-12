@@ -142,6 +142,8 @@ class MyProfileViewModel @Inject constructor(
             // iOS's launch download starts at this week's Monday; Android's starts today, so the card asks for the week.
             need = { days -> shared.need("myProfileFigures", days) },
             scope = viewModelScope,
+            // "Try again" also asks where the booking download starts, when that had no answer (known issue #97 a).
+            retryDownload = { shared.organization(session).retryDownloadStart() },
         )
         viewModelScope.launch {
             val max = shared.engine.sensitiveValueMax()

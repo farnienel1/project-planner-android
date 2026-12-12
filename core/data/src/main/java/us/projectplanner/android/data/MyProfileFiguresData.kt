@@ -129,6 +129,16 @@ class MyProfileFiguresInputs(
      * wait until both cover this week's Monday, as iOS's launch download starts there (Android's starts today).
      */
     val bookingWindows: List<DownloadStart.From?> = listOf(DownloadStart.From(null), DownloadStart.From(null)),
+    /**
+     * [OrganizationData.downloadStartUnanswered]: the rulebook gave no answer for moving the download back to a day a
+     * screen needs. A download that does not reach Monday is then "Couldn't load the rules — try again", not loading.
+     */
+    val downloadUnanswered: Boolean = false,
+    /**
+     * False when the rulebook gave no Monday when the card asked the download for it ([MyProfileFiguresData]'s week),
+     * so the download was never asked to reach back: "Couldn't load the rules — try again", which asks again.
+     */
+    val mondayAsked: Boolean = true,
 )
 
 /**
@@ -198,10 +208,13 @@ class MyProfileFiguresBuilder(
         // "Hours booked this week" counts from Monday: no figures until both booking downloads reach back to it, or a
         // download that started today would show too few hours first (`bookingLoadStart` decides what is covered).
         val weekStart = weekStartDayKey() ?: return built(MyProfileFiguresState.RulesUnavailable)
+        // The download was never asked for Monday (no answer then): "try again" asks again (known issue #97 b).
+        if (!inputs.mondayAsked) return built(MyProfileFiguresState.RulesUnavailable)
         for (window in inputs.bookingWindows) {
             when (covers(window ?: return built(MyProfileFiguresState.Loading), weekStart)) {
                 null -> return built(MyProfileFiguresState.RulesUnavailable)
-                false -> return built(MyProfileFiguresState.Loading)
+                // Not there yet: loading while the download moves back; no answer for the move is "try again" (#97 a).
+                false -> return built(if (inputs.downloadUnanswered) MyProfileFiguresState.RulesUnavailable else MyProfileFiguresState.Loading)
                 true -> Unit
             }
         }
@@ -257,7 +270,7 @@ class MyProfileFiguresBuilder(
      * Whether a booking download starting at [window] holds [dayKey]: `bookingLoadStart` with that start as what is
      * loaded asks for no reload. Null without an answer.
      */
-    private suspend fun covers(window: DownloadStart.From, dayKey: String): Boolean? {
+    internal suspend fun covers(window: DownloadStart.From, dayKey: String): Boolean? {
         val fromMs = window.fromMs ?: return true
         val loadedFrom = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(fromMs), session.timeZone) ?: return null
         return engine.bookingLoadStart(loadedFrom, listOf(dayKey))?.let { !it.reload }
@@ -362,10 +375,14 @@ class MyProfileFiguresLists(
     /** Labour and manager bookings, each with its download ([Live.Rows.window]). */
     val bookings: Flow<Live?>,
     val managerBookings: Flow<Live?>,
+    /** [OrganizationData.downloadStartUnanswered]: no rulebook answer for moving the booking download back. */
+    val downloadUnanswered: Flow<Boolean> = flowOf(false),
 ) {
     companion object {
-        fun of(org: OrganizationData) =
-            MyProfileFiguresLists(org.users, org.operatives, org.managers, org.leave, org.tasks, org.bookings, org.managerBookings)
+        fun of(org: OrganizationData) = MyProfileFiguresLists(
+            org.users, org.operatives, org.managers, org.leave, org.tasks, org.bookings, org.managerBookings,
+            org.downloadStartUnanswered,
+        )
     }
 }
 
@@ -377,7 +394,8 @@ class MyProfileFiguresLists(
  *
  * Before the first build it asks [need] for this week's Monday (`organizationWeekDayKeys`), as iOS's launch download
  * starts there; the figures wait until the booking downloads reach it. [retry] reads the switches, the pay record, the
- * adjustments and the bank holidays again, not just the answers already held.
+ * adjustments and the bank holidays again, not just the answers already held, and asks the rulebook again for this
+ * week's Monday and for where the booking download starts ([retryDownload]).
  *
  * @param watchHolidays [BankHolidays.watch]: the region's holidays for the organisation document and the years asked.
  * @param need asks the session's booking download for these organisation days (`SessionDataViewModel.need`).
@@ -395,6 +413,8 @@ class MyProfileFiguresData(
     private val platformConfig: Flow<PlatformConfigSnapshot>,
     private val need: (List<String>) -> Unit,
     scope: CoroutineScope,
+    /** [OrganizationData.retryDownloadStart]: "try again" also asks the rulebook again where the download starts. */
+    private val retryDownload: () -> Unit = {},
     nowMs: () -> Long = System::currentTimeMillis,
     private val waitMs: Long = 5_000,
 ) {
@@ -414,12 +434,12 @@ class MyProfileFiguresData(
 
     /**
      * The organisation's day, moving on at its midnight, with the Monday of its week; [need] is asked for that Monday
-     * before the figures are built from it.
+     * before the figures are built from it. Made afresh for each try, so "try again" asks for the Monday again when
+     * the rulebook had no answer for it (known issue #97 b), not only at the organisation's next midnight.
      */
-    private val week: Flow<Pair<Long, String?>> = organizationMidnights(engine, session.timeZone, nowMs)
+    private fun week(): Flow<Pair<Long, String?>> = organizationMidnights(engine, session.timeZone, nowMs)
         .mapLatest { now -> now to builder.weekStartDayKey() }
         .onEach { (_, monday) -> monday?.let { need(listOf(it)) } }
-        .shareIn(scope, sharing, 1)
 
     /**
      * The `privatePay` switch, then the pay record (iOS `AnnualLeaveEmploymentModel`): a copy of `platformConfig/app`
@@ -525,6 +545,7 @@ class MyProfileFiguresData(
 
     /** "Couldn't load the rules — try again": reads the switches, pay record, adjustments and bank holidays again. */
     fun retry() {
+        retryDownload()
         attempts.update { it + 1 }
     }
 
@@ -538,7 +559,8 @@ class MyProfileFiguresData(
         return combine(
             listOf<Flow<Any?>>(
                 storedUser, organizationDocument, lists.users, lists.operatives, lists.managers, lists.leave, lists.tasks,
-                lists.bookings, lists.managerBookings, employment(), adjustments(), holidays, holidayWait(), week,
+                lists.bookings, lists.managerBookings, employment(), adjustments(), holidays, holidayWait(), week(),
+                lists.downloadUnanswered,
             ),
         ) { it.toList() }
             .mapLatest(::build)
@@ -566,6 +588,8 @@ class MyProfileFiguresData(
             holidayWaitOver = values[12] as Boolean,
             fromCache = rows.any { it.fromCache },
             bookingWindows = listOf(rows[6].window, rows[7].window),
+            downloadUnanswered = values[14] as Boolean,
+            mondayAsked = (values[13] as Pair<*, *>).second != null,
         ))
         built.holidayYears?.let { years -> holidayYears.update { it + years } }
         return built.state
