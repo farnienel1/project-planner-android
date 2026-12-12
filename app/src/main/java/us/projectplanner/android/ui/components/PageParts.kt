@@ -111,13 +111,13 @@ object PPInk {
     // Card, every tint here and iOS's grouped backgrounds, in both modes (`InkContrastTest`). Slate has no variant: its
     // small text is [Ink2] (the same blue-grey, 6.4:1+).
 
-    /** #8A5B00 light: 4.9:1 on the worst tint, 5.3 page, 5.9 card ([Amber] 2.6 / 2.8 / 3.1). Dark: [Amber]'s own, 7.7+. */
+    /** #855800 light: 5.2:1 on the worst tint, 5.6 page, 6.2 card ([Amber] 2.6 / 2.8 / 3.1). Dark: [Amber]'s own, 7.7+. */
     val AmberText: Color get() = ppDynamic(PPInkLight.AmberText, Color(0xFFF5B93A))
 
     /** #04704F light: 5.1:1 on the worst tint, 5.6 page, 6.1 card ([Green] 2.5 / 2.7 / 3.0). Dark: [Green]'s own, 6.6+. */
     val GreenText: Color get() = ppDynamic(PPInkLight.GreenText, Color(0xFF3BCB98))
 
-    /** #B8292E light: 5.2:1 on the worst tint, 5.6 page, 6.2 card ([Red] 3.8 / 4.1 / 4.5). Dark: [Red]'s own, 4.7+. */
+    /** #B3262B light: 5.5:1 on the worst tint, 5.9 page, 6.5 card ([Red] 3.8 / 4.1 / 4.5). Dark: [Red]'s own, 4.7+. */
     val RedText: Color get() = ppDynamic(PPInkLight.RedText, Color(0xFFFF6369))
 
     /**
@@ -177,9 +177,9 @@ object PPInkLight {
     val Line = Color(0xFFE2E8F2)
 
     /** [PPInk.AmberText], [PPInk.GreenText] and [PPInk.RedText]'s light values; also for capsules whose tint stays light in dark mode (People's badges). */
-    val AmberText = Color(0xFF8A5B00)
+    val AmberText = Color(0xFF855800)
     val GreenText = Color(0xFF04704F)
-    val RedText = Color(0xFFB8292E)
+    val RedText = Color(0xFFB3262B)
 }
 
 /** The three states every live page has before its data: waiting, no rules, or ready. */
