@@ -257,7 +257,7 @@ class OrganisationSettingsData(
             scheduledFrom = timeline.obj("scheduled")?.text("effectiveFrom"),
         )
 
-        val leaveDefaults = engine.parseAnnualLeaveDefaults(org.obj("annualLeaveDefaults")) ?: return unavailable
+        val leaveDefaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(org)) ?: return unavailable
         val leave = LeaveDefaultsView(
             daysPerYear = leaveDefaults.number("daysPerYear") ?: return unavailable,
             startMonth = leaveDefaults.number("startMonth")?.toInt() ?: return unavailable,
