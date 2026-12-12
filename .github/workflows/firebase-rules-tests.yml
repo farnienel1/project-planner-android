@@ -17,6 +17,14 @@ name: Firebase rules tests
 # On a pull request it runs when the PR changes core/ (the writers, the rulebook, the tests), the Gradle files, the
 # fetch script or this file. Because of those path filters it must not be made a required status check: a PR that
 # doesn't match would wait for it forever.
+#
+# Made sturdier after two bad runs on 12 Dec: one hung for 55 minutes after "Running tests on devices" until the job's
+# 60-minute limit, with no result and no phone log; in the other, three whole classes (every WriterRulesRig class) were
+# skipped because the phone could not reach the Firebase emulators the first time it looked, just after booting. So
+# now, before any test runs: the phone must have booted (scripts/ci-phone-ready.sh boot) and must reach each Firebase
+# emulator itself (… reach 10.0.2.2 8080 9099 9199), or the job fails at once and says so. While the tests run: each
+# test has 5 minutes (timeout_msec; it fails and the run goes on), Gradle has 25 minutes (then it is stopped, and the
+# phone's log is still kept), and the step has 35, well inside the job's 60, so the reports and the summary always run.
 
 on:
   pull_request:
@@ -26,6 +34,7 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - 'scripts/fetch-web-firebase-rules.mjs'
+      - 'scripts/ci-phone-ready.sh'
       - '.github/workflows/firebase-rules-tests.yml'
   push:
     branches: [main]
@@ -95,6 +104,9 @@ jobs:
         run: ./gradlew --console=plain :core:data:assembleDebugAndroidTest
       - name: Writer tests on a phone emulator, against web's rules on the Firebase emulators
         uses: reactivecircus/android-emulator-runner@v2
+        # The backstop for a hang the two limits inside the script don't catch. Normally about 5 minutes: SDK install,
+        # boot and the tests (about 2½ minutes).
+        timeout-minutes: 35
         env:
           CLASSES: ${{ steps.classes.outputs.list }}
         with:
@@ -105,12 +117,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           # emulators:exec starts Firestore, Auth and Storage with web's firebase.json (its ports: 8080, 9099, 9199;
-          # its rules files, beside it), runs Gradle, then stops them. The runner runs each line on its own and stops
-          # at the first that fails, hence the marker file.
+          # its rules files, beside it), runs the command, then stops them. The command first waits until the phone
+          # reaches all three (or fails, so nothing is skipped for want of them), then runs Gradle for at most 25
+          # minutes (SIGINT, so Gradle stops the run itself) with 5 minutes per test (AndroidJUnitRunner's
+          # timeout_msec: a stuck test fails and the others still run; the two 15½-minute undo-window tests are never
+          # asked for here). The runner runs each line on its own and stops at the first that fails, hence the marker
+          # file, so the phone's log is kept even when the tests fail or are stopped.
           script: |
+            scripts/ci-phone-ready.sh boot
             adb logcat -G 16M
             adb logcat -c
-            firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && ./gradlew --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$CLASSES" || touch core/data/build/rules-tests-failed
+            firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && scripts/ci-phone-ready.sh reach 10.0.2.2 8080 9099 9199 && timeout --signal=INT --kill-after=120 25m ./gradlew --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$CLASSES -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000" || touch core/data/build/rules-tests-failed
             adb logcat -d -v time > core/data/build/rules-logcat.txt
             test ! -f core/data/build/rules-tests-failed
       - name: Show the failed tests
@@ -126,6 +143,8 @@ jobs:
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
           grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime|WriterRulesRig" core/data/build/rules-logcat.txt | head -400 || true
+          # The test that was running when the run was stopped or hung (the last one started).
+          grep -E "TestRunner: started" core/data/build/rules-logcat.txt | tail -1 | sed 's/^/Last test started: /' || true
       - name: Count the tests run per class
         # Each class with how many of its tests ran, were skipped and failed. Red when no result file was written,
         # when an *EmulatorTest class is missing or ran nothing, or when a test was skipped that is not one of the
@@ -147,6 +166,7 @@ jobs:
           expected = [c for c in os.environ.get("CLASSES", "").split(",") if c]
           ran, skipped, failed = collections.Counter(), collections.Counter(), collections.Counter()
           bad_skips = []
+          skip_reasons = {}
           files = sorted(glob.glob("core/data/build/outputs/androidTest-results/connected/**/*.xml", recursive=True))
           for path in files:
               for case in ET.parse(path).iter("testcase"):
@@ -155,6 +175,8 @@ jobs:
                       skipped[name] += 1
                       if (name, test) not in MAY_SKIP:
                           bad_skips.append(f"{name}.{test}")
+                          reason = case.find("skipped").get("message") or (case.find("skipped").text or "")
+                          skip_reasons.setdefault(name, reason.strip().splitlines()[0][:300] if reason.strip() else "")
                   else:
                       ran[name] += 1
                       if case.find("failure") is not None or case.find("error") is not None:
@@ -165,8 +187,13 @@ jobs:
           print(f"\nTotal: {sum(ran.values())} run, {sum(skipped.values())} skipped, {sum(failed.values())} failed, from {len(files)} result file(s)")
           problems = []
           if not files:
-              problems.append("no result file was written")
-          problems += [f"{c} ran no test" for c in expected if ran[c] == 0]
+              problems.append("no result file was written (the run never started, or was stopped at its time limit: see the step's log and rules-logcat.txt)")
+          for c in expected:
+              if ran[c] == 0 and skipped[c] > 0:
+                  why = skip_reasons.get(c) or "no reason given"
+                  problems.append(f"{c}: the whole class was skipped ({why}), so its emulator precondition failed")
+              elif ran[c] == 0:
+                  problems.append(f"{c} ran no test")
           problems += [f"skipped: {t}" for t in bad_skips]
           if problems:
               print("\n**Not proven against the rules:**\n")
