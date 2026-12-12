@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -51,6 +52,9 @@ import androidx.compose.material3.Icon
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.components.PPRefreshBox
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -96,39 +100,58 @@ private object LeavePalette {
 }
 
 @Composable
-fun AnnualLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: AnnualLeaveViewModel) {
+fun AnnualLeaveScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: AnnualLeaveViewModel,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "leave.refresh"),
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
+    // iOS `HolidayView` `.refreshable`: the leave, operatives and inbox are live listeners here and are kept (known issue
+    // #85); a pull sends what is waiting (online only) and asks again for bank holidays that could not be had
+    // (`reloadBankHolidays(forceRefresh: true)`).
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
+        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askBankHolidaysAgain) },
     )
 }
 
 /** The screen for one state, with no live data (tests). */
 @Composable
-internal fun AnnualLeaveContent(ui: LeaveUi, onPage: (LeavePage) -> Unit, onMonth: (Int) -> Unit, onTeamMonth: (Int) -> Unit = {}, onPerson: (String) -> Unit = {}) {
+internal fun AnnualLeaveContent(
+    ui: LeaveUi,
+    onPage: (LeavePage) -> Unit,
+    onMonth: (Int) -> Unit,
+    onTeamMonth: (Int) -> Unit = {},
+    onPerson: (String) -> Unit = {},
+    refresh: PageRefresh? = null,
+) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
-        item { Header(ui, onPage) }
-        when (ui) {
-            LeaveUi.Loading -> item {
-                Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PPRefreshBox(refresh, "leave", Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
+            item { Header(ui, onPage) }
+            when (ui) {
+                LeaveUi.Loading -> item {
+                    Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            }
-            LeaveUi.RulesUnavailable -> item {
-                Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
-            }
-            is LeaveUi.Ready -> {
-                if (ui.offline) item {
-                    Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
+                LeaveUi.RulesUnavailable -> item {
+                    Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
                 }
-                if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
-                item { Spacer(Modifier.padding(bottom = 28.dp)) }
+                is LeaveUi.Ready -> {
+                    if (ui.offline) item {
+                        Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
+                    }
+                    if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
+                    item { Spacer(Modifier.padding(bottom = 28.dp)) }
+                }
             }
         }
     }

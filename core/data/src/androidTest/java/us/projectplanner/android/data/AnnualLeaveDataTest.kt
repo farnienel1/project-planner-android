@@ -397,4 +397,21 @@ class AnnualLeaveDataTest {
         assertEquals(HolidayStatus.Missing, s.bankHolidayStatus)
         assertTrue(s.balance is LeaveBalance.Shown)
     }
+
+    /** Pull to refresh (iOS `reloadBankHolidays(forceRefresh: true)`): years that could not be had are asked for again. */
+    @Test fun aPullAsksForMissingBankHolidaysAgain() = runTest(timeout = 120.seconds) {
+        val nager = object : NagerDateSource {
+            @Volatile var down = true
+            private val real = FakeNagerDate()
+            override suspend fun publicHolidays(year: Int, country: String): JsonArray? =
+                if (down) null else real.publicHolidays(year, country)
+        }
+        val data = data("ollie", christmas(), nager = nager)
+        val before = data.state(0).first(::settled) as AnnualLeaveState.Ready
+        assertEquals(HolidayStatus.Missing, before.bankHolidayStatus)
+        nager.down = false
+        data.askBankHolidaysAgain()
+        val after = data.state(0).first { it is AnnualLeaveState.Ready && it.bankHolidayStatus == HolidayStatus.Loaded } as AnnualLeaveState.Ready
+        assertEquals("Christmas Day", after.bankHolidays["2026-12-25"])
+    }
 }

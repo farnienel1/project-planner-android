@@ -132,8 +132,16 @@ fun PPPage(
     inlineTitle: Boolean = false,
     glassBack: Boolean = false,
     contentSheet: Boolean = false,
+    /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
+    refresh: PageRefresh? = null,
     body: LazyListScope.() -> Unit,
 ) {
+    if (refresh != null) {
+        PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, body = body)
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
             // One column: an item's root children would otherwise be laid over each other.

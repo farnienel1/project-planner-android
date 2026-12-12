@@ -98,6 +98,14 @@ class OutboxReplayer(
     /** True while a pass is sending queued changes (iOS `isSyncing`: the banner's "Syncing…" row). */
     val syncing: StateFlow<Boolean> = syncingState.asStateFlow()
 
+    private val runningState = MutableStateFlow(false)
+
+    /**
+     * True from the start of a pass to its end, including the moments between two sends when [syncing] is false. Home's
+     * refresh waits on this so its spinner lasts the whole pass.
+     */
+    val passRunning: StateFlow<Boolean> = runningState.asStateFlow()
+
     /** Refused changes not yet shown to the person. */
     val refused: StateFlow<List<RefusedReplay>> = refusedState.asStateFlow()
 
@@ -145,20 +153,30 @@ class OutboxReplayer(
         latestUid = signedInUserId?.trim().orEmpty()
         var total = ReplayReport(0, 0, 0)
         again = true
-        // Checked again after unlocking: a call that came in just as the last pass ended is not lost.
-        while (again) {
-            if (!pass.tryLock()) return total
-            try {
-                while (again) {
-                    again = false
-                    val r = run(latestUid)
-                    total = ReplayReport(total.synced + r.synced, total.failed + r.failed, total.refused + r.refused, r.waiting)
+        var held = false
+        try {
+            // Checked again after unlocking: a call that came in just as the last pass ended is not lost.
+            while (again) {
+                if (!pass.tryLock()) return total
+                held = true
+                runningState.value = true
+                try {
+                    while (again) {
+                        again = false
+                        val r = run(latestUid)
+                        total = ReplayReport(total.synced + r.synced, total.failed + r.failed, total.refused + r.refused, r.waiting)
+                    }
+                } finally {
+                    pass.unlock()
                 }
-            } finally {
-                pass.unlock()
+            }
+        } finally {
+            // Also when a pass throws (the queue file couldn't be saved): "Syncing…" and the refresh spinner never stay on.
+            if (held) {
+                syncingState.value = false
+                if (!pass.isLocked) runningState.value = false
             }
         }
-        syncingState.value = false
         // RULEBOOK §2 "Not synced": one local notification (or the banner) for what this pass could not save.
         if (total.refused > 0) announceRefusals()
         return total

@@ -71,13 +71,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
+import us.projectplanner.android.ui.components.PPRefreshBox
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -144,16 +148,26 @@ private object Palette {
 }
 
 @Composable
-fun WorksListScreen(kind: WorksKind, session: Session, shared: SessionDataViewModel, viewModel: WorksListViewModel) {
+fun WorksListScreen(
+    kind: WorksKind,
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: WorksListViewModel,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "${kind.tag}.refresh"),
+) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind.key) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     // The field keeps its own text so typing never waits for the rulebook's search answer.
     var query by rememberSaveable { mutableStateOf("") }
+    // iOS `.refreshable { projectStore.loadData() }`: the jobs listener is live here and is kept (a restarted one starts
+    // with nothing held, known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     WorksListContent(
         kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) },
         query = query, onSearch = { query = it; viewModel.search(it) }, onOpenPicker = viewModel::openPicker,
+        refresh = PageRefresh(refreshing) { refresher.refresh() },
     )
     sheet?.let { open ->
         MyWorksPickerSheetHost(
@@ -179,84 +193,87 @@ internal fun WorksListContent(
     query: String = (ui as? WorksUi.Ready)?.query.orEmpty(),
     onSearch: (String) -> Unit = {},
     onOpenPicker: () -> Unit = {},
+    refresh: PageRefresh? = null,
 ) {
-    LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .testTag("${kind.tag}.list"),
-    ) {
-        item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker) }
-        when (ui) {
-            WorksUi.Loading -> item {
-                Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.works_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            WorksUi.RulesUnavailable -> item {
-                Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("${kind.tag}.rulesUnavailable"))
-            }
-            is WorksUi.Ready -> {
-                ui.pickerNote?.let { said ->
-                    item {
-                        val text = when (said) {
-                            is PickerNote.PendingSync -> said.label
-                            PickerNote.RulesUnavailable -> stringResource(R.string.engine_failed)
-                            is PickerNote.Failed -> stringResource(R.string.works_picker_not_saved, said.message)
-                            is PickerNote.Refused -> stringResource(R.string.works_picker_not_saved_plain)
-                        }
-                        Text(
-                            text,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (said is PickerNote.PendingSync) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.myList.note"),
-                        )
+    PPRefreshBox(refresh, kind.tag, Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .testTag("${kind.tag}.list"),
+        ) {
+            item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker) }
+            when (ui) {
+                WorksUi.Loading -> item {
+                    Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.works_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (ui.offline) item {
-                    Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.lastUpdated"))
+                WorksUi.RulesUnavailable -> item {
+                    Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("${kind.tag}.rulesUnavailable"))
                 }
-                val rows = ui.rows
-                when {
-                    rows == null -> item {
-                        Text(stringResource(R.string.works_my_list_loading), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp).testTag("${kind.tag}.myList.loading"))
-                    }
-                    // iOS: the tab has jobs but the search keeps none.
-                    rows.isEmpty() && ui.tabHasJobs -> item {
-                        Text(
-                            stringResource(kind.noMatch),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.noMatch"),
-                        )
-                    }
-                    rows.isEmpty() -> item {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                is WorksUi.Ready -> {
+                    ui.pickerNote?.let { said ->
+                        item {
+                            val text = when (said) {
+                                is PickerNote.PendingSync -> said.label
+                                PickerNote.RulesUnavailable -> stringResource(R.string.engine_failed)
+                                is PickerNote.Failed -> stringResource(R.string.works_picker_not_saved, said.message)
+                                is PickerNote.Refused -> stringResource(R.string.works_picker_not_saved_plain)
+                            }
                             Text(
-                                if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.empty"),
+                                text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (said is PickerNote.PendingSync) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.myList.note"),
                             )
-                            // iOS `myListEmptyState`: the rulebook's `myWorksEmptyActionLabel` ("Choose projects") in a
-                            // brand capsule opens the ⚙ My list picker.
-                            if (ui.tab == "mine" && ui.hasMine && ui.myEmptyAction.isNotEmpty()) {
-                                Button(
-                                    onClick = onOpenPicker,
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
-                                    modifier = Modifier.padding(bottom = 28.dp).testTag("${kind.tag}.myList.choose"),
-                                ) { Text(ui.myEmptyAction, fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                    if (ui.offline) item {
+                        Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.lastUpdated"))
+                    }
+                    val rows = ui.rows
+                    when {
+                        rows == null -> item {
+                            Text(stringResource(R.string.works_my_list_loading), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp).testTag("${kind.tag}.myList.loading"))
+                        }
+                        // iOS: the tab has jobs but the search keeps none.
+                        rows.isEmpty() && ui.tabHasJobs -> item {
+                            Text(
+                                stringResource(kind.noMatch),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.noMatch"),
+                            )
+                        }
+                        rows.isEmpty() -> item {
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.empty"),
+                                )
+                                // iOS `myListEmptyState`: the rulebook's `myWorksEmptyActionLabel` ("Choose projects") in a
+                                // brand capsule opens the ⚙ My list picker.
+                                if (ui.tab == "mine" && ui.hasMine && ui.myEmptyAction.isNotEmpty()) {
+                                    Button(
+                                        onClick = onOpenPicker,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+                                        modifier = Modifier.padding(bottom = 28.dp).testTag("${kind.tag}.myList.choose"),
+                                    ) { Text(ui.myEmptyAction, fontWeight = FontWeight.SemiBold) }
+                                }
                             }
                         }
+                        else -> items(rows, key = { it.id }) { row ->
+                            JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }
+                        }
                     }
-                    else -> items(rows, key = { it.id }) { row ->
-                        JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }
-                    }
+                    item { Spacer(Modifier.height(20.dp)) }
                 }
-                item { Spacer(Modifier.height(20.dp)) }
             }
         }
     }
