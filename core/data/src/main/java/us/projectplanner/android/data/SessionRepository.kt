@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accessProbeFromReadError
 import us.projectplanner.android.rulebook.chooseSessionOrganization
-import us.projectplanner.android.rulebook.companyCountryCode
 import us.projectplanner.android.rulebook.displayOrganizationName
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.isHomeOrganization
@@ -18,6 +17,7 @@ import us.projectplanner.android.rulebook.organizationDeletionState
 import us.projectplanner.android.rulebook.organizationIdFromValue
 import us.projectplanner.android.rulebook.organizationIdsMatch
 import us.projectplanner.android.rulebook.organizationTimeZone
+import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.permissionLevelOf
@@ -227,7 +227,9 @@ class SessionRepository(
             if (organizationId.isEmpty()) null else reader.serverThenCache("organizations/$organizationId")
         val organizationData = (organizationRead as? DocumentRead.Found)?.data
         val organization = organizationData?.let { FirestoreJson.document(it) }
-        val country = organization?.let { engine.companyCountryCode(it).orNoAnswer() }
+        // The one `parseCompanyDetails` wrapper's country, as iOS `CanonicalBusinessEngine.parseCompanyDetails(orgDocument:)`
+        // (known issue #120). No answer, or no text country in it: no session, as before.
+        val country = organization?.let { engine.parseCompanyDetails(it)?.text("countryCode").orNoAnswer() }
         // Without the organisation, the rulebook's default zone (organizationTimeZone of no country).
         val timeZone = engine.organizationTimeZone(country).orNoAnswer()
         // The organisation's leave defaults, as iOS `OrganizationRulebookContext.annualLeaveDefaults` (none without the

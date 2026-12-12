@@ -2,10 +2,12 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -256,15 +258,47 @@ class AccountWrappersTest {
         assertEquals(false, engine.inboxNotificationVisibleToUser(row("sam", now + 3_600_000, "booked_onto_job"), ids, now))
     }
 
-    @Test fun theInboxOrderKeyIsTheRulebooksNewestFirstOrder() = runTest {
-        assertEquals(1796673600500.0, answered(engine.inboxOrderKey(objOf("""{"createdAtMs":1796673600500}"""))), 0.0)
-        // No time sorts last, as `compareInboxNotificationsByCreatedAt` (key 0).
-        assertEquals(0.0, answered(engine.inboxOrderKey(objOf("""{"createdAtMs":null}"""))), 0.0)
-        assertEquals(0.0, answered(engine.inboxOrderKey(objOf("{}"))), 0.0)
-        // Sorting by the key gives node's `rows.sort(compareInboxNotificationsByCreatedAt)`: 1796760000000, 1796673600000, null.
-        val rows = listOf("""{"createdAtMs":1796673600000}""", """{"createdAtMs":null}""", """{"createdAtMs":1796760000000}""").map(::objOf)
-        val keys = rows.map { answered(engine.inboxOrderKey(it)) }
-        assertEquals(listOf(2, 0, 1), rows.indices.sortedByDescending { keys[it] })
+    /**
+     * Known issue #120 (fixed): the inbox is kept and ordered in the script in one trip, as iOS
+     * `CanonicalBusinessEngine.visibleSortedInboxNotifications` (`rows.filter(inboxNotificationVisibleToUser)
+     * .sort(compareInboxNotificationsByCreatedAt)`): newest first, no time last, equal times in the order stored, Kim's
+     * row and tomorrow's reminder left out. `inboxOrderKey` is gone. Expected from node, 1.122.2.
+     */
+    @Test fun theInboxIsKeptAndSortedNewestFirstInTheScript() = runTest {
+        val now = 1797076800000L // 12 Dec 2026 12:00 UTC
+        val ids = listOf("sam", "SAM-OLD")
+        fun row(id: String, userId: String, createdAtMs: Long?, type: String = "booked_onto_job") = JsonObject(mapOf(
+            "id" to JsonPrimitive(id),
+            "userId" to JsonPrimitive(userId),
+            "createdAtMs" to (createdAtMs?.let { JsonPrimitive(it) } ?: JsonNull),
+            "type" to JsonPrimitive(type),
+        ))
+        val rows = listOf(
+            row("a", "sam", now - 86_400_000),
+            row("b", "kim", now - 1000),
+            row("c", "sam", null),
+            row("d", "sam-old", now - 1000),
+            row("e", "sam", now + 60_000, "deadline_reminder"),
+            row("f", "sam", now - 86_400_000),
+        )
+        val sorted = answered(engine.visibleSortedInboxNotifications(rows, ids, now))
+        assertEquals(listOf("d", "a", "f", "c"), sorted.map { (it["id"] as JsonPrimitive).content })
+        // The rows come back as given.
+        assertEquals(rows[3], sorted.first())
+        assertEquals(emptyList<JsonObject>(), engine.visibleSortedInboxNotifications(emptyList(), ids, now))
+    }
+
+    /** [RuleCall.sortWith] on the real engine: a list that is not a list, or a comparator the pack lacks, is no answer. */
+    @Test fun aSortTheScriptCannotDoIsNoAnswer() = runTest {
+        val list = JsonArray(listOf(JsonObject(mapOf("createdAt" to JsonPrimitive(1)))))
+        val answers = engine.batch(listOf(
+            RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(JsonPrimitive(1))), sortWith = true),
+            RuleCall("noSuchComparator", JsonArray(listOf(list)), sortWith = true),
+            RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(list)), sortWith = true),
+        ))
+        assertTrue(answers[0] is RuleAnswer.NoAnswer)
+        assertTrue(answers[1] is RuleAnswer.NoAnswer)
+        assertEquals(RuleAnswer.Value(list), answers[2])
     }
 
     @Test fun aNotificationOpensTheRulebooksDestination() = runTest {

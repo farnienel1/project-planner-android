@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 // Settings, My Profile, My notifications, the notifications inbox and Organisation settings (RULEBOOK §2, §4, §8, §12,
 // §13, §15, §27). Each wrapper names the iOS `CanonicalBusinessEngine` wrapper it mirrors. Kotlin only passes inputs and
@@ -181,18 +182,43 @@ suspend fun RulebookEngine.parseNotifications(documents: List<StoredDocument>, t
  * (`Rulebook+NotificationRecipients.swift`), asked per row with the person's ids (`personIdSet`).
  */
 suspend fun RulebookEngine.inboxNotificationVisibleToUser(row: JsonObject, ids: List<String>, nowMs: Long): Boolean? =
-    answer("inboxNotificationVisibleToUser", JsonObject(mapOf(
-        "userId" to (row["userId"] ?: JsonNull),
-        "createdAt" to (row["createdAtMs"] ?: JsonNull),
-        "type" to (row["type"] ?: JsonNull),
-    )), JsonArray(ids.map(::JsonPrimitive)), JsonPrimitive(nowMs)).asBool()
+    call("inboxNotificationVisibleToUser", inboxVisibleArgs(row, ids, nowMs)).valueOrNull().asBool()
+
+private fun inboxVisibleArgs(row: JsonObject, ids: List<String>, nowMs: Long) = args(JsonObject(mapOf(
+    "userId" to (row["userId"] ?: JsonNull),
+    "createdAt" to (row["createdAtMs"] ?: JsonNull),
+    "type" to (row["type"] ?: JsonNull),
+)), JsonArray(ids.map(::JsonPrimitive)), JsonPrimitive(nowMs))
 
 /**
- * `compareInboxNotificationsByCreatedAt(left, right)` (iOS `visibleSortedInboxNotifications` sorts with it). Asked as
- * `compare({}, row)` for each row, which is that row's place in the rulebook's order: a larger answer sorts first.
+ * The inbox rows `inboxNotificationVisibleToUser` keeps, newest first by `compareInboxNotificationsByCreatedAt`, in one
+ * engine trip. iOS: `CanonicalBusinessEngine.visibleSortedInboxNotifications`
+ * (`rows.filter(inboxNotificationVisibleToUser).sort(compareInboxNotificationsByCreatedAt)` in one script). The trip
+ * holds each row's [inboxNotificationVisibleToUser] call (the same call) and one sort of every row's
+ * `{ createdAt, at }` (`at` is its place in [rows]) with the comparator itself, inside the script ([RuleCall.sortWith]).
+ * JavaScript's sort is stable, so keeping the visible rows of the sorted list gives the order of sorting the visible
+ * rows, as iOS. Kotlin only applies the answers. Null when any answer is missing or unreadable: no order is guessed.
+ * Known issue #120 (was `inboxOrderKey`, a per-row key sorted in Kotlin).
  */
-suspend fun RulebookEngine.inboxOrderKey(row: JsonObject): Double? =
-    answer("compareInboxNotificationsByCreatedAt", JsonObject(emptyMap()), JsonObject(mapOf("createdAt" to (row["createdAtMs"] ?: JsonNull)))).asNumber()
+suspend fun RulebookEngine.visibleSortedInboxNotifications(rows: List<JsonObject>, ids: List<String>, nowMs: Long): List<JsonObject>? {
+    if (rows.isEmpty()) return emptyList()
+    val sort = RuleCall(
+        "compareInboxNotificationsByCreatedAt",
+        args(JsonArray(rows.mapIndexed { at, row ->
+            JsonObject(mapOf("createdAt" to (row["createdAtMs"] ?: JsonNull), "at" to JsonPrimitive(at)))
+        })),
+        sortWith = true,
+    )
+    val answers = batch(rows.map { RuleCall("inboxNotificationVisibleToUser", inboxVisibleArgs(it, ids, nowMs)) } + sort)
+    if (answers.size != rows.size + 1) return null
+    val visible = answers.take(rows.size).map { it.valueOrNull().asBool() ?: return null }
+    val order = (answers.last().valueOrNull() as? JsonArray)
+        ?.map { ((it as? JsonObject)?.get("at") as? JsonPrimitive)?.takeUnless { p -> p.isString }?.intOrNull ?: return null }
+        ?: return null
+    // The engine's answer must be every row once; anything else is unreadable.
+    if (order.sorted() != rows.indices.toList()) return null
+    return order.filter { visible[it] }.map { rows[it] }
+}
 
 /**
  * `notificationDestination({ type, relatedId, dayKey, catalogue, role, deepLinkUserId })`: `{ kind, relatedId?, dayKey?, userId?, catalogue? }`.

@@ -146,9 +146,8 @@ suspend fun RulebookEngine.hasAccess(billing: JsonObject?, nowMs: Long): Boolean
 suspend fun RulebookEngine.parseOrganizationName(organizationDocument: JsonObject): String? =
     call("parseOrganizationName", args(organizationDocument)).valueOrNull().asText()
 
-/** `parseCompanyDetails(orgDoc).countryCode`. iOS: `CanonicalBusinessEngine.parseCompanyDetails`. */
-suspend fun RulebookEngine.companyCountryCode(organizationDocument: JsonObject): String? =
-    (call("parseCompanyDetails", args(organizationDocument)).valueOrNull() as? JsonObject)?.get("countryCode").asText()
+// The organisation's country is `parseCompanyDetails(...)["countryCode"]` (OrganisationSettingsRules.kt): one wrapper
+// per rule (known issue #120).
 
 /** `organizationTimeZone(countryCode)`: the IANA zone every date uses. iOS: `organizationTimeZoneIdentifier`. */
 suspend fun RulebookEngine.organizationTimeZone(countryCode: String?): String? =
