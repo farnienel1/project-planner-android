@@ -165,7 +165,10 @@ private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.
     is PeopleState.Ready -> PageState.Ready(ready(this), offline(this))
 }
 
-/** Managers or Operatives (`kind` "managers" / "operatives"), read only. */
+/**
+ * Managers or Operatives (`kind` "managers" / "operatives"), read only. Reads [PeopleData.rosterLists]: these pages show
+ * no Manage Users notice (as iOS `ManagersView` / `OperativesView`), so no notice is worked out for them (known issue #107).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
@@ -173,7 +176,7 @@ class RosterViewModel @Inject constructor(private val config: PlatformConfigRepo
     private val segment = MutableStateFlow(RosterSegment.Active)
 
     val ui: StateFlow<PageState<RosterUi>> = data
-        .flatMapLatest { d -> d?.first?.people?.map { it to d.second } ?: flowOf(null) }
+        .flatMapLatest { d -> d?.first?.rosterLists?.map { it to d.second } ?: flowOf(null) }
         .let { flow -> combine(flow, segment) { state, seg -> state to seg } }
         .map { (state, seg) ->
             val (people, kind) = state ?: return@map PageState.Loading
