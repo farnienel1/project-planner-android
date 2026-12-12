@@ -3,11 +3,14 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -86,8 +89,8 @@ sealed interface MyScheduleState {
         val leave: List<JsonObject> = emptyList(),
         /**
          * The week's bank holidays: still loading (the leave marks are worked out with those already loaded, then again
-         * as each year arrives), loaded, or missing (worked out without them). Not shown on the page: iOS My Schedule
-         * has no bank holiday notice (known issue #23).
+         * as each year arrives), loaded, or missing (worked out without them; the page shows the bank holiday notice,
+         * Q149, known issue #23).
          */
         val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
     ) : MyScheduleState
@@ -108,9 +111,10 @@ sealed interface MyScheduleState {
  * Bank holidays (known issue #23): the region is `parseCompanyDetails(...).bankHolidayRegionId`, the country
  * `bankHolidayNagerCountry`, the days `bankHolidaysForRegion` ([BankHolidays.watch]), for the calendar years of the week
  * shown only. iOS `MyScheduleView` (`myHolidayBookings(on:)` and `holiday(on:)` → `LeaveRecordDays.covers` →
- * `leaveRecordDayKeys(..., OrganizationBankHolidays.dayKeys)`) counts with the holidays loaded so far and never waits
- * or says when they are missing; so does this: the week shows at once, is worked out again as each year arrives, and
- * one that could not be loaded is left out without a notice ([MyScheduleState.Ready.bankHolidayStatus]).
+ * `leaveRecordDayKeys(..., OrganizationBankHolidays.dayKeys)`) counts with the holidays loaded so far and never waits;
+ * so does this: the week shows at once and is worked out again as each year arrives. A year that could not be loaded
+ * is left out and [MyScheduleState.Ready.bankHolidayStatus] says so; the page then shows the bank holiday notice
+ * (owner question Q149, as Daily Overview and the job grid; iOS shows none).
  *
  * Not here (Swift-only on iPhone, so left out for a web proposal): the day's total hours and the week's "days booked"
  * count (iOS sums the bookings in Swift, `mergedDaySegments`), the timeline bar.
@@ -129,13 +133,15 @@ class MyScheduleData(
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
 
     /**
-     * The region's bank holidays, loaded on their own (starts with nothing known). Only a read organisation document is
-     * passed on, so the region is never asked of an empty one while the document is still loading.
+     * The region's bank holidays, loaded on their own (starts with nothing known), one watch for the page shared by
+     * every day and week it shows (as `PersonLeaveData`), so a day tap or a new week keeps the years already loaded.
+     * Only a read organisation document is passed on, so the region is never asked of an empty one while the document
+     * is still loading.
      */
-    private val holidays: Flow<BankHolidayYears> = bankHolidays.watch(
+    private val holidays: StateFlow<BankHolidayYears> = bankHolidays.watch(
         sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }.filterNotNull(),
         holidayYears,
-    )
+    ).stateIn(sources.scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     /** The week holding [dayKey], live. The caller asks [SessionDataViewModel.need] for the week and the day before. */
     fun week(dayKey: String): Flow<MyScheduleState> {

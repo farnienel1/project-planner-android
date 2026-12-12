@@ -94,7 +94,8 @@ class ScheduleSources(
     val org: OrganizationData,
     listener: PlannedListener,
     val session: Session,
-    scope: CoroutineScope,
+    /** The page's scope: what the pages built on these sources share their own flows in (My Schedule's bank holidays). */
+    val scope: CoroutineScope,
     val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)

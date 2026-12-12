@@ -53,6 +53,7 @@ import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.ui.dates.PickedDay
 import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -117,6 +118,11 @@ sealed interface MyScheduleUi {
         val offline: Boolean,
         /** `OFFLINE_PENDING_SYNC_LABEL` when a row is pending; null otherwise, or with no rulebook answer (no mark then). */
         val pendingLabel: String? = null,
+        /**
+         * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them, and the
+         * page shows `holidays_not_loaded` (owner question Q149, as Daily Overview and the job grid; iOS shows none).
+         */
+        val holidaysMissing: Boolean = false,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -273,6 +279,7 @@ class MyScheduleViewModel @Inject constructor(
                 days = days,
                 offline = state.failedSources > 0,
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
+                holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
             )
         }
     }
