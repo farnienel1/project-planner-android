@@ -75,6 +75,12 @@ fun PasswordResetScreen(viewModel: SignInViewModel, initialEmail: String, onClos
     val ui by viewModel.reset.collectAsStateWithLifecycle()
     var email by rememberSaveable { mutableStateOf(initialEmail) }
     BackHandler(onBack = onClose)
+    PasswordResetContent(ui, email, onEmailChange = { email = it }, onSend = { viewModel.sendReset(email) }, onClose = onClose)
+}
+
+/** The reset page for a given [ui] and typed [email] (no view model, no Firebase): what [PasswordResetScreen] shows. */
+@Composable
+fun PasswordResetContent(ui: ResetUi, email: String, onEmailChange: (String) -> Unit, onSend: () -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(ResetColor.Background).systemBarsPadding().imePadding()) {
         // iOS inline bar: "Cancel" on the leading side, "Reset Password" centred.
         Box(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp)) {
@@ -125,7 +131,7 @@ fun PasswordResetScreen(viewModel: SignInViewModel, initialEmail: String, onClos
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    ResetEmailField(email, onChange = { email = it }, onDone = { if (!ui.busy) viewModel.sendReset(email) })
+                    ResetEmailField(email, onChange = onEmailChange, onDone = { if (!ui.busy) onSend() })
                     ui.error?.let {
                         Text(
                             it,
@@ -135,9 +141,7 @@ fun PasswordResetScreen(viewModel: SignInViewModel, initialEmail: String, onClos
                             modifier = Modifier.testTag("passwordReset.error"),
                         )
                     }
-                    PrimaryButton(stringResource(R.string.send_reset_link), enabled = !ui.busy, tag = "passwordReset.sendResetLink") {
-                        viewModel.sendReset(email)
-                    }
+                    PrimaryButton(stringResource(R.string.send_reset_link), enabled = !ui.busy, tag = "passwordReset.sendResetLink", onClick = onSend)
                     if (ui.busy) {
                         CircularProgressIndicator(
                             color = ResetColor.Secondary,

@@ -100,6 +100,18 @@ private const val TERMS_OF_SERVICE_URL = "https://www.projectplanner.us/terms"
 @Composable
 fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    SignInContent(ui, onEmail = viewModel::onEmail, onPassword = viewModel::onPassword, onSignIn = viewModel::signIn, onForgotPassword = onForgotPassword)
+}
+
+/** The sign-in page for a given [ui] (no view model, no Firebase): what [SignInScreen] shows. */
+@Composable
+fun SignInContent(
+    ui: SignInUi,
+    onEmail: (String) -> Unit,
+    onPassword: (String) -> Unit,
+    onSignIn: () -> Unit,
+    onForgotPassword: () -> Unit,
+) {
     var showPassword by rememberSaveable { mutableStateOf(false) }
     val passwordFocus = remember { FocusRequester() }
     val formValid = AuthFormValidation.loginMessages(ui.email, ui.password).isEmpty()
@@ -127,7 +139,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
             FieldGroup(stringResource(R.string.email)) { focused ->
                 LoginField(
                     value = ui.email,
-                    onValueChange = viewModel::onEmail,
+                    onValueChange = onEmail,
                     placeholder = stringResource(R.string.email_placeholder),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }),
@@ -140,11 +152,11 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LoginField(
                         value = ui.password,
-                        onValueChange = viewModel::onPassword,
+                        onValueChange = onPassword,
                         placeholder = stringResource(R.string.password_placeholder),
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { viewModel.signIn() }),
+                        keyboardActions = KeyboardActions(onDone = { onSignIn() }),
                         focused = focused,
                         modifier = Modifier.weight(1f).focusRequester(passwordFocus).testTag("signIn.password"),
                     )
@@ -191,7 +203,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 LinkText(stringResource(R.string.forgot_password), Modifier.testTag("signIn.forgotPassword"), onForgotPassword)
             }
 
-            SignInButton(busy = ui.busy, formValid = formValid, onClick = viewModel::signIn)
+            SignInButton(busy = ui.busy, formValid = formValid, onClick = onSignIn)
             Spacer(Modifier.height(24.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {

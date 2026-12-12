@@ -86,7 +86,6 @@ private object TermsText {
 }
 
 /** iOS `PolicyAcceptanceView`: every document accepted (and, for a super admin, the authority tick) before Home. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LegalTermsScreen(
     session: Session,
@@ -98,9 +97,6 @@ fun LegalTermsScreen(
 ) {
     LaunchedEffect(session.uid) { viewModel.keepFor(session.uid) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val pack = viewModel.pack
-    val orgName = session.organizationName
-    val canWelcome = pack.documents.all { it.id in ui.accepted } && (!isSuperAdmin || ui.authorisedToBind) && !ui.saving
     // The app's status bar icons are white for the navy headers (MainActivity); this page's bar is pale, as iOS's
     // standard bar, so the icons turn dark while it shows in light mode (as OfflineBanner does); in dark mode the bar is
     // dark and the icons stay white.
@@ -112,6 +108,44 @@ fun LegalTermsScreen(
         controller?.isAppearanceLightStatusBars = !dark
         onDispose { controller?.isAppearanceLightStatusBars = false }
     }
+    LegalTermsContent(
+        pack = viewModel.pack,
+        organizationName = session.organizationName,
+        isSuperAdmin = isSuperAdmin,
+        ui = ui,
+        actions = LegalTermsActions(
+            onAccept = viewModel::accept,
+            onAuthorised = viewModel::setAuthorised,
+            onWelcome = { viewModel.welcome(session, isSuperAdmin, onAccepted) },
+            onDismissError = viewModel::dismissError,
+            onSignOut = onSignOut,
+            onDeleteAccount = onDeleteAccount,
+        ),
+    )
+}
+
+/** What the customer terms page can do; the screen wires them to [LegalTermsViewModel]. */
+data class LegalTermsActions(
+    val onAccept: (documentId: String) -> Unit = {},
+    val onAuthorised: (Boolean) -> Unit = {},
+    val onWelcome: () -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val onSignOut: () -> Unit = {},
+    val onDeleteAccount: (() -> Unit)? = null,
+)
+
+/** The customer terms page for a given [ui] (no view model, no Firestore): what [LegalTermsScreen] shows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LegalTermsContent(
+    pack: LegalPack,
+    organizationName: String,
+    isSuperAdmin: Boolean,
+    ui: LegalTermsUi,
+    actions: LegalTermsActions,
+) {
+    val orgName = organizationName
+    val canWelcome = ui.canWelcome(pack, isSuperAdmin)
 
     Scaffold(
         containerColor = TermsColor.GroupedBackground,
@@ -153,7 +187,7 @@ fun LegalTermsScreen(
                     }
                 }
                 items(pack.documents, key = { it.id }) { document ->
-                    DocumentCard(document, accepted = document.id in ui.accepted, onAccept = { viewModel.accept(document.id) })
+                    DocumentCard(document, accepted = document.id in ui.accepted, onAccept = { actions.onAccept(document.id) })
                 }
                 if (isSuperAdmin) {
                     item {
@@ -166,7 +200,7 @@ fun LegalTermsScreen(
                             Spacer(Modifier.width(12.dp))
                             Switch(
                                 checked = ui.authorisedToBind,
-                                onCheckedChange = viewModel::setAuthorised,
+                                onCheckedChange = actions.onAuthorised,
                                 modifier = Modifier.testTag("policyAcceptance.iConfirmThatIAmAuthorised"),
                             )
                         }
@@ -177,7 +211,7 @@ fun LegalTermsScreen(
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(if (canWelcome) LegalBlueFill else TermsColor.Gray)
-                            .clickable(enabled = canWelcome, role = Role.Button) { viewModel.welcome(session, isSuperAdmin, onAccepted) }
+                            .clickable(enabled = canWelcome, role = Role.Button, onClick = actions.onWelcome)
                             .padding(16.dp)
                             .testTag("policyAcceptance.saving"),
                         contentAlignment = Alignment.Center,
@@ -190,8 +224,8 @@ fun LegalTermsScreen(
                     // Sign Out and Delete my account (parity A22). iOS also offers Switch organisation here; Android does
                     // not yet (known issue #62).
                     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        SignOutButton("policyAcceptance", onSignOut)
-                        onDeleteAccount?.let {
+                        SignOutButton("policyAcceptance", actions.onSignOut)
+                        actions.onDeleteAccount?.let {
                             TextButton(onClick = it, modifier = Modifier.testTag("policyAcceptance.deleteMyAccount")) {
                                 Text(
                                     stringResource(R.string.delete_account_button),
@@ -223,10 +257,10 @@ fun LegalTermsScreen(
     // Waits while the app lock is over the app (a save's answer can arrive then).
     ui.error?.takeIf { !LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
-            onDismissRequest = viewModel::dismissError,
+            onDismissRequest = actions.onDismissError,
             title = { Text(stringResource(R.string.legal_save_failed)) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = viewModel::dismissError, modifier = Modifier.testTag("policyAcceptance.ok")) { Text(stringResource(R.string.ok)) } },
+            confirmButton = { TextButton(onClick = actions.onDismissError, modifier = Modifier.testTag("policyAcceptance.ok")) { Text(stringResource(R.string.ok)) } },
         )
     }
 }
