@@ -182,8 +182,8 @@ class PeopleDataTest {
         val notice = payNotice("ada")
         assertEquals(listOf("ada", "mia", "gus"), notice.ids())
         assertEquals("Set a day rate or hourly rate — self-employed people are paid from it.", (notice as PayRateNotice.Shown).message)
-        // Stripped and private pay off: nothing else holds his rate, so he is listed.
-        assertEquals(listOf("ada", "mia", "ollie", "gus"), payNotice("ada", privatePayDocs(emptyList())).ids())
+        // Stripped and private pay off: nothing else holds his rate, so he is listed (operatives in list order: Gus, Ollie).
+        assertEquals(listOf("ada", "mia", "gus", "ollie"), payNotice("ada", privatePayDocs(emptyList())).ids())
     }
 
     @Test fun withPrivatePayOnTheProfilesAreLaidOverFirst() = runTest(timeout = 120.seconds) {
