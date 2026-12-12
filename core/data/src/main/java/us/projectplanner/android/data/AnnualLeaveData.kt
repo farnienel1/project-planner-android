@@ -46,6 +46,7 @@ import java.time.YearMonth
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveTeamEmptyMessage
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.leaveDecisionQueue
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
@@ -137,6 +138,11 @@ sealed interface AnnualLeaveState {
          * holidays, as [mine] (iOS `AnnualLeaveDateFormat.leaveDays` on the "Waiting for you" card).
          */
         val waitingDays: Map<String, Double> = emptyMap(),
+        /**
+         * The days of both calendars' months the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): cell
+         * shading only (known issue #116).
+         */
+        val weekendDayKeys: Set<String> = emptySet(),
     ) : AnnualLeaveState
 }
 
@@ -459,6 +465,8 @@ class AnnualLeaveData(
             }
         }
         val teamDays = teamDayKeys.associateWith { byDay.getValue(it) }
+        // Which cells of both months are shaded as a weekend is the rulebook's answer, in one trip; none, no page.
+        val weekend = engine.isWeekendDayKeys((dayKeys + teamDayKeys).distinct(), zone) ?: return unavailable
         val todayOff = byDay.getValue(today)
         val awayToday = todayOff.count { it.kind == "approvedFull" || it.kind == "approvedHalf" }
 
@@ -512,6 +520,7 @@ class AnnualLeaveData(
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
             waitingDays = waitingDays,
+            weekendDayKeys = weekend,
         )
     }
 }

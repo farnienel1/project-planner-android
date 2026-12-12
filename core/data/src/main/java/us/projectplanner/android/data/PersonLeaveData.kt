@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
@@ -58,6 +59,8 @@ sealed interface PersonLeaveState {
         val bankHolidayStatus: HolidayStatus = HolidayStatus.Loaded,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** The days of [monthKey] the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): shading only (#116). */
+        val weekendDayKeys: Set<String> = emptySet(),
     ) : PersonLeaveState
 }
 
@@ -150,6 +153,8 @@ class PersonLeaveData(
         }
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { records to it }, zone, nonWorking) ?: return unavailable).toMap()
+        // Which cells are shaded as a weekend is the rulebook's answer; none, no page (as every other rule here).
+        val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
 
         val read = listOf(users, operatives, leave)
         return PersonLeaveState.Ready(
@@ -163,6 +168,7 @@ class PersonLeaveData(
             bankHolidayStatus = holidays.status(neededYears),
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
+            weekendDayKeys = weekend,
         )
     }
 }

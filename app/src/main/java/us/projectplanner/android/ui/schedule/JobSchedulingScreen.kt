@@ -226,7 +226,7 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
     // `scheduleCellKind`'s tones ("otOnly" is an overtime-only day, as iOS fills it in the overtime colour).
     val (fill, ink) = when {
         tile.leave != null && tile.tone == null -> PPInk.AmberTint to PPInk.Amber
-        else -> toneColours(tile.tone) ?: ((if (ScheduleFormat.isWeekendShade(tile.dayKey)) PPInk.SlateTint else PPInk.Page) to PPInk.Ink3)
+        else -> toneColours(tile.tone) ?: ((if (tile.weekend) PPInk.SlateTint else PPInk.Page) to PPInk.Ink3)
     }
     Column(
         modifier.height(58.dp).clip(RoundedCornerShape(8.dp)).background(fill).padding(2.dp),
