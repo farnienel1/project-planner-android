@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -232,6 +233,17 @@ class DataParityMonitor(
         val next = engine.dataParityLogAppend(_log.value, entry) ?: return
         _log.value = next
         withContext(io) { logStore.save(organizationId, next) }
+    }
+
+    /**
+     * A check's first look at every list of `DATA_PARITY_CHECKS`, exactly as [check] makes it, without the waits, the
+     * second look, a reload or a log entry. Null when the rulebook had no answer. For `DataParityFixtureTest` (A82),
+     * which feeds the mirrored fixture through the data layer and compares this with `expectedParityMismatches`.
+     */
+    @VisibleForTesting
+    internal suspend fun firstLook(): DataParityResult? {
+        val checks = engine.dataParityChecks()?.takeIf { it.isNotEmpty() } ?: return null
+        return compare(checks.map { it.key }, checks.associateBy { it.key })
     }
 
     /** `dataParityCheck` of [keys]; null when the rulebook had no answer. */

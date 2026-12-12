@@ -104,7 +104,7 @@ val PICKER_TABS: List<String> = listOf("all", "active", "upcoming", "completed")
  * `myWorksList`. Kotlin decides nothing: which jobs, which tab, which status and the My list are the rulebook's, and so
  * is every card's ring, days chip, type chip and manager line (`worksCards`, RULEBOOK §21 1.122.0).
  *
- * The visibility context holds the organisation's tasks (`organizationTasks`) and, for an operative, the jobs whose
+ * The visibility context holds the organisation's tasks (the session's [OrganizationData.tasks]) and, for an operative, the jobs whose
  * deadlines name them (`operativeDeadlineJobIds`), as iOS `WorksListContextBuilder` passes them (known issue #11).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -118,10 +118,10 @@ class WorksListData(
     nowMs: () -> Long = System::currentTimeMillis,
     /** How long the My list waits for the server before showing the pre-fill (iOS `serverWaitSeconds`). */
     picksWaitMs: Long = 5_000,
-    /** The organisation's tasks as `parseTaskDocument` read them (a screen that already listens passes its own). */
-    taskSource: Flow<Live?> = organizationTasks(engine, listener, session, org.parity),
+    /** The organisation's tasks as `parseTaskDocument` read them: the session's one listener (known issue #18). */
+    taskSource: Flow<Live?> = org.tasks,
 ) {
-    private val tasks: Flow<Live?> = taskSource.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
+    internal val tasks: Flow<Live?> = taskSource
 
     /** An operative's deadline jobs (`deadlineAssignedProjectIds`); none for anyone else, as iOS. */
     private val deadlineJobs: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, org.viewer, org.jobs)
