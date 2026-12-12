@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -27,7 +26,10 @@ import us.projectplanner.android.data.GridBooking
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.BookingPendingSync
+import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
 import us.projectplanner.android.data.DailyOverviewInput
@@ -41,6 +43,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
@@ -62,7 +65,7 @@ import javax.inject.Inject
 /** One tile, as `scheduleDayCell` / `subcontractorScheduleCell` / `jobScheduleLeaveMarks` word it. */
 data class GridTileUi(
     val dayKey: String,
-    /** The rulebook's tone ("standard", "split", "overtime", "halfDay"…); null on an empty day. Picks the colour. */
+    /** The rulebook's tone ("standard", "split", "otOnly", "halfDay"…); null on an empty day. Picks the colour. */
     val tone: String?,
     val headline: String?,
     val caption: String?,
@@ -115,6 +118,10 @@ sealed interface JobSchedulingUi {
         val offline: Boolean,
         /** The bank holidays could not be loaded: the leave marks were worked out without them (a small notice). */
         val holidaysMissing: Boolean = false,
+        /** The day list under the grid (A29; iOS `schedulingDayCard`), one card per day of the week. */
+        val days: List<JobDayUi> = emptyList(),
+        /** `OFFLINE_PENDING_SYNC_LABEL` when a day list row is pending; null otherwise, or with no rulebook answer (no mark). */
+        val pendingLabel: String? = null,
     ) : JobSchedulingUi
 }
 
@@ -132,7 +139,12 @@ class JobSchedulingViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val signedTimesheets: SignedTimesheetSheets,
+    outbox: OutboxStore,
+    pendingWrites: PendingWrites,
 ) : ViewModel() {
+    /** Which bookings still have a change on this phone the server has not confirmed (the day list's "Pending sync"). */
+    private val pending = BookingPendingSync.snapshots(outbox, pendingWrites)
+
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
     private val gate = MutableStateFlow(Gate.Asking)
@@ -155,7 +167,7 @@ class JobSchedulingViewModel @Inject constructor(
                     Gate.Asking -> flowOf(JobSchedulingUi.Loading)
                     Gate.Unanswered -> flowOf(JobSchedulingUi.RulesUnavailable)
                     Gate.Locked -> flowOf(JobSchedulingUi.Locked)
-                    Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else d.week(jobId, w).map { present(it) }
+                    Gate.Open -> if (d == null || w == null) flowOf(JobSchedulingUi.Loading) else combine(d.week(jobId, w), pending) { state, marks -> present(state, marks) }
                 }
             },
         neededDays.askedWhileShown<JobSchedulingUi> { need },
@@ -211,13 +223,20 @@ class JobSchedulingViewModel @Inject constructor(
         }
     }
 
-    private suspend fun present(state: JobScheduleState): JobSchedulingUi = when (state) {
+    private suspend fun present(state: JobScheduleState, marks: BookingPendingSync): JobSchedulingUi = when (state) {
         JobScheduleState.Loading -> JobSchedulingUi.Loading
         JobScheduleState.RulesUnavailable -> JobSchedulingUi.RulesUnavailable
         JobScheduleState.NotFound -> JobSchedulingUi.NotFound
         is JobScheduleState.Ready -> {
             val editable = editableKeys(state)
             shown = Shown(state, editable)
+            val organizationId = session?.organizationId
+            // iOS `PendingSyncIndicator(booking:)` / `(managerBooking:)` on the day list's rows: the queue or a write
+            // Firestore still holds. No organisation yet: no mark.
+            val days = JobDayList.days(state.dayKeys, state.todayKey, state.people, state.subcontractors, editable) { collection, id ->
+                organizationId != null && marks.isPending(organizationId, collection, id)
+            }
+            val anyPending = days.any { d -> d.rows.any { it.pending } }
             JobSchedulingUi.Ready(
                 jobNumber = state.job.text("jobNumber").orEmpty(),
                 siteName = state.job.text("siteName").orEmpty(),
@@ -230,6 +249,9 @@ class JobSchedulingViewModel @Inject constructor(
                 legend = state.legend,
                 offline = state.failedSources > 0,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
+                days = days,
+                // The mark's words are the rulebook's; with no answer no mark is shown.
+                pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
             )
         }
     }
@@ -314,6 +336,17 @@ class JobSchedulingViewModel @Inject constructor(
                 },
             )
         }
+    }
+
+    /**
+     * A day list row was tapped (iOS `schedulingOperativeBookingRow` / `schedulingManagerBookingRow` /
+     * `schedulingSubcontractorBookingRow`): its Edit booking opens when `canWriteBooking` lets this person edit it; a
+     * labour booking booked with others opens on its own, as the grid's tile does (iOS detaches it from its group first:
+     * known issue #92, P157).
+     */
+    fun tapBooking(rowKey: String, dayKey: String, key: String) {
+        if (_editor.value != null || _chooser.value != null || leaveGate.isOpen || opening.get()) return
+        if (shown?.editable?.contains(key) == true) openEditor(rowKey, dayKey, key)
     }
 
     /** "Cancel" on the chooser. */
