@@ -33,6 +33,20 @@ class JsCallsTest {
         assertTrue("never called", !code.contains(".apply("))
     }
 
+    @Test fun sortWithSortsACopyOfTheListWithTheExportedComparatorLikeIos() {
+        // iOS `visibleSortedInboxNotifications`: `.sort(ProjectPlannerCanonical.compareInboxNotificationsByCreatedAt)` in the
+        // script. Same own-export check as a call; a copy is sorted; not a list is no answer; never applied as a call.
+        val list = JsonArray(listOf(JsonObject(mapOf("createdAt" to JsonPrimitive(1), "at" to JsonPrimitive(0)))))
+        val code = JsCalls.batch(listOf(RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(list)), sortWith = true)))
+        assertTrue(code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"compareInboxNotificationsByCreatedAt\")"))
+        assertTrue(code.contains("typeof f!=='function'"))
+        assertTrue(code.contains("var a=[[{\"createdAt\":1,\"at\":0}]];"))
+        assertTrue(code.contains("if(!Array.isArray(a[0]))return {threw:'not a list'}"))
+        assertTrue(code.contains("var r=a[0].slice().sort(f);"))
+        assertTrue("not applied as a call", !code.contains(".apply("))
+        assertTrue(code.contains("JSON.stringify(r===undefined?null:r)"))
+    }
+
     @Test fun mapKeysTurnTheNamedObjectsIntoMapsLikeIos() {
         // iOS `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`: `new Map(Object.entries(v))` for each named key whose
         // value is a plain object, then the call with the same input.

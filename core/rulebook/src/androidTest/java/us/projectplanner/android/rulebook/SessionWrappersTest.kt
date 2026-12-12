@@ -81,11 +81,11 @@ class SessionWrappersTest {
         assertEquals("Acme Build", engine.parseOrganizationName(objOf("""{"name":"","settings":{"companyName":"Acme Build"}}""")))
         assertEquals("", engine.parseOrganizationName(objOf("{}")))
 
-        assertEquals("IE", engine.companyCountryCode(objOf("""{"countryCode":"ie"}""")))
+        assertEquals("IE", engine.parseCompanyDetails(objOf("""{"countryCode":"ie"}"""))?.text("countryCode"))
         // No country stored is the UK.
-        assertEquals("GB", engine.companyCountryCode(objOf("{}")))
-        assertEquals("GB", engine.companyCountryCode(objOf("""{"settings":{"countryCode":"US"}}""")))
-        assertEquals("XX", engine.companyCountryCode(objOf("""{"countryCode":"XX"}""")))
+        assertEquals("GB", engine.parseCompanyDetails(objOf("{}"))?.text("countryCode"))
+        assertEquals("GB", engine.parseCompanyDetails(objOf("""{"settings":{"countryCode":"US"}}"""))?.text("countryCode"))
+        assertEquals("XX", engine.parseCompanyDetails(objOf("""{"countryCode":"XX"}"""))?.text("countryCode"))
 
         assertEquals(
             listOf(
@@ -96,11 +96,16 @@ class SessionWrappersTest {
         )
     }
 
-    /** Known issue #120: `companyCountryCode` is `parseCompanyDetails(...).countryCode`, a second wrapper of that rule. */
-    @Test fun bothCompanyDetailsWrappersReadTheSameCountry() = runTest {
-        val organization = objOf("""{"countryCode":"ie","name":"Acme"}""")
-        assertEquals("IE", engine.companyCountryCode(organization))
-        assertEquals(JsonPrimitive("IE"), answered(engine.parseCompanyDetails(organization))["countryCode"])
+    /**
+     * Known issue #120 (fixed): the session reads the organisation's country from the one `parseCompanyDetails` wrapper
+     * (iOS `CanonicalBusinessEngine.parseCompanyDetails(orgDocument:)`); `companyCountryCode` is gone. A country the rulebook
+     * cannot place still reads as the stored text, and the zone is the rulebook's for it (node, 1.122.2).
+     */
+    @Test fun theSessionsCountryIsTheOneCompanyDetailsWrappers() = runTest {
+        val details = answered(engine.parseCompanyDetails(objOf("""{"countryCode":"ie","name":"Acme"}""")))
+        assertEquals("IE", details.text("countryCode"))
+        assertEquals("Europe/Dublin", engine.organizationTimeZone(details.text("countryCode")))
+        assertEquals("GB", answered(engine.parseCompanyDetails(objOf("{}"))).text("countryCode"))
     }
 
     /**

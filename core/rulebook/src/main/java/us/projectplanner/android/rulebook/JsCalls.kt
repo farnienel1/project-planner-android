@@ -37,6 +37,10 @@ internal object JsCalls {
             "return {$MISSING:true};var f=ProjectPlannerCanonical[$name];" +
             "if(typeof f!=='function')return {$MISSING:true};"
         val tail = "return JSON.stringify(r===undefined?null:r);}catch(e){return {$THREW:String(e&&e.message||e)}}})()"
+        if (call.sortWith) {
+            // [RuleCall.sortWith]: a copy of the list sorted with the exported comparator, as iOS's `.sort(ProjectPlannerCanonical.<name>)`.
+            return head + "var a=$args;if(!Array.isArray(a[0]))return {$THREW:'not a list'};var r=a[0].slice().sort(f);" + tail
+        }
         if (call.mapKeys.isEmpty()) return head + "var r=f.apply(null,$args);" + tail
         // iOS `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`: each named key of the input object whose value is a
         // plain object becomes `new Map(Object.entries(value))`; nothing else changes.

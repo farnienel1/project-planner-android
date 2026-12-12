@@ -28,14 +28,13 @@ import us.projectplanner.android.rulebook.employmentLabels
 import us.projectplanner.android.rulebook.employmentTypeOnDay
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
-import us.projectplanner.android.rulebook.inboxNotificationVisibleToUser
-import us.projectplanner.android.rulebook.inboxOrderKey
 import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseNotifications
+import us.projectplanner.android.rulebook.visibleSortedInboxNotifications
 import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parsePayProfileDocument
@@ -392,7 +391,8 @@ class AccountData(
     /**
      * The inbox: the person's `notifications` rows (`userId ==` their id, as iOS `FirebaseBackend.loadNotifications`
      * queries), read by `parseNotificationDocument`, kept by `inboxNotificationVisibleToUser` with every id the person
-     * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt`, each with its `notificationDestination`.
+     * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt` in the script
+     * (`visibleSortedInboxNotifications`, one trip), each with its `notificationDestination`.
      */
     val inbox: Flow<AccountLoad<List<InboxRow>>> = combine(
         listener.listen(session.organizationId, inboxQuery),
@@ -429,14 +429,8 @@ class AccountData(
         val parsed = engine.parseNotifications(stored.documents, session.timeZone, session.organizationId) ?: return unavailable
         val now = nowMs()
         val role = session.permissionLevel
-        val kept = ArrayList<Pair<JsonObject, Double>>()
-        for (row in parsed) {
-            if (engine.inboxNotificationVisibleToUser(row, ids, now) ?: return unavailable) {
-                kept += row to (engine.inboxOrderKey(row) ?: return unavailable)
-            }
-        }
-        // The rulebook's comparator: `compare(a, b) = key(b) - key(a)`; a stable sort, as JavaScript's.
-        val ordered = kept.sortedWith { a, b -> b.second.compareTo(a.second) }.map { it.first }
+        // Kept and ordered in the script, in one trip (iOS `visibleSortedInboxNotifications`; known issue #120).
+        val ordered = engine.visibleSortedInboxNotifications(parsed, ids, now) ?: return unavailable
         val rows = ordered.map { row ->
             InboxRow(
                 id = row.text("id").orEmpty(),
