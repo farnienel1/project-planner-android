@@ -174,17 +174,17 @@ class WarningsContentTest {
         show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
         rule.onNodeWithText("Material order not placed").assertIsDisplayed()
-        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.message").assertTextEquals(material.message)
-        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.detail").assertTextEquals("C1 One")
-        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.day").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.message", useUnmergedTree = true).assertTextEquals(material.message)
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.detail", useUnmergedTree = true).assertTextEquals("C1 One")
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.day", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun anUnverifiedRowHasNoDay() {
         show(WarningsUi.Ready(listOf(unverified), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.unverified-o1"))
         rule.onNodeWithText("Ann Able has not verified their account").assertIsDisplayed()
-        rule.onNodeWithTag("warnings.notice.unverified-o1.day").assertDoesNotExist()
-        rule.onNodeWithTag("warnings.notice.unverified-o1.detail").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notice.unverified-o1.day", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notice.unverified-o1.detail", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun theMaterialsAndQualificationsChipsFilterAsTheIphone() {

@@ -2,7 +2,7 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-**Last updated:** 11 Dec 2026 (wave 8 is under way: see its lines at the end of "Where things stand". Wave 6 slice 2, the data check (A25), is merged (PR #77); P117 proposed for web. Earlier: owner answered Q13–Q20 with the plan's recommendations: wave 4 slices 1, 2 and the catalogue half of 3 go ahead without web. Viewers (#64), the WhatsApp message (#65) and Report this file (#67) are merged. Warnings approve / un-approve (A34) is on branch `wave4-warnings-approve`, draft PR #68. Wave 3 is done.)
+**Last updated:** 12 Dec 2026 (Warnings material cut-off and unverified rows, PR #122, known issue #109. wave 8 is under way: see its lines at the end of "Where things stand". Wave 6 slice 2, the data check (A25), is merged (PR #77); P117 proposed for web. Earlier: owner answered Q13–Q20 with the plan's recommendations: wave 4 slices 1, 2 and the catalogue half of 3 go ahead without web. Viewers (#64), the WhatsApp message (#65) and Report this file (#67) are merged. Warnings approve / un-approve (A34) is on branch `wave4-warnings-approve`, draft PR #68. Wave 3 is done.)
 
 ## Where things stand
 

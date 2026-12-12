@@ -31,6 +31,8 @@ import us.projectplanner.android.rulebook.isWarningActive
 import us.projectplanner.android.rulebook.isWarningRowInScope
 import us.projectplanner.android.rulebook.managerClashGroups
 import us.projectplanner.android.rulebook.materialCutOffWarningRows
+import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
@@ -187,20 +189,33 @@ class WarningsData(
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val tomorrow = engine.addCalendarDayKeys(today, 1) ?: return unavailable
         val onTomorrow = sources.onDays(rows[0].items, tomorrow, tomorrow) ?: return unavailable
+        val keys = jobKeys(rows[1].items) ?: return unavailable
         val ids = LinkedHashSet<String>()
         for (booking in onTomorrow) {
             if (!(engine.bookingOccupiesDay(booking["status"]) ?: return unavailable)) continue
-            val job = jobRowOf(booking, rows[1].items) ?: return unavailable
+            val job = jobRowOf(booking, keys) ?: return unavailable
             job.value?.let(ids::add)
         }
         return ReadState.Ready(ids.sorted())
     }
 
+    /**
+     * The jobs' row ids by the key the rulebook compares ids on (`normalizeDocumentIds`, one trip for all of them, as
+     * `HomeOverviewData.jobsByKey`). The first job wins when two share a key. Null: no answer.
+     */
+    private suspend fun jobKeys(jobs: List<JsonObject>): Map<String, String>? {
+        val ids = jobs.mapNotNull { it.text("id")?.takeIf(String::isNotBlank) }
+        val keys = engine.normalizeDocumentIds(ids) ?: return null
+        val byKey = LinkedHashMap<String, String>()
+        keys.forEachIndexed { i, key -> if (key.isNotEmpty() && key !in byKey) byKey[key] = ids[i] }
+        return byKey
+    }
+
     /** The `projects` row id of a labour booking's job (`bookingJobId`, `normalizeDocumentId`); null value: none read. */
-    private suspend fun jobRowOf(booking: JsonObject, jobs: List<JsonObject>): Maybe<String>? {
-        val jobId = (sources.jobIdOf(booking, "bookings") ?: return null).value ?: return Maybe(null)
-        for (job in jobs) if (sources.sameId(job.text("id"), jobId) ?: return null) return Maybe(job.text("id"))
-        return Maybe(null)
+    private suspend fun jobRowOf(booking: JsonObject, jobKeys: Map<String, String>): Maybe<String>? {
+        val jobId = (sources.jobIdOf(booking, "bookings") ?: return null).value?.takeIf(String::isNotBlank) ?: return Maybe(null)
+        val key = engine.normalizeDocumentId(jobId) ?: return null
+        return Maybe(jobKeys[key])
     }
 
     /** Each job's `materials` and `materialSendRecords` (`projectId in jobIdQueryValues([job])`), through their readers. */
@@ -511,8 +526,9 @@ class WarningsData(
     ): JsonObject? {
         val clock = engine.resolveMaterialCutOffClock(orgData["settings"] as? JsonObject) ?: return null
         val last = engine.addCalendarDayKeys(today, 2) ?: return null
+        val keys = jobKeys(jobs) ?: return null
         val bookings = (sources.onDays(labour, today, last) ?: return null).mapNotNull { booking ->
-            val jobId = (jobRowOf(booking, jobs) ?: return null).value ?: return@mapNotNull null
+            val jobId = (jobRowOf(booking, keys) ?: return null).value ?: return@mapNotNull null
             if (jobId !in reads.loadedJobIds) return@mapNotNull null
             WarningNoticeInputs.MaterialBooking(jobId, booking["status"] ?: JsonNull, booking.text("dayKey") ?: return@mapNotNull null)
         }
