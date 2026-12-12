@@ -301,6 +301,26 @@ class AccountWrappersTest {
         assertEquals(RuleAnswer.Value(list), answers[2])
     }
 
+    /**
+     * [RuleCall.sortWith] when the real comparator throws mid-sort: no answer, never a half-sorted list. A `createdAt`
+     * whose `seconds` is `{"valueOf":1,"toString":1}` makes `compareInboxNotificationsByCreatedAt`'s `Number(seconds)`
+     * throw ("Cannot convert object to primitive value"). The comparator only runs with two rows or more, so one such row
+     * alone comes back as it is.
+     */
+    @Test fun aComparatorThatThrowsInsideTheSortIsNoAnswer() = runTest {
+        val poison = objOf("""{"createdAt":{"seconds":{"valueOf":1,"toString":1}},"at":0}""")
+        val fine = objOf("""{"createdAt":{"seconds":5},"at":1}""")
+        val answers = engine.batch(listOf(
+            RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(JsonArray(listOf(poison, fine)))), sortWith = true),
+            RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(JsonArray(listOf(fine, poison)))), sortWith = true),
+            RuleCall("compareInboxNotificationsByCreatedAt", JsonArray(listOf(JsonArray(listOf(poison)))), sortWith = true),
+        ))
+        val first = answers[0] as RuleAnswer.NoAnswer
+        assertTrue(first.reason, first.reason.contains("compareInboxNotificationsByCreatedAt threw"))
+        assertTrue(answers[1] is RuleAnswer.NoAnswer)
+        assertEquals(RuleAnswer.Value(JsonArray(listOf(poison))), answers[2])
+    }
+
     @Test fun aNotificationOpensTheRulebooksDestination() = runTest {
         assertEquals(
             objOf("""{"kind":"mySchedule","dayKey":"2026-12-14"}"""),

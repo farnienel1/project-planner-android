@@ -46,6 +46,9 @@ interface RulebookEngine {
  * with a rulebook comparator in its script (for example `visibleSortedInboxNotifications`'
  * `.sort(ProjectPlannerCanonical.compareInboxNotificationsByCreatedAt)`). Kotlin never sorts by a rule itself. Not a
  * list: no answer. False (the default) for every other call.
+ *
+ * At most one of [constant], [mapKeys] and [sortWith] is set: the script can read a call only one way, so a call that
+ * asks for two is refused when it is built instead of one silently winning.
  */
 data class RuleCall(
     val function: String,
@@ -53,7 +56,13 @@ data class RuleCall(
     val constant: Boolean = false,
     val mapKeys: List<String> = emptyList(),
     val sortWith: Boolean = false,
-)
+) {
+    init {
+        require(listOf(constant, mapKeys.isNotEmpty(), sortWith).count { it } <= 1) {
+            "RuleCall $function: set only one of constant, mapKeys or sortWith"
+        }
+    }
+}
 
 /** An exported constant of the rulebook, such as `SUBSCRIPTION_LAPSED_MESSAGE`. iOS: `CanonicalBusinessEngine.constant`. */
 suspend fun RulebookEngine.constant(name: String): RuleAnswer =
