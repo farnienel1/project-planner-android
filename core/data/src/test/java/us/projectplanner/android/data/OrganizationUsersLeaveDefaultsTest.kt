@@ -133,7 +133,9 @@ class OrganizationUsersLeaveDefaultsTest {
         assertEquals(listOf(Triple(4, 3, false), Triple(9, 8, false)), seen)
         assertEquals(2, engine.options.size)
 
-        // The map removed from the document: the rulebook's default year, pending, as iOS with no defaults.
+        // The map removed from the document: no key is sent, so the rulebook's default year, pending. iOS matches this
+        // only before its organisation loads; once loaded it sends its `.default` four fields (pending false). No effect
+        // today: the flag's only reader, `annualLeavePendingOmitFields`, is not called from Kotlin (known issue #119).
         listener.organization.value = orgDocument(null)
         runCurrent()
         assertEquals(Triple(1, 12, true), seen.last())
