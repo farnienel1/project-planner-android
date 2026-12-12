@@ -62,6 +62,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
@@ -86,7 +87,8 @@ internal object PeopleColors {
     val OrangeTint = Color(0xFFFFF5E6)
     val Green = Color(0xFF15A34A)
     val GreenTint = Color(0xFFE9F9EF)
-    val Rose = Color(0xFFE11D48)
+    // The badges' tints stay light in dark mode, so their words are PPInkLight's fixed text colours (4.6:1+ on them),
+    // not iOS's orange #E08600, green #15A34A and rose #E11D48 (2.4–4.0:1): known issue #23.
     val RoseTint = Color(0xFFFDECF1)
     /** iOS `Color.orange.opacity(0.12)`: system orange at 12%, light or dark with the app. */
     val NoticeTint: Color get() = PPSystem.Orange.copy(alpha = 0.12f)
@@ -241,7 +243,7 @@ internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, ba
         text,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = colour,
+        color = PPInk.textFor(colour),
         maxLines = 1,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
     )
@@ -485,7 +487,7 @@ private fun Notice(title: String, message: String?, names: List<String>, tag: St
             }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-        names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Blue) }
+        names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.BlueText) }
     }
 }
 
@@ -506,15 +508,15 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
                 if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (tab) {
-                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PeopleColors.Rose, background = PeopleColors.RoseTint)
+                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint)
                         RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint)
-                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PeopleColors.Green, background = PeopleColors.GreenTint)
+                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint)
                     }
                     row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint) }
                     if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
                     when (row.segment) {
                         RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint)
-                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PeopleColors.Orange, background = PeopleColors.OrangeTint)
+                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint)
                         RosterSegment.Active -> Unit
                     }
                 }

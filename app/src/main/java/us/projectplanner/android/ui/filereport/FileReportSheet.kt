@@ -326,7 +326,7 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
             Text(
                 stringResource(R.string.file_report_failed),
                 style = MaterialTheme.typography.bodyMedium,
-                color = PPInk.Red,
+                color = PPInk.RedText,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).testTag("fileReport.failed"),
             )
         }

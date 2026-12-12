@@ -218,9 +218,9 @@ private fun InfoBanner() {
         Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(9.dp))
         Column {
-            Text(stringResource(R.string.catalogue_csv_info), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary)
+            Text(stringResource(R.string.catalogue_csv_info), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(MaterialsTheme.Primary))
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.catalogue_csv_info_matching), fontSize = 11.sp, color = MaterialsTheme.Primary.copy(alpha = 0.85f))
+            Text(stringResource(R.string.catalogue_csv_info_matching), fontSize = 11.sp, color = PPInk.textFor(MaterialsTheme.Primary))
         }
     }
 }
@@ -310,7 +310,7 @@ private fun Count(label: String, value: Int, tint: Color, tag: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-        Text("$value", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.testTag(tag))
+        Text("$value", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(tint), modifier = Modifier.testTag(tag))
     }
 }
 

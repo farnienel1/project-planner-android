@@ -48,7 +48,10 @@ object PPSystem {
     val Purple: Color get() = ppDynamic(Color(0xFFAF52DE), Color(0xFFBF5AF2))
     val Gray: Color get() = Color(0xFF8E8E93)
 
-    /** `.label`, `.secondaryLabel`, `.tertiaryLabel`. */
+    /**
+     * `.label`, `.secondaryLabel`, `.tertiaryLabel`. The last two are for icons and chevrons only: in light mode they
+     * are 3.3:1 and 1.7:1 on the grouped background, under 4.5:1 for small text, which uses `PPInk.Ink2` (known issue #23).
+     */
     val Label: Color get() = ppDynamic(Color.Black, Color.White)
     val SecondaryLabel: Color get() = ppDynamic(Color(0x993C3C43), Color(0x99EBEBF5))
     val TertiaryLabel: Color get() = ppDynamic(Color(0x4D3C3C43), Color(0x4DEBEBF5))

@@ -58,16 +58,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPSystem
-import us.projectplanner.android.ui.theme.PPColor
 
 /** iOS system colours on this screen, which iOS draws with the standard (not navy) bar; light or dark with the app. */
 private object TermsColor {
     val GroupedBackground: Color get() = PPSystem.GroupedBackground
     val SecondaryBackground: Color get() = PPSystem.SecondaryBackground
     val Label: Color get() = PPSystem.Label
+    /** iOS `.secondaryLabel`, for icons only: 3.3:1 on the light page, under 4.5:1 for small text (known issue #23). */
     val Secondary: Color get() = PPSystem.SecondaryLabel
+    /** Secondary text: [PPInk.Ink2] (6.9:1 light, 13:1 dark on the grouped background) instead of `.secondaryLabel`. */
+    val SecondaryText: Color get() = PPInk.Ink2
     val Orange: Color get() = PPSystem.Orange
     val Green: Color get() = PPSystem.Green
     val Gray: Color get() = PPSystem.Gray
@@ -133,8 +136,8 @@ fun LegalTermsScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.legal_title), style = TermsText.Title2, color = TermsColor.Label)
-                        Text(stringResource(R.string.legal_intro, orgName), style = TermsText.Subheadline, color = TermsColor.Secondary)
-                        Text(pack.summary, style = TermsText.Caption, color = TermsColor.Secondary)
+                        Text(stringResource(R.string.legal_intro, orgName), style = TermsText.Subheadline, color = TermsColor.SecondaryText)
+                        Text(pack.summary, style = TermsText.Caption, color = TermsColor.SecondaryText)
                     }
                 }
                 item { CustomerLegalWebLinks() }
@@ -194,7 +197,7 @@ fun LegalTermsScreen(
                                     stringResource(R.string.delete_account_button),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = PPColor.Danger.copy(alpha = 0.85f),
+                                    color = PPInk.RedText,
                                 )
                             }
                         }
@@ -211,7 +214,7 @@ fun LegalTermsScreen(
                 ) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = TermsColor.Gray)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.legal_saving_acceptance), style = TermsText.Subheadline, color = TermsColor.Secondary)
+                    Text(stringResource(R.string.legal_saving_acceptance), style = TermsText.Subheadline, color = TermsColor.SecondaryText)
                 }
             }
         }
@@ -246,7 +249,7 @@ private fun DocumentCard(document: LegalDocument, accepted: Boolean, onAccept: (
                 Text(
                     stringResource(if (document.acknowledgeOnly) R.string.legal_acknowledgement else R.string.legal_agreement),
                     style = TermsText.Caption,
-                    color = TermsColor.Secondary,
+                    color = TermsColor.SecondaryText,
                 )
             }
             Icon(
@@ -256,14 +259,14 @@ private fun DocumentCard(document: LegalDocument, accepted: Boolean, onAccept: (
             )
         }
         if (expanded) {
-            Text(document.intro, style = TermsText.Subheadline, color = TermsColor.Secondary)
+            Text(document.intro, style = TermsText.Subheadline, color = TermsColor.SecondaryText)
             LegalDocumentBody(document, TermsColor.Label)
         }
         if (accepted) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("legalDocumentCard.accepted.${document.id}")) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TermsColor.Green, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.legal_accepted), style = TermsText.Subheadline, fontWeight = FontWeight.SemiBold, color = TermsColor.Green)
+                Text(stringResource(R.string.legal_accepted), style = TermsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(TermsColor.Green))
             }
         } else {
             Box(

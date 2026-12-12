@@ -336,7 +336,8 @@ private fun Legend(count: Int, label: String, colour: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(colour.copy(alpha = dim)))
         Spacer(Modifier.width(5.dp))
-        Text("$count $label", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f * dim))
+        // A zero count is dimmed to white at 60 % (5.8:1 on the header card), not 40 % (3.5:1): known issue #23.
+        Text("$count $label", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = if (count == 0) 0.6f else 0.9f))
     }
 }
 

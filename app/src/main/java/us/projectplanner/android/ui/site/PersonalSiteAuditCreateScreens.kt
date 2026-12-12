@@ -297,7 +297,7 @@ internal fun PersonalSiteAuditCreateContent(
                         AuditField(words.label("location"), photo.location, null, ui.counters[PersonalAuditFormUi.counterKey("location", photo.id)], "personalAuditCreate.photo.${photo.id}.location", enabled) { v -> onEditPhoto(photo.id) { it.copy(location = v) } }
                         AuditField(words.label("comments"), photo.comments, null, ui.counters[PersonalAuditFormUi.counterKey("comments", photo.id)], "personalAuditCreate.photo.${photo.id}.comments", enabled, singleLine = false) { v -> onEditPhoto(photo.id) { it.copy(comments = v) } }
                         TextButton(onClick = { onRemovePhoto(photo.id) }, enabled = enabled, modifier = Modifier.testTag("personalAuditCreate.photo.${photo.id}.remove")) {
-                            Text(stringResource(R.string.personal_audit_remove), color = PPInk.Red)
+                            Text(stringResource(R.string.personal_audit_remove), color = PPInk.RedText)
                         }
                     }
                 }
@@ -363,7 +363,7 @@ private fun AuditField(
             Text(
                 it.label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (it.over) PPInk.Red else PPInk.Ink2,
+                color = if (it.over) PPInk.RedText else PPInk.Ink2,
                 modifier = Modifier.align(Alignment.End).testTag("$tag.counter"),
             )
         }
@@ -434,7 +434,7 @@ private fun AuditDayField(label: String, dayKey: String, shown: String, tag: Str
 
 @Composable
 private fun AuditLine(text: String, tag: String, colour: Color) {
-    Text(text, color = colour, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+    Text(text, color = PPInk.textFor(colour), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 }
 
 @Composable

@@ -129,7 +129,7 @@ fun SwitchOrganisationContent(
                     stringResource(error),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
-                    color = PPColor.Danger,
+                    color = PPInk.RedText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("switchOrganisation.error"),
                 )
             }

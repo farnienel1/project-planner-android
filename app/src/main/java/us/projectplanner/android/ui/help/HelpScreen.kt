@@ -125,7 +125,7 @@ fun HelpScreen(onBack: () -> Unit, onTopic: (HelpTopic) -> Unit) {
                         modifier = Modifier.weight(1f).testTag("help.searchTopics"),
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (search.isEmpty()) Text(stringResource(R.string.help_search_placeholder), style = SettingsText.Body, color = SettingsColor.Tertiary)
+                                if (search.isEmpty()) Text(stringResource(R.string.help_search_placeholder), style = SettingsText.Body, color = PPInk.Ink2)
                                 inner()
                             }
                         },

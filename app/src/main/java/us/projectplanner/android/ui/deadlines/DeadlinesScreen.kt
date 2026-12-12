@@ -153,7 +153,7 @@ private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
                     card.movedNote,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = PPInk.Slate,
+                    color = PPInk.Ink2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("deadlines.row.${card.id}.moved"),
@@ -163,13 +163,13 @@ private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Text(card.pill, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(tint).padding(horizontal = 8.dp, vertical = 3.dp))
+            Text(card.pill, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(ink), modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(tint).padding(horizontal = 8.dp, vertical = 3.dp))
         }
         Text(
             listOf(card.dueText, card.dueDay).filter(String::isNotBlank).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
-            color = ink,
+            color = PPInk.textFor(ink),
             modifier = Modifier.padding(top = 4.dp).testTag("deadlines.row.${card.id}.due"),
         )
         listOfNotNull(card.location, card.trade).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
@@ -177,11 +177,11 @@ private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
         }
         ProgressBar(card.progressPercent, ink, Modifier.padding(top = 10.dp))
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(card.statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.testTag("deadlines.row.${card.id}.status"))
+            Text(card.statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.testTag("deadlines.row.${card.id}.status"))
             Spacer(Modifier.weight(1f))
             Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
         }
-        if (card.critical) Text(stringResource(R.string.deadline_critical), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Red, modifier = Modifier.padding(top = 4.dp))
+        if (card.critical) Text(stringResource(R.string.deadline_critical), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.RedText, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -237,7 +237,7 @@ internal fun DeadlineDetailContent(ui: DeadlinesUi, deadlineId: String, onBack: 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.deadline_progress, card.progressPercent), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink)
                             Spacer(Modifier.weight(1f))
-                            Text(card.statusLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 10.dp, vertical = 4.dp).testTag("deadline.status"))
+                            Text(card.statusLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(ink), modifier = Modifier.clip(CircleShape).background(tint).padding(horizontal = 10.dp, vertical = 4.dp).testTag("deadline.status"))
                         }
                         ProgressBar(card.progressPercent, ink, Modifier.padding(top = 10.dp))
                         card.paceText?.let { pace ->

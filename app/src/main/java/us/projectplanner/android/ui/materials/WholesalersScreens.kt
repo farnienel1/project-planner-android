@@ -68,9 +68,11 @@ import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
-/** iOS `WholesalersTheme`, light and dark (Settings → Appearance). `TradeInk` is one fixed colour on iOS too. */
+/**
+ * iOS `WholesalersTheme`, light and dark (Settings → Appearance). iOS's fixed `tradeInk` (#B45309: 4.4:1 on the light
+ * amber tint, 2.6:1 on the dark one) is not used: the trade capsule's text is [PPInk.AmberText] (known issue #23).
+ */
 private object WholesalersColors {
-    val TradeInk = Color(0xFFB45309)
     val AmberTint: Color get() = ppDynamic(Color(0xFFFDEEDB), Color(0xFF3D2E17))
     val GreenTint: Color get() = ppDynamic(Color(0xFFE1F7ED), Color(0xFF17382A))
     val BlueTint: Color get() = ppDynamic(Color(0xFFE6F0FC), Color(0xFF1C2C3F))
@@ -95,7 +97,7 @@ private fun Monogram(name: String, size: Dp) {
 @Composable
 private fun PrimaryTag() {
     Text(
-        stringResource(R.string.wholesalers_primary), fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = PPInk.Green,
+        stringResource(R.string.wholesalers_primary), fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = PPInk.GreenText,
         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(WholesalersColors.GreenTint).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
@@ -175,7 +177,7 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     w.trade?.let {
-                        Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = WholesalersColors.TradeInk, modifier = Modifier.clip(CircleShape).background(WholesalersColors.AmberTint).padding(horizontal = 10.dp, vertical = 3.dp))
+                        Text(it, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = PPInk.AmberText, modifier = Modifier.clip(CircleShape).background(WholesalersColors.AmberTint).padding(horizontal = 10.dp, vertical = 3.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(contactsText(w.contacts.size), fontSize = 11.5.sp, color = PPInk.Ink2, modifier = Modifier.testTag("wholesalers.row.${w.id}.contacts"))

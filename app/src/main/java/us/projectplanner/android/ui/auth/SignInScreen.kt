@@ -81,10 +81,10 @@ private object LoginBrand {
     val fieldFillFocus = Color.White.copy(alpha = 0.08f)
     val borderField = Color.White.copy(alpha = 0.10f)
     val textSecondary = Color.White.copy(alpha = 0.50f)
+    /** The eye icon when the password is hidden. Not for text: 2.2:1 on the background. */
     val textMuted = Color.White.copy(alpha = 0.25f)
-    val textDim = Color.White.copy(alpha = 0.18f)
-    /** iOS `LoginAutofillField` placeholder: white at 28 %. */
-    val placeholder = Color.White.copy(alpha = 0.28f)
+    // iOS draws "New to Project Planner?", the set-up note and the version in white at 25 % / 18 %, and the field
+    // placeholder at 28 % (1.7–2.5:1). Here they use [textSecondary] (white at 50 %, 5.3:1): known issue #23.
     val errorText = Color(0xFFFF6B6B)
     val errorBase = Color(0xFFFF3C3C)
     val tileTop = Color(0xFF0D1B2E)
@@ -198,7 +198,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
                 Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
                 Text(
                     stringResource(R.string.new_to_pp),
-                    color = LoginBrand.textMuted,
+                    color = LoginBrand.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -208,7 +208,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
             Spacer(Modifier.height(20.dp))
             Text(
                 stringResource(R.string.org_setup_note),
-                color = LoginBrand.textMuted,
+                color = LoginBrand.textSecondary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -228,7 +228,7 @@ fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             Text(
                 stringResource(R.string.sign_in_version, BuildConfig.VERSION_NAME),
-                color = LoginBrand.textDim,
+                color = LoginBrand.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -351,7 +351,7 @@ private fun LoginField(
         modifier = modifier,
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, color = LoginBrand.placeholder, fontSize = 17.sp, maxLines = 1)
+                if (value.isEmpty()) Text(placeholder, color = LoginBrand.textSecondary, fontSize = 17.sp, maxLines = 1)
                 inner()
             }
         },

@@ -201,7 +201,7 @@ internal fun MyScheduleContent(
             text = { Text(stringResource(R.string.booking_delete_message)) },
             confirmButton = {
                 TextButton(onClick = { deleting = null; onDelete(b) }, modifier = Modifier.testTag("schedule.delete.confirm")) {
-                    Text(stringResource(R.string.booking_delete_confirm), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.booking_delete_confirm), color = PPInk.RedText)
                 }
             },
             dismissButton = {

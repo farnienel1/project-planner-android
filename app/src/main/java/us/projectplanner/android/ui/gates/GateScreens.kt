@@ -240,7 +240,7 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
                     stringResource(R.string.delete_account_button),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = PPColor.Danger.copy(alpha = 0.85f),
+                    color = PPInk.RedText,
                 )
             }
         }
@@ -317,7 +317,7 @@ fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modif
     if (asText) {
         // iOS `GateAccountActions`: "Sign Out", 15 semibold, red.
         TextButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) {
-            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Danger)
+            Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPInk.RedText)
         }
     } else if (card) {
         // iOS Settings' `PPSignOutButtonStyle` ([card]): the red "Sign out" on a card (parity A17).
@@ -366,7 +366,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
                         Text(stringResource(R.string.sign_out_sync_now))
                     }
                     TextButton(onClick = { onAskingChange(false); startedHere = true; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
-                        Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.sign_out_anyway), color = PPInk.RedText)
                     }
                     TextButton(onClick = { onAskingChange(false) }, modifier = Modifier.testTag("$tag.cancel")) {
                         Text(stringResource(R.string.cancel))
@@ -380,7 +380,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             text = { Text(stringResource(R.string.sign_out_confirm)) },
             confirmButton = {
                 TextButton(onClick = { onAskingChange(false); onSignOut() }, modifier = Modifier.testTag("$tag.signOutConfirm")) {
-                    Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.sign_out), color = PPInk.RedText)
                 }
             },
             dismissButton = { TextButton(onClick = { onAskingChange(false) }) { Text(stringResource(R.string.cancel)) } },

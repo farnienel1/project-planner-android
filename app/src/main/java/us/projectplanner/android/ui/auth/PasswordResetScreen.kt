@@ -64,7 +64,7 @@ private object ResetColor {
     val Red = Color(0xFFFF453A)
     val FieldFill = Color(0xFF2C2C2E)
     val FieldBorder = Color(0x33FFFFFF)
-    val Placeholder = Color(0x4DEBEBF5)
+    // The e-mail placeholder uses [Secondary] (5.3:1 on the field), not iOS `.placeholderText` (30 %, 2.4:1): known issue #23.
     /** iOS `PrimaryButtonStyle`: `Color.theme.primary`. */
     val Primary = Color(0xFF0D67ED)
 }
@@ -197,7 +197,7 @@ private fun ResetEmailField(value: String, onChange: (String) -> Unit, onDone: (
                     .padding(horizontal = 8.dp, vertical = 7.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) Text(stringResource(R.string.email_address), color = ResetColor.Placeholder, fontSize = 17.sp)
+                if (value.isEmpty()) Text(stringResource(R.string.email_address), color = ResetColor.Secondary, fontSize = 17.sp)
                 inner()
             }
         },

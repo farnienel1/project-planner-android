@@ -669,7 +669,7 @@ private fun HistoryRow(row: PayrollPolicyHistoryRow, tag: String) {
 private fun HistoryBadge(title: String, tint: Color, background: Color, tag: String) {
     Text(
         title,
-        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint,
+        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(tint),
         modifier = Modifier.clip(RoundedCornerShape(50)).background(background).padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
     )
 }

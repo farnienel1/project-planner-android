@@ -336,7 +336,7 @@ private fun ExportNotice(notice: VariationsExportNotice) {
         }
         VariationsExportNotice.Failed -> Text(
             stringResource(R.string.viewer_cannot_open),
-            color = PPInk.Red,
+            color = PPInk.RedText,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).testTag("variations.export.failed"),
         )

@@ -227,7 +227,7 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             text = { Text(stringResource(R.string.app_lock_sign_out_message)) },
             confirmButton = {
                 TextButton(onClick = { askingSignOut = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
-                    Text(stringResource(R.string.app_lock_sign_out_title), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.app_lock_sign_out_title), color = PPInk.RedText)
                 }
             },
             dismissButton = {
@@ -313,7 +313,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             Text(
                 appLockErrorText(error),
                 fontSize = 12.sp,
-                color = PPInk.Red,
+                color = PPInk.RedText,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.error"),
             )

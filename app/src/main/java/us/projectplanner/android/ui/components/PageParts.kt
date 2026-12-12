@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
 
@@ -103,6 +104,66 @@ object PPInk {
     val SlateTint: Color get() = ppDynamic(Color(0xFFEDF1F6), Color(0xFF1B2436))
     val Violet: Color get() = ppDynamic(Color(0xFF7C4DDB), Color(0xFFA78BFF))
     val VioletTint: Color get() = ppDynamic(Color(0xFFEFE8FC), Color(0xFF241C4A))
+
+    // Status text (known issue #23). The tones above stay on icons, dots, stripes, fills and large text (3:1). As small
+    // text (under 18sp, or under 14sp bold) several are under 4.5:1, so small status text uses the variant below: the
+    // same hue, darker in light mode (lighter in dark mode where the tone was short). Each is at least 4.5:1 on Page,
+    // Card, every tint here and iOS's grouped backgrounds, in both modes (`InkContrastTest`). Slate has no variant: its
+    // small text is [Ink2] (the same blue-grey, 6.4:1+).
+
+    /** #8A5B00 light: 4.9:1 on the worst tint, 5.3 page, 5.9 card ([Amber] 2.6 / 2.8 / 3.1). Dark: [Amber]'s own, 7.7+. */
+    val AmberText: Color get() = ppDynamic(PPInkLight.AmberText, Color(0xFFF5B93A))
+
+    /** #04704F light: 5.1:1 on the worst tint, 5.6 page, 6.1 card ([Green] 2.5 / 2.7 / 3.0). Dark: [Green]'s own, 6.6+. */
+    val GreenText: Color get() = ppDynamic(PPInkLight.GreenText, Color(0xFF3BCB98))
+
+    /** #B8292E light: 5.2:1 on the worst tint, 5.6 page, 6.2 card ([Red] 3.8 / 4.1 / 4.5). Dark: [Red]'s own, 4.7+. */
+    val RedText: Color get() = ppDynamic(PPInkLight.RedText, Color(0xFFFF6369))
+
+    /**
+     * #1F58B8 light: 5.6:1 on the worst tint and 4.8 on a 16 % blue capsule ([Blue] 4.75 / 4.1). #6B9FEF dark: 5.1:1 on
+     * the worst tint ([Blue] 4.0).
+     */
+    val BlueText: Color get() = ppDynamic(Color(0xFF1F58B8), Color(0xFF6B9FEF))
+
+    /** #6A3FD0 light: 5.4:1 on the worst tint, 5.9 page ([Violet] 4.47 on its own tint). Dark: [Violet]'s own, 5.0+. */
+    val VioletText: Color get() = ppDynamic(Color(0xFF6A3FD0), Color(0xFFA78BFF))
+
+    /**
+     * The text variant of a status tone, for helpers that take one colour for a dot or icon and its label (pills,
+     * badges, notes, counts): the icon keeps the tone, the words get this. A tone that already reads at 4.5:1 in this
+     * mode, or is not a status hue (white on a fill, the ink greys), is returned as it is. Look only, not a rule: the
+     * tone itself still comes from the caller.
+     */
+    fun textFor(tone: Color): Color {
+        val dark = PPAppearance.isDark
+        return when {
+            !dark && tone in LightAmbers -> AmberText
+            !dark && tone in LightGreens -> GreenText
+            !dark && tone in LightReds -> RedText
+            !dark && tone in LightViolets -> VioletText
+            !dark && tone in LightBlues -> BlueText
+            !dark && tone == LightSlate -> Ink2
+            dark && tone in DarkBlues -> BlueText
+            dark && tone in DarkGreens -> GreenText
+            dark && tone in DarkPurples -> VioletText
+            dark && tone in DarkReds -> RedText
+            else -> tone
+        }
+    }
+
+    // The light values of the amber/orange, green/teal, red, violet and blue tones the app draws (PPInk, PPColor, iOS's
+    // system colours, the screens' own palettes), and the dark values that are under 4.5:1 on a tint.
+    private val LightAmbers = setOf(Color(0xFFC98400), Color(0xFFFFB547), Color(0xFFFF9500), Color(0xFFE08600), Color(0xFFE08A1E), Color(0xFFD97706), Color(0xFFE07B22))
+    private val LightGreens = setOf(Color(0xFF0EA97C), Color(0xFF34C759), Color(0xFF15A34A), Color(0xFF12A46A), Color(0xFF12A39A))
+    private val LightReds = setOf(Color(0xFFD93A3F), Color(0xFFD3453F), Color(0xFFFF3B30))
+    private val LightViolets = setOf(Color(0xFF7C4DDB), Color(0xFF7A5BF0), Color(0xFFAF52DE), Color(0xFF6D5AE6), Color(0xFF7C3AED))
+    private val LightBlues = setOf(Color(0xFF2563C9), Color(0xFF2457D6), Color(0xFF007AFF), Color(0xFF2F6BFF))
+    private val LightSlate = Color(0xFF64748B)
+    private val DarkBlues = setOf(Color(0xFF4C8BE6), Color(0xFF0A84FF), Color(0xFF5A8BFF))
+    private val DarkGreens = setOf(Color(0xFF15A34A))
+    private val DarkPurples = setOf(Color(0xFFBF5AF2), Color(0xFF9585F5))
+    private val DarkReds = setOf(Color(0xFFFF453A))
 }
 
 /**
@@ -114,6 +175,11 @@ object PPInkLight {
     val Ink2 = Color(0xFF46556B)
     val Ink3 = Color(0xFF7A879B)
     val Line = Color(0xFFE2E8F2)
+
+    /** [PPInk.AmberText], [PPInk.GreenText] and [PPInk.RedText]'s light values; also for capsules whose tint stays light in dark mode (People's badges). */
+    val AmberText = Color(0xFF8A5B00)
+    val GreenText = Color(0xFF04704F)
+    val RedText = Color(0xFFB8292E)
 }
 
 /** The three states every live page has before its data: waiting, no rules, or ready. */
@@ -374,7 +440,7 @@ fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Mo
     Row(modifier.clip(CircleShape).background(tint).padding(horizontal = 11.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour)
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
     }
 }
 

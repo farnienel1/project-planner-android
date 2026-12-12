@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import us.projectplanner.android.R
 import java.net.URLDecoder
 import java.net.URLEncoder
+import us.projectplanner.android.ui.components.PPInk
 
 /**
  * A page pushed over the tabs (iOS `NavigationStack` push / fullscreen cover). [route] names the page in
@@ -223,7 +224,7 @@ private fun DiscardDraftsAlert(onKeep: () -> Unit, onDiscard: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDiscard, modifier = Modifier.testTag("mainTab.discard.confirm")) {
-                Text(stringResource(R.string.unsaved_discard_confirm), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.unsaved_discard_confirm), color = PPInk.RedText)
             }
         },
         modifier = Modifier.testTag("mainTab.discard"),

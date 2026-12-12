@@ -89,7 +89,7 @@ fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
     Text(
         text,
         style = SettingsText.Caption,
-        color = if (ok) PPInk.Green else PPInk.Red,
+        color = if (ok) PPInk.GreenText else PPInk.RedText,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
     )
 }

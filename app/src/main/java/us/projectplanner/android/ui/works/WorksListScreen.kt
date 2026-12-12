@@ -226,7 +226,7 @@ internal fun WorksListContent(
                             Text(
                                 text,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (said is PickerNote.PendingSync) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                                color = if (said is PickerNote.PendingSync) MaterialTheme.colorScheme.onSurfaceVariant else PPInk.RedText,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("${kind.tag}.myList.note"),
                             )
                         }
@@ -348,7 +348,7 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp)) {
-            Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour, maxLines = 1)
+            Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour), maxLines = 1)
             Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2, maxLines = 2)
         }
     }
@@ -470,7 +470,7 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                                 row.type,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = typeColour,
+                                color = PPInk.textFor(typeColour),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).background(typeTint).padding(horizontal = 9.dp, vertical = 3.dp),
@@ -499,7 +499,7 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                     StatusTag(row.status)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = kind.accent, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+                Text(stringResource(R.string.works_open), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(kind.accent), maxLines = 1, modifier = Modifier.padding(top = 5.dp))
             }
         }
     }
@@ -517,7 +517,7 @@ private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
             drawArc(Palette.Soft2, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke))
             drawArc(colour, -90f, 360f * percent.coerceIn(0, 100) / 100f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
-        Text(text, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = colour, maxLines = 1, softWrap = false)
+        Text(text, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour), maxLines = 1, softWrap = false)
     }
 }
 
@@ -553,6 +553,6 @@ private fun Tag(label: String, colour: Color, tint: Color, modifier: Modifier) {
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), maxLines = 1)
     }
 }
