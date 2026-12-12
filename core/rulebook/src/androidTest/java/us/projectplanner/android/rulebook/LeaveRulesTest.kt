@@ -74,6 +74,15 @@ class LeaveRulesTest {
             engine.annualLeaveEmploymentInput(objOf("""{"person":{"employmentType":"paye"},"payProfile":null,"privatePay":true,"payProfileRead":false}""")),
         )
         assertEquals(
+            Answered(objOf("""{"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}""")),
+            engine.annualLeaveEmploymentInput(
+                objOf(
+                    """{"person":{"employmentType":"paye"},"privatePay":true,"payProfileRead":true,"payProfile":{"fields":
+                        {"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}}}""",
+                ),
+            ),
+        )
+        assertEquals(
             objsOf("""[{"id":"a","email":"a@example.test","name":"A","sameEmailUserIds":["a2"],"formerUserIds":[]}]"""),
             engine.rosterPeopleRows(objsOf("""[{"id":"a","email":"a@example.test","name":"A"},{"id":"a2","email":"A@example.test","name":"A"}]""")),
         )

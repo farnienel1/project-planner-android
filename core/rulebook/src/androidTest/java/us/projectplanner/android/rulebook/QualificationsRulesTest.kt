@@ -44,18 +44,22 @@ class QualificationsRulesTest {
         assertEquals(emptyList<Int>(), engine.rankQualificationRecords("fire", records, ac))
     }
 
-    @Test fun aPersonsRowsFollowTheirEmailAndLeaveOthersOut() = runTest {
-        val rows = engine.operativeRowsForPerson(
-            objOf("""{"id":"u1","email":"sam@example.test"}"""),
-            objsOf("""[{"id":"u1","name":"Sam"},{"id":"op2","email":"sam@example.test"},{"id":"op3","email":"other@example.test"}]"""),
-            objsOf("""[{"id":"u1","email":"sam@example.test"}]"""),
+    @Test fun aPersonsRowsFollowTheirEmailAndTheRostersFormerIds() = runTest {
+        val person = objOf("""{"id":"u1","email":"sam@example.test"}""")
+        val operatives = objsOf("""[{"id":"u1","name":"Sam"},{"id":"op2","email":"sam@example.test"},{"id":"op3","email":"other@example.test"}]""")
+        val sam = """{"id":"u1","name":"Sam"},{"id":"op2","email":"sam@example.test"}"""
+        assertEquals(objsOf("[$sam]"), engine.operativeRowsForPerson(person, operatives, objsOf("""[{"id":"u1","email":"sam@example.test"}]""")))
+        // The roster is passed: listing op3 as a former id of u1 brings op3's row in.
+        assertEquals(
+            objsOf("""[$sam,{"id":"op3","email":"other@example.test"}]"""),
+            engine.operativeRowsForPerson(person, operatives, objsOf("""[{"id":"u1","email":"sam@example.test","formerUserIds":["op3"]}]""")),
         )
-        assertEquals(objsOf("""[{"id":"u1","name":"Sam"},{"id":"op2","email":"sam@example.test"}]"""), rows)
     }
 
     @Test fun qualificationsMergeAcrossRowsWithThePreferredRowFirst() = runTest {
-        // String? picks this file's wrapper; a plain String would pick AccountRules' twin (known issue #110).
-        val preferred: String? = listOf("u1").firstOrNull()
+        // String? picks this file's wrapper; a plain String would pick AccountRules' twin (known issue #110). "op2" (not
+        // the active-first default) proves the id is passed: its Q1 wins over u1's q1 and names op2.
+        val preferred: String? = listOf("op2").firstOrNull()
         val rows = objsOf(
             """[{"id":"op2","qualifications":[{"id":"Q1","name":"First aid"}],"qualificationExpiryDates":{"Q1":"2027-03-01T00:00:00.000Z"}},
                {"id":"u1","qualifications":[{"id":"q1","name":"First aid (dup)"},{"id":"q2","name":"CSCS"}],
@@ -63,7 +67,7 @@ class QualificationsRulesTest {
         )
         assertEquals(
             objsOf(
-                """[{"id":"q1","name":"First aid (dup)","expiry":"2027-03-01T00:00:00.000Z","expiryIso":"2027-03-01T00:00:00.000Z","operativeId":"u1"},
+                """[{"id":"Q1","name":"First aid","expiry":"2027-03-01T00:00:00.000Z","expiryIso":"2027-03-01T00:00:00.000Z","operativeId":"op2"},
                    {"id":"q2","name":"CSCS","certificateUrl":"https://example.test/c.pdf","operativeId":"u1"}]""",
             ),
             engine.personQualifications(rows, preferred),
