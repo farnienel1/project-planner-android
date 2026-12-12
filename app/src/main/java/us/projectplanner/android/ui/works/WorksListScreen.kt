@@ -407,7 +407,7 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
         Icon(Icons.Rounded.Search, contentDescription = null, tint = Palette.Ink3, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(stringResource(kind.searchPlaceholder), style = MaterialTheme.typography.bodyLarge, color = Palette.Ink3, maxLines = 1)
+            if (query.isEmpty()) Text(stringResource(kind.searchPlaceholder), style = MaterialTheme.typography.bodyLarge, color = Palette.Ink2, maxLines = 1)
             BasicTextField(
                 value = query,
                 onValueChange = onSearch,
