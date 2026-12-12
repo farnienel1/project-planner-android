@@ -160,6 +160,15 @@ class JobMaterialsViewModel @Inject constructor() : ViewModel() {
         dayIndex.value = index
     }
 
+    /**
+     * Pull to refresh's own step (iOS `MaterialsView` `.refreshable { await loadMaterials(isInitial: false) }`): the
+     * lines are read again through the rulebook over what the kept listener holds ([JobMaterialsData.refresh]). The week
+     * and day shown stay as they are.
+     */
+    fun refresh() {
+        data.value?.refresh()
+    }
+
     private fun present(state: ReadState<JobMaterials>): PageState<JobMaterialsUi> = when (state) {
         ReadState.Loading -> PageState.Loading
         ReadState.RulesUnavailable -> PageState.RulesUnavailable

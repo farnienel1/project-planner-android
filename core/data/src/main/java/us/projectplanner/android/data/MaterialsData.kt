@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,14 +51,18 @@ sealed interface ReadState<out T> {
 /**
  * One collection under the organisation, live, each document through a rulebook reader. A failed source still answers
  * (no rows, counted as failed and retried by [PlannedListener]), so a page never waits forever.
+ *
+ * Each time [retries] emits (a pull to refresh), the reader runs again over the documents the listener holds; the
+ * listener itself is kept (a restarted one would start with nothing held, known issue #85).
  */
 internal fun PlannedListener.readRows(
     organizationId: String,
     queries: Flow<List<PlannedQuery>?>,
+    retries: Flow<Int> = flowOf(0),
     parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
 ): Flow<Live> = queries.distinctUntilChanged().flatMapLatest { planned ->
     if (planned == null) flowOf(Live.RulesUnavailable)
-    else listen(organizationId, planned).distinctUntilChanged().map { rows ->
+    else combine(listen(organizationId, planned).distinctUntilChanged(), retries) { rows, _ -> rows }.map { rows ->
         val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
         Live.Rows(items, rows.fromCache, rows.failedSources)
     }
@@ -132,9 +138,13 @@ class JobMaterialsData(
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
+    /** Bumped by [refresh]: the line reader and the page's rulebook questions run again over what is held. */
+    private val retries = MutableStateFlow(0)
+
     private val lines: Flow<Live> = listener.readRows(
         session.organizationId,
         jobQueries(engine, "materials", jobId),
+        retries,
     ) { engine.parseMaterialLines(it, session.timeZone) }.shareIn(scope, sharing, 1)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
@@ -147,9 +157,18 @@ class JobMaterialsData(
      * [dayIndex], today when it is in the week, else Monday.
      */
     fun state(weekOffset: Int, dayIndex: Int?): Flow<ReadState<JobMaterials>> =
-        combine(org.viewer, lines, midnight) { viewer, lines, now -> Triple(viewer, lines, now) }
+        combine(org.viewer, lines, midnight, retries) { viewer, lines, now, _ -> Triple(viewer, lines, now) }
             .mapLatest { (viewer, lines, now) -> build(viewer, lines, now, weekOffset, dayIndex) }
             .distinctUntilChanged()
+
+    /**
+     * Pull to refresh (iOS `MaterialsView` `.refreshable { await loadMaterials(isInitial: false) }`): the materials
+     * listener is kept, as on the other lists (known issue #90 (1)), and `parseMaterialLineDocument` and the page's
+     * rulebook questions run again over the lines it holds. Nothing new is decided here.
+     */
+    fun refresh() {
+        retries.update { it + 1 }
+    }
 
     private suspend fun build(viewer: ViewerState, lines: Live, now: Long, weekOffset: Int, dayIndex: Int?): ReadState<JobMaterials> {
         val unavailable = ReadState.RulesUnavailable
