@@ -242,9 +242,13 @@ suspend fun RulebookEngine.parsePayeClaimReviews(documents: List<StoredDocument>
 suspend fun RulebookEngine.payeClaimsInRange(items: List<JsonObject>, start: String, end: String): List<JsonObject>? =
     call("payeClaimsInRange", args(JsonArray(items), options("start" to JsonPrimitive(start), "end" to JsonPrimitive(end)))).valueOrNull().objects()
 
-/** `payeClaimListRow(item, currency)` for every item: `{ title, figure, subtitle }`. */
-suspend fun RulebookEngine.payeClaimListRows(items: List<JsonObject>, currency: String?): List<JsonObject>? =
-    each("payeClaimListRow", items.map { args(it, str(currency)) })?.map { it as? JsonObject ?: return null }
+/**
+ * `payeClaimListRow(item, currency)` for every item: `{ title, figure, subtitle }`. [currency] is the organisation's
+ * (never null: the rulebook's `formatMoney` would print pounds for a missing one, known issue #118). iOS:
+ * `CanonicalBusinessEngine.payeClaimListRow(_:currency: String)` (`Rulebook+PayeClaims.swift` :507).
+ */
+suspend fun RulebookEngine.payeClaimListRows(items: List<JsonObject>, currency: String): List<JsonObject>? =
+    each("payeClaimListRow", items.map { args(it, JsonPrimitive(currency)) })?.map { it as? JsonObject ?: return null }
 
 /** `payeClaimReviewState(item, reviews).label` for every item ("Needs review", "Approved", "Rejected"). */
 suspend fun RulebookEngine.payeClaimReviewLabels(items: List<JsonObject>, reviews: List<JsonObject>): List<JsonObject>? {
@@ -255,7 +259,3 @@ suspend fun RulebookEngine.payeClaimReviewLabels(items: List<JsonObject>, review
 /** `payeClaimsTotal(items)`: the sum, to the penny. */
 suspend fun RulebookEngine.payeClaimsTotal(items: List<JsonObject>): Double? =
     call("payeClaimsTotal", args(JsonArray(items))).valueOrNull().numberValue()
-
-/** `dayKeyInOrganizationZone(iso, timeZone)` for many moments in one trip (a parsed booking's `dateMs`). */
-suspend fun RulebookEngine.organizationDayKeys(isoInstants: List<String>, timeZone: String): List<String>? =
-    each("dayKeyInOrganizationZone", isoInstants.map { args(JsonPrimitive(it), JsonPrimitive(timeZone)) })?.map { it.textValue() ?: return null }

@@ -142,10 +142,11 @@ class PayOvertimeClaimsWrappersTest {
     }
 
     /**
-     * Known issue #117: `parseOvertimeReportDocument` has two wrappers with the same body, `parseOvertimeReports`
-     * (PayrunSnapshotRules.kt) and `parseSavedOvertimeReports` (OvertimeRules.kt). They read the same today.
+     * Known issue #117 (fixed): `parseOvertimeReports` (OvertimeRules.kt) is the one reader of `parseOvertimeReportDocument`
+     * (`parseSavedOvertimeReports` was its twin). It reads a full report and fills an empty one with the rulebook's
+     * defaults. iOS: `CanonicalBusinessEngine.parseOvertimeReportDocument(docId:data:)`.
      */
-    @Test fun bothOvertimeReportReadersReadTheSame() = runTest {
+    @Test fun theOvertimeReportReaderReadsEachDocument() = runTest {
         val documents = listOf(
             StoredDocument(
                 "rep1",
@@ -168,7 +169,6 @@ class PayOvertimeClaimsWrappersTest {
                  "outOfDateAtMs":null}]""",
         )
         assertEquals(expected, engine.parseOvertimeReports(documents))
-        assertEquals(expected, engine.parseSavedOvertimeReports(documents))
     }
 
     @Test fun claimsAreSeenByThePersonTheirManagerAndAdmins() = runTest {
@@ -219,11 +219,11 @@ class PayOvertimeClaimsWrappersTest {
             ),
             engine.payeClaimListRows(inRange, "GBP"),
         )
-        // Known issue #118: the wrapper takes a null currency (iOS's twin cannot), and the rulebook then prints pounds.
-        // No caller sends null today (PayData stops at "Couldn't load the rules" first); this records the answer.
+        // Known issue #118 (fixed): the currency is a `String`, as iOS `payeClaimListRow(_:currency: String)`. An item
+        // stored with no currency is shown in the organisation's, here euros.
         assertEquals(
-            objsOf("""[{"title":"Untitled","figure":"£20.00","subtitle":"Fri 20 Nov · —"}]"""),
-            engine.payeClaimListRows(listOf(priceWork[1]), null),
+            objsOf("""[{"title":"Untitled","figure":"€20.00","subtitle":"Fri 20 Nov · —"}]"""),
+            engine.payeClaimListRows(listOf(priceWork[1]), "EUR"),
         )
 
         val reviews = answered(

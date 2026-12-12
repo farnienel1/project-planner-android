@@ -348,7 +348,7 @@ class OvertimeWorkTest {
         assertTrue(writes.sink.committed.all { it.isEmpty() })
     }
 
-    /** A booking whose organisation day the rulebook did not answer (`organizationDayKeys`) is not "gone": the whole Return stops. */
+    /** A booking whose organisation day the rulebook did not answer (`dayKeysInOrganizationZone`) is not "gone": the whole Return stops. */
     @Test fun noDayAnswerForABookingReturnsNothing() = runTest {
         val w = world("lee")
         val p = page(w, "sam", listOf(r1))
