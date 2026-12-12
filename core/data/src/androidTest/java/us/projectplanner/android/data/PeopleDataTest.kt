@@ -120,6 +120,42 @@ class PeopleDataTest {
         assertEquals(listOf("ollie"), people("ada", stored() + ("users" to bare)).missingLevel.map { it.text("id") })
     }
 
+    /** The people state once the partly-saved user type notice has its answer (parity A55). */
+    private suspend fun syncNotice(uid: String, docs: Map<String, List<StoredDocument>>): AccountTypeSyncNotice =
+        data(uid, docs).people.first { it is PeopleState.RulesUnavailable || (it is PeopleState.Ready && it.accountTypeSync !is AccountTypeSyncNotice.Loading) }
+            .let { (it as PeopleState.Ready).accountTypeSync }
+
+    private fun withMembers(members: Map<String, String>?) =
+        stored() + ("organization" to listOf(if (members == null) doc("orgA", "name" to "Acme Build", "countryCode" to "GB") else doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "members" to members)))
+
+    @Test fun aPartlySavedUserTypeIsTheRulebooks() = runTest(timeout = 120.seconds) {
+        // Mia's users document says manager, `members.mia` still says admin: only she is listed (iOS
+        // `usersWithAccountTypeOutOfSync`). Pat is pending, so not asked.
+        val notice = syncNotice("ada", withMembers(mapOf("ada" to "admin", "mia" to "admin", "ollie" to "operative", "gus" to "operative")))
+        assertTrue("got $notice", notice is AccountTypeSyncNotice.Shown)
+        notice as AccountTypeSyncNotice.Shown
+        assertEquals(listOf("mia"), notice.people.map { it.text("id") })
+        assertEquals("This person's user type was only partly saved. Press Save to finish it on every record.", notice.message)
+    }
+
+    @Test fun everyoneInSyncHidesTheNotice() = runTest(timeout = 120.seconds) {
+        assertEquals(
+            AccountTypeSyncNotice.Hidden,
+            syncNotice("ada", withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "gus" to "operative"))),
+        )
+    }
+
+    @Test fun noMembersMapComparesWithAnEmptyOne() = runTest(timeout = 120.seconds) {
+        // As iOS: a document with no `members` is an empty map, so an admin with no entry is out of sync.
+        val notice = syncNotice("ada", withMembers(null)) as AccountTypeSyncNotice.Shown
+        assertEquals(listOf("ada"), notice.people.map { it.text("id") })
+    }
+
+    @Test fun noOrganisationDocumentOrANonAdminViewerShowsNothing() = runTest(timeout = 120.seconds) {
+        assertEquals(AccountTypeSyncNotice.Hidden, syncNotice("ada", stored() + ("organization" to emptyList())))
+        assertEquals(AccountTypeSyncNotice.Hidden, syncNotice("mia", withMembers(mapOf("mia" to "admin"))))
+    }
+
     @Test fun anOperativesManagerIsInManageOperativesMode() = runTest(timeout = 120.seconds) {
         val s = people("mia")
         assertEquals(false, s.viewerIsAdmin)

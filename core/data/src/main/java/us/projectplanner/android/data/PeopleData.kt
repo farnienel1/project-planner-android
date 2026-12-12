@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
+import us.projectplanner.android.rulebook.accountTypeSyncStates
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -53,6 +55,25 @@ import us.projectplanner.android.rulebook.valueOrNull
 /** One person on a people list, with the rulebook's `rosterSegment` and `ghostBadgeLabel` for them. */
 data class RosterRow(val person: JsonObject, val segment: String, val ghostBadge: String)
 
+/**
+ * The Manage Users notice of people whose user type was only partly saved (parity A55; RULEBOOK §11 1.12.2
+ * `accountTypeSyncState`, `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`; iOS `ManageUsersView.accountTypeOutOfSyncNotice`).
+ * Its own state, so the people lists never wait for it or fail with it.
+ */
+sealed interface AccountTypeSyncNotice {
+    /** The organisation document (its `members` map) has not answered yet. iOS shows nothing meanwhile. */
+    data object Loading : AccountTypeSyncNotice
+
+    /** The engine had no answer: the notice says "Couldn't load the rules — try again". Never a guess. */
+    data object RulesUnavailable : AccountTypeSyncNotice
+
+    /** Nobody is out of sync, the viewer is not an admin, or there is no `members` map to compare with. */
+    data object Hidden : AccountTypeSyncNotice
+
+    /** [people] the active people the rulebook says are out of sync, in list order; [message] `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE`. */
+    data class Shown(val people: List<JsonObject>, val message: String) : AccountTypeSyncNotice
+}
+
 /** The three people lists (Admins, Managers, Operatives) and the Manage Users notices, read only. */
 sealed interface PeopleState {
     data object Loading : PeopleState
@@ -77,6 +98,8 @@ sealed interface PeopleState {
         val organizationHasNoUsers: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** People whose user type was only partly saved (`accountTypeSyncState`). */
+        val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
     ) : PeopleState
 }
 
@@ -218,10 +241,53 @@ class PeopleData(
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
-    val people: Flow<PeopleState> = combine(org.users, claimedEmails, storedUsers) { users, claims, stored -> Triple(users, claims, stored) }
+    private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, storedUsers) { users, claims, stored -> Triple(users, claims, stored) }
         .mapLatest { (users, claims, stored) -> buildPeople(users, claims, stored) }
         .distinctUntilChanged()
+
+    /**
+     * The open organisation's `members` map ([AccountTypeSyncInput.members]), as iOS `organizationMembersSnapshot`:
+     * [MembersRead.Unread] until the organisation document answers; null members when there is no document or the
+     * read failed (iOS keeps no snapshot then, and shows nothing).
+     */
+    private val members: Flow<MembersRead> = organizationDocument
+        .map<Live, MembersRead> { live ->
+            val rows = live as Live.Rows
+            MembersRead.Read(if (rows.failedSources > 0) null else AccountTypeSyncInput.members(rows.items.firstOrNull()))
+        }
+        .onStart { emit(MembersRead.Unread) }
+        .distinctUntilChanged()
+
+    private sealed interface MembersRead {
+        data object Unread : MembersRead
+        data class Read(val members: Map<String, String>?) : MembersRead
+    }
+
+    val people: Flow<PeopleState> = combine(lists, members) { state, read -> state to read }
+        .mapLatest { (state, read) -> if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSync(state, read)) else state }
+        .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /**
+     * iOS `ManageUsersView.usersWithAccountTypeOutOfSync`: admins only; the active people on the lists
+     * (`rosterListFor` then `rosterSegment` "active", as iOS `rosterListed(organizationUsers, segment: .active)`), each
+     * asked `accountTypeSyncState` against the open organisation's `members` map. Kotlin decides nothing.
+     */
+    private suspend fun accountTypeSync(ready: PeopleState.Ready, read: MembersRead): AccountTypeSyncNotice {
+        if (!ready.viewerIsAdmin) return AccountTypeSyncNotice.Hidden
+        val members = when (read) {
+            MembersRead.Unread -> return AccountTypeSyncNotice.Loading
+            is MembersRead.Read -> read.members ?: return AccountTypeSyncNotice.Hidden
+        }
+        val active = KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.segment == SEGMENT_ACTIVE }.map { it.person }
+        if (active.isEmpty()) return AccountTypeSyncNotice.Hidden
+        val states = engine.accountTypeSyncStates(active.map(AccountTypeSyncInput::subject), session.organizationId, members)
+            ?: return AccountTypeSyncNotice.RulesUnavailable
+        val out = active.filterIndexed { i, _ -> !states[i].inSync }
+        if (out.isEmpty()) return AccountTypeSyncNotice.Hidden
+        val message = engine.accountTypeOutOfSyncMessage() ?: return AccountTypeSyncNotice.RulesUnavailable
+        return AccountTypeSyncNotice.Shown(out, message)
+    }
 
     private suspend fun buildPeople(users: Live, claims: Claims, stored: List<JsonObject>): PeopleState {
         if (users is Live.RulesUnavailable) return PeopleState.RulesUnavailable
@@ -458,6 +524,9 @@ class PeopleData(
 
     private companion object {
         val KINDS = listOf("admins", "managers", "operatives")
+
+        /** The `rosterSegment` answer for the Active segment (iOS `UserRosterSegment.active.canonicalSegment`). */
+        const val SEGMENT_ACTIVE = "active"
         const val PROFILE_ROW_ID = "profile"
 
         /** iOS `FirebaseBackend` organisation claim set: `organizations/{org}/userEmails` (document ids are the claimed addresses). */
