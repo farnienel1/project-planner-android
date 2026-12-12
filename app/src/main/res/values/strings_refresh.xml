@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home's ↻ button (iOS HomeView `home.refresh`: label "Refresh"). -->
+    <string name="home_refresh">Refresh</string>
+</resources>

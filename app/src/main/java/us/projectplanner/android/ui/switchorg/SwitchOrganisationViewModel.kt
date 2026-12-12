@@ -34,6 +34,8 @@ data class SwitchOrganisationUi(
     @StringRes val error: Int? = null,
     /** The rulebook's online-only message while offline (iOS `.onlineOnly`); rows can't be tapped. */
     val offlineMessage: String? = null,
+    /** A pull to refresh is reading the list again (the pull indicator). */
+    val refreshing: Boolean = false,
 )
 
 /**
@@ -66,7 +68,7 @@ class SwitchOrganisationViewModel @Inject constructor(
         // Shown again (a gate's sheet reopened): read the list again, as iOS `.task` does on every appearance.
         if (this.uid != null) {
             state.value = state.value.copy(switchingId = null, error = null)
-            return refresh()
+            return reload(paintKnown = false)
         }
         this.uid = uid
         openName = activeName
@@ -86,13 +88,15 @@ class SwitchOrganisationViewModel @Inject constructor(
         reload(paintKnown = true)
     }
 
-    /** iOS pull to refresh. */
-    fun refresh() = reload(paintKnown = false)
+    /** iOS pull to refresh (`.refreshable { await reloadMemberships() }`): the list is read again, the indicator shows meanwhile. */
+    fun refresh() = reload(paintKnown = false, pulled = true)
 
-    private fun reload(paintKnown: Boolean) {
+    private fun reload(paintKnown: Boolean, pulled: Boolean = false) {
         val uid = uid ?: return
         val active = state.value.activeOrganizationId
         loading?.cancel()
+        // A reload that replaces a pulled one still ends the indicator when it finishes.
+        if (pulled) state.value = state.value.copy(refreshing = true)
         loading = viewModelScope.launch {
             state.value = state.value.copy(error = null)
             if (paintKnown) {
@@ -101,8 +105,8 @@ class SwitchOrganisationViewModel @Inject constructor(
                     ?.let { state.value = state.value.copy(rows = it) }
             }
             state.value = when (val list = memberships.load(uid, active, openName)) {
-                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows))
-                MembershipList.RulesUnavailable -> state.value.copy(rulesUnavailable = true)
+                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), refreshing = false)
+                MembershipList.RulesUnavailable -> state.value.copy(rulesUnavailable = true, refreshing = false)
             }
         }
     }

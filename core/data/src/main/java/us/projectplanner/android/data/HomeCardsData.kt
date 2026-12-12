@@ -124,6 +124,8 @@ class HomeCardsData(
             engine.canManageOrganizationCompliance(withOrganizationSuperAdmin(session.userDocument, superAdmin))
                 ?.let { Admin.Known(it) } ?: Admin.RulesUnavailable
         }
+        // The same answer again (a retry, Home's refresh) never restarts the compliance listener below.
+        .distinctUntilChanged()
 
     /** The compliance document's parsed lists (null while it loads), for admins only. */
     private sealed interface Compliance {
@@ -135,14 +137,20 @@ class HomeCardsData(
 
     private val compliance: Flow<Compliance> = admin.flatMapLatest { admin ->
         if (admin !is Admin.Known || !admin.admin) return@flatMapLatest flowOf(Compliance.Off)
-        val path = engine.orgComplianceDocumentPath(session.organizationId) ?: return@flatMapLatest flowOf(Compliance.RulesUnavailable)
-        listener.listenDocument(path).mapLatest { rows ->
+        // A retry asks for the path again; the listener is restarted only when the path changes (never on Home's refresh).
+        attempts.mapLatest { engine.orgComplianceDocumentPath(session.organizationId) }.distinctUntilChanged().flatMapLatest { path ->
+            if (path == null) flowOf(Compliance.RulesUnavailable) else complianceDocument(path)
+        }
+    }.distinctUntilChanged()
+
+    /** The compliance document at [path], read again by the rulebook on each retry without restarting its listener. */
+    private fun complianceDocument(path: String): Flow<Compliance> =
+        combine(listener.listenDocument(path), attempts) { rows, _ -> rows }.mapLatest { rows ->
             val stored = rows.documents.firstOrNull()
             // iOS keeps `documents` nil until the first snapshot; a failed read reads as no documents.
             if (stored == null && rows.fromCache && rows.failedSources == 0) Compliance.Loading
             else engine.parseOrgComplianceDocuments(stored?.data, session.organizationId)?.let { Compliance.Docs(it) } ?: Compliance.RulesUnavailable
         }
-    }.distinctUntilChanged()
 
     /** The organisation's today (`orgComplianceTodayKey`), again at each organisation midnight. */
     private val today: Flow<String?> = combine(organizationMidnights(engine, zone, nowMs), attempts) { _, _ -> nowMs() }

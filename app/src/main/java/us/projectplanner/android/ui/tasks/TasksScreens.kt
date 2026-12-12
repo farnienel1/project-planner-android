@@ -76,6 +76,9 @@ import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.viewer.ViewerStyle
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -172,10 +175,23 @@ private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
 }
 
 @Composable
-fun TasksHubScreen(session: Session, shared: SessionDataViewModel, viewModel: TasksHubViewModel, onBack: () -> Unit, onOpenTask: (String) -> Unit) {
+fun TasksHubScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: TasksHubViewModel,
+    onBack: () -> Unit,
+    onOpenTask: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "tasks.refresh"),
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    TasksHubContent(ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort)
+    // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`): both are live listeners
+    // here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    TasksHubContent(
+        ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
+        refresh = PageRefresh(refreshing) { refresher.refresh() },
+    )
 }
 
 @Composable
@@ -187,6 +203,7 @@ internal fun TasksHubContent(
     onOpenTask: (String) -> Unit,
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
+    refresh: PageRefresh? = null,
 ) {
     val ready = ui as? TasksHubUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -195,6 +212,7 @@ internal fun TasksHubContent(
         title = stringResource(R.string.tasks_title),
         tag = "tasks",
         onBack = onBack,
+        refresh = refresh,
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {

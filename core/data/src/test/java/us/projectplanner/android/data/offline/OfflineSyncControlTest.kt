@@ -2,6 +2,7 @@ package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -119,5 +120,78 @@ class OfflineSyncControlTest {
         testScheduler.runCurrent()
         assertTrue(control.entries.value.isEmpty())
         assertTrue(control.refused.value.isEmpty())
+    }
+
+    /** Home's ↻ Refresh and pull to refresh, online: what is waiting is sent before the call returns. */
+    @Test fun refreshConnectionAndSyncSendsWhatIsWaitingWhenOnline() = runTest {
+        val (_, control) = parts()
+        store.enqueue(partialEntry(id = "a"))
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertEquals(1, sink.written.size)
+        assertTrue(control.entries.value.isEmpty())
+        assertFalse(control.syncing.value)
+    }
+
+    /** Offline, the refresh sends nothing (iOS `refreshConnectionAndSync` syncs only when online) and returns at once. */
+    @Test fun refreshConnectionAndSyncSendsNothingOffline() = runTest {
+        val (_, control) = parts()
+        store.enqueue(partialEntry(id = "a"))
+        online.value = false
+        val start = testScheduler.currentTime
+        assertFalse(control.refreshConnectionAndSync("u1"))
+        testScheduler.runCurrent()
+        assertEquals(0, testScheduler.currentTime - start)
+        assertTrue(sink.written.isEmpty())
+        assertEquals(listOf("a"), control.entries.value.map { it.id })
+    }
+
+    /** A pass already sending is waited for (iOS `performSync` is single-flight), so the spinner stays until it ends. */
+    @Test fun refreshConnectionAndSyncWaitsForAPassAlreadySending() = runTest {
+        val (replayer, control) = parts()
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry(id = "a"))
+        backgroundScope.launch { replayer.replay("u1") }
+        testScheduler.runCurrent()
+        assertTrue(control.syncing.value)
+        val start = testScheduler.currentTime
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertTrue(testScheduler.currentTime - start >= 1_000)
+        assertFalse(control.syncing.value)
+        assertTrue(sink.written.isNotEmpty())
+    }
+
+    /** A pass that throws mid-run (the queue file can't be saved) ends "Syncing…" and lets the refresh return. */
+    @Test fun aPassThatThrowsNeverLeavesTheSpinnerOn() = runTest {
+        val failing = object : OutboxFile {
+            var fail = false
+            private val inner = MemoryOutboxFile()
+            override fun read(): String? = inner.read()
+            override fun write(text: String) {
+                if (fail) throw java.io.IOException("disk full")
+                inner.write(text)
+            }
+            override fun keepAside(text: String) = inner.keepAside(text)
+        }
+        val broken = OutboxStore(engine, failing, Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(broken, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+        val control = OfflineSyncControl(broken, replayer, online, backgroundScope, finishSyncMillis = 5_000)
+        broken.enqueue(partialEntry(id = "a"))
+        failing.fail = true
+        val start = testScheduler.currentTime
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertTrue(testScheduler.currentTime - start < 5_000)
+        assertFalse(replayer.syncing.value)
+        assertFalse(replayer.passRunning.value)
+    }
+
+    /** A pass that never ends: the refresh still returns at the limit (as Sync now before sign-out). */
+    @Test fun refreshConnectionAndSyncNeverWaitsLongerThanTheLimit() = runTest {
+        val slow = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 60_000), engine, backgroundScope)
+        val control = OfflineSyncControl(store, slow, online, backgroundScope, finishSyncMillis = 5_000)
+        sink.answerAtOnce = null
+        store.enqueue(partialEntry(id = "a"))
+        val start = testScheduler.currentTime
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertEquals(5_000, testScheduler.currentTime - start)
     }
 }

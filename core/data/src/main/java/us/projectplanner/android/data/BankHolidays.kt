@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -189,13 +190,16 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
      * The holidays of every year [years] has asked for, for [organization]'s region (the stored organisation document;
      * null when there is none). Starts at once with nothing known, then each year as it answers, so a screen never
      * waits on Nager.Date: it shows what it has and says what is still loading or missing.
+     *
+     * Each new value of [askAgain] (pull to refresh on Annual leave, iOS `reloadBankHolidays(forceRefresh: true)`) asks
+     * again for the years that are missing; loaded years are kept, so nothing shown goes away.
      */
-    fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>): Flow<BankHolidayYears> = channelFlow {
+    fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>, askAgain: Flow<Int> = flowOf(0)): Flow<BankHolidayYears> = channelFlow {
         send(BankHolidayYears())
         organization.distinctUntilChanged()
             .mapLatest { regionOf(it) }
             .distinctUntilChanged()
-            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, years) }
+            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, combine(years, askAgain) { wanted, _ -> wanted }) }
             .collect { send(it) }
     }.distinctUntilChanged()
 
@@ -206,7 +210,8 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
         send(state)
         years.collect { wanted ->
             for (year in wanted) {
-                // A loaded year is kept; a missing one is asked again when the years asked for change.
+                // A loaded year is kept; a missing one is asked again when the years asked for change or on [watch]'s
+                // askAgain.
                 if (!lock.withLock { year !in state.loaded && asking.add(year) }) continue
                 launch {
                     val rows = source.publicHolidays(year, region.country)

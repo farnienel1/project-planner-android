@@ -39,6 +39,7 @@ import us.projectplanner.android.data.MembershipRow
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -72,6 +73,8 @@ fun SwitchOrganisationContent(
         title = stringResource(R.string.switch_org_title),
         tag = "switchOrganisation",
         onBack = onBack,
+        // iOS `.refreshable { await reloadMemberships() }`: the memberships are read again (no outbox pass, as iOS).
+        refresh = PageRefresh(ui.refreshing, onRefresh),
         actions = {
             onClose?.let {
                 TextButton(onClick = it, modifier = Modifier.testTag("switchOrganisation.close")) {
@@ -147,7 +150,7 @@ private fun IntroCard() {
 
 @Composable
 private fun EmptyState(onRefresh: () -> Unit) {
-    // iOS refreshes by pulling down; here a tap on the card reloads.
+    // iOS refreshes by pulling down (the page has that too); a tap on the card also reloads, as before.
     SettingsCard(modifier = Modifier.padding(top = 16.dp), tag = "switchOrganisation.empty") {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onRefresh).padding(14.dp)) {
             Text(stringResource(R.string.switch_org_empty_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
