@@ -405,6 +405,7 @@ class BookingWriteRulesEmulatorTest {
 
     /** The same Replace from the operative or a manager not on the job: refused whole (nothing created or deleted). */
     @Test fun theSameReplaceIsRefusedForTheOperativeAndAManagerNotOnTheJob() = runBlocking<Unit> {
+        rig()
         for (who in listOf(operative, otherManager)) {
             val old = booking()
             val newId = "n-" + UUID.randomUUID().toString().take(8)

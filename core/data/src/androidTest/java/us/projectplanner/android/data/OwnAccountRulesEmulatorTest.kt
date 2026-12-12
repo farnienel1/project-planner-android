@@ -238,6 +238,7 @@ class OwnAccountRulesEmulatorTest {
     }
 
     @Test fun iMarkMyNotificationRead() = runBlocking<Unit> {
+        rig()
         val id = notification(me)
         assertEquals(NotificationReadWriter.Result.Sending, markRead(me, id))
         val stored = me.db.document("organizations/${rig().org}/notifications/$id").get().await()
@@ -247,6 +248,7 @@ class OwnAccountRulesEmulatorTest {
 
     /** A colleague's or a manager's phone sends the same `{ isRead: true }` for my row: refused, the row stays unread. */
     @Test fun someoneElseCannotMarkMyNotificationRead() = runBlocking<Unit> {
+        rig()
         val id = notification(me)
         val path = "organizations/${rig().org}/notifications/$id"
         for (who in listOf(colleague, manager, outsider)) {
