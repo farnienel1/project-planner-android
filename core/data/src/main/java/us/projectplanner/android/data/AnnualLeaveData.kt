@@ -335,8 +335,9 @@ class AnnualLeaveData(
         val unavailable = AnnualLeaveState.RulesUnavailable
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
-        // iOS: `currentOrganization?.settings.annualLeaveDefaults` (the whole document gives the defaults, not the org's).
-        val defaultsData = (orgData?.get("settings") as? JsonObject)?.get("annualLeaveDefaults") as? JsonObject
+        // The top-level `annualLeaveDefaults` map, as iOS `organizationSettingsFromOrgDocument` (`data["annualLeaveDefaults"]`)
+        // fills `currentOrganization?.settings.annualLeaveDefaults` (known issue #103).
+        val defaultsData = organizationAnnualLeaveDefaultsMap(orgData)
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
         val year = engine.leaveYearBounds(defaults["startMonth"] ?: JsonNull, defaults["endMonth"] ?: JsonNull, today) ?: return unavailable
         val yearStart = year.text("startDayKey") ?: return unavailable
