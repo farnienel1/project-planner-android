@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
@@ -89,11 +88,16 @@ class WorkCatalogueData(
 
     private val clientQueries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
 
-    // Recorded for the data check (RULEBOOK §27).
-    private val clientRows: Flow<Live> = org.parity
+    // Recorded for the data check (RULEBOOK §27). Client documents that arrived but none could be read keep the clients
+    // held (iOS ProjectStore.swift:564-568 passes `rowCount`; known issue #85).
+    internal val clientRows: Flow<Live> = org.parity
         .track("clients", ParityQuery.Plan(session.organizationId, clientQueries, null)) { listener.listen(session.organizationId, clientQueries) }
         .distinctUntilChanged()
-        .map { rows -> engine.parseClients(rows.documents)?.let { Live.Rows(it, rows.fromCache, rows.failedSources) } ?: Live.RulesUnavailable }
+        .readLive(
+            refuseUnread = true,
+            rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
+            parse = { engine.parseClients(it) },
+        ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
