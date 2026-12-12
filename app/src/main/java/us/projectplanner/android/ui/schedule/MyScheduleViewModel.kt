@@ -120,7 +120,8 @@ sealed interface MyScheduleUi {
         val pendingLabel: String? = null,
         /**
          * Some of the week's bank holidays could not be loaded: the leave marks were worked out without them, and the
-         * page shows `holidays_not_loaded` (owner question Q149, as Daily Overview and the job grid; iOS shows none).
+         * page shows `holidays_not_counted` (built on owner question Q149's recommended answer, as the person calendar and the
+         * leave report; iOS shows none).
          */
         val holidaysMissing: Boolean = false,
     ) : MyScheduleUi {

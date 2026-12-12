@@ -179,9 +179,9 @@ internal fun MyScheduleContent(
                 return@PPPage
             }
             stateItems(state, "schedule") { ready ->
-                // Bank holidays that could not be loaded (Q149, as Daily Overview and the job grid).
+                // Bank holidays that could not be loaded (Q149's recommended answer; the person calendar's notice).
                 if (ready.holidaysMissing) item(key = "holidaysMissing") {
-                    Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
+                    Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
                 }
                 if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions) { marker = it }
             }

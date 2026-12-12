@@ -106,7 +106,7 @@ class ScheduleContentTest {
         var ui by mutableStateOf<MyScheduleUi>(ready(operative = false).copy(holidaysMissing = true))
         rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
         rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
-        rule.onNodeWithText("Bank holidays could not be loaded, so they are not shown. Check your connection and try again.").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
         ui = ready(operative = true).copy(holidaysMissing = true)
         rule.waitForIdle()
         rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()

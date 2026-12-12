@@ -114,7 +114,7 @@ sealed interface MyScheduleState {
  * `leaveRecordDayKeys(..., OrganizationBankHolidays.dayKeys)`) counts with the holidays loaded so far and never waits;
  * so does this: the week shows at once and is worked out again as each year arrives. A year that could not be loaded
  * is left out and [MyScheduleState.Ready.bankHolidayStatus] says so; the page then shows the bank holiday notice
- * (owner question Q149, as Daily Overview and the job grid; iOS shows none).
+ * (built on owner question Q149's recommended answer, as the person calendar and the leave report; iOS shows none).
  *
  * Not here (Swift-only on iPhone, so left out for a web proposal): the day's total hours and the week's "days booked"
  * count (iOS sums the bookings in Swift, `mergedDaySegments`), the timeline bar.
