@@ -150,7 +150,7 @@ sealed interface FirmDocumentsState {
 class SubcontractorsViewModel @Inject constructor(
     editor: SubcontractorDocumentEditor,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), ExpiryDays {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val firmId = MutableStateFlow<String?>(null)
     private var engine: RulebookEngine? = null
@@ -224,13 +224,13 @@ class SubcontractorsViewModel @Inject constructor(
     }
 
     /** Today on the organisation's calendar (`dayKeyInOrganizationZone`), the date pickers' first day. Null without an answer. */
-    suspend fun organisationToday(): String? {
+    override suspend fun organisationToday(): String? {
         val s = session ?: return null
         return engine?.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), s.timeZone)
     }
 
     /** `subcontractorDocumentExpiryDateText(day)`: "3 Mar 2027". Null without an answer. */
-    suspend fun dayText(dayKey: String): String? = engine?.subcontractorDocumentExpiryDateText(dayKey)
+    override suspend fun dayText(dayKey: String): String? = engine?.subcontractorDocumentExpiryDateText(dayKey)
 
     /** Where picked files are copied before upload (deleted once uploaded or dropped). */
     private val pickDir: File get() = File(context.cacheDir, "subcontractor-documents")

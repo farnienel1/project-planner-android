@@ -99,7 +99,7 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
 }
 
 @Composable
-internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimeController, onBack: () -> Unit) {
+internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack: () -> Unit) {
     val ready = (ui.page as? PayLoad.Ready)?.value
     PPPage(
         title = stringResource(R.string.pay_overtime),
@@ -128,7 +128,7 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimeController, onBack: 
     ui.cog?.let { target -> OvertimeCogSheet(target, c) }
 }
 
-private fun LazyListScope.rulesMissing(c: OvertimeController) {
+private fun LazyListScope.rulesMissing(c: OvertimePageActions) {
     item {
         Column(Modifier.padding(24.dp).testTag("overtime.lines.rulesUnavailable")) {
             Text(stringResource(R.string.engine_failed))
@@ -137,7 +137,7 @@ private fun LazyListScope.rulesMissing(c: OvertimeController) {
     }
 }
 
-private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimeController) {
+private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions) {
     if (page.visible && (ui.rulesMissing || ui.view == null || ui.labels == null)) {
         if (ui.rulesMissing) rulesMissing(c) else item { LoadingRow("overtime.lines") }
         return
@@ -203,7 +203,7 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimeCo
 }
 
 @Composable
-private fun MessageText(message: OvertimeMessage, c: OvertimeController) {
+private fun MessageText(message: OvertimeMessage, c: OvertimePageActions) {
     when (message) {
         is OvertimeMessage.Text -> Note(message.text, "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.Sent -> Note(stringResource(R.string.ot_sent), "overtime.message", PPInk.Ink)
@@ -220,7 +220,7 @@ private fun MessageText(message: OvertimeMessage, c: OvertimeController) {
 // MARK: - The person's line
 
 @Composable
-private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimeController) {
+private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActions) {
     val item = line.item
     val l = item.line
     PPCard(tag = "overtime.line.${item.bookingId}") {
@@ -326,7 +326,7 @@ private fun Mark(icon: androidx.compose.ui.graphics.vector.ImageVector, filled: 
 // MARK: - A request to return
 
 @Composable
-private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: OvertimeUi, c: OvertimeController, labels: OvertimeLabels) {
+private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions, labels: OvertimeLabels) {
     PPCard(tag = "overtime.request.${card.card.id}") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.ot_request_title, card.card.rangeTitle), fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -398,7 +398,7 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
 /** iOS `OvertimeCogSheet`: start and finish in quarter hours, the rate, and the rulebook's before / after. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimeController) {
+private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) {
     var start by rememberSaveable(target.bookingId) { mutableStateOf(target.start.start) }
     var end by rememberSaveable(target.bookingId) { mutableStateOf(target.start.end) }
     var multiplier by rememberSaveable(target.bookingId) { mutableStateOf(target.start.multiplier) }

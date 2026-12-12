@@ -1,0 +1,348 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.OvertimeCardView
+import us.projectplanner.android.data.OvertimeChoiceLook
+import us.projectplanner.android.data.OvertimeCogStart
+import us.projectplanner.android.data.OvertimeDeciderLineView
+import us.projectplanner.android.data.OvertimeLineItem
+import us.projectplanner.android.data.OvertimeLineView
+import us.projectplanner.android.data.OvertimePage
+import us.projectplanner.android.data.OvertimeReadiness
+import us.projectplanner.android.data.OvertimeRequestCard
+import us.projectplanner.android.data.OvertimeRequestLineItem
+import us.projectplanner.android.data.OvertimeSavedReport
+import us.projectplanner.android.data.OvertimeView
+import us.projectplanner.android.data.PayLoad
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.scrollIntoReach
+
+/**
+ * The overtime lines page (iOS `OvertimeLinesView`) with made-up states and no Firebase or rulebook: every word and
+ * readiness below stands in for the rulebook's answer, which the page only shows. The taps reach [Recorder], which stands
+ * in for [OvertimeController].
+ */
+@RunWith(AndroidJUnit4::class)
+class OvertimeLinesContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** Stands in for [OvertimeController]: records each tap; ⚙'s before / after is [previewAnswer]. */
+    private class Recorder(val previewAnswer: JsonObject? = null) : OvertimePageActions {
+        val calls = mutableListOf<String>()
+        override fun retry() { calls += "retry" }
+        override fun tick(item: OvertimeLineItem) { calls += "tick:${item.bookingId}" }
+        override fun cross(item: OvertimeLineItem) { calls += "cross:${item.bookingId}" }
+        override fun confirmDelete() { calls += "confirmDelete" }
+        override fun dismissConfirm() { calls += "dismissConfirm" }
+        override fun openCog(item: OvertimeLineItem) { calls += "cog:${item.bookingId}" }
+        override fun openDeciderCog(booking: JsonObject, bookingId: String) { calls += "deciderCog:$bookingId" }
+        override suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject? {
+            calls += "preview:$start-$end"
+            return previewAnswer
+        }
+        override fun saveCog(start: String, end: String, multiplier: Double?) { calls += "saveCog:$start-$end-$multiplier" }
+        override fun cancelCog() { calls += "cancelCog" }
+        override fun decide(bookingId: String, kind: String) { calls += "decide:$bookingId:$kind" }
+        override fun send() { calls += "send" }
+        override fun withdraw(requestId: String) { calls += "withdraw:$requestId" }
+        override fun returnRequest(requestId: String) { calls += "return:$requestId" }
+        override fun generate() { calls += "generate" }
+        override fun share(rows: JsonObject) { calls += "share:${(rows["total"] as JsonPrimitive).content}" }
+    }
+
+    private fun json(vararg pairs: Pair<String, Any>) = JsonObject(
+        pairs.associate { (k, v) -> k to if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v.toString()) },
+    )
+
+    private val booking = json("id" to "b1")
+    private val line = json(
+        "bookingId" to "b1", "collection" to "bookings", "title" to "Evening works", "dayLabel" to "Tue 8 Dec",
+        "start" to "17:00", "end" to "19:00", "state" to "draft", "stateLabel" to "Not sent",
+    )
+    private val item = OvertimeLineItem(line, booking, "request")
+    private val idle = OvertimeChoiceLook("idle", "idle", "idle", false, "2h", null, "", false)
+    private val lineView = OvertimeLineView(item, idle, locked = false, gone = false, struck = false, figure = "2h", replacement = null, unsent = false)
+    private val labels = OvertimeLabels("Send for approval", "Generate overtime report", "Return overtime", "Out of date", "Total")
+    private val allEnabled = OvertimeOfflineAction.ALL.associateWith { ActionGate.Enabled as ActionGate }
+
+    private val pendingCard = OvertimeRequestCard(json("id" to "r1"), "26 Nov – 25 Dec", listOf(OvertimeRequestLineItem(line, booking, true, false)), emptyList())
+
+    private fun minePage(lines: List<OvertimeLineItem> = listOf(item), pending: List<OvertimeRequestCard> = emptyList(), reports: List<OvertimeSavedReport> = emptyList()) = OvertimePage(
+        personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25",
+        rangeTitle = "26 Nov – 25 Dec", lines = lines, total = 2.0, totalLabel = "Total overtime", emptyMessage = "No overtime in this range.",
+        pending = pending, reports = reports,
+    )
+
+    private fun mine(
+        page: OvertimePage = minePage(),
+        submit: OvertimeReadiness? = OvertimeReadiness(true, null),
+        generate: OvertimeReadiness? = OvertimeReadiness(true, null),
+        gates: Map<String, ActionGate> = allEnabled,
+        message: OvertimeMessage? = null,
+    ) = OvertimeUi(
+        page = PayLoad.Ready(page, offline = false),
+        view = OvertimeView(if (page.lines.isEmpty()) emptyList() else listOf(lineView), submit, generate, emptyList()),
+        labels = labels,
+        gates = gates,
+        message = message,
+    )
+
+    private fun show(ui: OvertimeUi, actions: Recorder = Recorder(), largeFont: Boolean = false): Recorder {
+        rule.setContent {
+            if (largeFont) SmallPhoneLargeFont { OvertimeWorkContent(ui, actions, onBack = { actions.calls += "back" }) }
+            else OvertimeWorkContent(ui, actions, onBack = { actions.calls += "back" })
+        }
+        return actions
+    }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("overtime.lines.page").performScrollToNode(hasTestTag(tag))
+
+    private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
+    // MARK: - Loading, no rules, not visible
+
+    @Test fun whileTheLinesLoadItShowsTheSpinnerUnderTheTitle() {
+        val calls = show(OvertimeUi())
+        rule.onNodeWithTag("overtime.lines.title").assertTextEquals("Overtime")
+        rule.onNodeWithTag("overtime.lines.loading").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.lines.back").assert(hasRole(Role.Button)).assertContentDescriptionEquals("Back").performClick()
+        assertEquals(listOf("back"), calls.calls)
+    }
+
+    @Test fun withNoRulesItSaysCouldntLoadTheRulesAndTryAgainAsksAgain() {
+        val calls = show(OvertimeUi(page = PayLoad.RulesUnavailable))
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.lines.retry").assertIsDisplayed().performClick()
+        assertEquals(listOf("retry"), calls.calls)
+    }
+
+    @Test fun whenTheRulebookGivesNoViewTheLoadedPageStillSaysCouldntLoadTheRules() {
+        show(mine().copy(view = null, rulesMissing = true))
+        rule.onNodeWithTag("overtime.lines.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.line.b1").assertDoesNotExist()
+        rule.onNodeWithTag("overtime.sendForApproval").assertDoesNotExist()
+    }
+
+    @Test fun aPersonTheViewerCannotSeeShowsOnlyTheNote() {
+        show(OvertimeUi(page = PayLoad.Ready(minePage().copy(visible = false), offline = false)))
+        rule.onNodeWithTag("overtime.lines.notVisible").assertTextEquals("This person is not one you can see here.")
+        rule.onNodeWithTag("overtime.line.b1").assertDoesNotExist()
+    }
+
+    // MARK: - The person's own page
+
+    @Test fun theirOwnLineShowsItsWordsFigureAndTotal() {
+        show(mine())
+        rule.onNodeWithText("Pat Paye · 26 Nov – 25 Dec").assertIsDisplayed()
+        rule.onNodeWithText("Evening works").assertIsDisplayed()
+        rule.onNodeWithText("Tue 8 Dec · 17:00–19:00").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.line.b1.state", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Not sent").assertIsDisplayed()
+        rule.onNodeWithText("2h").assertIsDisplayed()
+        scrollTo("overtime.lines.total")
+        rule.onNodeWithTag("overtime.lines.total").assertTextEquals("Total overtime: 2h")
+    }
+
+    @Test fun theTickCrossAndCogAreNamedButtonsThatCallTheirActions() {
+        val calls = show(mine())
+        rule.onNodeWithTag("overtime.line.b1.tick").assert(hasRole(Role.Button)).assertContentDescriptionEquals("Confirm this line").performClick()
+        rule.onNodeWithTag("overtime.line.b1.cross").assert(hasRole(Role.Button)).assertContentDescriptionEquals("I didn't work these overtime hours").performClick()
+        rule.onNodeWithTag("overtime.line.b1.cog").assert(hasRole(Role.Button)).assertContentDescriptionEquals("Change start, finish or rate").performClick()
+        assertEquals(listOf("tick:b1", "cross:b1", "cog:b1"), calls.calls)
+    }
+
+    @Test fun aLockedLinesMarksAreOff() {
+        show(mine().copy(view = OvertimeView(listOf(lineView.copy(locked = true)), null, null, emptyList())))
+        rule.onNodeWithTag("overtime.line.b1.tick").assertIsNotEnabled()
+        rule.onNodeWithTag("overtime.line.b1.cross").assertIsNotEnabled()
+        rule.onNodeWithTag("overtime.line.b1.cog").assertIsNotEnabled()
+    }
+
+    @Test fun sendGenerateAndWithdrawCallTheirActions() {
+        val calls = show(mine(page = minePage(pending = listOf(pendingCard))))
+        scrollTo("overtime.sendForApproval")
+        rule.onNodeWithTag("overtime.sendForApproval").assertTextEquals("Send for approval").assertIsEnabled().performClick()
+        scrollTo("overtime.generateReport")
+        rule.onNodeWithTag("overtime.generateReport").assertTextEquals("Generate overtime report").assertIsEnabled().performClick()
+        scrollTo("overtime.withdraw.r1")
+        rule.onNodeWithTag("overtime.withdraw.r1").assertTextEquals("Withdraw request (26 Nov – 25 Dec)").performClick()
+        assertEquals(listOf("send", "generate", "withdraw:r1"), calls.calls)
+    }
+
+    @Test fun aButtonThatIsNotReadyIsOffAndSaysWhy() {
+        val calls = show(mine(submit = OvertimeReadiness(false, "Mark every line first."), generate = OvertimeReadiness(false, "Nothing to report yet.")))
+        scrollTo("overtime.sendForApproval")
+        rule.onNodeWithTag("overtime.sendForApproval").assertIsNotEnabled().performClick()
+        rule.onNodeWithTag("overtime.sendForApproval.note").assertTextEquals("Mark every line first.")
+        scrollTo("overtime.generateReport.note")
+        rule.onNodeWithTag("overtime.generateReport.note").assertTextEquals("Nothing to report yet.")
+        assertTrue(calls.calls.isEmpty())
+    }
+
+    @Test fun offlineTheOnlineOnlyActionsAreOffWithTheRulebooksWords() {
+        val offline = OvertimeOfflineAction.ALL.associateWith { ActionGate.Disabled("You're offline. This needs a connection.") as ActionGate }
+        val calls = show(mine(gates = offline))
+        rule.onNodeWithTag("overtime.lines.offline").assertTextEquals("You're offline. This needs a connection.")
+        rule.onNodeWithTag("overtime.line.b1.tick").assertIsNotEnabled()
+        scrollTo("overtime.sendForApproval")
+        rule.onNodeWithTag("overtime.sendForApproval").assertIsNotEnabled().performClick()
+        assertTrue(calls.calls.isEmpty())
+    }
+
+    @Test fun noLinesShowsTheRulebooksEmptyWordsAndNoTotal() {
+        show(mine(page = minePage(lines = emptyList()), submit = null, generate = null))
+        rule.onNodeWithTag("overtime.lines.empty").assertTextEquals("No overtime in this range.")
+        rule.onNodeWithTag("overtime.lines.total").assertDoesNotExist()
+    }
+
+    @Test fun aSentMessageShowsUnderTheButtons() {
+        show(mine(message = OvertimeMessage.Kind.Sent))
+        scrollTo("overtime.message")
+        rule.onNodeWithTag("overtime.message").assertTextEquals("Sent for approval.")
+    }
+
+    @Test fun aRulesMessageOffersTryAgain() {
+        val calls = show(mine(message = OvertimeMessage.Kind.RulesUnavailable))
+        scrollTo("overtime.message.rulesUnavailable")
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText("Try again").performClick()
+        assertEquals(listOf("retry"), calls.calls)
+    }
+
+    @Test fun aSavedReportSharesItsPdfAndSaysWhenItIsOutOfDate() {
+        val report = OvertimeSavedReport("rep1", JsonObject(emptyMap()), json("total" to "Total 2h", "generated" to "Generated 9 Dec"), outOfDate = true)
+        val calls = show(mine(page = minePage(reports = listOf(report))))
+        scrollTo("overtime.report.rep1")
+        rule.onNodeWithText("SAVED REPORTS FOR THIS RANGE").assertIsDisplayed()
+        rule.onNodeWithText("Generated 9 Dec · Share PDF", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("overtime.report.outOfDate", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("overtime.report.rep1").assert(hasRole(Role.Button)).performClick()
+        assertEquals(listOf("share:Total 2h"), calls.calls)
+    }
+
+    // MARK: - A line manager's review
+
+    private fun review(canDecide: Boolean, ready: Boolean = true): OvertimeUi {
+        val page = minePage(pending = listOf(pendingCard)).copy(mine = false, canDecide = canDecide)
+        val sent = idle.copy(tick = "filled", label = "Confirmed")
+        val card = OvertimeCardView(
+            pendingCard,
+            listOf(OvertimeDeciderLineView(pendingCard.lines.single(), "Tue 8 Dec", sent, idle, null, null)),
+            ready = ready,
+            message = if (ready) null else "Decide every line first.",
+            decisions = JsonObject(emptyMap()),
+        )
+        return OvertimeUi(page = PayLoad.Ready(page, false), view = OvertimeView(listOf(lineView), null, null, listOf(card)), labels = labels, gates = allEnabled)
+    }
+
+    @Test fun aDeciderApprovesDeclinesAndReturnsTheRequest() {
+        val calls = show(review(canDecide = true))
+        scrollTo("overtime.request.r1")
+        rule.onNodeWithText("Overtime request · 26 Nov – 25 Dec").assertIsDisplayed()
+        scrollTo("overtime.review.b1.cog")
+        rule.onNodeWithText("Confirmed · 2h").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.review.b1.tick").assertContentDescriptionEquals("Approve this line").performClick()
+        rule.onNodeWithTag("overtime.review.b1.cross").assertContentDescriptionEquals("Decline this line").performClick()
+        rule.onNodeWithTag("overtime.review.b1.cog").assertContentDescriptionEquals("Change start, finish or rate").performClick()
+        scrollTo("overtime.returnRequest")
+        rule.onNodeWithTag("overtime.returnRequest").assertTextEquals("Return overtime").assertIsEnabled().performClick()
+        assertEquals(listOf("decide:b1:tick", "decide:b1:cross", "deciderCog:b1", "return:r1"), calls.calls)
+    }
+
+    @Test fun aReturnThatIsNotReadyIsOffAndSaysWhy() {
+        show(review(canDecide = true, ready = false))
+        scrollTo("overtime.returnRequest")
+        rule.onNodeWithText("Decide every line first.").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.returnRequest").assertIsNotEnabled()
+    }
+
+    @Test fun someoneWhoCannotDecideOnlyReadsTheRequest() {
+        show(review(canDecide = false))
+        scrollTo("overtime.request.r1")
+        rule.onNodeWithText("Waiting for their line manager or an admin.").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.review.b1.tick").assertDoesNotExist()
+        rule.onNodeWithTag("overtime.returnRequest").assertDoesNotExist()
+    }
+
+    // MARK: - The delete warning and the ⚙ sheet
+
+    private val warning = json("title" to "Remove this booking?", "summary" to "All of this day is overtime.", "back" to "Go back", "confirm" to "Remove booking")
+
+    @Test fun theDeleteWarningShowsTheRulebooksWordsAndBothAnswersWork() {
+        val calls = show(mine().copy(confirm = OvertimeConfirm(warning, "b1", null)))
+        rule.onNodeWithText("Remove this booking?").assertIsDisplayed()
+        rule.onNodeWithText("All of this day is overtime.").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.delete.back").assertTextEquals("Go back").performClick()
+        rule.onNodeWithTag("overtime.delete.confirm").assertTextEquals("Remove booking").performClick()
+        assertEquals(listOf("dismissConfirm", "confirmDelete"), calls.calls)
+    }
+
+    private val cogTarget = OvertimeCogTarget(booking, "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
+
+    @Test fun theCogSheetShowsBeforeAndAfterAndSavesTheChosenTimes() {
+        val calls = show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h 15m at ×1.5", "changed" to true)))
+        rule.onNodeWithText("Change hours or overtime rate").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("17:00").performClick()
+        rule.onNodeWithText("19:15").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("19:15")
+        rule.onNodeWithTag("overtime.cog.before").performScrollTo().assertTextEquals("2h at ×1.5")
+        rule.onNodeWithTag("overtime.cog.after").performScrollTo().assertTextEquals("2h 15m at ×1.5")
+        rule.onNodeWithTag("overtime.cog.save").assertIsEnabled().performClick()
+        assertTrue(calls.calls.toString(), "preview:19:15-19:00" in calls.calls)
+        assertEquals("saveCog:19:15-19:00-null", calls.calls.last())
+    }
+
+    @Test fun theCogSheetsErrorTurnsSaveOffAndCancelCloses() {
+        val calls = show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h", "error" to "Finish must be after start.", "changed" to true)))
+        rule.onNodeWithTag("overtime.cog.error").performScrollTo().assertTextEquals("Finish must be after start.")
+        rule.onNodeWithTag("overtime.cog.save").assertIsNotEnabled()
+        rule.onNodeWithTag("overtime.cog.cancel").performClick()
+        assertEquals("cancelCog", calls.calls.last())
+    }
+
+    @Test fun withNoPreviewFromTheRulebookSaveStaysOff() {
+        show(mine().copy(cog = cogTarget), Recorder(previewAnswer = null))
+        rule.onNodeWithTag("overtime.cog.save").assertIsNotEnabled()
+    }
+
+    // MARK: - Large text
+
+    @Test fun atTwiceTheFontSizeTheMarksAndSendCanStillBeReachedAndPressed() {
+        val calls = show(mine(), largeFont = true)
+        val title = rule.onNodeWithText("Evening works").scrollIntoReach().assertIsDisplayed().getUnclippedBoundsInRoot()
+        val figure = rule.onNodeWithTag("overtime.line.b1.figure").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("The line's title ($title) runs into its figure ($figure)", title.right <= figure.left)
+        rule.onNodeWithTag("overtime.line.b1.tick").scrollIntoReach().assertIsDisplayed().performClick()
+        rule.onNodeWithTag("overtime.line.b1.cog").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("overtime.sendForApproval").scrollIntoReach().assertIsDisplayed().performClick()
+        assertEquals(listOf("tick:b1", "cog:b1", "send"), calls.calls)
+    }
+}

@@ -187,21 +187,33 @@ internal fun DropPushTaps(viewModel: PushTapViewModel = hiltViewModel(key = "pus
 @Composable
 internal fun NotificationPermissionPrompt() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    NotificationPermissionPrompt(request = { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) })
+}
+
+/**
+ * When to show the prompt ([request]): once per phone, only while the permission is not [granted], and never under the
+ * app lock. Split from the system launcher so a screen test can see whether it asks (`NotificationPermissionPromptTest`).
+ */
+@Composable
+internal fun NotificationPermissionPrompt(
+    granted: (Context) -> Boolean = { ContextCompat.checkSelfPermission(it, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED },
+    request: () -> Unit,
+) {
     // The system's prompt waits until the app is unlocked (it would otherwise open over the lock screen).
     if (LocalAppLockCovering.current) return
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val prefs = context.getSharedPreferences(PROMPT_PREFS, Context.MODE_PRIVATE)
-        if (granted || prefs.getBoolean(PROMPT_ASKED, false)) return@LaunchedEffect
+        if (granted(context) || prefs.getBoolean(PROMPT_ASKED, false)) return@LaunchedEffect
         prefs.edit().putBoolean(PROMPT_ASKED, true).apply()
-        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        request()
     }
 }
 
-private const val PROMPT_PREFS = "push"
-private const val PROMPT_ASKED = "notificationPromptAsked"
+/** The saved setting that records the prompt was shown: its file and key. */
+internal const val PROMPT_PREFS = "push"
+internal const val PROMPT_ASKED = "notificationPromptAsked"
 
 /** The app has shown its one notification prompt on this phone (My notifications › Notifications check, A19). */
 internal fun notificationPromptAsked(context: Context): Boolean =

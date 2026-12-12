@@ -84,6 +84,29 @@ data class OvertimeUi(
 }
 
 /**
+ * What the overtime page's buttons ask for: [OvertimeController] in the app, a recording stand-in in the screen tests
+ * (`OvertimeLinesContentTest`). Every answer behind them is the controller's, i.e. the rulebook's.
+ */
+interface OvertimePageActions {
+    fun retry()
+    fun tick(item: OvertimeLineItem)
+    fun cross(item: OvertimeLineItem)
+    fun confirmDelete()
+    fun dismissConfirm()
+    fun openCog(item: OvertimeLineItem)
+    fun openDeciderCog(booking: JsonObject, bookingId: String)
+    suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject?
+    fun saveCog(start: String, end: String, multiplier: Double?)
+    fun cancelCog()
+    fun decide(bookingId: String, kind: String)
+    fun send()
+    fun withdraw(requestId: String)
+    fun returnRequest(requestId: String)
+    fun generate()
+    fun share(rows: JsonObject)
+}
+
+/**
  * The overtime page's state and actions (wave 5 slice 3, parity A68), the twin of iOS `OvertimeLinesView`'s `@State`
  * (`choices`, `deciderChoices`, `cog`, `confirmDelete`, `busy`, `message`, `shareURL`) and its actions. Plain Kotlin so
  * it can be driven without Android; every decision is [OvertimeChoices] / [OvertimeActions], i.e. the rulebook's.
@@ -97,7 +120,7 @@ class OvertimeController(
     private val scope: CoroutineScope,
     pageFlow: Flow<PayLoad<OvertimePage>>,
     online: StateFlow<Boolean>,
-) {
+) : OvertimePageActions {
     private val personChoices = MutableStateFlow(JsonObject(emptyMap()))
     private val deciderChoices = MutableStateFlow(JsonObject(emptyMap()))
     private val retries = MutableStateFlow(0)
@@ -147,7 +170,7 @@ class OvertimeController(
     )
 
     /** "Try again" after "Couldn't load the rules": asks the rulebook again for the words, gates and view. */
-    fun retry() {
+    override fun retry() {
         local.update { it.copy(message = null) }
         retries.update { it + 1 }
     }
@@ -171,16 +194,20 @@ class OvertimeController(
     // MARK: - The person's ✓ ✕ ⚙
 
     /** ✓ (iOS `onTick` → `choose(line, .tick)`). */
-    fun tick(item: OvertimeLineItem) = scope.launch { marks.withLock { apply(choices.tick(item, personChoices.value)) } }
+    override fun tick(item: OvertimeLineItem) {
+        scope.launch { marks.withLock { apply(choices.tick(item, personChoices.value)) } }
+    }
 
     /** ✕ (iOS `onCross`): a whole-booking delete asks first. */
-    fun cross(item: OvertimeLineItem) = scope.launch {
-        val p = ready() ?: return@launch
-        marks.withLock { apply(choices.cross(p, item, personChoices.value), item.bookingId) }
+    override fun cross(item: OvertimeLineItem) {
+        scope.launch {
+            val p = ready() ?: return@launch
+            marks.withLock { apply(choices.cross(p, item, personChoices.value), item.bookingId) }
+        }
     }
 
     /** "Remove booking" on the delete warning: the ✕ is kept (iOS `prompt.apply()`). */
-    fun confirmDelete() {
+    override fun confirmDelete() {
         val confirm = local.value.confirm ?: return
         local.update { it.copy(confirm = null) }
         scope.launch {
@@ -192,7 +219,7 @@ class OvertimeController(
     }
 
     /** "Go back" on the delete warning: nothing changes. */
-    fun dismissConfirm() = local.update { it.copy(confirm = null) }
+    override fun dismissConfirm() = local.update { it.copy(confirm = null) }
 
     private fun apply(step: OvertimeChoiceStep, bookingId: String? = null) {
         when (step) {
@@ -210,10 +237,14 @@ class OvertimeController(
     // MARK: - The ⚙ sheet
 
     /** Opens ⚙ for the person's own line (iOS `cog = OvertimeCogTarget(booking:, kind: .choice)`). */
-    fun openCog(item: OvertimeLineItem) = openCog(item.booking, item.bookingId, item)
+    override fun openCog(item: OvertimeLineItem) {
+        openCog(item.booking, item.bookingId, item)
+    }
 
     /** Opens ⚙ for a decider's line (`kind: .decision`). */
-    fun openDeciderCog(booking: JsonObject, bookingId: String) = openCog(booking, bookingId, null)
+    override fun openDeciderCog(booking: JsonObject, bookingId: String) {
+        openCog(booking, bookingId, null)
+    }
 
     private fun openCog(booking: JsonObject?, bookingId: String, item: OvertimeLineItem?) = scope.launch {
         val p = ready() ?: return@launch
@@ -223,13 +254,13 @@ class OvertimeController(
     }
 
     /** The sheet's before / after (`overtimeCogPreview`: `{ beforeText, afterText, changed, error }`). */
-    suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject? {
+    override suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject? {
         val p = ready() ?: return null
         return choices.cogPreview(p, target.booking, start, end, multiplier)
     }
 
     /** Save on the sheet: the ⚙ choice (iOS `onSave` → `choose` / `overtimeChoiceAfter` on `deciderChoices`). */
-    fun saveCog(start: String, end: String, multiplier: Double?) {
+    override fun saveCog(start: String, end: String, multiplier: Double?) {
         val target = local.value.cog ?: return
         local.update { it.copy(cog = null) }
         scope.launch {
@@ -244,22 +275,24 @@ class OvertimeController(
         }
     }
 
-    fun cancelCog() = local.update { it.copy(cog = null) }
+    override fun cancelCog() = local.update { it.copy(cog = null) }
 
     // MARK: - The decider's ✓ ✕
 
     /** ✓ / ✕ on a request line (iOS `decide(line.bookingId, event:)`); [kind] is "tick" or "cross". */
-    fun decide(bookingId: String, kind: String) = scope.launch {
-        marks.withLock {
-            val next = choices.decide(deciderChoices.value, bookingId, kind)
-            if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+    override fun decide(bookingId: String, kind: String) {
+        scope.launch {
+            marks.withLock {
+                val next = choices.decide(deciderChoices.value, bookingId, kind)
+                if (next == null) say(OvertimeMessage.Kind.RulesUnavailable) else deciderChoices.value = next
+            }
         }
     }
 
     // MARK: - Writes
 
     /** Send for approval (iOS `sendForApproval`). The choices are cleared once it is sent, as iOS. */
-    fun send() = run {
+    override fun send() = run {
         val p = ready() ?: return@run
         val fallback = state.value.view?.submit?.message
         val result = actions.send(p, personChoices.value, fallback)
@@ -270,7 +303,7 @@ class OvertimeController(
     }
 
     /** Withdraw request (iOS `withdrawOvertimeRequest`; iOS shows no message once withdrawn). */
-    fun withdraw(requestId: String) = run {
+    override fun withdraw(requestId: String) = run {
         val p = ready() ?: return@run
         val result = actions.withdraw(p, requestId)
         Feedback.saved(FeedbackOutcomes.overtimeSave(result))
@@ -278,7 +311,7 @@ class OvertimeController(
     }
 
     /** Return overtime (iOS `returnRequest`), with the card's finished decisions; the message is the rulebook's. */
-    fun returnRequest(requestId: String) = run {
+    override fun returnRequest(requestId: String) = run {
         val p = ready() ?: return@run
         val card = state.value.view?.cards?.firstOrNull { it.card.id == requestId } ?: return@run
         val result = actions.returnRequest(p, requestId, card.decisions)
@@ -292,7 +325,7 @@ class OvertimeController(
     }
 
     /** Generate overtime report (iOS `generateReport`): saved, then its PDF goes to the share sheet. */
-    fun generate() = run {
+    override fun generate() = run {
         val p = ready() ?: return@run
         val made = actions.generateReport(p)
         // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
@@ -302,7 +335,7 @@ class OvertimeController(
     }
 
     /** A saved report's row: its PDF to the share sheet (iOS `share(report)`). */
-    fun share(rows: JsonObject) = local.update { it.copy(share = rows) }
+    override fun share(rows: JsonObject) = local.update { it.copy(share = rows) }
 
     /** The screen has handed the PDF to the share sheet. */
     fun shared() = local.update { it.copy(share = null) }
