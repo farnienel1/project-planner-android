@@ -85,6 +85,14 @@ class JobDayListTest {
         assertEquals(listOf("2026-12-07"), JobDayList.toggle(opened, "2026-12-08"))
     }
 
+    @Test fun theOpenDaysStartAgainOnlyForANewWeek() {
+        assertTrue(JobDayList.startsAgain(null, "2026-12-07"))
+        // A reload of the same week (through Loading) keeps them.
+        assertFalse(JobDayList.startsAgain("2026-12-07", null))
+        assertFalse(JobDayList.startsAgain("2026-12-07", "2026-12-07"))
+        assertTrue(JobDayList.startsAgain("2026-12-07", "2026-12-14"))
+    }
+
     @Test fun theDayTitleIsTheOrganisationsCalendarDay() {
         assertEquals("Tue · 8 Dec", ScheduleFormat.listDay("2026-12-08"))
         assertEquals("junk", ScheduleFormat.listDay("junk"))

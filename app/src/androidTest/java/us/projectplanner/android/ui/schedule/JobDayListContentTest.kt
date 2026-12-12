@@ -9,6 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +76,20 @@ class JobDayListContentTest {
         scrollTo("$today.row.managerSiteBookings/m1")
         rule.onNodeWithTag("$today.row.managerSiteBookings/m1").performClick()
         assertEquals(listOf(Triple("ollie", "2026-12-08", "bookings/l1")), taps)
+    }
+
+    @Test fun aReloadKeepsTheOpenDays() {
+        var shown by mutableStateOf<JobSchedulingUi>(ui())
+        rule.setContent { JobSchedulingContent(shown, onClose = {}, onShift = {}) }
+        scrollTo("$today.header")
+        rule.onNodeWithTag("$today.header").performClick()
+        rule.onNodeWithTag("$today.row.bookings/l1").assertDoesNotExist()
+        // The same week passes through Loading (a reload): today stays closed.
+        rule.runOnIdle { shown = JobSchedulingUi.Loading }
+        rule.waitForIdle()
+        rule.runOnIdle { shown = ui() }
+        scrollTo("$today.header")
+        rule.onNodeWithTag("$today.row.bookings/l1").assertDoesNotExist()
     }
 
     @Test fun aClosedDayOpensAndTodayCloses() {

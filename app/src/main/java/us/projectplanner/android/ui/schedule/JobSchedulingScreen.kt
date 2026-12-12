@@ -114,9 +114,13 @@ internal fun JobSchedulingContent(
         else -> PageState.Loading
     }
     val ready = ui as? JobSchedulingUi.Ready
-    // The day list's open days, per week shown: today when it is in the week (iOS `ensureTodaySchedulingDayExpanded`).
-    var openDays by rememberSaveable(ready?.weekStartKey) {
-        mutableStateOf(ArrayList(ready?.let { JobDayList.initiallyOpen(it.dayKeys, it.todayKey) }.orEmpty()))
+    // The day list's open days, kept for the last week that loaded (a reload through Loading keeps them); a new week
+    // starts with today open when it is in the week (iOS `ensureTodaySchedulingDayExpanded`).
+    var openWeek by rememberSaveable { mutableStateOf<String?>(null) }
+    var openDays by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    if (ready != null && JobDayList.startsAgain(openWeek, ready.weekStartKey)) {
+        openWeek = ready.weekStartKey
+        openDays = ArrayList(JobDayList.initiallyOpen(ready.dayKeys, ready.todayKey))
     }
     PPPage(
         title = stringResource(R.string.jobgrid_title),

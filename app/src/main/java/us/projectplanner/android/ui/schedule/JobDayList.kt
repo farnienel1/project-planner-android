@@ -81,6 +81,13 @@ object JobDayList {
     /** The days open when the week is first shown: today, when it is in the week (iOS `ensureTodaySchedulingDayExpanded`). */
     fun initiallyOpen(dayKeys: List<String>, todayKey: String): List<String> = if (todayKey in dayKeys) listOf(todayKey) else emptyList()
 
+    /**
+     * Whether the open days start again for [loaded], the week now shown: only when a week has loaded and it is not the
+     * week the open days belong to ([openWeek]). A reload (the page passing through Loading) keeps them; another week
+     * starts again with today (iOS keeps them across weeks: known issue #92).
+     */
+    fun startsAgain(openWeek: String?, loaded: String?): Boolean = loaded != null && loaded != openWeek
+
     /** [open] with [dayKey] opened or closed (iOS `toggleSchedulingDayExpanded`). */
     fun toggle(open: List<String>, dayKey: String): List<String> = if (dayKey in open) open - dayKey else open + dayKey
 }
