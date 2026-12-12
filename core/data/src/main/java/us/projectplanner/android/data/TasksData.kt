@@ -132,7 +132,13 @@ data class TaskSlice(
 )
 
 /** A task's assignees as the iPhone lists them: managers, then operatives, one name per person. */
-data class TaskPeople(val managers: List<String>, val operatives: List<String>, val anyRemoved: Boolean)
+data class TaskPeople(
+    val managers: List<String>,
+    val operatives: List<String>,
+    val anyRemoved: Boolean,
+    /** Each person on the task once, managers first: their `taskPersonKeys` key and the same name (the "Assigned to" filter). */
+    val keyed: List<Pair<String, String>> = emptyList(),
+)
 
 /** Every visible task with its rulebook answers. */
 sealed interface TaskBoardState {
@@ -161,6 +167,10 @@ sealed interface TaskBoardState {
         val nowMs: Long,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** `taskPersonKeys(...).keys`: lower-case id → one key per person (the filters' people). */
+        val personKeys: Map<String, String> = emptyMap(),
+        /** The users roster as read (`taskFilterOptions` names who assigned a task from it). */
+        val roster: List<JsonObject> = emptyList(),
     ) : TaskBoardState
 }
 
@@ -168,7 +178,8 @@ sealed interface TaskBoardState {
 sealed interface TaskHubState {
     data object Loading : TaskHubState
     data object RulesUnavailable : TaskHubState
-    data class Ready(val board: TaskBoardState.Ready, val scope: String, val slice: TaskSlice) : TaskHubState
+    /** [tasks]: the scope's tasks before any filter (the filters and their options read them). */
+    data class Ready(val board: TaskBoardState.Ready, val scope: String, val slice: TaskSlice, val tasks: List<JsonObject> = emptyList()) : TaskHubState
 }
 
 /** A job's Tasks page: the job's visible tasks by tab, and the active ones assigned to the viewer ("Assigned to me"). */
@@ -181,7 +192,8 @@ sealed interface JobTasksState {
      * "Project unavailable" for a job it can't find (`ProjectsView.projectDetailDestination`), never "no tasks".
      */
     data object NotFound : JobTasksState
-    data class Ready(val board: TaskBoardState.Ready, val slice: TaskSlice, val mine: List<JsonObject>) : JobTasksState
+    /** [tasks]: the job's visible tasks before any filter (the filters and their options read them). */
+    data class Ready(val board: TaskBoardState.Ready, val slice: TaskSlice, val mine: List<JsonObject>, val tasks: List<JsonObject> = emptyList()) : JobTasksState
 }
 
 /** One task's page. */
@@ -270,7 +282,12 @@ class TasksData(
         val tabs = engine.keyLabelList("TASK_TABS") ?: return no
         val tabKeys = engine.taskTabKeys(visible, now, zone) ?: return no
         val words = engine.taskWords(visible, now, zone) ?: return no
-        val people = people(visible, users.items, operatives.items, managers.items, managerRows, operativeRows) ?: return no
+        val keys = engine.taskPersonKeys(JsonObject(mapOf(
+            "managers" to JsonArray(managerRows),
+            "operatives" to JsonArray(operativeRows),
+            "roster" to JsonArray(users.items),
+        ))) ?: return no
+        val people = people(visible, keys, users.items, operatives.items, managers.items) ?: return no
         val rows = listOf(tasks, jobs, users, operatives, managers)
         return TaskBoardState.Ready(
             visible = visible,
@@ -287,6 +304,8 @@ class TasksData(
             nowMs = now,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
+            personKeys = keys,
+            roster = users.items,
         )
     }
 
@@ -296,17 +315,11 @@ class TasksData(
      */
     private suspend fun people(
         tasks: List<JsonObject>,
+        keys: Map<String, String>,
         users: List<JsonObject>,
         operatives: List<JsonObject>,
         managers: List<JsonObject>,
-        managerRows: List<JsonObject>,
-        operativeRows: List<JsonObject>,
     ): Map<String, TaskPeople>? {
-        val keys = engine.taskPersonKeys(JsonObject(mapOf(
-            "managers" to JsonArray(managerRows),
-            "operatives" to JsonArray(operativeRows),
-            "roster" to JsonArray(users),
-        ))) ?: return null
         val managersById = managers.associateBy { it.text("id")?.lowercase() }
         val operativesById = operatives.associateBy { it.text("id")?.lowercase() }
         val usersById = users.associateBy { it.text("id")?.lowercase() }
@@ -315,13 +328,16 @@ class TasksData(
                 listOfNotNull(task.text(one))
             val seen = HashSet<String>()
             val picked = ArrayList<Pair<Boolean, JsonObject?>>()
+            val pickedKeys = ArrayList<String>()
             for (id in ids("assignedManagerIds", "assignedManagerId")) {
                 val key = id.lowercase()
-                if (seen.add(keys[key] ?: "id:$key")) picked += true to (managersById[key] ?: usersById[key])
+                val person = keys[key] ?: "id:$key"
+                if (seen.add(person)) { picked += true to (managersById[key] ?: usersById[key]); pickedKeys += person }
             }
             for (id in ids("assignedOperativeIds", "assignedOperativeId")) {
                 val key = id.lowercase()
-                if (seen.add(keys[key] ?: "id:$key")) picked += false to (operativesById[key] ?: usersById[key])
+                val person = keys[key] ?: "id:$key"
+                if (seen.add(person)) { picked += false to (operativesById[key] ?: usersById[key]); pickedKeys += person }
             }
             val names = engine.taskAssigneeDisplay(picked.map { it.second }) ?: return null
             val all = picked.zip(names)
@@ -329,6 +345,7 @@ class TasksData(
                 managers = all.filter { it.first.first }.map { it.second.first },
                 operatives = all.filter { !it.first.first }.map { it.second.first },
                 anyRemoved = names.any { it.second },
+                keyed = pickedKeys.zip(names.map { it.first }),
             )
         }
     }
@@ -385,7 +402,7 @@ class TasksData(
                         else -> null
                     }
                     val slice = tasks?.let { slice(b, it) }
-                    if (scope == null || slice == null) TaskHubState.RulesUnavailable else TaskHubState.Ready(b, scope, slice)
+                    if (scope == null || slice == null) TaskHubState.RulesUnavailable else TaskHubState.Ready(b, scope, slice, tasks.orEmpty())
                 }
             }
         }
@@ -402,7 +419,7 @@ class TasksData(
                     val slice = tasks?.let { slice(b, it) }
                     // iOS "Assigned to me": the job's tasks under Active that are assigned to the viewer, Active order.
                     val mine = slice?.tabs?.get("active")?.filter { it.text("id") in b.mineIds }
-                    if (slice == null || mine == null) JobTasksState.RulesUnavailable else JobTasksState.Ready(b, slice, mine)
+                    if (slice == null || mine == null) JobTasksState.RulesUnavailable else JobTasksState.Ready(b, slice, mine, tasks.orEmpty())
                 }
             }
         }
