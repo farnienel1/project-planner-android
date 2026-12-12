@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -229,21 +231,28 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
     var unavailable by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     LaunchedEffect(day) { shown = day?.let { viewModel.dayText(it) } }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // One switch named by its label (as iOS `Toggle(label, isOn:)`): TalkBack reads "Expiry date (optional), Switch, off",
+    // and the whole row is the tap target.
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(
+                value = day != null,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = { on ->
+                    if (!on) onChange(null)
+                    else scope.launch {
+                        val today = viewModel.organisationToday()
+                        unavailable = today == null
+                        if (today != null) onChange(today)
+                    }
+                },
+            )
+            .testTag("$tag.toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(
-            checked = day != null,
-            enabled = enabled,
-            onCheckedChange = { on ->
-                if (!on) onChange(null)
-                else scope.launch {
-                    val today = viewModel.organisationToday()
-                    unavailable = today == null
-                    if (today != null) onChange(today)
-                }
-            },
-            modifier = Modifier.testTag("$tag.toggle"),
-        )
+        Switch(checked = day != null, enabled = enabled, onCheckedChange = null)
     }
     if (unavailable) Text(stringResource(R.string.engine_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall)
     if (day != null) {
