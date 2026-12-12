@@ -467,12 +467,29 @@ internal fun TaskDetailContent(
                     }
                 }
             }
-            if (task.completedBy != null || task.completedDay != null || task.completionNotes != null) {
+            val proof = task.completionPhotos.isNotEmpty() || task.completionFiles.isNotEmpty()
+            if (task.completedBy != null || task.completedDay != null || task.completionNotes != null || proof) {
                 item { GroupTitle(stringResource(R.string.task_completion_caps)) }
                 item {
                     PPCard(tag = "task.completion") {
                         InfoRow(stringResource(R.string.task_completed_by), listOfNotNull(task.completedBy, task.completedDay).joinToString(" · "))
                         task.completionNotes?.let { InfoRow(stringResource(R.string.task_completion_notes), it) }
+                        // iOS `completionSummarySection`: each proof photo opens `TaskAttachmentViewerItem(url:, title: "Proof
+                        // photo")` and each file the viewer too, with `completionReportTarget(url)` (surface "task_attachment",
+                        // no file name). Only a link `safeExternalUrl` accepted opens; a refused one shows no link.
+                        val proofTitle = stringResource(R.string.task_proof_photo)
+                        task.completionPhotos.forEachIndexed { index, photo ->
+                            val label = stringResource(R.string.task_photo, index + 1)
+                            val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, photo.ref)
+                            AttachmentRow(photo.link, proofTitle, "task.completion.image.${index + 1}", onOpenAttachment, report, onReportFile) { InfoRow(label, null) }
+                        }
+                        // The rulebook's reader gives no file name for a completion file, so the row says the app's "File"
+                        // (iOS names it from the link's last part in Swift, `completionFileLabel`; not copied).
+                        val fileLabel = stringResource(R.string.task_file)
+                        task.completionFiles.forEachIndexed { index, file ->
+                            val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, file.ref)
+                            AttachmentRow(file.link, fileLabel, "task.completion.file.${index + 1}", onOpenAttachment, report, onReportFile) { InfoRow(fileLabel, null) }
+                        }
                     }
                 }
             }

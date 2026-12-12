@@ -45,12 +45,16 @@ import us.projectplanner.android.data.SiteAuditItemView
 import us.projectplanner.android.data.SiteAuditView
 import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.VariationFile
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.deadlines.DeadlineCardUi
+import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
+import us.projectplanner.android.ui.deadlines.DeadlinesUi
 import us.projectplanner.android.ui.site.HealthSafetyContent
 import us.projectplanner.android.ui.site.SiteAuditDetailContent
 import us.projectplanner.android.ui.site.VariationDetailContent
@@ -231,7 +235,7 @@ class FileReportContentTest {
     )
     private val task = TaskDetailUi.Ready(
         card = card, createdDay = null, removedNote = null, checklist = emptyList(), photos = 1, hasFile = true, fileName = "spec.pdf",
-        completedBy = null, completedDay = null, completionNotes = null, completionPhotos = 0, completionFiles = 0, offline = false,
+        completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
         fileUrl = "https://files.test/spec.pdf", imageUrls = listOf("https://files.test/p1.jpg"),
     )
 
@@ -337,5 +341,58 @@ class FileReportContentTest {
         rule.onNodeWithTag("variation.evidence.e1.report").performClick()
         assertEquals(listOf(FileReportTarget("variation_evidence", "v1", "organizations/org1/variations/v1/photo.jpg", "photo.jpg")), reported)
         assertTrue(opened.isEmpty())
+    }
+
+    @Test fun aLongPressOnCompletionProofOffersTheReport() {
+        val reported = mutableListOf<FileReportTarget>()
+        val proof = task.copy(
+            photos = 0, hasFile = false, fileName = null, fileUrl = null, imageUrls = emptyList(), completedBy = "Al Op",
+            completionPhotos = listOf(StoredLink("https://files.test/proof.jpg", "https://files.test/proof.jpg")),
+            completionFiles = listOf(StoredLink("https://files.test/cert.pdf", "https://files.test/cert.pdf")),
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {
+                TaskDetailContent(proof, onBack = {}, onReportFile = { reported += it })
+            }
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).performTouchInput { longClick() }
+        rule.onNodeWithTag("task.completion.image.1.report").performClick()
+        rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).performTouchInput { longClick() }
+        rule.onNodeWithTag("task.completion.file.1.report").performClick()
+        // iOS `completionReportTarget(url)`: surface "task_attachment", the task's id, the stored link, no file name.
+        assertEquals(
+            listOf(
+                FileReportTarget("task_attachment", "t-late", "https://files.test/proof.jpg", ""),
+                FileReportTarget("task_attachment", "t-late", "https://files.test/cert.pdf", ""),
+            ),
+            reported,
+        )
+    }
+
+    @Test fun aLongPressOnADeadlineFileOffersTheReport() {
+        val reported = mutableListOf<FileReportTarget>()
+        val card = DeadlineCardUi(
+            id = "d1", title = "1st fix", statusLabel = "Behind pace", tone = "amber", group = "thisWeek", dueText = "Due in 2 days", pill = "2d",
+            progressPercent = 20, paceText = null, dueDay = "Thu 10 Dec 2026", startDay = "", movedNote = "", critical = false,
+            location = null, trade = null, responsible = emptyList(), company = null, reminderDays = null, scope = null,
+            fileRef = "organizations/org1/deadlines/drawings.pdf", fileLink = "organizations/org1/deadlines/drawings.pdf", fileName = "drawings.pdf",
+        )
+        val ui = DeadlinesUi.Ready(
+            smallWorks = false, subtitle = "", summary = "", tabs = emptyList(), tab = "all", groups = emptyList(), all = listOf(card), offline = false,
+        )
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {
+                DeadlineDetailContent(ui, "d1", onBack = {}, onReportFile = { reported += it })
+            }
+        }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.attached"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("deadline.file").performTouchInput { longClick() }
+        rule.onNodeWithText(label).assertIsDisplayed()
+        rule.onNodeWithTag("deadline.file.report").performClick()
+        // iOS `FileReportTarget(surface: "deadline", parentId: live.id, fileRef: live.fileURL ?? "", fileName: live.fileName ?? "")`.
+        assertEquals(listOf(FileReportTarget("deadline", "d1", "organizations/org1/deadlines/drawings.pdf", "drawings.pdf")), reported)
     }
 }

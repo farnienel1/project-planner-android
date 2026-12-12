@@ -1,17 +1,23 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.ViewerStyle
 
 @RunWith(AndroidJUnit4::class)
 class DeadlinesContentTest {
@@ -86,5 +92,66 @@ class DeadlinesContentTest {
     @Test fun aMissingJobSaysNotFound() {
         rule.setContent { DeadlinesContent(DeadlinesUi.NotFound, {}, {}, {}) }
         rule.onNodeWithTag("deadlines.notShown").assertIsDisplayed()
+    }
+
+    // MARK: Attached (iOS `DLDeadlineDetailScreen.attachmentCard`, parity A43 / A24)
+
+    private val attached = firstFix.copy(
+        fileRef = "https://files.test/drawings.pdf", fileLink = "https://files.test/drawings.pdf", fileName = "drawings.pdf",
+        siteAuditId = "a1", siteAuditTitle = "Pre-start walk",
+    )
+
+    private fun detail(card: DeadlineCardUi) = ready(groups = listOf("This week" to listOf(card))).copy(all = listOf(card))
+
+    @Test fun theAttachedFileOpensTheDocumentViewer() {
+        val opened = mutableListOf<FileViewerRequest>()
+        val audits = mutableListOf<String>()
+        rule.setContent { DeadlineDetailContent(detail(attached), "d1", onBack = {}, onOpenFile = { opened += it }, onOpenAudit = { audits += it }) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.attached"))
+        rule.onNodeWithText("ATTACHED").assertIsDisplayed()
+        rule.onNodeWithTag("deadline.file.value", useUnmergedTree = true).assertTextEquals("drawings.pdf")
+        rule.onNodeWithTag("deadline.file").performClick()
+        // iOS `HSDocumentPreviewItem(title: live.fileName ?? live.title, remoteURL: url, noun: "file")`.
+        assertEquals(listOf(FileViewerRequest("https://files.test/drawings.pdf", "drawings.pdf", "file", ViewerStyle.Document)), opened)
+        rule.onNodeWithTag("deadline.siteAudit.value", useUnmergedTree = true).assertTextEquals("Pre-start walk")
+        rule.onNodeWithTag("deadline.siteAudit").performClick()
+        assertEquals(listOf("a1"), audits)
+    }
+
+    @Test fun aFileTheRulebookRefusesShowsNoLink() {
+        val opened = mutableListOf<FileViewerRequest>()
+        val refused = attached.copy(fileRef = "javascript:alert(1)", fileLink = null, siteAuditId = null, siteAuditTitle = null)
+        rule.setContent { DeadlineDetailContent(detail(refused), "d1", onBack = {}, onOpenFile = { opened += it }) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.attached"))
+        rule.onNodeWithTag("deadline.file").assertIsDisplayed().assertHasNoClickAction()
+        rule.onNodeWithTag("deadline.siteAudit").assertDoesNotExist()
+        assertEquals(emptyList<FileViewerRequest>(), opened)
+    }
+
+    @Test fun theAttachedWordsWithoutANameOrTitle() {
+        val bare = firstFix.copy(fileRef = "https://files.test/x", fileLink = "https://files.test/x", siteAuditId = "a1")
+        val opened = mutableListOf<FileViewerRequest>()
+        rule.setContent { DeadlineDetailContent(detail(bare), "d1", onBack = {}, onOpenFile = { opened += it }) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.attached"))
+        rule.onNodeWithTag("deadline.file.value", useUnmergedTree = true).assertTextEquals("Attached file")
+        rule.onNodeWithTag("deadline.siteAudit.value", useUnmergedTree = true).assertTextEquals("Attached site audit")
+        rule.onNodeWithTag("deadline.siteAudit").assertHasClickAction()
+        rule.onNodeWithTag("deadline.file").performClick()
+        // With no file name the viewer is titled with the deadline, as iOS.
+        assertEquals("1st fix", opened.single().title)
+    }
+
+    @Test fun aNameWithoutALinkShowsTheRowOnly() {
+        val nameOnly = firstFix.copy(fileName = "old.pdf")
+        rule.setContent { DeadlineDetailContent(detail(nameOnly), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.attached"))
+        rule.onNodeWithTag("deadline.file.value", useUnmergedTree = true).assertTextEquals("old.pdf")
+        rule.onNodeWithTag("deadline.file").assertHasNoClickAction()
+    }
+
+    @Test fun nothingAttachedShowsNoCard() {
+        rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
+        rule.onNodeWithTag("deadline.attached").assertDoesNotExist()
+        rule.onNodeWithText("ATTACHED").assertDoesNotExist()
     }
 }
