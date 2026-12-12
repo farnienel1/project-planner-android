@@ -67,4 +67,38 @@ class ScheduleRulesTest {
         assertEquals("Half-day unbooked", engine.constantText("LEAVE_COVER_WARNING_TITLE"))
         assertEquals(listOf("approved", "dismissed"), engine.constantStrings("WARNING_RESOLUTION_STATUSES"))
     }
+
+    /**
+     * `payrollHoursResultEach` / `payrollMultipliedHoursEach` (the Edit booking sheet's one trip for every rate) answer
+     * what the single wrappers answer, in order, and keep the rulebook's "no overtime" (JSON null) apart from no answer.
+     * Wednesday 2026-12-09 on the default working hours; node: 08:00–17:00 pays 9 (×1.5) or 9.5 (×2 override), 09:00–15:00
+     * pays 5.5 with nothing at a multiplier.
+     */
+    @Test fun payrollFiguresForManyBookingsAreTheSingleAnswersInOneTrip() = runTest {
+        val policy = objOf(EDIT_POLICY)
+        fun booking(start: String, end: String, rate: Double?) = objOf(
+            """{"timeSlot":"CUSTOM_HOURS","workStartTime":"$start","workEndTime":"$end","isBreakRemoved":false,
+                "otMultiplierOverride":${rate ?: "null"}}""",
+        )
+        val bookings = listOf(booking("08:00", "17:00", null), booking("08:00", "17:00", 2.0), booking("09:00", "15:00", null))
+        val each = answered(engine.payrollHoursResultEach(bookings, "2026-12-09", policy, "Europe/London"))
+        val single = bookings.map { answered(engine.payrollHoursResult(it, "2026-12-09", policy, "Europe/London")) }
+        assertEquals(single, each)
+        assertEquals(listOf(9.0, 9.5, 5.5), each.map { (it["totalPaidHours"] as JsonPrimitive).content.toDouble() })
+
+        val multiplied = answered(engine.payrollMultipliedHoursEach(each))
+        assertEquals(each.map { answered(engine.payrollMultipliedHours(it)) }, multiplied)
+        assertEquals(listOf("1h × 1.5 = 1.5h", "1h × 2 = 2h"), multiplied.take(2).map { (it.value!!["text"] as JsonPrimitive).content })
+        assertEquals(Maybe(null), multiplied[2])
+    }
+
+    private companion object {
+        /** The default working hours, as `booking-editor-canned.json` holds them. */
+        const val EDIT_POLICY = """{"standardDayStart":"07:30","standardDayEnd":"16:00","unpaidBreakMinutes":30,"standardPaidHours":8,
+            "breakWindowStart":"12:00","breakWindowEnd":"12:30","weekdayOutsideStandardMultiplier":1.5,
+            "saturday":{"allHoursAtMultiplierMode":false,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"13:00",
+                "countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true},
+            "sunday":{"allHoursAtMultiplierMode":true,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"16:00",
+                "countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true}}"""
+    }
 }
