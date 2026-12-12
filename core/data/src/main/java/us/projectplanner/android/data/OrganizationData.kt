@@ -61,6 +61,12 @@ sealed interface Live {
          * other list.
          */
         val stored: List<StoredDocument> = emptyList(),
+        /**
+         * For the booking lists only: the download these rows came from (`bookingLoadStart`'s start; `From(null)` is the
+         * whole collection). Null for every other list. Lets a screen tell rows that cover the days it asked for from
+         * the earlier download still shown while the new one starts.
+         */
+        val window: DownloadStart.From? = null,
     ) : Live
 }
 
@@ -292,6 +298,7 @@ class OrganizationData(
         keepStored: Boolean = false,
         notesReader: Boolean = false,
         refuseUnread: Boolean = false,
+        windowed: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
         flatMapLatest { planned ->
@@ -299,6 +306,7 @@ class OrganizationData(
                 Planned.Loading -> flowOf(null)
                 Planned.RulesUnavailable -> flowOf(Live.RulesUnavailable)
                 is Planned.Ready -> read(planned.queries.filter(filter), planned.dateFromMs, keepStored, notesReader, refuseUnread, parse)
+                    .map { if (windowed && it is Live.Rows) it.copy(window = DownloadStart.From(planned.dateFromMs)) else it }
             }
         }
 
@@ -308,7 +316,7 @@ class OrganizationData(
         refuseUnread: Boolean = false,
         parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     ): Flow<Live?> =
-        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, parse = parse).shareIn(scope, sharing, 1)
+        bookingPlan.rows({ it.collection == collection }, keepStored, refuseUnread = refuseUnread, windowed = true, parse = parse).shareIn(scope, sharing, 1)
 
     /**
      * Labour, manager schedule and subcontractor bookings, with the stored documents (Edit booking). Null while loading.

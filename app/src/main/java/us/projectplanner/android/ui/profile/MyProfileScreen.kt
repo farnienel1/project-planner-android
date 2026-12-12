@@ -45,12 +45,18 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountData
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.data.MyProfileFiguresData
+import us.projectplanner.android.data.MyProfileFiguresLists
+import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.InitialsAvatar
@@ -106,6 +112,18 @@ class MyProfileViewModel @Inject constructor(
         .flatMapLatest { it?.profile ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
+    private val figuresData = MutableStateFlow<MyProfileFiguresData?>(null)
+
+    /** "Your figures" (iOS `MyProfileFiguresCard`): the rulebook's `myProfileSummary` for the signed-in person. */
+    val figures: StateFlow<MyProfileFiguresState> = figuresData
+        .flatMapLatest { it?.state ?: flowOf(MyProfileFiguresState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyProfileFiguresState.Loading)
+
+    /** "Couldn't load the rules — try again" on the figures card: asks the rulebook again. */
+    fun retryFigures() {
+        figuresData.value?.retry()
+    }
+
     private val editState = MutableStateFlow(ProfileEdit())
     val edit: StateFlow<ProfileEdit> = editState.asStateFlow()
 
@@ -114,6 +132,17 @@ class MyProfileViewModel @Inject constructor(
         this.session = session
         engine = shared.engine
         data.value = accountData(session, shared, config, viewModelScope)
+        figuresData.value = MyProfileFiguresData(
+            engine = shared.engine,
+            lists = MyProfileFiguresLists.of(shared.organization(session)),
+            listener = shared.listener,
+            session = session,
+            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
+            platformConfig = shared.platformConfigSnapshots,
+            // iOS's launch download starts at this week's Monday; Android's starts today, so the card asks for the week.
+            need = { days -> shared.need("myProfileFigures", days) },
+            scope = viewModelScope,
+        )
         viewModelScope.launch {
             val max = shared.engine.sensitiveValueMax()
             editState.update { it.copy(maxLength = max) }
@@ -256,6 +285,10 @@ data class ProfileActions(
     val onVatRemoved: (Boolean) -> Unit = {},
     val onUtrRemoved: (Boolean) -> Unit = {},
     val onSave: () -> Unit = {},
+    /** A "Your figures" row was tapped. */
+    val onFigure: (FigureDestination) -> Unit = {},
+    /** "Couldn't load the rules — try again" on the figures card was tapped. */
+    val onRetryFigures: () -> Unit = {},
 )
 
 @Composable
@@ -271,6 +304,8 @@ fun MyProfileScreen(
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
+    val figures by viewModel.figures.collectAsStateWithLifecycle()
+    val nav = LocalNavigator.current
     // iOS `ProfileLeaveGuard.onLeave`: Continue on "Unsaved changes" (and a clean Back) throws the drafts away first.
     MyProfileContent(
         profile, { viewModel.discard(); onBack() }, onSettings, edit,
@@ -281,7 +316,19 @@ fun MyProfileScreen(
             onVatRemoved = viewModel::vatRemoved,
             onUtrRemoved = viewModel::utrRemoved,
             onSave = viewModel::save,
+            // Web `MyProfileFigures.tsx` links each figure to its page; iOS opens it as a sheet. Annual leave is a tab
+            // on Android, so it is shown as the tab (known issue #97).
+            onFigure = { destination ->
+                when (destination) {
+                    FigureDestination.AnnualLeave -> nav.showTab(MainTab.AnnualLeave.name)
+                    FigureDestination.MySchedule -> nav.open(Routes.MY_SCHEDULE)
+                    FigureDestination.Tasks -> nav.open(Routes.TASKS)
+                    FigureDestination.Qualifications -> nav.open(Routes.MY_QUALIFICATIONS)
+                }
+            },
+            onRetryFigures = viewModel::retryFigures,
         ),
+        figures,
     )
 }
 
@@ -298,6 +345,7 @@ internal fun MyProfileContent(
     onSettings: (() -> Unit)? = null,
     edit: ProfileEdit = ProfileEdit(),
     actions: ProfileActions = ProfileActions(),
+    figures: MyProfileFiguresState = MyProfileFiguresState.Loading,
 ) {
     val ready = (profile as? AccountLoad.Ready)?.value
     // iOS `ProfileLeaveGuard`: Back asks first while the mobile number or a billing field is unsaved.
@@ -307,7 +355,7 @@ internal fun MyProfileContent(
                 if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save")
             },
         ) {
-            ProfilePage(profile, back, onSettings, edit, actions)
+            ProfilePage(profile, back, onSettings, edit, actions, figures)
         }
     }
 }
@@ -319,6 +367,7 @@ private fun ProfilePage(
     onSettings: (() -> Unit)?,
     edit: ProfileEdit,
     actions: ProfileActions,
+    figures: MyProfileFiguresState,
 ) {
     PPPage(
         title = stringResource(R.string.account_my_profile),
@@ -383,6 +432,8 @@ private fun ProfilePage(
                     )
                 }
             }
+            // iOS `SettingsProfileDetailView`: "Your figures" after the details, before the billing details.
+            item { MyProfileFiguresCard(figures, actions.onFigure, actions.onRetryFigures) }
             if (p.billingVisible) {
                 item { GroupTitle(stringResource(R.string.profile_section_billing)) }
                 item {
