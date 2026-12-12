@@ -155,8 +155,7 @@ class SubcontractorDocumentsEmulatorTest {
     private suspend fun signIn(auth: FirebaseAuth, who: Person) {
         val input = obj("uid" to who.uid, "user" to who.document, "organizations" to obj(org to obj("name" to "Sub docs")), "memberships" to obj())
         val answer = engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
-        auth.signOut()
-        auth.signInWithCustomToken(unsignedToken(who.uid, answer["claims"] as JsonObject)).await()
+        EmulatorSignIn.signIn(auth, who.uid) { it.signInWithCustomToken(unsignedToken(who.uid, answer["claims"] as JsonObject)) }
     }
 
     private fun unsignedToken(uid: String, claims: JsonObject): String {
