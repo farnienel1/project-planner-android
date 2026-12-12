@@ -18,7 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dailyOverviewDay
 import us.projectplanner.android.rulebook.dailyOverviewSettings
-import us.projectplanner.android.rulebook.rosterUserIdAliases
+import us.projectplanner.android.rulebook.rosterPeople
 
 /** Daily Overview for one day. */
 sealed interface DailyOverviewState {
@@ -155,7 +155,7 @@ class DailyOverviewData(
             "timeZone" to JsonPrimitive(session.timeZone),
             "now" to JsonPrimitive(DailyOverviewInput.iso(now)),
         ))) ?: return DailyOverviewState.RulesUnavailable
-        val aliases = engine.rosterUserIdAliases(users.items) ?: return DailyOverviewState.RulesUnavailable
+        val aliases = engine.rosterPeople(users.items)?.userIdAliases ?: return DailyOverviewState.RulesUnavailable
         val year = dayKey.take(4).toIntOrNull() ?: return DailyOverviewState.RulesUnavailable
 
         val input = DailyOverviewInput.build(

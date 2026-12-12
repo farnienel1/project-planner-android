@@ -23,7 +23,7 @@ import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parsePayrunSnapshotSheets
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.payrunSnapshotRows
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
@@ -91,7 +91,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         creatorUserId: String?,
         annualLeaveDefaults: JsonObject?,
     ): List<JsonObject>? {
-        val folded = engine.rosterPeopleRows(users) ?: return null
+        val folded = engine.rosterPeople(users)?.people ?: return null
         val sameEmail = folded.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         val employment = users.map { user -> employmentOf(user, profiles, annualLeaveDefaults) ?: return null }
         val superAdmin = users.map { user ->
