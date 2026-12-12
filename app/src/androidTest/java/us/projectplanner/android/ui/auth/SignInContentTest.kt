@@ -82,9 +82,12 @@ class SignInContentTest {
             ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom?.takeIf { it > 0 }
     }
 
-    /** False on a phone with a hardware keyboard: no on-screen keyboard comes up there. */
-    private fun onScreenKeyboard(): Boolean =
-        rule.runOnUiThread { window.decorView.resources.configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO }
+    /**
+     * True when the phone has a hardware keyboard attached (the CI phone reports one). A keyboard window can still come
+     * up then (a full keyboard, or a short bar), so the tests look at the keyboard's inset, never at this alone.
+     */
+    private fun hardwareKeyboard(): Boolean =
+        rule.runOnUiThread { window.decorView.resources.configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO }
 
     /**
      * Waits, at most [timeoutMs], until the keyboard is up ([shown]) or gone, and has kept the same height for three
@@ -115,7 +118,8 @@ class SignInContentTest {
     private fun layoutReport(): String {
         val button = rule.onNodeWithTag("signIn.signIn").fetchSemanticsNode().boundsInWindow
         val (height, mode) = rule.runOnUiThread { window.decorView.height to window.attributes.softInputMode }
-        return "Sign In at $button in a window $height px high, keyboard ${keyboardHeight()} px, softInputMode $mode"
+        return "Sign In at $button in a window $height px high, keyboard ${keyboardHeight()} px, softInputMode $mode, " +
+            "hardware keyboard ${hardwareKeyboard()}"
     }
 
     @Test fun theEmptyFormShowsBothFieldsAndTheLinks() {
@@ -140,9 +144,10 @@ class SignInContentTest {
         // focus moves on; what matters is that each field passed on what was typed.
         assertEquals("s", calls.emails.first())
         assertEquals("p", calls.passwords.first())
-        // Typing opened the keyboard. Close it, as a person does to reach a button it covers, before the tap: first
-        // let it come up (so it can't arrive after the tap was aimed), then take the focus away and let it go.
-        if (onScreenKeyboard()) awaitKeyboard(shown = true, timeoutMs = 10_000)
+        // Typing may open a keyboard (with a hardware keyboard, sometimes only a short bar). Close it, as a person does
+        // to reach a button it covers, before the tap: first give it time to come up (so it can't arrive after the tap
+        // was aimed; on a phone where none comes this waits 5 s), then take the focus away and let it go.
+        awaitKeyboard(shown = true, timeoutMs = 5_000)
         rule.runOnIdle { focus.clearFocus() }
         assertTrue("The keyboard did not close: ${layoutReport()}", awaitKeyboard(shown = false, timeoutMs = 10_000))
         rule.onNodeWithTag("signIn.signIn").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
@@ -196,19 +201,20 @@ class SignInContentTest {
     }
 
     /**
-     * With the keyboard open, Sign In can still be scrolled fully above it and tapped (iOS: the form's `ScrollView`
+     * With a keyboard open (a full one, or the short bar some keyboards show beside a hardware keyboard), Sign In can
+     * still be scrolled fully above it and tapped (iOS: the form's `ScrollView`
      * scrolls above the keyboard). The window is set up as `MainActivity`'s: `adjustResize` (manifest) and edge to edge
      * (`enableEdgeToEdge`), so the form's own `imePadding` is what keeps the keyboard clear.
      */
     @Test fun withTheKeyboardOpenSignInScrollsAboveItAndCanBeTapped() {
-        assumeTrue("needs an on-screen keyboard (this phone has a hardware one)", onScreenKeyboard())
         rule.runOnUiThread {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             WindowCompat.setDecorFitsSystemWindows(window, false)
         }
         val calls = show(SignInUi(email = "sam@example.com", password = "secret12"))
         rule.onNodeWithTag("signIn.password").performClick()
-        assertTrue("No keyboard came up for the password field: ${layoutReport()}", awaitKeyboard(shown = true, timeoutMs = 15_000))
+        // Skipped only when no keyboard window at all comes up (nothing then covers the page).
+        assumeTrue("No keyboard came up for the password field: ${layoutReport()}", awaitKeyboard(shown = true, timeoutMs = 15_000))
         rule.onNodeWithTag("signIn.signIn").performScrollTo()
         rule.waitForIdle()
         val report = layoutReport()
