@@ -220,19 +220,7 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit) {
-    when (val balance = ui.balance) {
-        is BalanceUi.Shown -> item { BalanceHeroCard(balance.hero) }
-        BalanceUi.HolidaysMissing -> item { Notice(stringResource(R.string.holidays_balance_hidden), "leave.balance.holidaysMissing") }
-        BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "leave.balance.adjustmentsFailed") }
-        BalanceUi.PayRecordUnavailable -> item { Notice(stringResource(R.string.leave_balance_pay_unavailable), "leave.balance.payUnavailable") }
-        BalanceUi.RulesUnavailable -> item { Notice(stringResource(R.string.engine_failed), "leave.balance.rulesUnavailable") }
-        BalanceUi.Loading -> item {
-            Box(Modifier.fillMaxWidth().padding(16.dp).testTag("leave.balance.loading"), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = LeavePalette.Leave)
-            }
-        }
-        null -> Unit
-    }
+    balanceItems(ui.balance, BalanceWording.Own, tag = "leave")
     item { SectionTitle(stringResource(R.string.leave_calendar_title)) }
     item { MonthNavigation(ui.monthTitle, onMonth) }
     item { Legend() }
@@ -303,32 +291,61 @@ internal fun Notice(text: String, tag: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag))
 }
 
+/**
+ * The words around a balance: whose it is. My leave (iOS `HolidayView`: "Yours awaiting", "your balance") or a Team
+ * person's page (iOS `OperativeAnnualLeaveCalendarView`: `pendingCaption: "Awaiting approval"`, "the balance").
+ */
+internal enum class BalanceWording(val awaiting: Int, val holidaysHidden: Int, val payUnavailable: Int) {
+    Own(R.string.leave_balance_awaiting, R.string.holidays_balance_hidden, R.string.leave_balance_pay_unavailable),
+    Person(R.string.person_leave_balance_awaiting, R.string.person_leave_balance_holidays_hidden, R.string.person_leave_balance_pay_unavailable),
+}
+
+/**
+ * The balance part of a leave page (My leave, a Team person's page): the hero, or why it is not shown. Tags start with
+ * [tag] (`leave.balance…`, `personLeave.balance…`). Null shows nothing.
+ */
+internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(balance: BalanceUi?, wording: BalanceWording, tag: String) {
+    when (balance) {
+        is BalanceUi.Shown -> item { BalanceHeroCard(balance.hero, wording, tag) }
+        BalanceUi.HolidaysMissing -> item { Notice(stringResource(wording.holidaysHidden), "$tag.balance.holidaysMissing") }
+        BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "$tag.balance.adjustmentsFailed") }
+        BalanceUi.PayRecordUnavailable -> item { Notice(stringResource(wording.payUnavailable), "$tag.balance.payUnavailable") }
+        BalanceUi.RulesUnavailable -> item { Notice(stringResource(R.string.engine_failed), "$tag.balance.rulesUnavailable") }
+        BalanceUi.Loading -> item {
+            Box(Modifier.fillMaxWidth().padding(16.dp).testTag("$tag.balance.loading"), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = LeavePalette.Leave)
+            }
+        }
+        null -> Unit
+    }
+}
+
 /** iOS `AnnualLeaveBalanceHero`: the leave year, days left (or taken), taken / awaiting / allowance, and the notes. */
 @Composable
-private fun BalanceHeroCard(hero: BalanceHero) {
+private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: String) {
     Column(
         Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(LeavePalette.LeaveFill).padding(18.dp).testTag("leave.balance"),
+            .background(LeavePalette.LeaveFill).padding(18.dp).testTag("$tag.balance"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
-            modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("leave.balance.year"),
+            modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("$tag.balance.year"),
         )
         Column {
-            Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("leave.balance.headline"))
+            Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("$tag.balance.headline"))
             Text(
                 stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BalanceTile(hero.taken, stringResource(R.string.leave_balance_taken), "leave.balance.taken", Modifier.weight(1f))
-            BalanceTile(hero.pending, stringResource(R.string.leave_balance_awaiting), "leave.balance.pending", Modifier.weight(1f))
-            hero.allowance?.let { BalanceTile(it, stringResource(R.string.leave_balance_allowance), "leave.balance.allowance", Modifier.weight(1f)) }
+            BalanceTile(hero.taken, stringResource(R.string.leave_balance_taken), "$tag.balance.taken", Modifier.weight(1f))
+            BalanceTile(hero.pending, stringResource(wording.awaiting), "$tag.balance.pending", Modifier.weight(1f))
+            hero.allowance?.let { BalanceTile(it, stringResource(R.string.leave_balance_allowance), "$tag.balance.allowance", Modifier.weight(1f)) }
         }
         hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White) }
-        hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("leave.balance.adjusted")) }
+        hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("$tag.balance.adjusted")) }
         hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White) }
     }
 }

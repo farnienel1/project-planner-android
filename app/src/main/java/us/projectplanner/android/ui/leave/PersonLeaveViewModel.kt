@@ -38,6 +38,11 @@ sealed interface PersonLeavePage {
         val records: List<LeaveRow>,
         /** Some bank holidays of the month or the records could not be loaded, so they are not counted: a notice. */
         val holidaysMissing: Boolean = false,
+        /**
+         * The person's balance hero (iOS `AnnualLeaveBalanceHero` on `OperativeAnnualLeaveCalendarView`), or why it is not
+         * shown; formatted as My leave's ([AnnualLeaveViewModel.balance]). Null shows nothing.
+         */
+        val balance: BalanceUi? = null,
     ) : PersonLeavePage
 }
 
@@ -56,8 +61,11 @@ class PersonLeaveViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, personId: String) {
         if (source.value != null) return
         // The organisation region's bank holidays (`bankHolidaysForRegion`), as Annual leave's: the page shows at once
-        // and is counted again as they arrive (iOS `OperativeAnnualLeaveCalendarView`).
-        source.value = PersonLeaveData(shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, viewModelScope) to personId
+        // and is counted again as they arrive (iOS `OperativeAnnualLeaveCalendarView`). `platformConfig/app` gives the
+        // `privatePay` switch for the balance's pay record, as My leave reads it.
+        source.value = PersonLeaveData(
+            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+        ) to personId
     }
 
     fun moveMonth(by: Int) {
@@ -82,6 +90,7 @@ class PersonLeaveViewModel @Inject constructor() : ViewModel() {
                         days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys),
                         records = state.records.map { AnnualLeaveViewModel.row(it.record, null, it.days) },
                         holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
+                        balance = AnnualLeaveViewModel.balance(state.balance),
                     ),
                     offline = state.failedSources > 0,
                 )

@@ -1,11 +1,15 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.StoredLink
 
 @RunWith(AndroidJUnit4::class)
 class TasksContentTest {
@@ -87,7 +92,7 @@ class TasksContentTest {
                 TaskDetailUi.Ready(
                     card = late, createdDay = "20 Nov", removedNote = "Someone on this task was removed. Edit the task to assign someone else.",
                     checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
-                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = 0, completionFiles = 0, offline = false,
+                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
                 ),
                 onBack = {},
             )
@@ -108,7 +113,7 @@ class TasksContentTest {
             TaskDetailContent(
                 TaskDetailUi.Ready(
                     card = late, createdDay = "20 Nov", removedNote = null, checklist = emptyList(), photos = 1, hasFile = true, fileName = "spec.pdf",
-                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = 0, completionFiles = 0, offline = false,
+                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
                     fileUrl = "https://files.test/spec.pdf", imageUrls = listOf("https://files.test/p1.jpg"),
                 ),
                 onBack = {},
@@ -125,5 +130,114 @@ class TasksContentTest {
     @Test fun aTaskThatIsGone() {
         rule.setContent { TaskDetailContent(TaskDetailUi.NotFound, {}) }
         rule.onNodeWithTag("task.notFound").assertIsDisplayed()
+    }
+
+    // MARK: Completion proof (iOS `CompletedTaskDetailView.completionSummarySection`, parity A42 / A24)
+
+    private fun completed(photos: List<StoredLink>, files: List<StoredLink>, by: String? = "Al Op") = TaskDetailUi.Ready(
+        card = late, createdDay = null, removedNote = null, checklist = emptyList(), photos = 0, hasFile = false, fileName = null,
+        completedBy = by, completedDay = "5 Dec", completionNotes = null, completionPhotos = photos, completionFiles = files, offline = false,
+    )
+
+    @Test fun completionProofOpensTheAttachmentViewer() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            TaskDetailContent(
+                completed(
+                    photos = listOf(StoredLink("https://files.test/proof.jpg", "https://files.test/proof.jpg")),
+                    files = listOf(StoredLink("https://files.test/cert.pdf", "https://files.test/cert.pdf")),
+                ),
+                onBack = {},
+                onOpenAttachment = { url, title -> opened += "$url|$title" },
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithText("Photo 1").assertIsDisplayed()
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).performClick()
+        // iOS `TaskAttachmentViewerItem(url:, title: "Proof photo")`; a file is titled with the app's generic "File".
+        assertEquals(listOf("https://files.test/proof.jpg|Proof photo", "https://files.test/cert.pdf|File"), opened)
+    }
+
+    @Test fun aProofLinkTheRulebookRefusesShowsNoLink() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            TaskDetailContent(
+                completed(photos = listOf(StoredLink("http://files.test/proof.jpg", null)), files = listOf(StoredLink("javascript:alert(1)", null))),
+                onBack = {},
+                onOpenAttachment = { url, _ -> opened += url },
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
+        rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).assertHasNoClickAction()
+        rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).performClick()
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test fun proofAloneShowsTheCompletionCard() {
+        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** iOS `completionSummarySection` draws no "Completed by" line without a name, and no date line without a date. */
+    @Test fun proofWithNoCompletedByOrDayShowsNoCompletedByRow() {
+        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completedBy").assertDoesNotExist()
+        rule.onNodeWithTag("task.completedDay").assertDoesNotExist()
+        rule.onAllNodesWithText("Completed by").assertCountEquals(0)
+    }
+
+    @Test fun aDayAloneShowsTheDateButNoCompletedBy() {
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList(), by = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completedBy").assertDoesNotExist()
+        rule.onNodeWithTag("task.completedDay").assertIsDisplayed()
+        rule.onNodeWithText("5 Dec").assertIsDisplayed()
+        rule.onAllNodesWithText("Completed by").assertCountEquals(0)
+    }
+
+    @Test fun aNameAloneShowsCompletedByButNoDate() {
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList()).copy(completedDay = null), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completedBy").assertIsDisplayed()
+        rule.onNodeWithText("Al Op").assertIsDisplayed()
+        rule.onNodeWithTag("task.completedDay").assertDoesNotExist()
+    }
+
+    /** Proof and attachment rows carry the name only: no "—" value placeholder ("Photo 1 —"). */
+    @Test fun proofAndAttachmentRowsShowNoDash() {
+        rule.setContent {
+            TaskDetailContent(
+                completed(
+                    photos = listOf(StoredLink("https://files.test/proof.jpg", "https://files.test/proof.jpg")),
+                    files = listOf(StoredLink("javascript:alert(1)", null)),
+                ).copy(photos = 1, hasFile = true, fileName = null, imageUrls = listOf("https://files.test/p1.jpg"), fileUrl = "https://files.test/spec.pdf"),
+                onBack = {},
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
+        rule.onNodeWithTag("task.attachment.image.1.value", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("task.attachment.file.value", useUnmergedTree = true).assertTextEquals("File")
+        rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.attachments")), useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completion.image.1.value", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("task.completion.file.1.value", useUnmergedTree = true).assertTextEquals("File")
+        rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.completion")), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun noProofShowsNoProofRows() {
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList()), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun notCompletedAndNoProofShowsNoCompletionCard() {
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("task.completion").assertDoesNotExist()
     }
 }

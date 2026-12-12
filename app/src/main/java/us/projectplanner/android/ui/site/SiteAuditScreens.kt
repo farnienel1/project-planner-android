@@ -1,11 +1,13 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -42,6 +47,7 @@ import androidx.lifecycle.viewModelScope
 import android.content.Context
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,9 +56,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
@@ -88,6 +96,8 @@ import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
+import us.projectplanner.android.ui.pay.claims.PdfPages
+import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
 import javax.inject.Inject
@@ -133,8 +143,9 @@ class JobSiteAuditsViewModel @Inject constructor(
 }
 
 /**
- * The person's own site audits, live ([PersonalSiteAuditData]), and Share PDF of the one open
- * ([PersonalAuditShareController], the frozen copy `AuditCopyPdf` draws into the viewer folder). One per page.
+ * The person's own site audits, live ([PersonalSiteAuditData]), Share PDF of the one open
+ * ([PersonalAuditShareController], the frozen copy `AuditCopyPdf` draws into the viewer folder) and its photos
+ * ([PersonalAuditPhotos], fetched as the PDF fetches them). One per page.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -144,6 +155,15 @@ class PersonalSiteAuditsViewModel @Inject constructor(
 ) : ViewModel() {
     private val data = MutableStateFlow<PersonalSiteAuditData?>(null)
     private val _share = MutableStateFlow<PersonalAuditShareController?>(null)
+    private val _photos = MutableStateFlow<PersonalAuditPhotos<ImageBitmap>?>(null)
+
+    /** The page's photos' loader, once [open] has run. */
+    val photoLoader: StateFlow<PersonalAuditPhotos<ImageBitmap>?> = _photos
+
+    /** Each photo's state by reference ([PersonalAuditPhotos.photos]). */
+    val photos: StateFlow<Map<String, AuditPhoto<ImageBitmap>>> = _photos
+        .flatMapLatest { it?.photos ?: flowOf(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val state: StateFlow<SiteState<PersonalAuditsPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
@@ -162,6 +182,12 @@ class PersonalSiteAuditsViewModel @Inject constructor(
         data.value = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
         val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
         _share.value = PersonalAuditShareController(viewModelScope, copies::makeChecked)
+        // The photos on the page: the PDF's own fetch (`fetchAuditPhoto`) and decoder (`PdfPages.decode`), drawn small.
+        _photos.value = PersonalAuditPhotos(
+            viewModelScope,
+            fetch = { fetcher.fetchAuditPhoto(it) },
+            decode = { file -> withContext(Dispatchers.IO) { PdfPages.decode(file, PersonalAuditPhotos.PHOTO_EDGE_PX)?.asImageBitmap() } },
+        )
     }
 }
 
@@ -444,7 +470,7 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
     }
 }
 
-// MARK: - Personal site audits (iOS PersonalSiteAuditViews, read only)
+// MARK: - Personal site audits (iOS PersonalSiteAuditViews)
 
 @Composable
 fun PersonalSiteAuditsScreen(
@@ -490,12 +516,17 @@ fun PersonalSiteAuditScreen(viewModel: PersonalSiteAuditsViewModel, session: Ses
     val state by viewModel.state.collectAsStateWithLifecycle()
     val controller by viewModel.share.collectAsStateWithLifecycle()
     val share by viewModel.shareUi.collectAsStateWithLifecycle()
+    val loader by viewModel.photoLoader.collectAsStateWithLifecycle()
+    val photos by viewModel.photos.collectAsStateWithLifecycle()
     val context = LocalContext.current
     PersonalSiteAuditContent(
         state.asPage(), auditId, onBack,
         share = share,
         onShare = { controller?.share(it) },
         onRetryShare = { controller?.retry() },
+        photos = photos,
+        onPhoto = { loader?.request(it) },
+        onRetryPhoto = { loader?.retry(it) },
     )
     // iOS `HSDocumentActivityView(activityItems: [url])`: the drawn PDF, once.
     LaunchedEffect(share.share) {
@@ -514,6 +545,9 @@ internal fun PersonalSiteAuditContent(
     share: PersonalAuditShareUi = PersonalAuditShareUi(),
     onShare: (JsonObject) -> Unit = {},
     onRetryShare: () -> Unit = {},
+    photos: Map<String, AuditPhoto<ImageBitmap>> = emptyMap(),
+    onPhoto: (String) -> Unit = {},
+    onRetryPhoto: (String) -> Unit = {},
 ) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
@@ -541,11 +575,55 @@ internal fun PersonalSiteAuditContent(
                         if (item.takenText.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personalAudit.item.${item.id}.taken"))
                         if (item.location.isNotEmpty()) Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                        PersonalAuditPhoto(item, photos, onPhoto, onRetryPhoto)
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * An item's photo under its words (iOS `PersonalSiteAuditDetailView`: `Image(uiImage:)` scaled to fit, at most 240 high,
+ * corners 10). Fetched when the row is on screen; nothing is drawn while it comes, as iOS. A photo the rulebook refused,
+ * or one that could not be fetched or read, says iOS's words "This photo could not be read." (iOS draws nothing then:
+ * known issue #78 (8)). No tap and no "Report a problem with this file": iOS offers neither here.
+ */
+@Composable
+private fun PersonalAuditPhoto(item: PersonalAuditItemView, photos: Map<String, AuditPhoto<ImageBitmap>>, onPhoto: (String) -> Unit, onRetry: (String) -> Unit) {
+    val tag = "personalAudit.item.${item.id}"
+    if (item.photoRefused) {
+        PhotoFailed(tag)
+        return
+    }
+    val ref = item.photoRef ?: return
+    val photo = photos[ref]
+    // Asked again if it was let go (only a few decoded photos are held at once).
+    LaunchedEffect(ref, photo == null) { if (photo == null) onPhoto(ref) }
+    when (photo) {
+        is AuditPhoto.Shown -> Image(
+            photo.image,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(10.dp)).testTag("$tag.photo"),
+        )
+        AuditPhoto.Failed -> PhotoFailed(tag)
+        AuditPhoto.RulesUnavailable -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).testTag("$tag.photo.rulesUnavailable"))
+            TextButton(onClick = { onRetry(ref) }, modifier = Modifier.testTag("$tag.photo.retry")) { Text(stringResource(R.string.try_again)) }
+        }
+        AuditPhoto.Loading, null -> Box(Modifier.testTag("$tag.photo.loading"))
+    }
+}
+
+@Composable
+private fun PhotoFailed(tag: String) {
+    Text(
+        stringResource(R.string.personal_audit_photo_failed),
+        color = PPInk.RedText,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("$tag.photo.failed"),
+    )
 }
 
 @Composable

@@ -153,6 +153,17 @@ suspend fun RulebookEngine.parsePayProfileDocument(id: String, data: JsonObject)
 suspend fun RulebookEngine.overlayPayProfile(person: JsonObject, profile: JsonObject?): JsonObject? =
     answer("overlayPayProfile", person, profile ?: JsonNull) as? JsonObject
 
+/**
+ * [overlayPayProfile] for each `(person, profile)` pair, in order, in trips ([batchInTrips]); each call sends the same
+ * JSON as the single form. Null when any pair had no answer. iOS: `FirebaseBackend.overlayRosterPayIfPrivateResult`
+ * (each roster user through `CanonicalBusinessEngine.overlayPayProfile`).
+ */
+suspend fun RulebookEngine.overlayPayProfiles(pairs: List<Pair<JsonObject, JsonObject?>>): List<JsonObject>? {
+    if (pairs.isEmpty()) return emptyList()
+    return batchInTrips(pairs.map { (person, profile) -> RuleCall("overlayPayProfile", args(person, profile ?: JsonNull)) })
+        .map { it.valueOrNull() as? JsonObject ?: return null }
+}
+
 /** `safeExternalUrl(url)`: the URL when it is safe to load, else null. iOS: `CanonicalBusinessEngine.safeExternalURL`. */
 suspend fun RulebookEngine.safeExternalUrl(url: String?): Answered<String>? =
     optionalText("safeExternalUrl", str(url))

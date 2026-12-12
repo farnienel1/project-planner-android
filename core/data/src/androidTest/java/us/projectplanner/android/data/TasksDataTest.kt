@@ -66,13 +66,17 @@ class TasksDataTest {
                 "items" to listOf(mapOf("id" to "i1", "title" to "Isolate"), mapOf("id" to "i2", "title" to "Replace")), "completedItemIds" to listOf("i1")),
             doc("t-soon", "title" to "Paint hall", "projectId" to "p-booked", "status" to "In Progress", "priority" to "Normal",
                 "dueDate" to day("2026-12-09T10:00:00Z"), "assignedManagerIds" to listOf("m-row")),
-            doc("t-done", "title" to "Survey", "projectId" to "p-booked", "status" to "Completed", "completedAt" to day("2026-12-05T10:00:00Z")),
+            doc("t-done", "title" to "Survey", "projectId" to "p-booked", "status" to "Completed", "completedAt" to day("2026-12-05T10:00:00Z"),
+                "completionImages" to listOf("https://files.example.test/proof.jpg", "http://files.example.test/plain.jpg"),
+                "completionFiles" to listOf("https://files.example.test/cert.pdf")),
             doc("t-elsewhere", "title" to "Snag list", "projectId" to "p-task", "status" to "To Do", "assignedOperativeIds" to listOf("op-row")),
         ),
         "organizations/orgA/settings/deadlines_projects_P-BOOKED" to listOf(doc("deadlines_projects_P-BOOKED", "items" to listOf(
             mapOf("id" to "d1", "title" to "1st fix", "due" to day("2026-12-10T12:00:00Z"), "start" to day("2026-11-01T00:00:00Z"),
-                "status" to "inProgress", "progress" to 20, "location" to "Ground Floor", "trade" to "Electrical", "assignees" to listOf("Al Op")),
-            mapOf("id" to "d2", "title" to "Handover", "due" to day("2026-12-01T12:00:00Z"), "status" to "complete", "completedAt" to day("2026-11-30T10:00:00Z")),
+                "status" to "inProgress", "progress" to 20, "location" to "Ground Floor", "trade" to "Electrical", "assignees" to listOf("Al Op"),
+                "fileURL" to "https://files.example.test/drawings.pdf", "fileName" to "drawings.pdf", "siteAuditId" to "a1", "siteAuditTitle" to "Pre-start walk"),
+            mapOf("id" to "d2", "title" to "Handover", "due" to day("2026-12-01T12:00:00Z"), "status" to "complete", "completedAt" to day("2026-11-30T10:00:00Z"),
+                "fileURL" to "http://files.example.test/handover.pdf"),
         ))),
         "organizations/orgA/settings/deadlineAssignments" to listOf(doc("deadlineAssignments", "projects" to mapOf("P-DEADLINE" to listOf("op-uid")))),
     )
@@ -189,6 +193,46 @@ class TasksDataTest {
         assertEquals("Behind pace", state.rows[1].display.text("statusLabel"))
         assertEquals("Thu 10 Dec 2026", state.rows[1].dueDay)
         assertEquals("1 of 2 complete · 1 on time · Next: 1st fix, Thu 10 Dec", state.summary)
+    }
+
+    /**
+     * A completed task's proof (`parseTaskDocument` `completionImages`, `completionFiles`) with `safeExternalUrl`'s answer
+     * for each: an https link opens, a plain http link is refused (no link), in the reader's order (known issue #64 (7)).
+     */
+    @Test fun aCompletedTasksProofLinks() = runTest(timeout = 120.seconds) {
+        val task = tasks(world("admin-uid", "admin")).task("t-done").first { it !is TaskDetailState.Loading }
+        task as TaskDetailState.Ready
+        assertEquals(
+            listOf(
+                StoredLink("https://files.example.test/proof.jpg", "https://files.example.test/proof.jpg"),
+                StoredLink("http://files.example.test/plain.jpg", null),
+            ),
+            task.completionImages,
+        )
+        assertEquals(listOf(StoredLink("https://files.example.test/cert.pdf", "https://files.example.test/cert.pdf")), task.completionFiles)
+        // A task with no proof has none.
+        val late = tasks(world("admin-uid", "admin")).task("t-late").first { it !is TaskDetailState.Loading } as TaskDetailState.Ready
+        assertTrue(late.completionImages.isEmpty() && late.completionFiles.isEmpty())
+    }
+
+    /**
+     * A deadline's attachment as `parseDeadlineDocument` reads it (`fileURL`, `fileName`, `siteAuditId`, `siteAuditTitle`)
+     * and the link the viewer may open (`openableStoredFileRefs`: `safeExternalUrl`, then `storedFileKind`): an https link
+     * opens; a plain http link is refused; no file gives no link.
+     */
+    @Test fun aDeadlinesAttachment() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin")
+        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        state as DeadlinesState.Ready
+        val byId = state.rows.associateBy { it.item.text("id") }
+        val d1 = byId.getValue("d1")
+        assertEquals("https://files.example.test/drawings.pdf", d1.fileLink)
+        assertEquals("drawings.pdf", d1.item.text("fileName"))
+        assertEquals("a1", d1.item.text("siteAuditId"))
+        assertEquals("Pre-start walk", d1.item.text("siteAuditTitle"))
+        val d2 = byId.getValue("d2")
+        assertEquals("http://files.example.test/handover.pdf", d2.item.text("fileURL"))
+        assertEquals(null, d2.fileLink)
     }
 
     /** iOS filters an operative's deadlines in Swift; with no rulebook rule, Android shows none rather than all. */

@@ -155,6 +155,21 @@ class AccountWrappersTest {
         assertEquals(objOf("""{"id":"sam","dayRate":150}"""), engine.overlayPayProfile(objOf("""{"id":"sam","dayRate":150}"""), null))
     }
 
+    @Test fun theListOverlayGivesWhatTheSingleOneGives() = runTest {
+        val sam = objOf("""{"id":"sam","firstName":"Sam","payBasis":"day","dayRate":150}""")
+        val una = objOf("""{"id":"una","employmentType":"self_employed"}""")
+        val profile = objOf("""{"subjectId":"sam","fields":{"dayRate":180,"hourlyRate":null}}""")
+        val pairs = listOf(sam to profile, una to null)
+        val list = engine.overlayPayProfiles(pairs)
+        assertEquals(pairs.map { (p, f) -> engine.overlayPayProfile(p, f) }, list)
+        assertEquals(objOf("""{"id":"sam","firstName":"Sam","payBasis":"day","dayRate":180,"hourlyRate":null}"""), answered(list)[0])
+        assertEquals(una, answered(list)[1])
+        assertEquals(emptyList<JsonObject>(), engine.overlayPayProfiles(emptyList()))
+        // 260 pairs cross a trip and still come back in order.
+        val many = (0 until 260).map { objOf("""{"id":"p$it"}""") to objOf("""{"subjectId":"p$it","fields":{"dayRate":$it}}""") }
+        assertEquals((0 until 260).map { objOf("""{"id":"p$it","dayRate":$it}""") }, engine.overlayPayProfiles(many))
+    }
+
     // MARK: - My notifications
 
     private fun audience(level: String, projects: Boolean, smallWorks: Boolean, materials: Boolean) = objOf(

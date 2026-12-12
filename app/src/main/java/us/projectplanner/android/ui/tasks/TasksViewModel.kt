@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.FilteredTasks
 import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDetailState
 import us.projectplanner.android.data.TaskHubState
@@ -292,8 +293,12 @@ sealed interface TaskDetailUi {
         val completedBy: String?,
         val completedDay: String?,
         val completionNotes: String?,
-        val completionPhotos: Int,
-        val completionFiles: Int,
+        /**
+         * The completion proof photos and files (`parseTaskDocument`'s `completionImages`, `completionFiles`), each with
+         * `safeExternalUrl`'s link (null: refused, no link shows). iOS `CompletedTaskDetailView.completionSummarySection`.
+         */
+        val completionPhotos: List<StoredLink>,
+        val completionFiles: List<StoredLink>,
         val offline: Boolean,
         /**
          * The stored attachment links as the task holds them (`attachedFileURL`, `attachedImageURLs`), for the attachment
@@ -342,8 +347,8 @@ class TaskDetailViewModel @Inject constructor() : ViewModel() {
                         completedBy = task.text("completedBy")?.takeIf { it.isNotBlank() },
                         completedDay = state.completedDay,
                         completionNotes = task.text("completionNotes")?.takeIf { it.isNotBlank() },
-                        completionPhotos = count(task, "completionImages"),
-                        completionFiles = count(task, "completionFiles"),
+                        completionPhotos = state.completionImages,
+                        completionFiles = state.completionFiles,
                         offline = state.board.failedSources > 0,
                         fileUrl = task.text("attachedFileURL")?.takeIf { it.isNotBlank() },
                         imageUrls = (task["attachedImageURLs"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() }.orEmpty(),

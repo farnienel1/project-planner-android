@@ -38,6 +38,12 @@ data class DeadlineRow(
      * `DLDeadline.movedNote`). Both from the reader (`parseDeadlineItem`), never parsed here.
      */
     val movedNote: String,
+    /**
+     * The attached file's reference the document viewer may open (`openableStoredFileRefs`: the `safeExternalUrl` link,
+     * or a Storage object `storedFileKind` knows), null when there is no `fileURL` or the rulebook refuses it. The
+     * stored `fileURL` itself stays in [item] (for "Report a problem with this file", as iOS passes it).
+     */
+    val fileLink: String? = null,
 )
 
 /** A job's deadlines. */
@@ -124,12 +130,16 @@ class DeadlinesData(
         val moved = engine.deadlineMovedNotes(items, zone) ?: return no
         val tabs = engine.keyLabelList("DEADLINE_TABS") ?: return no
         val groups = engine.keyLabelList("DEADLINE_GROUPS") ?: return no
+        // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
+        val fileRefs = items.map { it.text("fileURL") }
+        val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
+        val fileLinks = engine.openableStoredFileRefs(fileRefs, safe) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
         for ((index, item) in items.withIndex()) {
             val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(item, display, due, start, moved[index])
+            deadlineRows += DeadlineRow(item, display, due, start, moved[index], fileLinks.getOrNull(index))
         }
         return DeadlinesState.Ready(
             job = job,

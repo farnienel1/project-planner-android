@@ -49,4 +49,6 @@
     <string name="personal_audit_share_pdf">Share PDF</string>
     <string name="personal_audit_making_pdf">Making PDF…</string>
     <string name="personal_audit_pdf_failed">The PDF could not be made.</string>
+    <!-- iOS's words for a photo that cannot be read (PersonalSiteAuditViews.swift); on the audit's page iOS draws nothing. -->
+    <string name="personal_audit_photo_failed">This photo could not be read.</string>
 </resources>
