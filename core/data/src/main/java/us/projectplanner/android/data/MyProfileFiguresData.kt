@@ -309,7 +309,7 @@ class MyProfileFiguresBuilder(
     }
 
     /**
-     * Each booking's organisation day (`dayKeyInOrganizationZone` of its stored moment, in one trip), as iOS passes
+     * Each booking's organisation day (`dayKeyInOrganizationZone` of its stored moment, in trips of 250), as iOS passes
      * `OrganizationRulebookContext.dayKey(booking.date)`. A booking with no moment has no day. Null when any moment had no
      * answer (never a booking left without its day).
      */
