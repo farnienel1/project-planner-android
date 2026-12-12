@@ -2,6 +2,11 @@ package us.projectplanner.android.ui.warnings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
@@ -156,5 +161,69 @@ class WarningsContentTest {
     @Test fun noRulesSaysSo() {
         show(WarningsUi.RulesUnavailable)
         rule.onNodeWithTag("warnings.rulesUnavailable").assertIsDisplayed()
+    }
+
+    // The rulebook's own words (`unverifiedOperativeRows`, `materialCutOffWarningRows`, run with node).
+    private val unverified = NoticeRow("unverified-o1", NoticeRow.UNVERIFIED, "", "Unverified operative", "Ann Able has not verified their account")
+    private val material = NoticeRow(
+        "materials-j1-2026-12-15", NoticeRow.MATERIALS, "2026-12-15", "Material order not placed",
+        "Materials for C1 were not fully ordered by the cut-off 16:00 for tomorrow's work (1 line still not ordered).", "C1 One",
+    )
+
+    @Test fun aMaterialRowShowsTheRulebooksWordsTheJobAndTheDay() {
+        show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
+        rule.onNodeWithText("Material order not placed").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.message").assertTextEquals(material.message)
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.detail").assertTextEquals("C1 One")
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15.day").assertIsDisplayed()
+    }
+
+    @Test fun anUnverifiedRowHasNoDay() {
+        show(WarningsUi.Ready(listOf(unverified), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.unverified-o1"))
+        rule.onNodeWithText("Ann Able has not verified their account").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.notice.unverified-o1.day").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notice.unverified-o1.detail").assertDoesNotExist()
+    }
+
+    @Test fun theMaterialsAndQualificationsChipsFilterAsTheIphone() {
+        show(WarningsUi.Ready(listOf(material, clash, qualification, unverified), listOf(old), "oldest", null, false))
+        rule.onNodeWithText("All · 4").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.filter.materials").assertTextEquals("Materials · 1")
+        // iOS counts unverified accounts under Qualifications.
+        rule.onNodeWithTag("warnings.filter.qualifications").performScrollTo().assertTextEquals("Qualifications · 2")
+        rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15").assertExists()
+        rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notice.unverified-o1").assertDoesNotExist()
+        // Approved clashes belong to All and Clashes only.
+        rule.onNodeWithTag("warnings.approved.b3|b4").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.filter.qualifications").performScrollTo().performClick()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.unverified-o1"))
+        rule.onNodeWithTag("warnings.notice.unverified-o1").assertExists()
+        rule.onNodeWithTag("warnings.notice.materials-j1-2026-12-15").assertDoesNotExist()
+    }
+
+    @Test fun theMaterialsChipIsAtLeast48dpToTouch() {
+        show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false))
+        val node = rule.onNodeWithTag("warnings.filter.materials").fetchSemanticsNode()
+        val min = with(rule.density) { 48.dp.toPx() }
+        assertTrue("touch height ${node.touchBoundsInRoot.height}", node.touchBoundsInRoot.height >= min - 0.5f)
+        assertTrue("touch width ${node.touchBoundsInRoot.width}", node.touchBoundsInRoot.width >= min - 0.5f)
+    }
+
+    @Test fun aNoticeRowIsOneTalkBackItem() {
+        show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
+        // The card's texts are merged: one node holds the title, message, job and day.
+        rule.onNode(hasText("Material order not placed") and hasText("C1 One"), useUnmergedTree = false).assertExists()
+    }
+
+    @Test fun noMaterialRowsSaysNoActiveWarnings() {
+        show(WarningsUi.Ready(listOf(qualification), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick()
+        rule.onNodeWithText("No active warnings").assertIsDisplayed()
     }
 }

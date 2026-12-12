@@ -92,7 +92,8 @@ data class PricedBooking(
 class ScheduleSources(
     private val engine: RulebookEngine,
     val org: OrganizationData,
-    listener: PlannedListener,
+    /** The organisation's live reads, for a page's own extra collections (Warnings' material lines). */
+    val listener: PlannedListener,
     val session: Session,
     scope: CoroutineScope,
     val nowMs: () -> Long = System::currentTimeMillis,
