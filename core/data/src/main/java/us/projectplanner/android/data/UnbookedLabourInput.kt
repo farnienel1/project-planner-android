@@ -22,10 +22,15 @@ import kotlinx.serialization.json.JsonPrimitive
  *   working-hours state so each day uses the rules in effect on it.
  * - `people` and `operatives`: the rulebook's `LabourPerson` and `RosterOperative` rows, passed through untouched.
  *   They must come from the rulebook (`labourPersonFromUser`, `labourRosterOperative`); those two are not in the packed
- *   exports yet (proposal P166), so nothing builds this input for the Warnings page today (known issue #108).
+ *   exports yet (proposal P166), so nothing builds this input for the Warnings page today (known issue #108). If web
+ *   packs a rulebook version of `unbookedLabourInputFromStores` (also asked in P166), that replaces this builder.
  * - `bookings`: each labour booking reader row as `{ personId: operativeId, dayKey, kind: "operative", timeSlot,
  *   workStart: workStartTime, workEnd: workEndTime }` and each manager schedule row with `personId: userId` and
- *   `kind: "manager"`. Rows are passed as given: the rule itself skips one with no person or day.
+ *   `kind: "manager"`. The labour bookings passed in must be ONLY the rows the rulebook's `bookingOccupiesDay(status)`
+ *   answers true for (web `unbookedLabourWarnings.ts` :88–92, iOS `isActiveStatus` in `WarningsComputation.unbookedRows`):
+ *   the rule's `LabourBooking` has no status, so a cancelled booking passed in would hide the person. The caller asks
+ *   the rulebook (as `WarningsData` does for clashes); this builder does not filter. Rows with no person or day are
+ *   passed as given: the rule itself skips them.
  * - `holidays`: `labourHolidayInput`'s answer for each `parseHolidayDocument` record.
  * - `scope`: `warningScopeFor`'s answer; `bankHolidayDayKeys`: the region's bank holidays.
  *
@@ -47,6 +52,7 @@ object UnbookedLabourInput {
         standardPaidHours: Double,
         people: List<JsonObject>,
         operatives: List<JsonObject>,
+        /** Only the rows `bookingOccupiesDay(status)` keeps. */
         labourBookings: List<JsonObject>,
         managerBookings: List<JsonObject>,
         /** `labourHolidayInput`'s answers. */

@@ -72,6 +72,16 @@ class WarningRowsRulesTest {
         assertEquals(emptyList<JsonObject>(), answered(engine.unbookedLabourRows(JsonObject(unbooked + ("scope" to scope)))))
     }
 
+    /**
+     * The bookings given to `unbookedLabourRows` are only those `bookingOccupiesDay` keeps (web
+     * `unbookedLabourWarnings.ts`, iOS `isActiveStatus`): the rule's `LabourBooking` has no status, so a cancelled
+     * booking passed in would hide the person.
+     */
+    @Test fun onlyBookingsThatOccupyTheDayCount() = runTest {
+        assertEquals(true, answered(engine.bookingOccupiesDay(JsonPrimitive("confirmed"))))
+        assertEquals(false, answered(engine.bookingOccupiesDay(JsonPrimitive("cancelled"))))
+    }
+
     @Test fun theScanCoversTheWorkingWeekAndRunsToSundayWithWeekends() = runTest {
         val week = answered(engine.unbookedScanDays(json(
             """{"referenceIso":"2026-12-16T10:00:00.000Z","timeZone":"Europe/London","clashLookaheadMode":"endOfWorkingWeek","includeWeekendsForUnbookedLabour":false}""",

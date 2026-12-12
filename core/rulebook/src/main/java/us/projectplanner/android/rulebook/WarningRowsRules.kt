@@ -18,8 +18,10 @@ private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.ma
  * userId, personKey, dayKey, missingHours, message }`, sorted by day then name. The input is the script's
  * `UnbookedLabourInput` (`timeZone`, `startDayKey`, `endDayKey`, `includeWeekends`, `excludedUserIds`, the working-day
  * clocks, `payrollPolicy`, `weekendCoverage`, `people`, `operatives`, `bookings`, `holidays`, `scope`,
- * `bankHolidayDayKeys`). iOS: `CanonicalBusinessEngine.unbookedLabourRows` (the Warnings scan calls it through
- * `WarningsComputation.unbookedRows`).
+ * `bankHolidayDayKeys`). iOS: the typed wrapper `CanonicalBusinessEngine.unbookedLabourRows`
+ * (`CanonicalBusinessEngine.swift` :1217); the Warnings scan calls the same export as
+ * `CanonicalBusinessEngine.objectRows(function: "unbookedLabourRows", …)` in `WarningsComputation.unbookedRows`
+ * (`WarningsComputation.swift` :1324).
  */
 suspend fun RulebookEngine.unbookedLabourRows(input: JsonObject): List<JsonObject>? =
     call("unbookedLabourRows", args(input)).valueOrNull().objects()
