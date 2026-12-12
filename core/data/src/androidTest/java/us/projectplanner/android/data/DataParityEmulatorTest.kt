@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -43,7 +44,10 @@ import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The data check (wave 6 slice 2, parity A25) against **web's real security rules** on the Firebase emulator (owner
@@ -86,6 +90,8 @@ class DataParityEmulatorTest {
          * second look, the 3 s settle, each rule call's 10 s), so this only names a check that never ends.
          */
         const val CHECK_MS = 150_000L
+        /** Stopping this test's Firestore and deleting its app (see [deleteApp]). */
+        const val CLEANUP_MS = 30_000L
 
         fun reachable(port: Int): Boolean = runCatching {
             Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
@@ -98,9 +104,35 @@ class DataParityEmulatorTest {
     /** This test's own app, deleted after it so its sign-in and Firestore connection don't outlive it. */
     private var app: FirebaseApp? = null
 
+    /**
+     * Stops this test's Firestore (`terminate`), then deletes its app. JUnit's per-test limit does not cover `@After`,
+     * so the cleanup runs on its own thread and may take at most [CLEANUP_MS]: past that the test fails naming the step
+     * and where that thread is stuck, and the run goes on (the thread is a daemon), instead of hanging the whole run.
+     */
     @After fun deleteApp() {
-        app?.delete()
-        app = null
+        val app = app ?: return
+        this.app = null
+        val step = AtomicReference("starting")
+        val failure = AtomicReference<Throwable?>(null)
+        val done = CountDownLatch(1)
+        val worker = Thread({
+            try {
+                step.set("stopping Firestore (terminate)")
+                Tasks.await(FirebaseFirestore.getInstance(app).terminate(), CLEANUP_MS / 2, TimeUnit.MILLISECONDS)
+                step.set("deleting the Firebase app")
+                app.delete()
+            } catch (e: Throwable) {
+                failure.set(e)
+            } finally {
+                done.countDown()
+            }
+        }, "data-parity-cleanup").apply { isDaemon = true }
+        worker.start()
+        if (!done.await(CLEANUP_MS, TimeUnit.MILLISECONDS)) {
+            val at = worker.stackTrace.take(15).joinToString("\n  at ")
+            throw AssertionError("Stuck for $CLEANUP_MS ms cleaning up: ${step.get()}\n  at $at")
+        }
+        failure.get()?.let { throw AssertionError("Cleanup failed while ${step.get()}", it) }
     }
 
     /** A new app for this test only (see the class comment): its Firestore first connects after [signInAdmin]. */
