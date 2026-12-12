@@ -1,0 +1,296 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The wrappers of AccountRules.kt that the earlier tests do not call (Settings hub, My Profile, My notifications and the
+ * notifications inbox), against the real packed rulebook. Every expected value is what node answered for the same input
+ * against `canonical-business.js`. Inputs are shaped as `AccountData`, `PayData`, `DataHealthData` and `PushTapResolver`
+ * build them: moments as ISO-8601 UTC or epoch ms where iOS sends ms, days in the organisation's zone.
+ */
+@RunWith(AndroidJUnit4::class)
+class AccountWrappersTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+
+    private fun role(level: String) =
+        """{"isSuperAdmin":false,"isAdmin":${level == "admin"},"isManager":${level == "manager"},"isOperativeMode":${level == "operative"}}"""
+
+    // MARK: - Settings hub
+
+    @Test fun thePayePaydayBannerShowsOnlyWhileNoPaydayIsSet() = runTest {
+        assertEquals(
+            Answered(
+                "No PAYE payday is set. Set it in Settings → Payment runs and timesheets so PAYE overtime, price work and " +
+                    "expenses can use payruns.",
+            ),
+            engine.payePaydayBanner(objOf("""{"invoicing":{}}"""), loaded = true, viewerIsAdmin = true),
+        )
+        // No organisation document counts as no payday; a non-admin is told to ask an admin.
+        assertEquals(Answered("Ask an admin to set the PAYE payday"), engine.payePaydayBanner(null, loaded = true, viewerIsAdmin = false))
+        assertEquals(Answered<String>(null), engine.payePaydayBanner(objOf("""{"invoicing":{"payePayday":25}}"""), loaded = true, viewerIsAdmin = true))
+        // Not loaded yet: no banner, so it never flashes.
+        assertEquals(Answered<String>(null), engine.payePaydayBanner(objOf("{}"), loaded = false, viewerIsAdmin = true))
+    }
+
+    @Test fun theDataCheckPanelSwitchIsReadFromThePlatformConfig() = runTest {
+        assertEquals(true, engine.dataCheckPanelEnabled(objOf("""{"dataCheckPanel":true}"""), "org-1"))
+        assertEquals(true, engine.dataCheckPanelEnabled(objOf("""{"dataCheckPanel":false,"dataCheckPanelOrganizationIds":["org-1"]}"""), "org-1"))
+        assertEquals(false, engine.dataCheckPanelEnabled(objOf("""{"dataCheckPanelOrganizationIds":["org-2"]}"""), "org-1"))
+        assertEquals(false, engine.dataCheckPanelEnabled(null, "org-1"))
+
+        assertEquals(true, engine.dataCheckPanelVisible(viewerIsAdmin = true, enabled = true))
+        assertEquals(false, engine.dataCheckPanelVisible(viewerIsAdmin = true, enabled = false))
+        assertEquals(false, engine.dataCheckPanelVisible(viewerIsAdmin = false, enabled = true))
+    }
+
+    // MARK: - My Profile
+
+    @Test fun storedRatesKeepOnlyTheBasisRate() = runTest {
+        assertEquals(
+            objOf("""{"payBasis":"day","dayRate":180,"hourlyRate":null}"""),
+            engine.readStoredRates(objOf("""{"id":"sam","payBasis":"day","dayRate":180,"hourlyRate":22.5}""")),
+        )
+        assertEquals(
+            objOf("""{"payBasis":"hourly","dayRate":null,"hourlyRate":22.5}"""),
+            engine.readStoredRates(objOf("""{"payBasis":"hourly","dayRate":180,"hourlyRate":22.5}""")),
+        )
+        // A day rate with no basis reads as a day rate; nothing stored reads as unset.
+        assertEquals(objOf("""{"payBasis":"day","dayRate":150,"hourlyRate":null}"""), engine.readStoredRates(objOf("""{"dayRate":150}""")))
+        assertEquals(objOf("""{"payBasis":null,"dayRate":null,"hourlyRate":null}"""), engine.readStoredRates(objOf("{}")))
+    }
+
+    @Test fun moneyIsWrittenInTheOrganisationsCurrency() = runTest {
+        assertEquals("£1,234.50", engine.formatMoney(1234.5, "GBP"))
+        assertEquals("€0.00", engine.formatMoney(-0.004, "EUR"))
+        assertEquals("-$20.00", engine.formatMoney(-20.0, "USD"))
+        // No code, or one the rulebook does not list, is the first option (pounds).
+        assertEquals("£99.00", engine.formatMoney(99.0, null))
+        assertEquals("£1,500.00", engine.formatMoney(1500.0, "ZAR"))
+
+        assertEquals(objOf("""{"code":"EUR","title":"Euro","symbol":"€"}"""), engine.currencyOption("eur"))
+        assertEquals(objOf("""{"code":"GBP","title":"British pound","symbol":"£"}"""), engine.currencyOption(null))
+        assertEquals(objOf("""{"code":"GBP","title":"British pound","symbol":"£"}"""), engine.currencyOption("XYZ"))
+    }
+
+    @Test fun theEmploymentTypeChangesOnTheOrganisationDay() = runTest {
+        val user = objOf(
+            """{"employmentType":"paye","employmentTypeTransitionFrom":"self_employed","employmentTypeEffectiveAt":"2026-12-01T00:00:00.000Z"}""",
+        )
+        // 23:30 UTC on 30 Nov is still 30 Nov in London (before the change) but 1 Dec in Berlin.
+        assertEquals("self_employed", engine.employmentTypeOnDay(user, "2026-11-30T23:30:00.000Z", zone))
+        assertEquals("paye", engine.employmentTypeOnDay(user, "2026-11-30T23:30:00.000Z", "Europe/Berlin"))
+        assertEquals("paye", engine.employmentTypeOnDay(user, "2026-12-05T10:00:00.000Z", zone))
+        val none = """{"employmentTypeTransitionFrom":null,"employmentTypeEffectiveAt":null"""
+        assertEquals("self_employed", engine.employmentTypeOnDay(objOf("""$none,"employmentType":"self_employed"}"""), "2026-12-05T10:00:00.000Z", zone))
+        assertEquals("self_employed", engine.employmentTypeOnDay(objOf("""$none,"employmentType":null}"""), "2026-12-05T10:00:00.000Z", zone))
+
+        assertEquals(objOf("""{"paye":"PAYE","selfEmployed":"Self-employed"}"""), engine.employmentLabels())
+    }
+
+    @Test fun onlyThePersonAndAdminsSeeTaxIds() = runTest {
+        assertEquals(true, engine.canViewSensitiveProfile("sam", "sam", objOf(role("operative"))))
+        assertEquals(false, engine.canViewSensitiveProfile("boss", "sam", objOf(role("manager"))))
+        assertEquals(true, engine.canViewSensitiveProfile("ad", "sam", objOf(role("admin"))))
+        assertEquals(
+            false,
+            engine.canViewSensitiveProfile("ad", "sam", objOf("""{"isSuperAdmin":true,"isAdmin":true,"isManager":false,"isOperativeMode":true}""")),
+        )
+
+        assertEquals("users/sam/private/taxIds", engine.sensitiveProfileDocPath("sam"))
+        assertEquals("users/sam/private/taxIds", engine.sensitiveProfileDocPath("  sam "))
+        assertEquals("Include UTR and VAT number", engine.sensitiveExportOptionLabel())
+    }
+
+    @Test fun taxIdsComeFromThePrivateDocumentThenTheOldUserFields() = runTest {
+        assertEquals(
+            objOf("""{"utrNumber":"12345 67890","vatNumber":"","source":"private"}"""),
+            engine.resolveSensitiveProfile(objOf("""{"utrNumber":" 12345 67890 ","vatNumber":null}"""), objOf("""{"utrNumber":"999"}""")),
+        )
+        assertEquals(
+            objOf("""{"utrNumber":"","vatNumber":"GB123456789","source":"legacy"}"""),
+            engine.resolveSensitiveProfile(null, objOf("""{"vatNumber":"GB123456789"}""")),
+        )
+        assertEquals(objOf("""{"utrNumber":"","vatNumber":"","source":"none"}"""), engine.resolveSensitiveProfile(null, objOf("{}")))
+
+        assertEquals("•••• 7890", engine.maskSensitiveValue("12345 67890"))
+        assertEquals("••••", engine.maskSensitiveValue("123"))
+        assertEquals("", engine.maskSensitiveValue("  "))
+    }
+
+    @Test fun thePayProfileIsLaidOverThePerson() = runTest {
+        assertEquals("organizations/org-1/payProfiles/sam", engine.payProfilePath("org-1", "sam"))
+        assertEquals("organizations/org-1/payProfiles/sam", engine.payProfilePath(" org-1 ", " sam "))
+        assertEquals(
+            objOf("""{"id":"sam","firstName":"Sam","payBasis":"day","dayRate":180,"hourlyRate":null}"""),
+            engine.overlayPayProfile(
+                objOf("""{"id":"sam","firstName":"Sam","payBasis":"day","dayRate":150}"""),
+                objOf("""{"subjectId":"sam","fields":{"dayRate":180,"hourlyRate":null}}"""),
+            ),
+        )
+        // No profile: the person as stored.
+        assertEquals(objOf("""{"id":"sam","dayRate":150}"""), engine.overlayPayProfile(objOf("""{"id":"sam","dayRate":150}"""), null))
+    }
+
+    // MARK: - My notifications
+
+    private fun audience(level: String, projects: Boolean, smallWorks: Boolean, materials: Boolean) = objOf(
+        """{"role":${role(level)},"catalogue":{"projects":$projects,"smallWorks":$smallWorks},"canManageMaterials":$materials}""",
+    )
+
+    @Test fun eachPersonSeesTheirOwnToggles() = runTest {
+        assertEquals(
+            listOf(
+                "materialOrderCutOff", "annualLeaveRequested", "annualLeaveDecision", "bookingClashes", "materialOrderPlaced", "bookedOntoJob",
+                "tasksAssignedOrCompleted", "toolboxTalkIssued", "timesheetSignOff", "qualificationExpiry", "lineManagerPeerUpdates",
+                "timesheetSubmissionReminder", "variations", "companyActivity", "overtime",
+            ),
+            engine.visibleNotificationPreferenceKeys(audience("admin", projects = true, smallWorks = true, materials = true)),
+        )
+        assertEquals(
+            listOf(
+                "materialOrderCutOff", "annualLeaveDecision", "bookedOntoJob", "tasksAssignedOrCompleted", "toolboxTalkIssued",
+                "qualificationExpiry", "timesheetSubmissionReminder", "overtime",
+            ),
+            engine.visibleNotificationPreferenceKeys(audience("operative", projects = true, smallWorks = false, materials = false)),
+        )
+        // A manager who cannot manage materials loses "Material order placed" (and has no company activity).
+        assertEquals(
+            listOf(
+                "materialOrderCutOff", "annualLeaveRequested", "annualLeaveDecision", "bookingClashes", "bookedOntoJob", "tasksAssignedOrCompleted",
+                "toolboxTalkIssued", "timesheetSignOff", "qualificationExpiry", "lineManagerPeerUpdates", "timesheetSubmissionReminder",
+                "variations", "overtime",
+            ),
+            engine.visibleNotificationPreferenceKeys(audience("manager", projects = true, smallWorks = true, materials = false)),
+        )
+    }
+
+    @Test fun eachToggleHasTheRulebooksWords() = runTest {
+        assertEquals(
+            objOf("""{"label":"You've been booked","description":"When you are booked onto a job."}"""),
+            engine.notificationPreferenceCopy("bookedOntoJob", audience("operative", projects = true, smallWorks = false, materials = false)),
+        )
+        assertEquals(
+            objOf("""{"label":"New project created","description":"When a project is added."}"""),
+            engine.notificationPreferenceCopy("projectCreated", audience("admin", projects = true, smallWorks = true, materials = true)),
+        )
+        assertEquals(
+            objOf("""{"label":"Material order cut-off","description":"Daily reminder at the time set in organisation settings."}"""),
+            engine.notificationPreferenceCopy("materialOrderCutOff", audience("admin", projects = true, smallWorks = true, materials = true)),
+        )
+    }
+
+    @Test fun storedTogglesAreReadOverTheDefaults() = runTest {
+        val allOn = listOf(
+            "materialOrderCutOff", "annualLeaveRequested", "annualLeaveDecision", "projectCreated", "smallWorksCreated", "bookingClashes",
+            "materialOrderPlaced", "bookedOntoJob", "operativeCreated", "managerCreated", "clientCreated", "warningDismissed",
+            "tasksAssignedOrCompleted", "toolboxTalkIssued", "timesheetSignOff", "qualificationExpiry", "lineManagerPeerUpdates",
+            "timesheetSubmissionReminder", "variations", "companyActivity", "overtime",
+        ).associateWith { JsonPrimitive(true) }
+        // An unknown key is dropped; "yes" reads as on.
+        assertEquals(
+            JsonObject(allOn + ("bookedOntoJob" to JsonPrimitive(false))),
+            engine.parseUserNotificationPreferences(objOf("""{"bookedOntoJob":false,"projectCreated":"yes","someUnknown":true}""")),
+        )
+        // Never saved: every toggle on.
+        assertEquals(JsonObject(allOn), engine.parseUserNotificationPreferences(null))
+    }
+
+    // MARK: - Notifications inbox
+
+    @Test fun notificationsAreReadAndRowsWithoutATypeLeftOut() = runTest {
+        val full = objOf(
+            """{"type":"booked_onto_job","title":"Booked","message":"You are booked on High St","detail":"Mon 14 Dec","userId":"sam",
+                "actorUserId":"boss","relatedId":"job-1","dayKey":"2026-12-14","catalogue":"projects","isRead":true,
+                "readAt":{"seconds":1796760000,"nanoseconds":0},"createdAt":{"seconds":1796673600,"nanoseconds":500000000},
+                "organizationId":"org-2","deepLinkUserId":"sam"}""",
+        )
+        assertEquals(
+            objsOf(
+                """[{"id":"n1","organizationId":"org-2","type":"booked_onto_job","known":true,"title":"Booked","message":"You are booked on High St",
+                     "detail":"Mon 14 Dec","userId":"sam","actorUserId":"boss","relatedId":"job-1","isRead":true,"readAtMs":1796760000000,
+                     "createdAtMs":1796673600500,"requiresPermission":null,"deepLinkUserId":"sam","deepLinkWeekStartMs":null,"dayKey":"2026-12-14",
+                     "catalogue":"projects","destination":null},
+                    {"id":"n2","organizationId":"org-1","type":"booking_clash","known":true,"title":"","message":"","detail":null,"userId":null,
+                     "actorUserId":null,"relatedId":"2026-12-09","isRead":false,"readAtMs":null,"createdAtMs":null,"requiresPermission":null,
+                     "deepLinkUserId":null,"deepLinkWeekStartMs":null,"dayKey":"2026-12-09","catalogue":null,"destination":null}]""",
+            ),
+            // n2: only a type, its day from the related id and the open organisation; n3 and n4 have no type and are left out.
+            engine.parseNotifications(
+                listOf(
+                    StoredDocument("n1", full),
+                    StoredDocument("n2", objOf("""{"type":"booking_clash","relatedId":"2026-12-09"}""")),
+                    StoredDocument("n3", objOf("""{"title":"x"}""")),
+                    StoredDocument("n4", objOf("{}")),
+                ),
+                zone,
+                "org-1",
+            ),
+        )
+    }
+
+    @Test fun theInboxListsThePersonsRowsThatAreDue() = runTest {
+        val now = 1797076800000L // 12 Dec 2026 12:00 UTC
+        val ids = listOf("sam", "SAM-OLD")
+        fun row(userId: String, createdAtMs: Long?, type: String?) = JsonObject(mapOf(
+            "id" to JsonPrimitive("n"),
+            "userId" to JsonPrimitive(userId),
+            "createdAtMs" to (createdAtMs?.let { JsonPrimitive(it) } ?: JsonNull),
+            "type" to (type?.let(::JsonPrimitive) ?: JsonNull),
+        ))
+        assertEquals(true, engine.inboxNotificationVisibleToUser(row("sam", now - 1000, "booked_onto_job"), ids, now))
+        // Ids match without case.
+        assertEquals(true, engine.inboxNotificationVisibleToUser(row("sam-old", now - 1000, "booked_onto_job"), ids, now))
+        assertEquals(false, engine.inboxNotificationVisibleToUser(row("kim", now - 1000, "booked_onto_job"), ids, now))
+        assertEquals(true, engine.inboxNotificationVisibleToUser(row("sam", null, null), ids, now))
+        // A minute ahead: a scheduled reminder waits, any other row is within the clock skew.
+        assertEquals(false, engine.inboxNotificationVisibleToUser(row("sam", now + 60_000, "deadline_reminder"), ids, now))
+        assertEquals(true, engine.inboxNotificationVisibleToUser(row("sam", now + 60_000, "booked_onto_job"), ids, now))
+        assertEquals(false, engine.inboxNotificationVisibleToUser(row("sam", now + 3_600_000, "booked_onto_job"), ids, now))
+    }
+
+    @Test fun theInboxOrderKeyIsTheRulebooksNewestFirstOrder() = runTest {
+        assertEquals(1796673600500.0, answered(engine.inboxOrderKey(objOf("""{"createdAtMs":1796673600500}"""))), 0.0)
+        // No time sorts last, as `compareInboxNotificationsByCreatedAt` (key 0).
+        assertEquals(0.0, answered(engine.inboxOrderKey(objOf("""{"createdAtMs":null}"""))), 0.0)
+        assertEquals(0.0, answered(engine.inboxOrderKey(objOf("{}"))), 0.0)
+        // Sorting by the key gives node's `rows.sort(compareInboxNotificationsByCreatedAt)`: 1796760000000, 1796673600000, null.
+        val rows = listOf("""{"createdAtMs":1796673600000}""", """{"createdAtMs":null}""", """{"createdAtMs":1796760000000}""").map(::objOf)
+        val keys = rows.map { answered(engine.inboxOrderKey(it)) }
+        assertEquals(listOf(2, 0, 1), rows.indices.sortedByDescending { keys[it] })
+    }
+
+    @Test fun aNotificationOpensTheRulebooksDestination() = runTest {
+        assertEquals(
+            objOf("""{"kind":"mySchedule","dayKey":"2026-12-14"}"""),
+            engine.notificationDestination(
+                objOf("""{"type":"booked_onto_job","relatedId":"job-1","dayKey":"2026-12-14","catalogue":"projects","userId":"sam"}"""),
+                "operative",
+            ),
+        )
+        assertEquals(
+            objOf("""{"kind":"smallWorksScheduling","relatedId":"job-1","dayKey":"2026-12-09"}"""),
+            engine.notificationDestination(
+                objOf("""{"type":"booking_clash","relatedId":"job-1","dayKey":"2026-12-09","catalogue":"smallWorks","userId":"boss"}"""),
+                "manager",
+            ),
+        )
+        // The day comes from the related id when no day is stored.
+        assertEquals(
+            objOf("""{"kind":"dailyOverviewDay","dayKey":"2026-12-09"}"""),
+            engine.notificationDestination(objOf("""{"type":"booking_clash","relatedId":"2026-12-09","userId":"ad"}"""), "admin"),
+        )
+        assertEquals(
+            objOf("""{"kind":"annualLeavePending","relatedId":"h1"}"""),
+            engine.notificationDestination(objOf("""{"type":"holiday_request_submitted","relatedId":"h1","userId":"boss"}"""), "manager"),
+        )
+        assertEquals(objOf("""{"kind":"notifications"}"""), engine.notificationDestination(objOf("""{"type":"something_new","userId":"sam"}"""), "operative"))
+    }
+}
