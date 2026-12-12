@@ -79,6 +79,38 @@ suspend fun RulebookEngine.deadlineDayText(dayKey: String, withYear: Boolean = f
     call("deadlineDayText", args(JsonPrimitive(dayKey), JsonPrimitive(withYear)), memo = true).valueOrNull().asText()
 
 /**
+ * `deadlineMovedNote(fromDue, toDue, timeZone)`: "Moved 1 day from 27 Nov" / "Brought forward 2 days from 27 Nov"; ""
+ * when the two days are the same or either is missing. Both dues are instants (epoch ms, as iOS passes them); the
+ * rulebook turns each into the organisation-zone day key of [timeZone] (`dueDayKey`). iOS:
+ * `CanonicalBusinessEngine.deadlineMovedNote(from:to:timeZone:)` (`Rulebook+DeadlineDisplay.swift`). No answer: null.
+ */
+suspend fun RulebookEngine.deadlineMovedNote(fromMs: Long?, toMs: Long?, timeZone: String): String? =
+    call("deadlineMovedNote", deadlineMovedNoteArgs(msOrNull(fromMs), msOrNull(toMs), timeZone)).valueOrNull().asText()
+
+/**
+ * The moved note of each read deadline (`parseDeadlineItem`), in order, in one trip: [deadlineMovedNote] of the item's
+ * `originalDueMs` to its `dueMs`, as iOS `DLDeadline.movedNote` (`DLModels.swift`). "" for one that never moved.
+ * Null when any answer is missing.
+ */
+suspend fun RulebookEngine.deadlineMovedNotes(items: List<JsonObject>, timeZone: String): List<String>? {
+    if (items.isEmpty()) return emptyList()
+    return items.chunked(READ_EACH_PER_TRIP).flatMap { part ->
+        batch(part.map { RuleCall("deadlineMovedNote", deadlineMovedNoteArgs(it, timeZone)) })
+    }.map { it.valueOrNull().asText() ?: return null }
+}
+
+private fun msOrNull(ms: Long?): JsonElement = ms?.let { JsonPrimitive(it.toDouble()) } ?: JsonNull
+
+private fun deadlineMovedNoteArgs(from: JsonElement, to: JsonElement, timeZone: String) = args(from, to, JsonPrimitive(timeZone))
+
+/**
+ * The arguments of `deadlineMovedNote` for a read deadline: the reader's `originalDueMs` (null when it was never
+ * rescheduled) and `dueMs`, each passed as read, and the organisation's zone. Nothing is decided here.
+ */
+internal fun deadlineMovedNoteArgs(item: JsonObject, timeZone: String): JsonArray =
+    deadlineMovedNoteArgs(item["originalDueMs"] ?: JsonNull, item["dueMs"] ?: JsonNull, timeZone)
+
+/**
  * `deadlineAssignedProjectIds(data, personIds, jobIds)`: the stored ids of the jobs whose deadlines name this person.
  * iOS: `FirebaseBackend.loadDeadlineAssignedProjectIds` (operatives only, for their job list).
  */

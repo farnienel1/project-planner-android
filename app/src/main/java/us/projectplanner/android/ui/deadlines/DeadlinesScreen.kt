@@ -10,11 +10,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -137,6 +141,25 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onTab: (Strin
 private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
     val (ink, tint) = toneColour(card.tone)
     StripeCard(ink, tag = "deadlines.row.${card.id}", onClick = onClick) {
+        // iOS `DLDeadlineCard` row 1: the moved chip (`DLMetaChip`, slate) when `movedNote` is not empty.
+        if (card.movedNote.isNotEmpty()) {
+            Row(
+                Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp)).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.EventBusy, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    card.movedNote,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.Slate,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("deadlines.row.${card.id}.moved"),
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
@@ -194,6 +217,12 @@ internal fun DeadlineDetailContent(ui: DeadlinesUi, deadlineId: String, onBack: 
         tag = "deadline",
         onBack = onBack,
         subtitle = card?.let { listOf(it.dueText, it.dueDay).filter(String::isNotBlank).joinToString(" · ") },
+        header = {
+            // iOS `DLDetailHero`: the moved note under the due line when `movedNote` is not empty.
+            card?.movedNote?.takeIf { it.isNotEmpty() }?.let { moved ->
+                Text(moved, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 6.dp).testTag("deadline.moved"))
+            }
+        },
     ) {
         stateItems(ui.pageState(), "deadline") {
             if (card == null) {
