@@ -21,6 +21,8 @@ import us.projectplanner.android.ui.settings.AppearancePreference
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
 import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
 import us.projectplanner.android.ui.tabs.TabOrderPreference
+import us.projectplanner.android.ui.tasks.SharedPreferencesTaskFilterStore
+import us.projectplanner.android.ui.tasks.TaskFilterStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
@@ -262,6 +264,10 @@ object DataModule {
     @Provides @Singleton
     fun provideTabOrderPreference(@ApplicationContext context: Context): TabOrderPreference =
         TabOrderPreference(SharedPreferencesTabOrderStore(context))
+
+    /** The Tasks filters and sort on this phone, per organisation and screen (iOS `pp.tasks.{filters|sort}.{scope}.{org}`; RULEBOOK §34, device only). */
+    @Provides @Singleton
+    fun provideTaskFilterStore(@ApplicationContext context: Context): TaskFilterStore = SharedPreferencesTaskFilterStore(context)
 
     /**
      * The booked person's timesheets for the signed-timesheet warning after a booking delete (known issue #57; iOS

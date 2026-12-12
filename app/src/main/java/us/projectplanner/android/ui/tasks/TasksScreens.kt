@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
@@ -172,7 +175,7 @@ private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
 fun TasksHubScreen(session: Session, shared: SessionDataViewModel, viewModel: TasksHubViewModel, onBack: () -> Unit, onOpenTask: (String) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    TasksHubContent(ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask)
+    TasksHubContent(ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort)
 }
 
 @Composable
@@ -182,8 +185,12 @@ internal fun TasksHubContent(
     onScope: (String) -> Unit,
     onTab: (String) -> Unit,
     onOpenTask: (String) -> Unit,
+    onFilters: (TaskFilterSet) -> Unit = {},
+    onSort: (String) -> Unit = {},
 ) {
     val ready = ui as? TasksHubUi.Ready
+    var showingFilters by rememberSaveable { mutableStateOf(false) }
+    ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
         title = stringResource(R.string.tasks_title),
         tag = "tasks",
@@ -214,6 +221,8 @@ internal fun TasksHubContent(
         },
     ) {
         stateItems(ui.pageState(), "tasks") { hub ->
+            // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
+            hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }
             if (hub.tasks.isEmpty()) {
                 item {
                     val mine = hub.scope == "mine"
@@ -254,12 +263,21 @@ fun JobTasksScreen(
 ) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobTasksContent(ui, onBack, viewModel::choose, onOpenTask)
+    JobTasksContent(ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort)
 }
 
 @Composable
-internal fun JobTasksContent(ui: JobTasksUi, onBack: () -> Unit, onPill: (String) -> Unit, onOpenTask: (String) -> Unit) {
+internal fun JobTasksContent(
+    ui: JobTasksUi,
+    onBack: () -> Unit,
+    onPill: (String) -> Unit,
+    onOpenTask: (String) -> Unit,
+    onFilters: (TaskFilterSet) -> Unit = {},
+    onSort: (String) -> Unit = {},
+) {
     val ready = ui as? JobTasksUi.Ready
+    var showingFilters by rememberSaveable { mutableStateOf(false) }
+    ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
@@ -296,6 +314,8 @@ internal fun JobTasksContent(ui: JobTasksUi, onBack: () -> Unit, onPill: (String
             return@PPPage
         }
         stateItems(ui.pageState(), "jobTasks") { job ->
+            // RULEBOOK 1.91.0 §34: the main screen's filters and sort, without project / small works (iOS `ProjectDetailView`).
+            job.filter?.let { filter -> item { TaskFilterSortBar(filter, "jobTasks", { showingFilters = true }, onSort, onFilters) } }
             if (job.tasks.isEmpty()) {
                 item {
                     val (title, body) = when (job.pill) {
