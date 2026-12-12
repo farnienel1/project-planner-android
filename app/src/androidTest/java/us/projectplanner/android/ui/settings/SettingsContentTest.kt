@@ -141,11 +141,12 @@ class SettingsContentTest {
         var selected by mutableStateOf(ThemeChoice.Light)
         val chosen = mutableListOf<ThemeChoice>()
         rule.setContent { AppearanceContent(selected = selected, onChoose = { chosen += it; selected = it }, onBack = {}) }
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark").assertIsDisplayed()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertDoesNotExist()
+        // The checkmark is inside the row's selectable, which merges it: its tag is only in the unmerged tree.
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}").assertIsEnabled().performClick()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark").assertIsDisplayed()
-        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark").assertDoesNotExist()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Dark.ordinal}.checkmark", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}.checkmark", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertIsEnabled().performClick()
         assertEquals(listOf(ThemeChoice.Dark, ThemeChoice.System), chosen)
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.System.ordinal}").assertTextEquals("System")
