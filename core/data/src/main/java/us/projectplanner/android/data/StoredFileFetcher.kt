@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.detectUploadContentType
 import us.projectplanner.android.rulebook.fileReportStoragePath
 import us.projectplanner.android.rulebook.safeExternalUrl
+import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.storedFileKind
 import java.io.File
 import java.io.IOException
@@ -226,6 +227,19 @@ class StoredFileFetcher(
         fun nameOf(url: String): String =
             runCatching { URI(url).path }.getOrNull().orEmpty().substringAfterLast('/')
     }
+}
+
+/**
+ * `safeExternalUrl` of each reference, asking the rulebook (one trip) only about the references that are there: a
+ * missing one keeps null in its place, as the rulebook answers for it (`typeof url !== "string"` gives null). Null for
+ * the whole list when the engine had no answer, so the caller shows "Couldn't load the rules" rather than a partial list.
+ */
+suspend fun RulebookEngine.safeExternalUrlsOfPresent(refs: List<String?>): List<String?>? {
+    val present = refs.withIndex().filter { it.value != null }
+    val answers = safeExternalUrls(present.map { it.value }) ?: return null
+    val safe = arrayOfNulls<String>(refs.size)
+    present.forEachIndexed { asked, (index, _) -> safe[index] = answers.getOrNull(asked) }
+    return safe.toList()
 }
 
 /**
