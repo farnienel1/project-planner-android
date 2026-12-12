@@ -8,7 +8,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,6 +22,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
@@ -89,7 +94,7 @@ class ScheduleDataTest {
     }
 
     @Test fun anOperativesWeekIsTheirOwnBookings() = runTest(timeout = 120.seconds) {
-        val state = MyScheduleData(engine, sources("ollie")).week("2026-12-08").first { it !is MyScheduleState.Loading }
+        val state = MyScheduleData(engine, sources("ollie"), BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading }
         assertTrue("got $state", state is MyScheduleState.Ready)
         val ready = state as MyScheduleState.Ready
         assertEquals("2026-12-08", ready.todayKey)
@@ -107,7 +112,7 @@ class ScheduleDataTest {
     }
 
     @Test fun aManagersOfficeDayIsTheirAttendance() = runTest(timeout = 120.seconds) {
-        val state = MyScheduleData(engine, sources("mia")).week("2026-12-09").first { it !is MyScheduleState.Loading }
+        val state = MyScheduleData(engine, sources("mia"), BankHolidays(engine, FakeNagerDate())).week("2026-12-09").first { it !is MyScheduleState.Loading }
         val ready = state as MyScheduleState.Ready
         val wednesday = ready.days.first { it.dayKey == "2026-12-09" }
         assertEquals(listOf("m1"), wednesday.attendance.map { it.booking.text("id") })
@@ -148,6 +153,83 @@ class ScheduleDataTest {
         val failed = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate(failing = true))).week("job-1", "2026-12-08").first(::settled)
         assertEquals(HolidayStatus.Missing, (failed as JobScheduleState.Ready).bankHolidayStatus)
         assertEquals(true, onLeave(failed, "2026-12-10"))
+    }
+
+    /**
+     * Known issue #23: a bank holiday inside Ollie's leave is not marked as leave on My Schedule (`leaveDayKind` with
+     * the region's `bankHolidaysForRegion` days as non-working days, as iOS `LeaveRecordDays.covers`). Without them
+     * (Nager.Date unreachable, nothing saved) the day counts as leave and the page still shows, as iOS.
+     */
+    @Test fun myScheduleLeavesBankHolidaysOutOfLeave() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("holidayBookings" to listOf(
+            doc("h1", "userId" to "ollie", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-11"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        ))
+        fun leaveOn(state: MyScheduleState, dayKey: String) = (state as MyScheduleState.Ready).days.first { it.dayKey == dayKey }.leave
+        fun settled(s: MyScheduleState) = s !is MyScheduleState.Loading && (s as? MyScheduleState.Ready)?.bankHolidayStatus != HolidayStatus.Loading
+        val nager = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-10", "Test Day")))
+        val withHoliday = MyScheduleData(engine, sources("ollie", docs), BankHolidays(engine, nager)).week("2026-12-08").first(::settled)
+        assertTrue("got $withHoliday", withHoliday is MyScheduleState.Ready)
+        assertEquals(HolidayStatus.Loaded, (withHoliday as MyScheduleState.Ready).bankHolidayStatus)
+        assertNotNull(leaveOn(withHoliday, "2026-12-09"))
+        assertEquals(null, leaveOn(withHoliday, "2026-12-10"))
+        assertNotNull(leaveOn(withHoliday, "2026-12-11"))
+        // Only the week's year is asked for, in the region's country.
+        assertEquals(setOf(2026 to "GB"), synchronized(nager.asked) { nager.asked.toSet() })
+
+        val failed = MyScheduleData(engine, sources("ollie", docs), BankHolidays(engine, FakeNagerDate(failing = true))).week("2026-12-08").first(::settled)
+        assertEquals(HolidayStatus.Missing, (failed as MyScheduleState.Ready).bankHolidayStatus)
+        assertNotNull(leaveOn(failed, "2026-12-10"))
+    }
+
+    /** A week over the new year asks for both years' bank holidays, and a holiday in either is no leave day. */
+    @Test fun myScheduleOverTheNewYearAsksForBothYears() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("holidayBookings" to listOf(
+            doc("h1", "userId" to "ollie", "startDate" to day("2026-12-31"), "endDate" to day("2027-01-01"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        ))
+        val nager = FakeNagerDate(listOf(FakeNagerDate.row("2027-01-01", "New Year's Day")))
+        fun settled(s: MyScheduleState) = s !is MyScheduleState.Loading && (s as? MyScheduleState.Ready)?.bankHolidayStatus != HolidayStatus.Loading
+        val answer = MyScheduleData(engine, sources("ollie", docs), BankHolidays(engine, nager)).week("2026-12-31").first(::settled)
+        assertTrue("expected Ready, got $answer", answer is MyScheduleState.Ready)
+        val state = answer as MyScheduleState.Ready
+        assertEquals("2026-12-28" to "2027-01-03", state.weekStartKey to state.weekEndKey)
+        assertEquals(setOf(2026, 2027), synchronized(nager.asked) { nager.asked.map { it.first }.toSet() })
+        assertNotNull(state.days.first { it.dayKey == "2026-12-31" }.leave)
+        assertEquals(null, state.days.first { it.dayKey == "2027-01-01" }.leave)
+    }
+
+    /**
+     * As iOS, My Schedule never waits for Nager.Date: the week first comes with the bank holidays still loading (the
+     * 10th counted as leave), then again once they have loaded (the 10th no longer leave).
+     */
+    @Test fun myScheduleShowsWhileTheBankHolidaysLoad() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("holidayBookings" to listOf(
+            doc("h1", "userId" to "ollie", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-11"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        ))
+        val nager = FakeNagerDate(listOf(FakeNagerDate.row("2026-12-10", "Test Day")), delayMs = 1_500)
+        val data = MyScheduleData(engine, sources("ollie", docs), BankHolidays(engine, nager))
+        val states = withContext(Dispatchers.Default) {
+            data.week("2026-12-08").transformWhile { emit(it); (it as? MyScheduleState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded }.toList()
+        }
+        val readies = states.filterIsInstance<MyScheduleState.Ready>()
+        assertTrue("expected Ready states, got $states", readies.isNotEmpty())
+        assertEquals(HolidayStatus.Loading, readies.first().bankHolidayStatus)
+        assertNotNull(readies.first().days.first { it.dayKey == "2026-12-10" }.leave)
+        assertEquals(HolidayStatus.Loaded, readies.last().bankHolidayStatus)
+        assertEquals(null, readies.last().days.first { it.dayKey == "2026-12-10" }.leave)
+    }
+
+    /** The rulebook gives no bank holiday answer (`bankHolidaysForRegion`): "Couldn't load the rules", never a guess. */
+    @Test fun myScheduleWithoutABankHolidayRuleAnswerIsRulesUnavailable() = runTest(timeout = 120.seconds) {
+        val real = engine
+        val noHolidayRule = object : RulebookEngine by real {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                if (function == "bankHolidaysForRegion") RuleAnswer.NoAnswer("test") else real.call(function, args, memo)
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+                if (calls.any { it.function == "bankHolidaysForRegion" }) calls.map { RuleAnswer.NoAnswer("test") } else real.batch(calls)
+        }
+        val state = MyScheduleData(engine, sources("ollie"), BankHolidays(noHolidayRule, FakeNagerDate()))
+            .week("2026-12-08").first { it is MyScheduleState.RulesUnavailable }
+        assertEquals(MyScheduleState.RulesUnavailable, state)
     }
 
     @Test fun aJobNobodyCanReadIsNotFound() = runTest(timeout = 120.seconds) {
@@ -245,7 +327,7 @@ class ScheduleDataTest {
 
     @Test fun noOrganisationDocumentIsNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
         val failed = sources("ollie", failing = setOf("organization"))
-        assertEquals(MyScheduleState.RulesUnavailable, MyScheduleData(engine, failed).week("2026-12-08").first { it !is MyScheduleState.Loading })
+        assertEquals(MyScheduleState.RulesUnavailable, MyScheduleData(engine, failed, BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading })
         assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization")), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
         assertEquals(WarningsState.RulesUnavailable, WarningsData(engine, sources("ada", failing = setOf("organization"))).clashes("oldest").first { it !is WarningsState.Loading })
     }
