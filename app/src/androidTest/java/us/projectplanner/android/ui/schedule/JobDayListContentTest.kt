@@ -1,0 +1,89 @@
+package us.projectplanner.android.ui.schedule
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.BookingCollection
+
+/** The job page's day list under the grid (A29; iOS `ProjectDetailView.schedulingDayCard`). */
+@RunWith(AndroidJUnit4::class)
+class JobDayListContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
+
+    private val manager = JobDayRowUi("managerSiteBookings/m1", "mia", "Mia Manager", BookingCollection.MANAGER_SCHEDULE, "08:00", "16:30", "8h", "standard", pending = false, opens = false)
+    private val labour = JobDayRowUi("bookings/l1", "ollie", "Ollie Op", BookingCollection.LABOUR, "07:30", "18:00", "11h (8h + 2h × 1.5)", "split", pending = true, opens = true)
+    private val firm = JobDayRowUi("subcontractorBookings/s1", "sub:f1", "Steele Roofing", BookingCollection.SUBCONTRACTOR, null, null, "07:30–16:00", "standard", pending = false, opens = false)
+
+    private fun ui(pendingLabel: String? = "Pending sync") = JobSchedulingUi.Ready(
+        jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
+        people = emptyList(), subcontractors = emptyList(),
+        legend = listOf("Standard"),
+        offline = false,
+        days = week.map { d -> JobDayUi(d, d == "2026-12-08", if (d == "2026-12-08") listOf(manager, labour, firm) else emptyList()) },
+        pendingLabel = pendingLabel,
+    )
+
+    private val today = "jobgrid.dayList.2026-12-08"
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag(tag))
+
+    @Test fun todayIsOpenWithItsBookingsInOrder() {
+        rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }
+        scrollTo("jobgrid.dayList")
+        scrollTo("$today.row.managerSiteBookings/m1")
+        rule.onNodeWithText("Tue · 8 Dec · Today").assertIsDisplayed()
+        rule.onNodeWithText("Mia Manager").assertIsDisplayed()
+        scrollTo("$today.row.bookings/l1")
+        rule.onNodeWithText("11h (8h + 2h × 1.5)").assertIsDisplayed()
+        rule.onNodeWithText("07:30–18:00").assertIsDisplayed()
+        scrollTo("$today.row.subcontractorBookings/s1")
+        rule.onNodeWithText("Steele Roofing").assertIsDisplayed()
+    }
+
+    @Test fun aPendingRowShowsTheRulebooksWords() {
+        rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }
+        scrollTo("$today.row.bookings/l1.pendingSync")
+        rule.onNodeWithTag("$today.row.bookings/l1.pendingSync").assertIsDisplayed()
+        rule.onNodeWithText("Pending sync").assertIsDisplayed()
+    }
+
+    @Test fun noRulebookWordsMeansNoMark() {
+        rule.setContent { JobSchedulingContent(ui(pendingLabel = null), onClose = {}, onShift = {}) }
+        scrollTo("$today.row.bookings/l1")
+        rule.onNodeWithTag("$today.row.bookings/l1.pendingSync").assertDoesNotExist()
+    }
+
+    @Test fun anEditableRowOpensItsBookingAndOthersDoNothing() {
+        val taps = mutableListOf<Triple<String, String, String>>()
+        rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}, onDayRow = { r, d, k -> taps += Triple(r, d, k) }) }
+        scrollTo("$today.row.bookings/l1")
+        rule.onNodeWithTag("$today.row.bookings/l1").performClick()
+        scrollTo("$today.row.managerSiteBookings/m1")
+        rule.onNodeWithTag("$today.row.managerSiteBookings/m1").performClick()
+        assertEquals(listOf(Triple("ollie", "2026-12-08", "bookings/l1")), taps)
+    }
+
+    @Test fun aClosedDayOpensAndTodayCloses() {
+        rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }
+        scrollTo("jobgrid.dayList.2026-12-09.header")
+        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.none").assertIsDisplayed()
+        scrollTo("$today.header")
+        rule.onNodeWithTag("$today.header").performClick()
+        rule.onNodeWithTag("$today.row.bookings/l1").assertDoesNotExist()
+        rule.onNodeWithTag("$today.header").performClick()
+        scrollTo("$today.row.bookings/l1")
+        rule.onNodeWithTag("$today.row.bookings/l1").assertIsDisplayed()
+    }
+}

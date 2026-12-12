@@ -37,6 +37,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +86,7 @@ fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewMode
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the grid underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile)
+            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile, onDayRow = viewModel::tapBooking)
         }
         // Edit booking over the grid (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
@@ -99,13 +101,23 @@ fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewMode
 }
 
 @Composable
-internal fun JobSchedulingContent(ui: JobSchedulingUi, onClose: () -> Unit, onShift: (Int) -> Unit, onTile: (String, String) -> Unit = { _, _ -> }) {
+internal fun JobSchedulingContent(
+    ui: JobSchedulingUi,
+    onClose: () -> Unit,
+    onShift: (Int) -> Unit,
+    onTile: (String, String) -> Unit = { _, _ -> },
+    onDayRow: (rowKey: String, dayKey: String, key: String) -> Unit = { _, _, _ -> },
+) {
     val state: PageState<JobSchedulingUi.Ready> = when (ui) {
         is JobSchedulingUi.Ready -> PageState.Ready(ui, ui.offline)
         JobSchedulingUi.RulesUnavailable -> PageState.RulesUnavailable
         else -> PageState.Loading
     }
     val ready = ui as? JobSchedulingUi.Ready
+    // The day list's open days, per week shown: today when it is in the week (iOS `ensureTodaySchedulingDayExpanded`).
+    var openDays by rememberSaveable(ready?.weekStartKey) {
+        mutableStateOf(ArrayList(ready?.let { JobDayList.initiallyOpen(it.dayKeys, it.todayKey) }.orEmpty()))
+    }
     PPPage(
         title = stringResource(R.string.jobgrid_title),
         tag = "jobgrid",
@@ -152,6 +164,17 @@ internal fun JobSchedulingContent(ui: JobSchedulingUi, onClose: () -> Unit, onSh
                 if (r.holidaysMissing) item {
                     Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
                 }
+                // The day list (A29; iOS `schedulingDayCard`): each day's bookings, a row opening its Edit booking.
+                if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList")) }
+                for (day in r.days) item(key = "d-${day.dayKey}") {
+                    JobDayCard(
+                        day = day,
+                        open = day.dayKey in openDays,
+                        pendingLabel = r.pendingLabel,
+                        onToggle = { openDays = ArrayList(JobDayList.toggle(openDays, day.dayKey)) },
+                        onRow = { row -> onDayRow(row.rowKey, day.dayKey, row.key) },
+                    )
+                }
             }
         }
     }
@@ -196,14 +219,10 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
 /** Colours by the rulebook's tone; every word on the tile is the rulebook's. */
 @Composable
 private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
+    // `scheduleCellKind`'s tones ("otOnly" is an overtime-only day, as iOS fills it in the overtime colour).
     val (fill, ink) = when {
         tile.leave != null && tile.tone == null -> PPInk.AmberTint to PPInk.Amber
-        tile.tone == null -> (if (ScheduleFormat.isWeekendShade(tile.dayKey)) PPInk.SlateTint else PPInk.Page) to PPInk.Ink3
-        tile.tone == "split" -> PPInk.VioletTint to PPInk.Violet
-        tile.tone == "overtime" -> PPInk.RedTint to PPInk.Red
-        tile.tone == "halfDay" -> PPInk.BlueTint to PPInk.Blue
-        tile.tone == "leave" -> PPInk.AmberTint to PPInk.Amber
-        else -> PPInk.GreenTint to PPInk.Green
+        else -> toneColours(tile.tone) ?: ((if (ScheduleFormat.isWeekendShade(tile.dayKey)) PPInk.SlateTint else PPInk.Page) to PPInk.Ink3)
     }
     Column(
         modifier.height(58.dp).clip(RoundedCornerShape(8.dp)).background(fill).padding(2.dp),
