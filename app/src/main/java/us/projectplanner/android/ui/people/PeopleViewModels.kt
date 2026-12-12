@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.AccountTypeSyncNotice
+import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
 import us.projectplanner.android.data.PeopleState
 import us.projectplanner.android.data.PersonState
@@ -82,6 +83,23 @@ sealed interface AccountTypeSyncUi {
     data class Shown(val message: String, val names: List<String>) : AccountTypeSyncUi
 }
 
+/**
+ * The Manage Users notice of self-employed people with no pay rate (iOS `usersMissingPayRateNotice`; rulebook
+ * `usersMissingPayRate`, `PAY_RATE_REQUIRED_MESSAGE`).
+ */
+sealed interface PayRateUi {
+    /** Waiting for the `privatePay` switch or the pay profiles: nothing shows, as iOS. */
+    data object Loading : PayRateUi
+
+    /** "Couldn't load the rules — try again" in the notice. */
+    data object RulesUnavailable : PayRateUi
+
+    data object Hidden : PayRateUi
+
+    /** [message] `PAY_RATE_REQUIRED_MESSAGE`; [names] each person's name, or email when they have none (iOS). */
+    data class Shown(val message: String, val names: List<String>) : PayRateUi
+}
+
 /** Manage Users (iOS `ManageUsersView`), read only. */
 sealed interface ManageUsersUi {
     data object AccessDenied : ManageUsersUi
@@ -98,6 +116,7 @@ sealed interface ManageUsersUi {
         val missingLevel: List<String>,
         val missingLevelMessage: String,
         val accountTypeSync: AccountTypeSyncUi = AccountTypeSyncUi.Hidden,
+        val payRate: PayRateUi = PayRateUi.Hidden,
     ) : ManageUsersUi
 }
 
@@ -225,6 +244,7 @@ class ManageUsersViewModel @Inject constructor(private val config: PlatformConfi
             missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::nameOf) else emptyList(),
             missingLevelMessage = ready.missingLevelMessage,
             accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
+            payRate = if (ready.viewerIsAdmin) payRateUi(ready.payRate) else PayRateUi.Hidden,
         )
     }
 }
@@ -235,6 +255,14 @@ internal fun accountTypeSyncUi(notice: AccountTypeSyncNotice): AccountTypeSyncUi
     AccountTypeSyncNotice.RulesUnavailable -> AccountTypeSyncUi.RulesUnavailable
     AccountTypeSyncNotice.Hidden -> AccountTypeSyncUi.Hidden
     is AccountTypeSyncNotice.Shown -> AccountTypeSyncUi.Shown(notice.message, notice.people.map(::nameOf))
+}
+
+/** Display only: the data layer's [PayRateNotice] with each person's name. */
+internal fun payRateUi(notice: PayRateNotice): PayRateUi = when (notice) {
+    PayRateNotice.Loading -> PayRateUi.Loading
+    PayRateNotice.RulesUnavailable -> PayRateUi.RulesUnavailable
+    PayRateNotice.Hidden -> PayRateUi.Hidden
+    is PayRateNotice.Shown -> PayRateUi.Shown(notice.message, notice.people.map(::nameOf))
 }
 
 /** One person's profile summary, read only. */

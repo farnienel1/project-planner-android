@@ -40,6 +40,11 @@
         <item quantity="one">1 person needs a line manager for timesheet and annual leave approval.</item>
         <item quantity="other">%d people need a line manager for timesheet and annual leave approval.</item>
     </plurals>
+    <!-- iOS ManageUsersView.usersMissingPayRateNotice (web ManageUsersScreen says the same). -->
+    <plurals name="people_missing_pay_rate">
+        <item quantity="one">1 self-employed person needs a pay rate</item>
+        <item quantity="other">%d self-employed people need a pay rate</item>
+    </plurals>
     <plurals name="people_missing_level">
         <item quantity="one">1 person has no user level</item>
         <item quantity="other">%d people have no user level</item>
