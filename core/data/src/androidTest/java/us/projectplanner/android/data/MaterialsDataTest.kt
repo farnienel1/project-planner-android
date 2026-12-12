@@ -203,20 +203,24 @@ class MaterialsDataTest {
         val page = data.state(0, null)
         // Held open for the whole test, as the screen holds it, so the shared lines stay attached across the pull.
         val holding = scope.launch { page.collect {} }
-        val before = ready(page)
-        val readsBefore = lineReads.get()
-        assertTrue("the lines were read through parseMaterialLineDocument", readsBefore > 0)
+        // Let go of the page even when an assertion fails, so its collector doesn't outlive the test.
+        try {
+            val before = ready(page)
+            val readsBefore = lineReads.get()
+            assertTrue("the lines were read through parseMaterialLineDocument", readsBefore > 0)
 
-        data.refresh()
-        // Real time (the engine works on its own dispatcher): wait for the lines to be read again.
-        withContext(Dispatchers.Default) {
-            withTimeout(30_000) { while (lineReads.get() <= readsBefore) delay(20) }
+            data.refresh()
+            // Real time (the engine works on its own dispatcher): wait for the lines to be read again.
+            withContext(Dispatchers.Default) {
+                withTimeout(30_000) { while (lineReads.get() <= readsBefore) delay(20) }
+            }
+            val after = ready(page)
+            assertEquals(before, after)
+            assertEquals(listOf("m-today-new", "m-today-old"), after.dayLines.map { it.row.text("id") })
+            assertEquals("the materials listener was kept", 1, materialListens)
+        } finally {
+            holding.cancel()
         }
-        val after = ready(page)
-        assertEquals(before, after)
-        assertEquals(listOf("m-today-new", "m-today-old"), after.dayLines.map { it.row.text("id") })
-        assertEquals("the materials listener was kept", 1, materialListens)
-        holding.cancel()
     }
 
     @Test fun anAdminSeesTheHistoryAnOperativeDoesNot() = runTest(timeout = 120.seconds) {
