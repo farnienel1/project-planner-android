@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -65,7 +68,9 @@ import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WeekendCoverView
+import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -348,7 +353,7 @@ fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: Session
             onBack,
         )
     } else {
-        OrgSettingsPageContent(section, settings, onBack)
+        OrgSettingsPageContent(section, settings, onBack, edit.mayEdit)
     }
 }
 
@@ -357,7 +362,13 @@ fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: Session
  * but an admin, and Payment runs while the server has no `invoicing` map (P111 (d)).
  */
 @Composable
-internal fun OrgSettingsPageContent(section: OrgSection, settings: AccountLoad<OrganisationSettings>, onBack: () -> Unit) {
+internal fun OrgSettingsPageContent(
+    section: OrgSection,
+    settings: AccountLoad<OrganisationSettings>,
+    onBack: () -> Unit,
+    /** `permissionLevelOf(...) == "admin"` ([OrgEditState.mayEdit]): Working hours shows its history card (A72). */
+    mayEdit: Boolean? = null,
+) {
     val title = stringResource(
         when (section) {
             OrgSection.Company -> R.string.org_company_details
@@ -404,6 +415,7 @@ internal fun OrgSettingsPageContent(section: OrgSection, settings: AccountLoad<O
                 OrgSection.Hours -> {
                     val h = s.hours
                     h.scheduledFrom?.let { item { SettingsFooter(stringResource(R.string.org_hours_scheduled, dayLabel(it)), "$tag.scheduled") } }
+                    workingHoursHistory(historyCard(mayEdit, h.history), tag)
                     item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
                     item {
                         SettingsCard {
@@ -587,4 +599,77 @@ private fun WeekendRow(day: String, cover: WeekendCoverView, tag: String) {
             ValueRow(stringResource(R.string.org_warnings_hours_to_cover), "${cover.start}–${cover.end}", "$tag.hours")
         }
     }
+}
+
+/** What the Working hours history card (A72) shows. */
+internal sealed interface HistoryCard {
+    data object Hidden : HistoryCard
+    data object RulesUnavailable : HistoryCard
+    data class Rows(val rows: List<PayrollPolicyHistoryRow>) : HistoryCard
+}
+
+/**
+ * iOS `showsHistory, !historyRows.isEmpty` (`OrganisationWorkingHoursView`): admins only, hidden when the rulebook gave
+ * no row. The gate is the rulebook's `permissionLevelOf == "admin"` ([mayEdit]; no answer is not an admin), which is
+ * broader than iOS's Swift `isRosterAdmin` (it also counts a stored role `super_admin` / `superadmin`; known issue #99 (2),
+ * proposal P161). Where iOS hides the card because the script did not answer, an admin here sees "Couldn't load the rules — try
+ * again" (AGENTS.md rule 3).
+ */
+internal fun historyCard(mayEdit: Boolean?, rows: List<PayrollPolicyHistoryRow>?): HistoryCard = when {
+    mayEdit != true -> HistoryCard.Hidden
+    rows == null -> HistoryCard.RulesUnavailable
+    rows.isEmpty() -> HistoryCard.Hidden
+    else -> HistoryCard.Rows(rows)
+}
+
+/** The Working hours history card, under the scheduled-change line as iOS. Tags: `$tag.history`, `$tag.history.<effectiveFrom>`. */
+internal fun LazyListScope.workingHoursHistory(card: HistoryCard, tag: String) {
+    if (card == HistoryCard.Hidden) return
+    item(key = "$tag.history") { WorkingHoursHistoryCard(card, "$tag.history") }
+}
+
+/**
+ * iOS `workingHoursHistoryCard`: the title, then per row the rulebook's dates with its "In effect today" (green) or
+ * "Scheduled" (indigo; Android's violet token) badge and the three day lines. Display only: every text in a row is the
+ * rulebook's (`payrollPolicyHistoryRows`).
+ */
+@Composable
+private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
+    PPCard(tag = tag) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.org_hours_history), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            when (card) {
+                HistoryCard.Hidden -> Unit
+                HistoryCard.RulesUnavailable -> Text(
+                    stringResource(R.string.engine_failed),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("$tag.rulesUnavailable"),
+                )
+                is HistoryCard.Rows -> card.rows.forEach { row -> HistoryRow(row, "$tag.${row.effectiveFrom}") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(row: PayrollPolicyHistoryRow, tag: String) {
+    val caption = MaterialTheme.typography.bodySmall
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(tag), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(row.dates, style = caption, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+            if (row.inEffectToday) HistoryBadge(stringResource(R.string.org_hours_history_in_effect), PPInk.Green, PPInk.GreenTint, "$tag.inEffectToday")
+            if (row.scheduled) HistoryBadge(stringResource(R.string.org_hours_history_scheduled), PPInk.Violet, PPInk.VioletTint, "$tag.scheduled")
+        }
+        Text(stringResource(R.string.org_hours_history_weekday, row.weekday, row.overtime), style = caption, color = PPInk.Ink2)
+        Text(stringResource(R.string.org_hours_history_saturday, row.saturday), style = caption, color = PPInk.Ink2)
+        Text(stringResource(R.string.org_hours_history_sunday, row.sunday), style = caption, color = PPInk.Ink2)
+    }
+}
+
+@Composable
+private fun HistoryBadge(title: String, tint: Color, background: Color, tag: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(background).padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
+    )
 }

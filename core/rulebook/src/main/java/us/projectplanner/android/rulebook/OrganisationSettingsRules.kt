@@ -41,6 +41,54 @@ suspend fun RulebookEngine.bankHolidayRegionLabel(regionId: String?): String? =
 suspend fun RulebookEngine.payrollTimePolicyTimeline(organization: JsonObject, todayKey: String, timeZone: String): JsonObject? =
     answer("payrollTimePolicyTimeline", organization, JsonPrimitive(todayKey), JsonPrimitive(timeZone)) as? JsonObject
 
+/**
+ * One Working hours history row (`PayrollPolicyHistoryRow`): the start day key, the rulebook's dates and day lines, and
+ * its two badges. iOS: `RulebookPayrollPolicyHistoryRow` (`Rulebook+WeeklyReport.swift`).
+ */
+data class PayrollPolicyHistoryRow(
+    val effectiveFrom: String,
+    val dates: String,
+    val weekday: String,
+    val overtime: String,
+    val saturday: String,
+    val sunday: String,
+    val inEffectToday: Boolean,
+    val scheduled: Boolean,
+) {
+    /** iOS `id`: a start day can carry a row and its scheduled row. */
+    val id: String get() = "$effectiveFrom|$scheduled"
+}
+
+/**
+ * The script's `payrollPolicyHistoryRows` answer read as iOS reads it: a field that is not text is "", a badge that is
+ * not `true` is off. Null when the answer is not a list of objects (no answer; iOS shows no card then).
+ */
+internal fun payrollPolicyHistoryRowsOf(answer: JsonElement?): List<PayrollPolicyHistoryRow>? =
+    answer.objects()?.map { row ->
+        fun text(name: String) = row[name].asText().orEmpty()
+        fun flag(name: String) = (row[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
+        PayrollPolicyHistoryRow(
+            effectiveFrom = text("effectiveFrom"),
+            dates = text("dates"),
+            weekday = text("weekday"),
+            overtime = text("overtime"),
+            saturday = text("saturday"),
+            sunday = text("sunday"),
+            inEffectToday = flag("inEffectToday"),
+            scheduled = flag("scheduled"),
+        )
+    }
+
+/**
+ * RULEBOOK §4.3 `payrollPolicyHistoryRows({ state, todayKey })`: the read-only Working hours history, newest first.
+ * [state] is the organisation's policy state (`payrollTimePolicyTimeline(orgDocument, todayKey, timeZone)`), [todayKey]
+ * the organisation-zone day. iOS: `CanonicalBusinessEngine.payrollPolicyHistoryRows(state:todayKey:)`, given
+ * `openOrganizationPayrollPolicyState` and `OrganizationRulebookContext.dayKey(Date())`. Null when the script did not
+ * answer (iOS: empty).
+ */
+suspend fun RulebookEngine.payrollPolicyHistoryRows(state: JsonObject, todayKey: String): List<PayrollPolicyHistoryRow>? =
+    payrollPolicyHistoryRowsOf(answer("payrollPolicyHistoryRows", JsonObject(mapOf("state" to state, "todayKey" to JsonPrimitive(todayKey)))))
+
 /** `weekdayPaidHours(policy)`. iOS: `CanonicalBusinessEngine.weekdayPaidHours`. */
 suspend fun RulebookEngine.weekdayPaidHours(policy: JsonObject): Double? =
     (answer("weekdayPaidHours", policy) as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()

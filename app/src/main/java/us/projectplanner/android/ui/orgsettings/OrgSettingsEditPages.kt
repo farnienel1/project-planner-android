@@ -331,6 +331,8 @@ private fun LazyListScope.hoursPage(
             }
         }
     }
+    // A72: the admins' Working hours history, under the scheduled change as iOS (`showsHistory`).
+    workingHoursHistory(historyCard(edit.mayEdit, settings.hours.history), tag)
     item { GroupTitle(stringResource(R.string.org_hours_weekday)) }
     item {
         SettingsCard {
