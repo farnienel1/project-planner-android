@@ -142,12 +142,40 @@ class NavigatorDraftsTest {
         assertEquals(listOf(Page(Routes.WARNINGS, mapOf("id" to "a"))), stack)
     }
 
-    @Test fun aPushWithNoPageKeepsTheDraft() {
+    /** With a draft open, a push with no page changes nothing: the page on top stays on top. */
+    @Test fun aPushWithNoPageChangesNothingWhileADraftIsOpen() {
         openProfileWithDraft()
+        nav.open(Routes.SETTINGS)
         nav.openPush(null)
-        assertEquals(listOf(Page(Routes.HOME_PROFILE)), stack)
+        assertEquals(listOf(Page(Routes.HOME_PROFILE), Page(Routes.SETTINGS)), stack)
         assertTrue(tabs.isEmpty())
         assertNull(nav.pendingTab)
+    }
+
+    @Test fun aPushWithNoPageAndNoDraftGoesHome() {
+        nav.open(Routes.SETTINGS)
+        nav.openPush(null)
+        assertTrue(stack.isEmpty())
+        assertEquals(listOf("Home"), tabs)
+        assertNull(nav.pendingTab)
+    }
+
+    /**
+     * Review of #103: a push that arrives while "Discard unsaved changes?" is showing opens on top and drops the
+     * question, so a later Discard can never close the push's page with the rest.
+     */
+    @Test fun aPushWhileTheQuestionIsShowingDropsTheQuestion() {
+        var discarded = 0
+        val draftKey = openProfileWithDraft { discarded++ }
+        nav.showTab("Projects")
+        assertEquals("Projects", nav.pendingTab?.name)
+        nav.openPush(Page(Routes.WARNINGS))
+        assertNull(nav.pendingTab)
+        nav.discardAndShowTab()
+        assertEquals(listOf(Page(Routes.HOME_PROFILE), Page(Routes.WARNINGS)), stack)
+        assertEquals(listOf(draftKey), nav.drafts.keys())
+        assertTrue(tabs.isEmpty())
+        assertEquals(0, discarded)
     }
 
     /** Q134's rotation half: the question and the push's tab behind it are saved with the stack and come back. */

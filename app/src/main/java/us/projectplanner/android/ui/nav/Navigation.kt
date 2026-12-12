@@ -116,19 +116,22 @@ class Navigator internal constructor(
 
     /**
      * A push tap that opens [page] (iOS `ContentView.routeNotificationTap`). With no unsaved draft open: Home, then the
-     * page, as before. With one (Q134, known issue #48): the page opens ON TOP of the draft, with no question, as iOS
-     * presents a push destination over Home (`HomeView`'s `mainMenuOpenSurface` sheets) and never touches the tab that
-     * holds the Settings draft. Pages above the top draft page close first (as every page closes without a draft), so
-     * Back returns straight to the draft. A tap with no page keeps the person on the draft. Navigation only: no rule,
-     * no write.
+     * page, as before (with no page: Home alone). With one (Q134, known issue #48): the page opens ON TOP of the draft,
+     * with no question, as iOS presents a push destination over Home (`HomeView`'s `mainMenuOpenSurface` sheets) and
+     * never touches the tab that holds the Settings draft. Pages above the top draft page close first (as every page
+     * closes without a draft), so Back returns straight to the draft. A waiting "Discard unsaved changes?" is dropped:
+     * the push's page replaces that tab request, and Discard must never close the page just opened. A tap with no page
+     * changes nothing while a draft is open: the person stays on whatever page is on top. Navigation only: no rule, no
+     * write.
      */
     fun openPush(page: Page?) {
+        if (page == null && drafts.any) return
         val keep = topDraftDepth()
         if (keep == 0) {
-            if (page == null && drafts.any) return
             showTab(HOME_TAB, page)
             return
         }
+        asking.value = null
         while (stack.size > keep) back()
         page?.let(::open)
     }

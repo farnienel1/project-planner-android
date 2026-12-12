@@ -4,15 +4,22 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -117,6 +124,9 @@ class PageHostDraftsTest {
         if (page.route == Routes.MY_PROFILE) {
             UnsavedLeaveGuard(dirty = true, onLeave = nav::back) {
                 Column {
+                    // The draft itself, kept in the page's saved state (as the Settings pages keep theirs).
+                    var text by rememberSaveable { mutableStateOf("") }
+                    TextField(value = text, onValueChange = { text = it }, modifier = Modifier.testTag("draftField"))
                     TextButton(onClick = { nav.openPush(Page(Routes.WARNINGS)) }, modifier = Modifier.testTag("push")) { Text("Push") }
                     TextButton(onClick = { nav.showTab("Projects") }, modifier = Modifier.testTag("pushTab")) { Text("Projects") }
                 }
@@ -128,7 +138,7 @@ class PageHostDraftsTest {
 
     /**
      * Q134 (recommended answer, owner to confirm): a push tap over an unsaved draft opens its page on top with no
-     * question, and Back returns to the draft page, still dirty.
+     * question, and Back returns to the draft page with its typed text still there.
      */
     @Test fun aPushOverADraftOpensOnTopAndBackReturnsToIt() {
         rule.setContent {
@@ -142,12 +152,15 @@ class PageHostDraftsTest {
             )
         }
         rule.onNodeWithTag("open").performClick()
+        rule.onNodeWithTag("draftField").performTextInput("Unsaved name")
+        Espresso.closeSoftKeyboard()
         rule.onNodeWithTag("push").performClick()
         rule.onNodeWithTag("pushed").assertIsDisplayed()
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
         assertEquals(emptyList<String>(), tabs)
         Espresso.pressBack()
         rule.onNodeWithTag("push").assertIsDisplayed()
+        rule.onNodeWithTag("draftField").assertTextContains("Unsaved name")
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
         assertEquals(emptyList<String>(), tabs)
     }
