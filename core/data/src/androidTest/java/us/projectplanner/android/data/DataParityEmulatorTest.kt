@@ -12,6 +12,7 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +62,14 @@ import java.util.concurrent.atomic.AtomicInteger
  * then, in a second Terminal window, `./gradlew :core:data:connectedDebugAndroidTest
  * -Pandroid.testInstrumentationRunnerArguments.class=us.projectplanner.android.data.DataParityEmulatorTest`. Runs with
  * `runBlocking` in real time (each mismatch test waits the rulebook's 5-second second look and the 3-second settle).
+ *
+ * Each test has its own [FirebaseApp] (so its own Firestore client), created before anything signs in. Firestore keeps the
+ * task of a write under the user it had when the write was queued and settles it only while that user is still signed
+ * in (`SyncEngine.addUserCallback` / `notifyUser`). With one Firestore shared by the tests, a seed write made just after
+ * the next test's sign-in could still be queued under the previous test's user (Firebase Auth tells Firestore of the
+ * new user a moment later) and then never complete: the hang of `countsMatchOnASeededOrganisation` in CI, the first test
+ * to sign a second user in. A fresh client first connects after the sign-in, already as the new user. Every step also
+ * has its own time limit, so a hang names the step instead of using up the runner's 5 minutes.
  */
 @RunWith(AndroidJUnit4::class)
 class DataParityEmulatorTest {
@@ -69,6 +78,13 @@ class DataParityEmulatorTest {
         const val PROJECT = "demo-pp-rules"
         const val APP = "dataParityRules"
         const val LIST_WAIT_MS = 3_000L
+        /** Sign-in, one seed write, or attaching the listener: seconds against the local emulators. */
+        const val STEP_MS = 30_000L
+        /**
+         * One `monitor.run`: every wait inside it is bounded (the lists' 3 s, each count's 10 s, the writes' 5 s, the 5 s
+         * second look, the 3 s settle, each rule call's 10 s), so this only names a check that never ends.
+         */
+        const val CHECK_MS = 150_000L
 
         fun reachable(port: Int): Boolean = runCatching {
             Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
@@ -78,23 +94,28 @@ class DataParityEmulatorTest {
     private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
     private val engine get() = TestEngine.engine
 
+    /** A new app for this test only (see the class comment): its Firestore first connects after [signInAdmin]. */
     private fun firebase(): Pair<FirebaseAuth, FirebaseFirestore> {
         assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val existing = FirebaseApp.getApps(context).firstOrNull { it.name == APP }
-        val app = existing ?: FirebaseApp.initializeApp(
+        val app = FirebaseApp.initializeApp(
             context,
             FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key").build(),
-            APP,
+            APP + "-" + UUID.randomUUID().toString().take(8),
         )
         val auth = FirebaseAuth.getInstance(app)
         val db = FirebaseFirestore.getInstance(app)
-        if (existing == null) {
-            auth.useEmulator(HOST, 9099)
-            db.useEmulator(HOST, 8080)
-            db.firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
-        }
+        auth.useEmulator(HOST, 9099)
+        db.useEmulator(HOST, 8080)
+        db.firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
         return auth to db
+    }
+
+    /** [block] within [limitMs]; past it the test fails naming [what], rather than waiting for the runner's limit. */
+    private suspend fun <T> step(what: String, limitMs: Long = STEP_MS, block: suspend () -> T): T = try {
+        withTimeout(limitMs) { block() }
+    } catch (e: TimeoutCancellationException) {
+        throw AssertionError("Stuck for $limitMs ms: $what", e)
     }
 
     /** Signs in an admin of [org] with the rulebook's own claims (`authClaimsForPerson`). */
@@ -113,8 +134,7 @@ class DataParityEmulatorTest {
             "memberships" to JsonObject(emptyMap()),
         ))
         val answer = engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
-        auth.signOut()
-        auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)).await()
+        step("signing the admin in") { auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)).await() }
     }
 
     /** The Auth emulator accepts an unsigned custom token (`alg: none`); a real project never does. */
@@ -132,7 +152,7 @@ class DataParityEmulatorTest {
     }
 
     private suspend fun seed(db: FirebaseFirestore, ids: List<String>) {
-        ids.forEach { id -> db.document("organizations/$org/clients/$id").set(mapOf("name" to "Client $id")).await() }
+        ids.forEach { id -> step("seeding client $id") { db.document("organizations/$org/clients/$id").set(mapOf("name" to "Client $id")).await() } }
     }
 
     private class MemoryLog : DataParityLogStore {
@@ -162,7 +182,7 @@ class DataParityEmulatorTest {
             .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
         if (screenListens) {
             scope.launch { clients.collect { } }
-            withTimeout(15_000) { while (ledger.snapshot("clients")?.serverAnswered != true) delay(100) }
+            step("the clients listener's first server answer", 15_000) { while (ledger.snapshot("clients")?.serverAnswered != true) delay(100) }
         }
         val log = MemoryLog()
         val monitor = DataParityMonitor(
@@ -180,7 +200,7 @@ class DataParityEmulatorTest {
         seed(db, listOf("a", "b", "c"))
         val run = start(db)
         try {
-            run.monitor.run("manual")
+            step("the data check (monitor.run)", CHECK_MS) { run.monitor.run("manual") }
             val entry = run.log.rows.single()
             assertEquals(JsonPrimitive(true), entry["ok"])
             assertTrue(entry.keys("checked").contains("clients"))
@@ -201,13 +221,13 @@ class DataParityEmulatorTest {
         val run = start(db, screenListens = false)
         try {
             assertEquals(null, run.ledger.snapshot("clients"))
-            run.monitor.run("manual")
+            step("the data check (monitor.run)", CHECK_MS) { run.monitor.run("manual") }
             val entry = run.log.rows.single()
             // Compared, not "not listening": the check attached the list itself and waited for its server answer.
             assertTrue(entry.keys("checked").contains("clients"))
             assertTrue(entry["mismatches"]!!.jsonArray.isEmpty())
             // And let it go afterwards (shared lists stop 5 s after their last collector).
-            withTimeout(15_000) { while (run.ledger.snapshot("clients") != null) delay(200) }
+            step("letting the held list go", 15_000) { while (run.ledger.snapshot("clients") != null) delay(200) }
         } finally {
             run.scope.cancel()
         }
@@ -222,15 +242,15 @@ class DataParityEmulatorTest {
         try {
             val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
             scope.launch { FirestorePlannedListener(db).listen(org, queries).collect { synchronized(seen) { seen += it } } }
-            withTimeout(15_000) { while (synchronized(seen) { seen.none { it.serverAnswered } }) delay(100) }
+            step("the listener's first server answer", 15_000) { while (synchronized(seen) { seen.none { it.serverAnswered } }) delay(100) }
             // A write from this phone shows at once with pendingWrites, and the server answer is kept.
             db.document("organizations/$org/clients/b").set(mapOf("name" to "Client b"))
-            withTimeout(15_000) { while (synchronized(seen) { seen.none { it.pendingWrites } }) delay(20) }
+            step("the unconfirmed write showing", 15_000) { while (synchronized(seen) { seen.none { it.pendingWrites } }) delay(20) }
             val pending = synchronized(seen) { seen.first { it.pendingWrites } }
             assertTrue(pending.serverAnswered)
             assertTrue(pending.documents.any { it.id == "b" })
             // Once the server confirms it, the flag clears.
-            withTimeout(15_000) { while (synchronized(seen) { seen.last().pendingWrites }) delay(100) }
+            step("the server confirming the write", 15_000) { while (synchronized(seen) { seen.last().pendingWrites }) delay(100) }
         } finally {
             scope.cancel()
         }
@@ -248,7 +268,7 @@ class DataParityEmulatorTest {
         }
         try {
             val started = System.currentTimeMillis()
-            run.monitor.run("manual")
+            step("the data check (monitor.run)", CHECK_MS) { run.monitor.run("manual") }
             val waited = System.currentTimeMillis() - started
             // The second look came the rulebook's delay after the first, then the reload.
             assertTrue("waited $waited ms", waited >= engine.dataParityConfirmDelayMs()!!)
@@ -271,7 +291,7 @@ class DataParityEmulatorTest {
         seed(db, listOf("a", "planted"))
         val run = start(db) { live -> live.map { rows -> rows.copy(documents = rows.documents.filterNot { it.id == "planted" }) } }
         try {
-            run.monitor.run("manual")
+            step("the data check (monitor.run)", CHECK_MS) { run.monitor.run("manual") }
             val entry = run.log.rows.single()
             val mismatch = entry["mismatches"]!!.jsonArray.single().jsonObject
             assertEquals(JsonPrimitive(false), mismatch["healed"])
