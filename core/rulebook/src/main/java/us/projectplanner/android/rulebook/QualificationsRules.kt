@@ -52,7 +52,8 @@ suspend fun RulebookEngine.operativeRowsForPerson(person: JsonObject, operatives
 
 /**
  * `personQualifications({ rows, preferredRowId })`: one entry per qualification id (without case) across the person's
- * rows, `{ id, name, expiryIso, certificateUrl, operativeId }`. iOS: `CanonicalBusinessEngine.personQualifications`.
+ * rows, `{ id, name, expiryIso, certificateUrl, operativeId }`. iOS: `CanonicalBusinessEngine.personQualifications`. The
+ * only wrapper of this rule (known issue #110); a null [preferredRowId] is sent as JSON `null`.
  */
 suspend fun RulebookEngine.personQualifications(rows: List<JsonObject>, preferredRowId: String?): List<JsonObject>? =
     call(

@@ -24,7 +24,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.NullableAnswer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.annualLeaveReportYearMonths
@@ -33,6 +32,7 @@ import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveReportRows
 import us.projectplanner.android.rulebook.leaveReportYears
+import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.personIdSet
@@ -151,12 +151,15 @@ class LeaveReportData(
 
     private data object Waiting
 
-    /** The pay profile read: `On(read, fields)` while private pay is on, [Off] when it is off. */
+    /**
+     * The pay profile read: `On(read, profile)` while private pay is on, [Off] when it is off. [On.profile] is the
+     * rulebook reader's answer (`parsePayProfileDocument`: `{ subjectId, fields }`), null when no document was found.
+     */
     private sealed interface PayRead {
         data object Loading : PayRead
         data object RulesUnavailable : PayRead
         data object Off : PayRead
-        data class On(val read: Boolean, val fields: JsonObject?) : PayRead
+        data class On(val read: Boolean, val profile: JsonObject?) : PayRead
     }
 
     /** iOS `AnnualLeaveEmploymentModel.load`: `payProfiles/{id}` for the person's id then each former id, first found. */
@@ -172,16 +175,36 @@ class LeaveReportData(
                 ) { rows, waited ->
                     // Read only once the server answered a path (iOS reads `.server`); a refused read counts as not read
                     // (iOS `read: false`). While every path has only the phone's cache and none failed, wait up to
-                    // [switchWaitMs] for the server, then read as not read. The first document found gives the fields.
+                    // [switchWaitMs] for the server, then read as not read. The first document found is read by the
+                    // rulebook's `parsePayProfileDocument`, as Annual leave and My Profile (AGENTS.md Rule 0); with no
+                    // answer from the reader, "Couldn't load the rules" (known issue #111). Stricter than iOS, whose
+                    // `AnnualLeaveEmploymentModel` passes the raw document (`readPayProfileForLeave`) as `fields`
+                    // (proposal P167); the figures agree, since the rule reads only the three employment fields the
+                    // reader keeps.
                     val read = rows.any { it.failedSources == 0 && !it.fromCache }
                     val cacheOnly = rows.all { it.failedSources == 0 && it.fromCache }
                     if (!read && cacheOnly && !waited) PayRead.Loading
-                    else PayRead.On(read, rows.firstNotNullOfOrNull { it.documents.firstOrNull()?.data })
+                    else {
+                        val stored = rows.firstNotNullOfOrNull { it.documents.firstOrNull() }
+                        if (stored == null) PayRead.On(read, null)
+                        else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayRead.On(read, it) } ?: PayRead.RulesUnavailable
+                    }
                 }
             }
             else -> flowOf(PayRead.RulesUnavailable)
         }
     }
+
+    /**
+     * The input of `annualLeaveEmploymentInput({ person, payProfile, privatePay, payProfileRead })`; [profile] is
+     * `parsePayProfileDocument`'s answer or null. Only passes values in: the rule decides what counts.
+     */
+    private fun employmentInput(person: JsonObject, profile: JsonObject?, privatePay: Boolean, payProfileRead: Boolean) = JsonObject(mapOf(
+        "person" to person,
+        "payProfile" to (profile ?: JsonNull),
+        "privatePay" to JsonPrimitive(privatePay),
+        "payProfileRead" to JsonPrimitive(payProfileRead),
+    ))
 
     /** The person's own id and former ids, from the users list, for the pay-profile read. */
     private fun payIds(userId: String): Flow<List<String>> = org.users.map { live ->
@@ -230,12 +253,13 @@ class LeaveReportData(
             "employmentTypeTransitionFrom" to (user["employmentTypeTransitionFrom"] ?: JsonNull),
             "employmentTypeEffectiveAt" to (user["employmentTypeEffectiveAtMs"] ?: JsonNull),
         ))
-        val employment = when (pay) {
-            PayRead.Off -> engine.annualLeaveEmploymentInput(stored, null, privatePay = false, payProfileRead = false)
-            is PayRead.On -> engine.annualLeaveEmploymentInput(stored, pay.fields, privatePay = privatePayOn == true, payProfileRead = pay.read)
+        // `annualLeaveEmploymentInput` (LeaveRules.kt), with the pay profile as the reader gave it, as Annual leave does.
+        val employmentInput = when (pay) {
+            PayRead.Off -> employmentInput(stored, null, privatePay = false, payProfileRead = false)
+            is PayRead.On -> employmentInput(stored, pay.profile, privatePay = privatePayOn == true, payProfileRead = pay.read)
             else -> return unavailable
         }
-        if (employment !is NullableAnswer.Value) return unavailable
+        val employment = engine.annualLeaveEmploymentInput(employmentInput) ?: return unavailable
 
         // iOS: `currentOrganization?.settings.annualLeaveDefaults ?? .default`, filled from the document's top-level
         // `annualLeaveDefaults` (`organizationSettingsFromOrgDocument`, known issue #103).
@@ -249,7 +273,7 @@ class LeaveReportData(
             user["annualLeaveYearEndMonth"]?.let { put("endMonth", it) }
             defaults["startMonth"]?.let { put("orgStartMonth", it) }
             defaults["endMonth"]?.let { put("orgEndMonth", it) }
-            employment.json?.let { put("employment", it) }
+            employment.value?.let { put("employment", it) }
         }
         val months = engine.annualLeaveReportYearMonths(JsonObject(monthsInput)) ?: return unavailable
         val startMonth = months["startMonth"] ?: return unavailable

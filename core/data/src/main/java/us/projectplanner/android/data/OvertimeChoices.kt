@@ -273,7 +273,7 @@ class OvertimeChoices(private val engine: RulebookEngine) {
      * its rate; the rate rows from `overtimeRateControl`. Null without a rulebook answer.
      */
     suspend fun cogStart(page: OvertimePage, booking: JsonObject): OvertimeCogStart? {
-        val control = engine.overtimeRateControl(bookingInput(page, booking)) ?: return null
+        val control = engine.overtimeRateControl(booking, page.organization, page.timeZone) ?: return null
         val steps = (control["steps"] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: return null } ?: return null
         return OvertimeCogStart(
             start = booking.text("workStartTime")?.takeIf(String::isNotBlank) ?: DEFAULT_START,

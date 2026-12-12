@@ -15,17 +15,22 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -391,6 +396,62 @@ class PersonLeaveDataTest {
         assertTrue("answered after $elapsed ms", elapsed < 10_000)
         // The server's self-employed answer: January (the cached PAYE answer, taken as read, would have given April).
         assertEquals("2026-01-01", ready(state).years.first().text("startDayKey"))
+    }
+
+    // MARK: The pay profile goes through the rulebook's reader (known issue #111)
+
+    /**
+     * The real engine, recording what [LeaveReportData] asks; [silent] functions answer nothing (the rulebook "can't
+     * answer"). The other data classes keep the plain engine.
+     */
+    private class Recording(private val real: RulebookEngine, private val silent: Set<String> = emptySet()) : RulebookEngine by real {
+        val asked = ConcurrentLinkedQueue<Pair<String, JsonArray>>()
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            calls.forEach { asked += it.function to it.args }
+            if (calls.none { it.function in silent }) return real.batch(calls)
+            return calls.map { if (it.function in silent) RuleAnswer.NoAnswer("test: ${it.function} silent") else real.call(it.function, it.args) }
+        }
+        fun argsOf(function: String): List<JsonArray> = asked.filter { it.first == function }.map { it.second }
+    }
+
+    private suspend fun recordedReport(rulebook: Recording, docs: Map<String, List<StoredDocument>>): LeaveReportState {
+        val (session, org, listener) = setUp("mia", docs, privatePayOn)
+        val data = LeaveReportData(
+            rulebook, org, listener, session, flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)),
+            BankHolidays(engine, FakeNagerDate()), CoroutineScope(Dispatchers.Default), nowMs = now,
+        )
+        return data.state("ollie", null).first { it !is LeaveReportState.Loading }
+    }
+
+    /**
+     * The report reads the pay profile with `parsePayProfileDocument(id, data)` and hands the reader's answer to
+     * `annualLeaveEmploymentInput`, as Annual leave and My Profile do: a key the reader doesn't keep never reaches the rule.
+     */
+    @Test fun thePayProfileGoesThroughTheRulebooksReader() = runTest(timeout = 120.seconds) {
+        val rulebook = Recording(engine)
+        val docs = leaveYearFromApril + (PAY_PATH to listOf(doc("ollie", "employmentType" to "paye", "notAPayField" to "x")))
+        val state = withContext(Dispatchers.Default) { recordedReport(rulebook, docs) }
+        // The pay profile says PAYE: Ollie's own April year.
+        assertEquals("2026-04-01", ready(state).years.first().text("startDayKey"))
+        val readerArgs = rulebook.argsOf("parsePayProfileDocument")
+        assertTrue("reader not asked", readerArgs.isNotEmpty())
+        assertEquals(JsonPrimitive("ollie"), readerArgs.last()[0])
+        val readerAnswer = (engine.call("parsePayProfileDocument", readerArgs.last()) as RuleAnswer.Value).json
+        val payProfile: JsonElement? = (rulebook.argsOf("annualLeaveEmploymentInput").last()[0] as JsonObject)["payProfile"]
+        assertEquals(readerAnswer, payProfile)
+        val fields = (payProfile as JsonObject)["fields"] as JsonObject
+        assertEquals(JsonPrimitive("paye"), fields["employmentType"])
+        assertFalse("the raw document was passed", "notAPayField" in fields)
+    }
+
+    /** No answer from the pay-profile reader: "Couldn't load the rules", never the raw document or a guess. */
+    @Test fun withoutAReaderAnswerTheReportSaysSo() = runTest(timeout = 120.seconds) {
+        val rulebook = Recording(engine, silent = setOf("parsePayProfileDocument"))
+        val docs = leaveYearFromApril + (PAY_PATH to listOf(doc("ollie", "employmentType" to "paye")))
+        val state = withContext(Dispatchers.Default) { recordedReport(rulebook, docs) }
+        assertEquals(LeaveReportState.RulesUnavailable, state)
+        assertTrue("the rule ran without the reader", rulebook.argsOf("annualLeaveEmploymentInput").isEmpty())
     }
 
     private companion object {

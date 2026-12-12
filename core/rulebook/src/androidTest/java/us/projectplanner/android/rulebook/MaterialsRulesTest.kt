@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 
 /**
  * Materials, catalogue and wholesaler wrappers (MaterialsRules.kt) against the real packed rulebook; expected values
- * are node's answers. Roles are typed [JsonElement] so the calls run MaterialsRules.kt's wrappers (known issue #110).
+ * are node's answers. Roles are typed [JsonElement], the type these wrappers take.
  */
 @RunWith(AndroidJUnit4::class)
 class MaterialsRulesTest {
