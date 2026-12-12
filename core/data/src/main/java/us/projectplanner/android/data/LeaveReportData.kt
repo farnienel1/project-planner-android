@@ -176,8 +176,11 @@ class LeaveReportData(
                     // Read only once the server answered a path (iOS reads `.server`); a refused read counts as not read
                     // (iOS `read: false`). While every path has only the phone's cache and none failed, wait up to
                     // [switchWaitMs] for the server, then read as not read. The first document found is read by the
-                    // rulebook's `parsePayProfileDocument` (as Annual leave and My Profile, iOS `FirebaseBackend
-                    // .loadPayProfile`); with no answer from the reader, "Couldn't load the rules" (known issue #111).
+                    // rulebook's `parsePayProfileDocument`, as Annual leave and My Profile (AGENTS.md Rule 0); with no
+                    // answer from the reader, "Couldn't load the rules" (known issue #111). Stricter than iOS, whose
+                    // `AnnualLeaveEmploymentModel` passes the raw document (`readPayProfileForLeave`) as `fields`
+                    // (proposal P167); the figures agree, since the rule reads only the three employment fields the
+                    // reader keeps.
                     val read = rows.any { it.failedSources == 0 && !it.fromCache }
                     val cacheOnly = rows.all { it.failedSources == 0 && it.fromCache }
                     if (!read && cacheOnly && !waited) PayRead.Loading
