@@ -46,7 +46,7 @@ sealed interface WarningsUi {
     data object Locked : WarningsUi
 
     data class Ready(
-        /** Clash cards and qualification rows, sorted together by `sortWarningsByDate`. */
+        /** Clash cards, qualification, unverified-account and material cut-off rows, sorted together by `sortWarningsByDate`. */
         val active: List<WarningRow>,
         val approved: List<ClashCard>,
         /** "oldest" or "newest". */
@@ -63,7 +63,8 @@ sealed interface WarningsUi {
 }
 
 /**
- * Warnings (wave 4 slice 2, parity A34): clash cards and qualification rows from [WarningsData], with
+ * Warnings (wave 4 slice 2, parity A34): clash cards, qualification rows and (wave 8) unverified-account and material
+ * cut-off rows from [WarningsData], with
  * "Approve for weekly report" and "Un-approve" ([ClashApprovals]). No trash on a clash row yet: iOS's booking delete
  * sends the overtime reopen notice, which waits for web (owner Q14, P72, known issue #55). Gate:
  * `taskViewerRole` → `canViewStaffWarnings`. The sort is this person's ([WarningsSortPreference], iOS

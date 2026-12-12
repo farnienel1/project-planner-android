@@ -79,7 +79,12 @@ class ScheduleDataTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
 
-    private suspend fun sources(uid: String, docs: Map<String, List<StoredDocument>> = stored, failing: Set<String> = emptySet()): ScheduleSources {
+    private suspend fun sources(
+        uid: String,
+        docs: Map<String, List<StoredDocument>> = stored,
+        failing: Set<String> = emptySet(),
+        nowIso: String = "2026-12-08T10:00:00Z",
+    ): ScheduleSources {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
@@ -87,7 +92,7 @@ class ScheduleDataTest {
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
         val listener = Listener(docs, failing)
         val scope = CoroutineScope(Dispatchers.Default)
-        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val now = { Instant.parse(nowIso).toEpochMilli() }
         val days = listOf("2026-12-06") + week + (14..31).map { "2026-12-%02d".format(it) }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(days), scope, nowMs = now)
         return ScheduleSources(engine, org, listener, session, scope, now)
@@ -335,5 +340,48 @@ class ScheduleDataTest {
     @Test fun approvalsThatCantBeReadAreNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
         val state = WarningsData(engine, sources("ada", failing = setOf("warningResolutions"))).clashes("oldest").first { it !is WarningsState.Loading }
         assertEquals(WarningsState.RulesUnavailable, state)
+    }
+
+    /**
+     * Wave 8: an operative-mode account with no password a week after it was made is listed (`unverifiedOperativeRows`
+     * over the readers' rows, as iOS `WarningsComputation.unverifiedRows`), undated, after the dated rows.
+     */
+    @Test fun anUnverifiedAccountIsListedFromTheRulebook() = runTest(timeout = 120.seconds) {
+        val docs = stored +
+            ("users" to stored.getValue("users") + doc("uma", "organizationId" to "orgA", "email" to "uma@example.test", "role" to "operative",
+                "firstName" to "Uma", "surname" to "Un", "passwordSet" to false, "createdAt" to day("2026-12-01"))) +
+            ("operatives" to listOf(doc("op-uma", "firstName" to "Uma", "lastName" to "Un", "email" to "uma@example.test", "isActive" to true)))
+        val state = WarningsData(engine, sources("ada", docs)).clashes("oldest").first { it !is WarningsState.Loading }
+        assertTrue("got $state", state is WarningsState.Ready)
+        val active = (state as WarningsState.Ready).active
+        assertEquals(listOf("b1|b2", "unverified-op-uma"), active.map { it.key })
+        assertEquals(NoticeRow("unverified-op-uma", NoticeRow.UNVERIFIED, "", "Unverified operative", "Uma Un has not verified their account"), active.last())
+    }
+
+    /**
+     * Wave 8: after the 16:00 cut-off, a job booked tomorrow with no material lines warns (`materialCutOffWarningRows`
+     * over the job's lines and send records, as iOS `WarningsComputation.materialCutOffRows`). When its lines can't be
+     * read the job gets no row, and the page still loads (iOS `loadedProjectIds`).
+     */
+    @Test fun aJobBookedTomorrowWithNoMaterialsWarnsAfterTheCutOff() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("bookings" to stored.getValue("bookings") +
+            doc("b4", "operativeId" to "ollie", "projectId" to "job-1", "date" to day("2026-12-09"), "status" to "Confirmed", "timeSlot" to "FULL DAY"))
+        val after = WarningsData(engine, sources("ada", docs, nowIso = "2026-12-08T17:00:00Z")).clashes("oldest").first { it !is WarningsState.Loading }
+        assertTrue("got $after", after is WarningsState.Ready)
+        val row = (after as WarningsState.Ready).active.filterIsInstance<NoticeRow>().single()
+        assertEquals(
+            NoticeRow("materials-job-1-2026-12-09", NoticeRow.MATERIALS, "2026-12-09", "Material order not placed",
+                "No materials have been ordered for C1 tomorrow's work (cut-off 16:00).", "C1 One"),
+            row,
+        )
+        assertEquals(listOf("b1|b2", "materials-job-1-2026-12-09"), after.active.map { it.key })
+
+        val before = WarningsData(engine, sources("ada", docs)).clashes("oldest").first { it !is WarningsState.Loading } as WarningsState.Ready
+        assertTrue("got $before", before.active.none { it is NoticeRow })
+
+        val unread = WarningsData(engine, sources("ada", docs, failing = setOf("materials"), nowIso = "2026-12-08T17:00:00Z"))
+            .clashes("oldest").first { it !is WarningsState.Loading }
+        assertTrue("got $unread", unread is WarningsState.Ready)
+        assertTrue("got $unread", (unread as WarningsState.Ready).active.none { it is NoticeRow })
     }
 }
