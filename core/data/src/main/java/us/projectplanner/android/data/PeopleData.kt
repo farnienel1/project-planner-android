@@ -22,8 +22,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
-import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
-import us.projectplanner.android.rulebook.accountTypeSyncStates
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -253,24 +251,20 @@ class PeopleData(
     private val lists: Flow<PeopleState> = combine(org.users, claimedEmails, storedUsers) { users, claims, stored -> Triple(users, claims, stored) }
         .mapLatest { (users, claims, stored) -> buildPeople(users, claims, stored) }
         .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
 
     /**
-     * The open organisation's `members` map ([AccountTypeSyncInput.members]), as iOS `organizationMembersSnapshot`:
-     * [MembersRead.Unread] until the organisation document answers; null members when there is no document or the
-     * read failed (iOS keeps no snapshot then, and shows nothing).
+     * The three lists without the Manage Users notices, for the Managers and Operatives pages (iOS `ManagersView`,
+     * `OperativesView`), which show neither notice. The notices stay at [AccountTypeSyncNotice.Loading] /
+     * [PayRateNotice.Loading] and are never worked out: no `accountTypeSyncState` trip, no organisation document or pay
+     * profile read for them (known issue #107). Which page shows a notice is the screen's layout, as on iOS; who sees it
+     * on Manage Users is still [PeopleState.Ready.viewerIsAdmin].
      */
-    private val members: Flow<MembersRead> = organizationDocument
-        .map<Live, MembersRead> { live ->
-            val rows = live as Live.Rows
-            MembersRead.Read(if (rows.failedSources > 0) null else AccountTypeSyncInput.members(rows.items.firstOrNull()))
-        }
-        .onStart { emit(MembersRead.Unread) }
-        .distinctUntilChanged()
+    val rosterLists: Flow<PeopleState> = lists
 
-    private sealed interface MembersRead {
-        data object Unread : MembersRead
-        data class Read(val members: Map<String, String>?) : MembersRead
-    }
+    /** The open organisation's `members` map for the partly saved user type notice ([membersReads]). */
+    private val members: Flow<MembersRead> = membersReads(organizationDocument)
+    private val accountTypeSyncNotice = AccountTypeSyncNoticeBuilder(engine, session.organizationId)
 
     private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
     private val payRateNotice = PayRateNoticeBuilder(engine, session.timeZone)
@@ -301,7 +295,7 @@ class PeopleData(
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
         .mapLatest { (state, n) ->
-            if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSync(state, n.members), payRate = payRate(state, n)) else state
+            if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSyncNotice.notice(state, n.members), payRate = payRate(state, n)) else state
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
@@ -317,27 +311,6 @@ class PeopleData(
     private suspend fun payRate(ready: PeopleState.Ready, n: Notices): PayRateNotice {
         if (!ready.viewerIsAdmin) return PayRateNotice.Hidden
         return payRateNotice.notice(activePeople(ready), n.stored, n.pay, organizationAnnualLeaveDefaultsMap(n.organization))
-    }
-
-    /**
-     * iOS `ManageUsersView.usersWithAccountTypeOutOfSync`: admins only; the active people on the lists
-     * (`rosterListFor` then `rosterSegment` "active", as iOS `rosterListed(organizationUsers, segment: .active)`), each
-     * asked `accountTypeSyncState` against the open organisation's `members` map. Kotlin decides nothing.
-     */
-    private suspend fun accountTypeSync(ready: PeopleState.Ready, read: MembersRead): AccountTypeSyncNotice {
-        if (!ready.viewerIsAdmin) return AccountTypeSyncNotice.Hidden
-        val members = when (read) {
-            MembersRead.Unread -> return AccountTypeSyncNotice.Loading
-            is MembersRead.Read -> read.members ?: return AccountTypeSyncNotice.Hidden
-        }
-        val active = KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.segment == SEGMENT_ACTIVE }.map { it.person }
-        if (active.isEmpty()) return AccountTypeSyncNotice.Hidden
-        val states = engine.accountTypeSyncStates(active.map(AccountTypeSyncInput::subject), session.organizationId, members)
-            ?: return AccountTypeSyncNotice.RulesUnavailable
-        val out = active.filterIndexed { i, _ -> !states[i].inSync }
-        if (out.isEmpty()) return AccountTypeSyncNotice.Hidden
-        val message = engine.accountTypeOutOfSyncMessage() ?: return AccountTypeSyncNotice.RulesUnavailable
-        return AccountTypeSyncNotice.Shown(out, message)
     }
 
     private suspend fun buildPeople(users: Live, claims: Claims, stored: List<JsonObject>): PeopleState {
