@@ -1,6 +1,6 @@
 # Web and iOS prompt: Android proposals P150–P166 (wave 8, found while building)
 
-Written 12 Dec 2026 from the Android chat. It collects every proposal numbered P150 to P166 on Android `main` (`16fe485`), from `docs/reports/WAVE8_PLAN.md` ("Proposals found while building (P150–P159)", :171–183), `docs/HANDOVER.md` (:80, :86, :88–90, :92–93, :95, :97–98, :100–103), `docs/ANDROID_KNOWN_ISSUES.md` (#53, #87–#89, #91–#93, #96, #97, #99, #107, #108) and `docs/ANDROID_PARITY_CHECKLIST.md`. **P166 goes first**: it is the only item holding a screen that is already half built (Warnings' unbooked-labour and annual-leave rows, known issue #108). Checked against Android `main` `16fe485` (mirror 1.122.2), web `5ff59d8` (rulebook 1.122.3) and iOS `6362bd1`. Every web file:line below was re-read at `5ff59d8`. None of the exports proposed below is in web's packed manifest (`lib/canonical/dist/canonical-manifest.json`), in Android's mirror, or in an earlier `WEB_PROMPT_*.md` / `WEB_BRIEFS_*.md` / `MORNING_PROMPT_P20_P35.md` [Certain: grep of each name].
+Written 12 Dec 2026 from the Android chat. It collects every proposal numbered P150 to P166 on Android `main` (`16fe485`), from `docs/reports/WAVE8_PLAN.md` ("Proposals found while building (P150–P159)", :171–183), `docs/HANDOVER.md` (:80, :86, :88–90, :92–93, :95, :97–98, :100–102), `docs/ANDROID_KNOWN_ISSUES.md` (#53, #87–#89, #91–#93, #96, #97, #99, #107, #108) and `docs/ANDROID_PARITY_CHECKLIST.md`. **P166 goes first**: it is the only item holding a screen that is already half built (Warnings' unbooked-labour and annual-leave rows, known issue #108). Checked against Android `main` `16fe485` (mirror 1.122.2), web `5ff59d8` (rulebook 1.122.3) and iOS `6362bd1`. Every web file:line below was re-read at `5ff59d8`. None of the exports proposed below is in web's packed manifest (`lib/canonical/dist/canonical-manifest.json`), in Android's mirror, or in an earlier `WEB_PROMPT_*.md` / `WEB_BRIEFS_*.md` / `MORNING_PROMPT_P20_P35.md` [Certain: grep of each name].
 
 ## For you (8 lines)
 
@@ -24,7 +24,7 @@ Written 12 Dec 2026 from the Android chat. It collects every proposal numbered P
   - P160: days text is web app code, `lib/annualLeave/formatLeaveDays.ts` (`daysLabel`, `formatDayCount`, used by `components/settings/MyProfileFigures.tsx` :12).
   - P153 / P154: `lib/canonical/taskViewing.ts` has `taskFilterOptions` (:224), `parseTaskFilters` (:269), `filterTasks` (:292), but no search or prune; web's are `searched` (:293) and `prunedFilters` (:238) in `components/tasks/upgrade/TaskList.tsx`, people choices from `foldTaskFilterPeople` (`lib/tasks/taskAssigneePeople`, :211–212).
   - P155: `lib/navigation/sharedUiLabels.ts` (`DEFAULT_NAVIGATION_LABELS` :1, `FORCED_NAVIGATION_LABELS` :37, `getNavigationLabel` :43, the "Sub contractor" fix :54) is app code, not `lib/canonical`.
-  - P158: `markerVersion` is private app code in `lib/auth/authClaimsRefresh.ts` :28; `lib/canonical/authClaims.ts` exports the path and constants only.
+  - P158: `markerVersion` is private app code in `lib/auth/authClaimsRefresh.ts` :28; `lib/canonical/authClaims.ts` exports the path, the constants, `parseAuthClaims` and `authClaimsTokenIsStale`, but no marker reader.
   - P157: web shows no group bookings; `bookingGroupId` appears only in types and converters (`lib/scheduling/managerSiteBookingUtils.ts` :23, `lib/ios-parity/converters.ts` :385).
   - P150 / P152: web has no offline queue; `lib/canonical/offlinePolicy.ts` and `bookingTombstones.ts` hold the existing offline rules, with no retry delay or overlay.
   - P156: the `bookings` update (`firestore.rules` :1665–1675) and the own `users/{uid}` update (`userUpdateAllowed`, :762–763) still have no `writeMetadataKeysValid` call (the helper is at :471), and a booking delete does not require its `deletedBookings/{id}` tombstone in the same commit.
@@ -41,14 +41,14 @@ Task: one rulebook release with one proposal from the Android chat, P166. It pac
 CONTEXT
 - The Android app (project-planner-android) runs the packed rulebook (lib/canonical → dist/canonical-business.js) through RulebookEngine, the twin of iOS CanonicalBusinessEngine.swift. It never writes a business rule in Kotlin, not even as a stopgap. Android already calls the packed unbookedLabourRows, unbookedScanDays, labourHolidayInput, leaveCoverageRows, bookingOccupiesDay and isWarningRowInScope (iOS twins: CanonicalBusinessEngine.unbookedLabourRows, .unbookedScanDays, .leaveCoverageRows; iOS Warnings calls objectRows(function: "unbookedLabourRows") in WarningsComputation.unbookedRows). What it cannot build without copying a rule is the people, roster and leave inputs: iOS works them out in Swift (WarningsComputation.unbookedRows and leaveRows), web in lib/canonical/dailyOverviewPeople.ts, which is not packed.
 - Android and iOS are read only from here. Do not change either repo. Write the iOS hand-off with npm run rulebook:handoff as usual.
-- Follow this repo's AGENTS.md / CLAUDE.md: Rule 0, a rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md (§5 Warnings, §9 Annual leave), tests in lib/canonical/canonical.test.ts, contract fixtures in cross-platform-contract.json, npm run build:canonical, the manifest updated, npm test green.
+- Follow this repo's AGENTS.md / CLAUDE.md: Rule 0, a rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md (§5 Warnings, §9 Annual leave), tests in lib/canonical/canonical.test.ts, contract fixtures in cross-platform-contract.json, npm run build:canonical, the manifest updated, docs/CANONICAL_ARCHITECTURE.md updated (CLAUDE.md rule 3), npm test green.
 - Do not read, query or change production data, and do not deploy. No Firebase rules, indexes, Cloud Functions or Firebase project settings change. Billing is not touched.
 
 RULES FOR THIS JOB
 - Nothing a web user sees changes. Web's Warnings, Book labour, Daily Overview and weekly report keep the same rows; switch them to the new export only where that removes app-code logic.
 - Plain JSON in and out for every packed export: no Map, no Date. Days YYYY-MM-DD in the organisation's IANA zone (organizationTimeZone), moments ISO-8601 UTC or epoch ms. Never the browser's or a phone's zone.
 - Where web and the iPhone build an input differently (for example iOS's isPlaceholder / profileWeight for roster rows, or its name fallback), STOP and ask the owner, plain English, one question per difference, with your recommendation. Do not pick an answer yourself.
-- Own branch, independent review. Copy the 4-factor table below into the PR body. Do not merge without the owner.
+- Own branch, independent review. Use this repo's own PR template (its 3-factor table: Web / iOS / Shared rule) and fill it from the table below; put the Android line in the PR's notes. Do not merge without the owner.
 
 | | What changes | Files |
 |---|---|---|
@@ -64,7 +64,7 @@ Add to lib/canonical/bundleEntry.ts, next to dailyOverviewDay (:2283) and labour
 - labourPersonFromUser (lib/canonical/dailyOverviewPeople.ts :152): a users document → LabourPerson (name, isAdmin, formerIds with the roster fold's same-email aliases, ghost).
 - labourRosterOperative (:176): an operatives row → RosterOperative.
 - leavePeopleFrom (:358): one person per account, operative profiles joined by email, with userIdAliases.
-- leaveCoverageRowsForDays (:472): the leave rows for a range of organisation days; keeps only bookings bookingOccupiesDay allows (:491) and labels manager site bookings with managerSiteBookingDisplayTitle (:515). Web's Warnings leave rows already go through it (lib/warnings/leaveCoverageWarnings.ts :53).
+- leaveCoverageRowsForDays (:472): the leave rows for a range of organisation days; keeps only bookings bookingOccupiesDay allows (:491) and labels manager site bookings with managerSiteBookingDisplayTitle (:515). The bookingOccupiesDay filter applies to labour bookings only; manager site bookings are filtered by person and date window, not status (:505–506): say if that is intended. Web's Warnings leave rows already go through it (lib/warnings/leaveCoverageWarnings.ts :53).
 - managerSiteBookingDisplayTitle (:285). Its second argument is a Map (projectsById). For the packed export take plain JSON instead (for example the projects array { id, jobNumber, siteName }, or an id → title object), keeping web's own Map form if you prefer; say which you chose.
 Do not pack holidayRecordLabourInput for Android: parseHolidayDocument plus the packed labourHolidayInput already cover it. Pack it too only if iOS needs it; say so.
 Fixtures: each function on a small organisation (an admin, a manager, an operative, a ghost operative, a same-email pair folded by userIdAliases, a placeholder roster row); leaveCoverageRowsForDays with a confirmed and a cancelled booking on a leave day, a half-day leave, a bank holiday, and a manager office day.
@@ -89,14 +89,14 @@ Task: one rulebook release with seven small proposals from the Android chat, in 
 CONTEXT
 - The Android app runs the packed rulebook through RulebookEngine, the twin of iOS CanonicalBusinessEngine.swift, and never writes a business rule in Kotlin.
 - Android and iOS are read only from here. Do not change either repo. Write the iOS hand-off with npm run rulebook:handoff as usual.
-- Follow this repo's AGENTS.md / CLAUDE.md: Rule 0, a rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md (§11 Manage Users, §9 Annual leave, §12 My Profile, §34 Tasks, §35 main pages, §16 for the auth-claims marker), tests in canonical.test.ts, contract fixtures, build:canonical, the manifest updated.
+- Follow this repo's AGENTS.md / CLAUDE.md: Rule 0, a rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md (§11 Manage Users, §9 Annual leave, §12 My Profile, §34 Tasks, §35 main pages, §16 for the auth-claims marker), tests in canonical.test.ts, contract fixtures, build:canonical, the manifest updated, docs/CANONICAL_ARCHITECTURE.md updated (CLAUDE.md rule 3).
 - No Firebase rules, indexes, Cloud Functions or Firebase project settings change. Do not read or query production data. Billing is not touched.
 
 RULES FOR THIS JOB
 - Before adding a function, search lib/canonical for one that already does it; reuse it and say so.
 - Where web and the iPhone differ today (each item names the differences found), STOP and ask the owner, plain English, one question per difference, with your recommendation. Do not pick an answer yourself.
 - Plain JSON in and out. No Intl / toLocale text: use englishText.ts.
-- Own branch, independent review. One PR, or one per item if that reads better. Copy the 4-factor table below into the PR body. Do not merge without the owner.
+- Own branch, independent review. One PR, or one per item if that reads better. Use this repo's own PR template (its 3-factor table: Web / iOS / Shared rule) and fill it from the table below; put the Android line in the PR's notes. Do not merge without the owner.
 
 | | What changes | Files |
 |---|---|---|
@@ -119,7 +119,7 @@ Fixtures: approved with a note, pending with a note left from an earlier decisio
 
 P160 — Days text and the My Profile figures card's words (Android known issue #97 (4))
 iOS writes the card's days as "1 day" / "2.5 days" in Swift (MyProfileFiguresCard.daysText, one decimal) and its row values and captions ("23 days left", "after 1 day awaiting approval", "Days taken this leave year: 2.5", "1 expired · 1 expiring soon") in the view; web has its own (lib/annualLeave/formatLeaveDays.ts daysLabel / formatDayCount, used by components/settings/MyProfileFigures.tsx :12). Android writes the days text in Kotlin for display only, as a stopgap it wants to remove.
-Ask: formatLeaveDays(days) in lib/canonical, and ideally myProfileFigureLabels(summary) over myProfileSummary's answer giving each row's value and caption. Compare web's and the iPhone's words; any difference is an owner question.
+Ask: formatLeaveDays(days) in lib/canonical, and ideally myProfileFigureLabels(summary) over myProfileSummary's answer giving each row's value and caption. Compare web's and the iPhone's words; any difference is an owner question. Also Swift logic the iPhone's card leans on (Android plan WAVE8_PLAN.md :181): RulebookPeople.ownerIds (iOS listens to the account id only here) and the pay record / adjustments wait times. Say whether either belongs in the rulebook; if not, say so and leave it.
 Fixtures: 0, 1, 1.5, 2.5, 23 days; an expired and an expiring allowance.
 
 P153 — Task search (Android known issue #87)
@@ -134,7 +134,7 @@ Fixtures: a stale project id, a stale creator, a stale assignee, an "id:" assign
 
 P155 — Organisation navigation labels (Android known issue #89)
 Organisations can rename menu entries in organizations/{id}.settings.uiLabels.navigationLabels. Web reads them in app code, lib/navigation/sharedUiLabels.ts (DEFAULT_NAVIGATION_LABELS :1, FORCED_NAVIGATION_LABELS :37, getNavigationLabel :43, a stored "Sub contractor" read as "Sub Contractors" :54). iOS has its own (UserStore.navigationLabel / normalizedScheduleNavigationLabel, Core/UserStore.swift :1741–1764; OrganizationUILabels.defaultNavigationLabels, Models/AppModels.swift :1404–1425), and its defaults differ: "Small works" and "Operatives" against web's "Small Works" and "Manage Operatives". Android shows the default names and does not read the setting.
-Ask: NAVIGATION_LABEL_DEFAULTS and navigationLabel(orgSettings, key, fallback) in lib/canonical (one default list, the forced names and the "Sub contractor" fix in one place), with the keys each app passes for each row. The differing defaults are an owner question (recommended: web's, since web owns the setting).
+Ask: NAVIGATION_LABEL_DEFAULTS and navigationLabel(orgSettings, key, fallback) in lib/canonical (one default list, the forced names and the "Sub contractor" fix in one place), with the keys each app passes for each row. The differing defaults are an owner question (recommended: web's, since web owns the setting). This repo's AGENTS.md rule 4 says UI and navigation stay in the app: if only the label rule (defaults, forced names, the "Sub contractor" fix) belongs in lib/canonical and the keys per row stay in each app, do that and say so.
 Fixtures: no setting; a rename; a forced key; "Sub contractor".
 
 P158 — Reading the auth-claims marker (Android known issue #93; low priority)
@@ -155,13 +155,13 @@ Task: one rulebook release with three proposals from the Android chat, in this o
 CONTEXT
 - The Android app runs the packed rulebook through RulebookEngine, the twin of iOS CanonicalBusinessEngine.swift, and never writes a business rule in Kotlin. Android parked its own copies (no PR) rather than ship them.
 - Android and iOS are read only from here. Do not change either repo. Write the iOS hand-off with npm run rulebook:handoff as usual.
-- Follow this repo's AGENTS.md / CLAUDE.md: Rule 0, a rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md (§2 Offline rules for P150 and P152; the scheduling section for P157), tests in canonical.test.ts, contract fixtures, build:canonical, the manifest updated.
+- Follow this repo's AGENTS.md / CLAUDE.md: Rule 0, a rulebook version bump (minor) with a changelog entry in docs/RULEBOOK.md (§2 Offline rules for P150 and P152; the scheduling section for P157), tests in canonical.test.ts, contract fixtures, build:canonical, the manifest updated, docs/CANONICAL_ARCHITECTURE.md updated (CLAUDE.md rule 3).
 - Writes use the rulebook's write builders plus writeMetadataFields, partial updates only. No Firebase rules, indexes, Cloud Functions or Firebase project settings change. Do not read or query production data. Billing is not touched.
 
 RULES FOR THIS JOB
 - Reuse what exists: offlinePolicy.ts and bookingTombstones.ts (offlineDeleteReplayDecision, OFFLINE_PENDING_SYNC_LABEL), bookingUpdateWriteFields (workDocumentReaders.ts :333), writeMetadataFields, bookingOccupiesDay, organizationTimeZone, weekdayPaidHours, bookingHoursLabel.
 - Owner questions already open in the Android chat are written below as Q138, Q139 and Q147: ask the owner each one, with the recommendation given. Ask any new difference the same way. Do not pick an answer yourself.
-- Own branch, independent review. Copy the 4-factor table below into the PR body. Do not merge without the owner.
+- Own branch, independent review. Use this repo's own PR template (its 3-factor table: Web / iOS / Shared rule) and fill it from the table below; put the Android line in the PR's notes. Do not merge without the owner.
 
 | | What changes | Files |
 |---|---|---|
@@ -198,7 +198,7 @@ REPORT BACK: PR link, new version, the exports added, the existing exports reuse
 ## PART A4 — paste into the web chat only if the owner answers Q144 "yes" (P156, Firestore rules)
 
 ```text
-Task: one Firestore rules change from the Android chat, P156. Low priority. It tightens two rules; nothing the apps send today is refused by it (Android's writer rules tests on the Firebase emulator checked every Android write; check web's and iOS's the same way). It needs a rules deploy, which the owner does himself.
+Task: one Firestore rules change from the Android chat, P156. Low priority. It tightens two rules. Only Android's writes were tested (its writer rules tests on the Firebase emulator: none would be refused); you must check web's and iOS's writes before tightening (see RULES below). It needs a rules deploy, which the owner does himself.
 
 CONTEXT
 - Android's writer rules tests (BookingWriteRulesEmulatorTest, OwnAccountRulesEmulatorTest; Android known issue #91) found, against this repo's firestore.rules at 5ff59d8: (1) a booking edit (bookings update, firestore.rules :1665–1675) and a person's own users/{uid} update (userUpdateAllowed, :762–763) do not check the write metadata: an updatedBy naming someone else or an updatedFrom of 'desktop' is accepted, while the operatives and managers rules check both with writeMetadataKeysValid (:471); (2) a booking delete by an admin or the job's manager is accepted without its deletedBookings/{id} tombstone (the tombstone is the apps' discipline, RULEBOOK §2, not the rules').
@@ -206,21 +206,21 @@ CONTEXT
 - Android and iOS are read only from here. Do not change either repo.
 
 RULES FOR THIS JOB
-- Follow this repo's AGENTS.md / CLAUDE.md and its rules-change process: tests in tests/*.rules.test.ts (for example tests/bookingPersonId.rules.test.ts, tests/profileSave.rules.test.ts), run on the Firebase emulator only. Never deploy. Do not read or query production data. No Cloud Functions, indexes or Firebase project settings change. Billing is not touched.
+- Follow this repo's AGENTS.md / CLAUDE.md. CLAUDE.md rule 6 applies to any firestore.rules change: update the rule text in docs/RULEBOOK.md (§16), bump its Version with a changelog entry, run npm run build:canonical and npm run rulebook:handoff. Also its rules-change process: tests in tests/*.rules.test.ts (for example tests/bookingPersonId.rules.test.ts, tests/profileSave.rules.test.ts), run on the Firebase emulator only. Never deploy. Do not read or query production data. No Cloud Functions, indexes or Firebase project settings change. Billing is not touched.
 - Before tightening, check every web and iOS write to bookings and to the own users document sends writeMetadataFields (grep the write builders and call sites). If one does not, STOP and tell the owner which; do not loosen or change the app in this PR.
 - Requiring the tombstone in the same commit (existsAfter of deletedBookings/{id}) can refuse an old phone build's delete. Ask the owner before adding it (recommendation yours), and say whether minimumAndroidBuild or the iOS minimum should be raised first.
-- Own branch, independent review. Copy the 4-factor table below into the PR body. Do not merge without the owner.
+- Own branch, independent review. Use this repo's own PR template (its 3-factor table: Web / iOS / Shared rule) and fill it from the table below; put the Android line in the PR's notes. Do not merge without the owner.
 
 | | What changes | Files |
 |---|---|---|
 | Web | firestore.rules: metadata checked on bookings update and own users update; (if the owner agrees) tombstone required on booking delete | firestore.rules, tests/*.rules.test.ts |
-| iOS | Nothing (its writes already send the metadata, to be confirmed by the check above) | — |
+| iOS | The rulebook hand-off (npm run rulebook:handoff output) for the iOS chat; no iOS code change expected (its writes already send the metadata, to be confirmed by the check above) | docs/ios-handoff |
 | Android | Nothing (its writer rules tests pin the result) | — |
-| Shared rule | none (security rules, not lib/canonical); a RULEBOOK §16 line if the rule text changes | docs/RULEBOOK.md (if so) |
+| Shared rule | Required by CLAUDE.md rule 6: RULEBOOK §16 text, a version bump with a changelog entry, npm run build:canonical and npm run rulebook:handoff | docs/RULEBOOK.md, lib/canonical/dist |
 
 Ask: add writeMetadataKeysValid(writtenKeys()) to the bookings update and to the own users/{uid} update; optionally require the tombstone on a booking delete. Tests: a booking edit and an own-user update with wrong metadata refused, with right metadata accepted; the three exceptions above still behave as today.
 
-REPORT BACK: PR link, the writes checked, any app write that would have been refused, the owner's answer on the tombstone, and the numbered deploy steps for the owner (what to run, what he should see). End with one line the owner can copy: "web rules P156 merged, deploy pending".
+REPORT BACK: PR link, the writes checked, any app write that would have been refused, the owner's answer on the tombstone, and the numbered deploy steps for the owner (what to run, what he should see). End with one line the owner can copy: "web rules P156 merged, rulebook <VERSION>, deploy pending".
 ```
 
 ---
@@ -257,7 +257,7 @@ The other iOS parts of P150, P152, P155, P157, P165 and P166 (calling the new ex
 | P157 | `jobScheduleDayList`, `bookingLeaveGroupWriteFields` (Q139, Q147) | A3 | The job's day list gets group headers, "N booked" and overtime (#92) |
 | P152 | `offlinePendingBookingOverlay` (Q138) | A3 | The parked overlay is rebuilt on the rule, or dropped (#53) |
 | P150 | `OFFLINE_RETRY_DELAYS_SECONDS`, `offlineRetryPlan` | A3 | Android adds the retry timer (#53) |
-| P156 | Rules: metadata on bookings and own-user updates; tombstone on delete (Q144) | A4 | Nothing to sync; the writer rules tests are updated to expect the refusals (#91) |
+| P156 | Rules: metadata on bookings and own-user updates; tombstone on delete (Q144) | A4 | Sync rulebook <VERSION>; then the writer rules tests expect the refusals (#91) |
 | P161 | iOS asks `permissionLevelOf` for the Working hours history | iOS | Nothing (#99 (2) closes when iOS ships) |
 | P151, P162, P163, P164 | Reserved, never used | — | — |
 
