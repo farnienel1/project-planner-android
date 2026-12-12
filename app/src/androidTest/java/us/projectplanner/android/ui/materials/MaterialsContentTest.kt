@@ -2,8 +2,16 @@ package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -12,11 +20,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import java.time.Instant
 
@@ -101,6 +113,52 @@ class MaterialsContentTest {
     @Test fun noRulesSaysSo() {
         show(PageState.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    /** The pull indicator's spinner (Material's indeterminate progress); the page itself has none once ready. */
+    private val spinner = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
+
+    /**
+     * iOS `MaterialsView` `.refreshable` (:63): a pull starts one refresh, the indicator spins while it runs and goes
+     * when it is done, and the day's lines stay on screen throughout (iOS keeps the list, also when the load fails).
+     */
+    private fun pullShowsTheIndicatorUntilDone(largeFont: Boolean) {
+        var pulls = 0
+        var refreshing by mutableStateOf(false)
+        rule.setContent {
+            val page: @Composable () -> Unit = {
+                JobMaterialsContent(
+                    ready(), onBack = {}, onWeek = {}, onDay = {}, onHistory = {},
+                    refresh = PageRefresh(refreshing) { pulls++; refreshing = true },
+                )
+            }
+            if (largeFont) SmallPhoneLargeFont(page) else page()
+        }
+        rule.onNodeWithTag("materials.refreshable").assertExists()
+        rule.onAllNodes(spinner, useUnmergedTree = true).assertCountEquals(0)
+
+        rule.onNodeWithTag("materials.page").performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 600) }
+        rule.waitForIdle()
+        assertEquals(1, pulls)
+        rule.onAllNodes(spinner, useUnmergedTree = true).assertCountEquals(1)
+        rule.onNodeWithTag("materials.dayTitle").assertExists()
+
+        refreshing = false
+        rule.waitForIdle()
+        rule.onAllNodes(spinner, useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("materials.dayTitle").assertExists()
+        assertEquals(1, pulls)
+    }
+
+    @Test fun aPullRefreshesAndTheIndicatorShowsUntilDone() = pullShowsTheIndicatorUntilDone(largeFont = false)
+
+    /** The same on a small phone at twice the font size. */
+    @Test fun aPullRefreshesOnASmallPhoneWithLargeText() = pullShowsTheIndicatorUntilDone(largeFont = true)
+
+    /** The page given no refresh (tests, and before this change) has no pull. */
+    @Test fun withoutARefreshThereIsNoPull() {
+        show(ready())
+        rule.onNodeWithTag("materials.refreshable").assertDoesNotExist()
     }
 
     @Test fun theHistoryListsSendsAndOpensOne() {

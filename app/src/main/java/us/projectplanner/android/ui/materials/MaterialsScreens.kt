@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -64,9 +65,11 @@ import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
@@ -91,10 +94,18 @@ fun JobMaterialsScreen(
     onBack: () -> Unit,
     onHistory: () -> Unit,
     onSend: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "materials.refresh.$jobId"),
 ) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobMaterialsContent(ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend)
+    // iOS `MaterialsView` `.refreshable` (:63, `loadMaterials(isInitial: false)`): the materials are a live listener
+    // here and are kept (known issue #85), so a pull sends what is waiting (online only, as the other lists, Q145) and
+    // then reads the held lines again through the rulebook. A pull that sends nothing keeps the page as it is.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    JobMaterialsContent(
+        ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
+        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
+    )
 }
 
 /**
@@ -110,12 +121,15 @@ internal fun JobMaterialsContent(
     onDay: (Int) -> Unit,
     onHistory: () -> Unit,
     onSend: (String) -> Unit = {},
+    /** iOS `.refreshable`: pull to refresh on the whole page; null (tests) leaves the page without it. */
+    refresh: PageRefresh? = null,
 ) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.materials_title),
         tag = "materials",
         onBack = onBack,
+        refresh = refresh,
         header = { if (ready != null) WeekHeader(ready, onWeek, onDay) },
     ) {
         stateItems(ui, "materials") { m ->
