@@ -9,7 +9,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * page's "Unsaved changes" guard (`UnsavedLeaveGuard`) reports itself under its page's key while it is dirty. The
  * navigator reads [any] before it closes every page to show a tab ([Navigator.showTab]: a push tap, an inbox row or a
  * Home card that opens a tab), the Android twin of iOS `ContentView.selectTab` asking before it rebuilds the open tab
- * at its root, so an unsaved draft is never thrown away silently (known issue #48).
+ * at its root, so an unsaved draft is never thrown away silently (known issue #48). A push tap that opens a page opens
+ * it on top of the draft instead, with no question ([Navigator.openPush], Q134).
  *
  * A page below another keeps its entry (its draft is in its saved state); a page that is closed ([Navigator.back])
  * loses it. The dirty page keys are saved with the page stack ([Saver]), so a rotation, a theme change or a resize,
