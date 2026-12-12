@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.TaskWords
 import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -61,10 +62,12 @@ fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session
         // Recorded for the data check (RULEBOOK §27) when the session's ledger is given.
         (parity?.track("tasks", ParityQuery.Plan(session.organizationId, queries, null)) { source } ?: source)
             .distinctUntilChanged()
-            .map { rows ->
-                engine.parseTasks(rows.documents, session.timeZone)?.let { Live.Rows(it, rows.fromCache, rows.failedSources) }
-                    ?: Live.RulesUnavailable
-            },
+            // Task documents that arrived but none could be read keep the tasks held (iOS ProjectTaskStore.swift:51).
+            .readLive(
+                refuseUnread = true,
+                rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
+                parse = { engine.parseTasks(it, session.timeZone) },
+            ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) },
     )
 }.distinctUntilChanged()
 

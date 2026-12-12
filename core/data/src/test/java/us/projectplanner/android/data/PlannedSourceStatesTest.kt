@@ -7,7 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.StoredDocument
 
-/** The flags [FirestorePlannedListener] gives the data check: `pendingWrites` and `serverAnswered` (iOS ledger twin). */
+/**
+ * The flags [FirestorePlannedListener] gives the data check: `pendingWrites` and `serverAnswered` (iOS ledger twin), and
+ * RULEBOOK §27's cache-snapshot rule on each source's rows (known issue #85; iOS `DataParityListenerLedger.record`
+ * merges each part, DataParityListenerLedger.swift:73).
+ */
 class PlannedSourceStatesTest {
     private fun docs(vararg ids: String) = ids.map { StoredDocument(it, JsonObject(emptyMap())) }
 
@@ -85,5 +89,72 @@ class PlannedSourceStatesTest {
         assertTrue(rows.serverAnswered)
         assertEquals(0, rows.failedSources)
         assertEquals(listOf("a"), rows.documents.map { it.id })
+    }
+
+    // MARK: RULEBOOK §27 cache snapshots (known issue #85)
+
+    @Test
+    fun partialCacheSnapshotOnlyAddsAndUpdates() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a", "b", "c"), fromCache = false, pendingWrites = false)
+        s.snapshot(0, docs("b", "d").take(1), fromCache = true, pendingWrites = false)
+        assertEquals(listOf("a", "b", "c"), s.rows().documents.map { it.id })
+    }
+
+    @Test
+    fun emptyCacheSnapshotNeverEmptiesTheSource() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a", "b"), fromCache = false, pendingWrites = false)
+        s.snapshot(0, emptyList(), fromCache = true, pendingWrites = false)
+        val rows = s.rows()
+        assertEquals(listOf("a", "b"), rows.documents.map { it.id })
+        assertTrue("its flags still follow the snapshot", rows.fromCache)
+    }
+
+    @Test
+    fun onlyAServerSnapshotRemovesARow() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a", "b", "c"), fromCache = false, pendingWrites = false)
+        s.snapshot(0, docs("a"), fromCache = true, pendingWrites = false)
+        assertEquals(listOf("a", "b", "c"), s.rows().documents.map { it.id })
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        assertEquals(listOf("a"), s.rows().documents.map { it.id })
+        s.snapshot(0, emptyList(), fromCache = false, pendingWrites = false)
+        assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
+    }
+
+    @Test
+    fun eachSourceIsMergedOnItsOwn() {
+        val s = PlannedSourceStates(2)
+        s.attached(0); s.attached(1)
+        s.snapshot(0, docs("a", "b"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("c", "d"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("d"), fromCache = true, pendingWrites = false)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        assertEquals(listOf("a", "c", "d"), s.rows().documents.map { it.id })
+    }
+
+    @Test
+    fun retryAfterAnErrorMergesItsFirstCacheSnapshotIntoTheRowsItKept() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a", "b", "c"), fromCache = false, pendingWrites = false)
+        s.failed(0)
+        s.attached(0)
+        s.snapshot(0, docs("b"), fromCache = true, pendingWrites = false)
+        assertEquals(listOf("a", "b", "c"), s.rows().documents.map { it.id })
+        assertFalse(s.rows().serverAnswered)
+    }
+
+    @Test
+    fun aDocumentThatIsNotAListReplacesWhateverTheSource() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("org"), fromCache = false, pendingWrites = false, liveMerge = false)
+        s.snapshot(0, emptyList(), fromCache = true, pendingWrites = false, liveMerge = false)
+        assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
     }
 }
