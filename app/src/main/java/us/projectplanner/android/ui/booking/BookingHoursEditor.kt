@@ -137,10 +137,12 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
     Box(
         Modifier
             .fillMaxSize()
-            // Over Daily Overview: every touch stops here, so nothing underneath changes while editing.
+            // Over Daily Overview: every touch lands here, so nothing underneath changes while editing (a sibling under
+            // a hit gets no share of it). Not consumed: a consumed move cancels the tap of every button inside the
+            // editor (Compose's tap detector checks it), so a tap with any movement did nothing.
             .pointerInput(Unit) {
                 awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    while (true) awaitPointerEvent()
                 }
             }
             .background(MaterialTheme.colorScheme.background)
