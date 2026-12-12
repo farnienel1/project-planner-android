@@ -30,6 +30,13 @@ jobs:
         run: |
           bash scripts/check-write-path.sh --self-test
           bash scripts/check-write-path.sh
+      - name: No business rules written outside the rulebook
+        # Raw engine calls, hours/pay sums, day counting, weekday and clock-hour rules, zone literals, role toggles and
+        # email matching outside core/rulebook. The self-test first proves each check still fires on a bad sample and
+        # passes a good one; scripts/rulebook-bypass-allowlist.txt lists the reviewed exceptions.
+        run: |
+          bash scripts/test-check-no-rulebook-bypass.sh
+          bash scripts/check-no-rulebook-bypass.sh
       - name: Build, Lint and unit tests
         run: ./gradlew --console=plain assembleDebug lintDebug testDebugUnitTest
       - name: Compile the app's screen tests
