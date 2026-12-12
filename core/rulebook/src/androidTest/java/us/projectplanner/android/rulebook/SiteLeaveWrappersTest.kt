@@ -229,10 +229,10 @@ class SiteLeaveWrappersTest {
                     "annualLeaveCarriesOver":false,$stored0,"annualLeaveDefaultsPending":false,"annualLeaveYearAllowance":null,
                     "annualLeaveYearAllowanceKey":null}""",
             ),
-            leave(answered(engine.parseUserWithLeaveDefaults("u1", stored, zone, objOf("""{"daysPerYear":20,"startMonth":4,"endMonth":3}""")))),
+            leave(answered(engine.parseUserDocument("u1", stored, objOf("""{"daysPerYear":20,"startMonth":4,"endMonth":3}"""), zone))),
         )
         // No organisation defaults yet: the rulebook's own, marked pending.
-        val without = answered(engine.parseUserWithLeaveDefaults("u1", stored, zone, null))
+        val without = answered(engine.parseUserDocument("u1", stored, null, zone))
         assertEquals(
             objOf(
                 """{"annualLeaveEnabled":true,"annualLeaveDaysPerYear":25,"annualLeaveYearStartMonth":1,"annualLeaveYearEndMonth":12,

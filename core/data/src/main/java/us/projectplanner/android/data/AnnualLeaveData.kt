@@ -36,7 +36,7 @@ import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parseHolidayDecisionNote
 import us.projectplanner.android.rulebook.parsePayProfileDocument
-import us.projectplanner.android.rulebook.parseUserWithLeaveDefaults
+import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -353,7 +353,7 @@ class AnnualLeaveData(
 
         // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
         // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
-        val person = engine.parseUserWithLeaveDefaults(session.uid, session.userDocument, zone, defaultsData) ?: return unavailable
+        val person = engine.parseUserDocument(session.uid, session.userDocument, defaultsData, zone) ?: return unavailable
         val storedEmployment = JsonObject(listOfNotNull(
             "employmentType" to (person["employmentType"] ?: JsonNull),
             "employmentTypeTransitionFrom" to (person["employmentTypeTransitionFrom"] ?: JsonNull),

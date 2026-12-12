@@ -190,7 +190,7 @@ class PayeClaimRulesEmulatorTest {
     private fun writer(db: FirebaseFirestore) = FirestoreWriter(engine, FirestoreWriteSink(db), PendingWrites())
 
     private suspend fun parsed(who: Person): JsonObject =
-        JsonObject(engine.parseUserDocument(who.uid, who.document, "Europe/London")!! + ("organizationId" to JsonPrimitive(org)))
+        JsonObject(engine.parseUserDocument(who.uid, who.document, null, "Europe/London")!! + ("organizationId" to JsonPrimitive(org)))
 
     private fun evidence(uid: String, name: String = "${uid}_${System.currentTimeMillis()}.jpg") =
         obj("path" to "organizations/$org/payeClaims/$uid/$name", "name" to "Photo 1", "kind" to "photo", "contentType" to "image/jpeg")

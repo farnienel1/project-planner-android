@@ -104,20 +104,27 @@ class SessionWrappersTest {
     }
 
     /**
-     * Known issue #119: `parseUserDocument` (this file) never sends the organisation's `annualLeaveDefaults`; iOS's one
-     * wrapper sends them by default, and `parseUserWithLeaveDefaults` (LeaveRules.kt) does. For an organisation with an
-     * April–March leave year, a person with no months of their own reads differently (node, 1.122.2).
+     * Known issue #119 (fixed): `parseUserDocument` is the one wrapper of the users reader, with the organisation's
+     * `annualLeaveDefaults` as iOS `CanonicalBusinessEngine.parseUserDocument(documentId:data:annualLeaveDefaults:timeZone:)`
+     * takes them. For an organisation with an April–March leave year, a person with no months of their own reads 4 / 3
+     * with the defaults and the rulebook's 1 / 12 (pending) without them; every other field is the same (node, 1.122.2).
+     * [parseUsers] (the roster) sends the same options.
      */
-    @Test fun theUserReaderWithoutLeaveDefaultsReadsTheRulebookDefaultYear() = runTest {
+    @Test fun theOneUserReaderTakesTheOrganisationsLeaveDefaults() = runTest {
         val stored = objOf("""{"firstName":"Sam","lastName":"Lee","email":"sam@x.test","role":"operative"}""")
         val leaveFields = listOf("annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver", "annualLeaveDefaultsPending")
-        val without = answered(engine.parseUserDocument("sam", stored, "Europe/London"))
+        val without = answered(engine.parseUserDocument("sam", stored, null, "Europe/London"))
         assertEquals(listOf(JsonPrimitive(1), JsonPrimitive(12), JsonPrimitive(false), JsonPrimitive(true)), leaveFields.map { without[it] })
         val defaults = objOf("""{"daysPerYear":25,"startMonth":4,"endMonth":3,"carriesOver":true}""")
-        val with = answered(engine.parseUserWithLeaveDefaults("sam", stored, "Europe/London", defaults))
+        val with = answered(engine.parseUserDocument("sam", stored, defaults, "Europe/London"))
         assertEquals(listOf(JsonPrimitive(4), JsonPrimitive(3), JsonPrimitive(true), JsonPrimitive(false)), leaveFields.map { with[it] })
         // Every other field is the same.
         assertEquals(JsonObject(without - leaveFields.toSet()), JsonObject(with - leaveFields.toSet()))
+
+        // The roster's batch form answers the same rows.
+        val docs = listOf(StoredDocument("sam", stored))
+        assertEquals(listOf(with), engine.parseUsers(docs, defaults, "Europe/London"))
+        assertEquals(listOf(without), engine.parseUsers(docs, null, "Europe/London"))
     }
 
     @Test fun thePlatformOwnerMustBeVerified() = runTest {
@@ -147,11 +154,12 @@ class SessionWrappersTest {
             "This organisation has been deleted and will be erased on 15 December 2026.",
             engine.organizationDeletedMessage(1797336000000.0, "Europe/London"),
         )
-        // Midnight UTC on 15 Dec is still the 14th in New York.
+        // Midnight UTC on 15 Dec is the 15th in London...
         assertEquals(
             "This organisation has been deleted and will be erased on 15 December 2026.",
             engine.organizationDeletedMessage(1797292800000.0, "Europe/London"),
         )
+        // ...and still the 14th in New York.
         assertEquals(
             "This organisation has been deleted and will be erased on 14 December 2026.",
             engine.organizationDeletedMessage(1797292800000.0, "America/New_York"),

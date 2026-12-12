@@ -21,7 +21,7 @@ import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.parsePayeClaimReports
 import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parsePayrunSnapshotSheets
-import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.payrunSnapshotRows
 import us.projectplanner.android.rulebook.rosterPeopleRows
 import us.projectplanner.android.rulebook.text
@@ -81,16 +81,19 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
      *
      * @param profiles `parsePayProfileDocument` answers by `subjectId`; null while `privatePay` is off.
      * @param organizationId the open organisation; [creatorUserId] its stored `creatorUserId`.
+     * @param annualLeaveDefaults the organisation document's top-level `annualLeaveDefaults` map, for the users reader
+     *   (iOS reads with `OrganizationRulebookContext.annualLeaveDefaults`; known issue #119). Null when it has none.
      */
     suspend fun people(
         users: List<JsonObject>,
         profiles: Map<String, JsonObject>?,
         organizationId: String,
         creatorUserId: String?,
+        annualLeaveDefaults: JsonObject?,
     ): List<JsonObject>? {
         val folded = engine.rosterPeopleRows(users) ?: return null
         val sameEmail = folded.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        val employment = users.map { user -> employmentOf(user, profiles) ?: return null }
+        val employment = users.map { user -> employmentOf(user, profiles, annualLeaveDefaults) ?: return null }
         val superAdmin = users.map { user ->
             engine.isOrganizationSuperAdmin(
                 viewerId = user.text("id").orEmpty(),
@@ -108,7 +111,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         }
     }
 
-    private suspend fun employmentOf(user: JsonObject, profiles: Map<String, JsonObject>?): Map<String, JsonElement>? {
+    private suspend fun employmentOf(user: JsonObject, profiles: Map<String, JsonObject>?, annualLeaveDefaults: JsonObject?): Map<String, JsonElement>? {
         val ids = listOfNotNull(user.text("id")) + ((user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
         val profile = profiles?.let { all -> ids.firstNotNullOfOrNull { all[it] } }
         val row = if (profile == null) user else {
@@ -120,7 +123,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
                 "employmentTypeEffectiveAt" to (user["employmentTypeEffectiveAtMs"] ?: JsonNull),
             ))
             val laid = engine.overlayPayProfile(stored, profile) ?: return null
-            engine.parseUsers(listOf(StoredDocument(user.text("id").orEmpty(), laid)), timeZone)?.singleOrNull() ?: return null
+            engine.parseUserDocument(user.text("id").orEmpty(), laid, annualLeaveDefaults, timeZone) ?: return null
         }
         val effectiveMs = (row["employmentTypeEffectiveAtMs"] as? JsonPrimitive)?.doubleOrNull
         return mapOf(

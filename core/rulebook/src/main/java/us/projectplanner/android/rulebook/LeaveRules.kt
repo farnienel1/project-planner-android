@@ -98,19 +98,6 @@ suspend fun RulebookEngine.leaveRecordsForAccounts(records: List<JsonObject>, ac
 }
 
 /**
- * `parseUserDocument(id, data, { timeZone, annualLeaveDefaults })`: the person with their leave settings resolved over
- * the organisation document's top-level `annualLeaveDefaults` map (as stored; the reader parses it). iOS:
- * `CanonicalBusinessEngine.parseUserDocument(documentId:data:annualLeaveDefaults:)`.
- */
-suspend fun RulebookEngine.parseUserWithLeaveDefaults(documentId: String, data: JsonObject, timeZone: String, annualLeaveDefaults: JsonObject?): JsonObject? {
-    val options = buildMap<String, JsonElement> {
-        put("timeZone", JsonPrimitive(timeZone))
-        if (annualLeaveDefaults != null) put("annualLeaveDefaults", annualLeaveDefaults)
-    }
-    return call("parseUserDocument", args(JsonPrimitive(documentId), data, JsonObject(options))).valueOrNull() as? JsonObject
-}
-
-/**
  * `annualLeaveEmploymentInput({ person, payProfile, privatePay, payProfileRead })`: the employment fields of a balance
  * from the person's pay record. `Answered(null)`: unreadable (the balance counts the whole year); null: no answer.
  * `payProfile` is `parsePayProfileDocument`'s answer (`{ subjectId, fields }`) or null. iOS:

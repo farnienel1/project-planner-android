@@ -81,7 +81,7 @@ class OvertimeWorkTest {
     private class World(val engine: RulebookEngine, val session: Session, val roster: List<JsonObject>)
 
     private suspend fun world(uid: String, engine: RulebookEngine = OvertimeCanned.engine()): World {
-        val roster = engine.parseUsers(userDocs.map { (id, data) -> StoredDocument(id, data) }, zone)!!
+        val roster = engine.parseUsers(userDocs.map { (id, data) -> StoredDocument(id, data) }, null, zone)!!
         val user = roster.first { it.text("id") == uid }
         return World(engine, Session(uid, user.text("email"), "o1", "TEST Electrical", zone, "operative", user, userDocs.getValue(uid)), roster)
     }

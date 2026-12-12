@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -173,14 +174,38 @@ class OrganizationData(
     /** Kept as stored too: a firm's Insurance and RAMS documents are read from it (`parseSubcontractorDocuments`, wave 6 slice 4a). */
     val subcontractors: Flow<Live> = read(all("subcontractors"), keepStored = true, refuseUnread = true) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
 
+    /** The organisation's leave defaults map, or null when it stores none (a value, so "no map" is told from "no document"). */
+    private data class LeaveDefaultsMap(val map: JsonObject?)
+
     /**
-     * Top-level `users` where `organizationId == org` (iOS `UserStore` roster). People documents that arrived but none
-     * could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster document (no
-     * placeholder rule for people).
+     * The organisation's `annualLeaveDefaults` map (the document's top-level field, as stored), for the users reader:
+     * the session's copy first, then the live organisation document's (iOS `OrganizationRulebookContext.annualLeaveDefaults`,
+     * updated from `currentOrganization`). A snapshot with no document (missing, refused, or nothing cached yet) keeps the
+     * last map, as iOS keeps `currentOrganization`. Known issue #119.
      */
-    val users: Flow<Live> = parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }
+    private val leaveDefaults: Flow<LeaveDefaultsMap> = listener.listenOrganization(org)
+        .map { rows -> rows.documents.firstOrNull()?.let { LeaveDefaultsMap(organizationAnnualLeaveDefaultsMap(it.data)) } }
+        .filterNotNull()
+        .onStart { emit(LeaveDefaultsMap(session.annualLeaveDefaults)) }
         .distinctUntilChanged()
-        .readLive(refuseUnread = true, rowCount = { it.size }, parse = { engine.parseUsers(it, zone) }) { rows, items ->
+
+    /**
+     * Top-level `users` where `organizationId == org` (iOS `UserStore` roster), each read by `parseUserDocument` with the
+     * organisation's leave defaults ([leaveDefaults]). When the defaults change the roster is read again, as iOS reads
+     * its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People documents that arrived
+     * but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount` is every roster
+     * document (no placeholder rule for people).
+     */
+    val users: Flow<Live> = combine(
+        parity.track("users", ParityQuery.Users(org)) { listener.listenUsers(org) }.distinctUntilChanged(),
+        leaveDefaults,
+    ) { rows, defaults -> rows to defaults.map }
+        .readLiveOf(
+            rowsOf = { it.first },
+            refuseUnread = true,
+            rowCount = { it.size },
+            parse = { (rows, defaults) -> engine.parseUsers(rows.documents, defaults, zone) },
+        ) { rows, items ->
             Live.Rows(items, rows.fromCache, rows.failedSources)
         }
         .distinctUntilChanged()
@@ -415,10 +440,20 @@ internal fun Flow<PlannedRows>.readLive(
     rowCount: suspend (List<StoredDocument>) -> Int,
     parse: suspend (List<StoredDocument>) -> List<JsonObject>?,
     rows: (PlannedRows, List<JsonObject>) -> Live.Rows,
+): Flow<Live> = readLiveOf({ it }, refuseUnread, rowCount, { parse(it.documents) }, rows)
+
+/** [readLive] over a snapshot that carries more than the rows (the users' leave defaults): [rowsOf] gives the rows. */
+internal fun <T> Flow<T>.readLiveOf(
+    rowsOf: (T) -> PlannedRows,
+    refuseUnread: Boolean,
+    rowCount: suspend (List<StoredDocument>) -> Int,
+    parse: suspend (T) -> List<JsonObject>?,
+    rows: (PlannedRows, List<JsonObject>) -> Live.Rows,
 ): Flow<Live> = flow {
     var held = 0
-    collect { snapshot ->
-        val items = parse(snapshot.documents)
+    collect { value ->
+        val snapshot = rowsOf(value)
+        val items = parse(value)
         if (items == null) {
             // The rows last read stay held (as an iOS store keeps its list): an unread snapshot next leaves this
             // "Couldn't load the rules" on screen rather than an empty list.

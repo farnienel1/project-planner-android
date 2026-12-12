@@ -135,11 +135,13 @@ class PayrunSnapshotData(
         val (labour, site, jobs) = lists.map { it as Live.Rows }
         val bySubject = (profiles as? Profiles.Read)?.bySubject
         val creator = b.organization.text("creatorUserId")
-        val people = builder.people(b.users, bySubject, orgId, creator) ?: return PayrunSnapshotLoad.RulesUnavailable
+        // The users reader takes the organisation's leave defaults, as iOS (known issue #119).
+        val leaveDefaults = organizationAnnualLeaveDefaultsMap(b.organization)
+        val people = builder.people(b.users, bySubject, orgId, creator, leaveDefaults) ?: return PayrunSnapshotLoad.RulesUnavailable
         // The signed-in person as a roster row (iOS `userStore.displayUser`): their roster row, else their own users
         // document read the same way (a viewer the roster does not list yet still gets their links).
         val viewer = people.firstOrNull { it.text("id") == session.uid }
-            ?: builder.people(listOf(session.user), bySubject, orgId, creator)?.singleOrNull()
+            ?: builder.people(listOf(session.user), bySubject, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return PayrunSnapshotLoad.RulesUnavailable
         val stored = PayrunSnapshotBuilder.Stored(
             sheets = rows[0].documents,
@@ -200,9 +202,11 @@ class PayrunSnapshotData(
 
     private suspend fun readProfiles(b: PayData.Base): Flow<Profiles> {
         val creator = b.organization.text("creatorUserId")
-        val people = builder.people(b.users, null, orgId, creator) ?: return flowOf(Profiles.RulesUnavailable)
+        // The users reader takes the organisation's leave defaults, as iOS (known issue #119).
+        val leaveDefaults = organizationAnnualLeaveDefaultsMap(b.organization)
+        val people = builder.people(b.users, null, orgId, creator, leaveDefaults) ?: return flowOf(Profiles.RulesUnavailable)
         val viewer = people.firstOrNull { it.text("id") == session.uid }
-            ?: builder.people(listOf(session.user), null, orgId, creator)?.singleOrNull()
+            ?: builder.people(listOf(session.user), null, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return flowOf(Profiles.RulesUnavailable)
         val plan = engine.payProfileReadPlan(viewer, people, people) ?: return flowOf(Profiles.RulesUnavailable)
         val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return flowOf(Profiles.RulesUnavailable)
