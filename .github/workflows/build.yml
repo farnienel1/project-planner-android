@@ -46,8 +46,7 @@ jobs:
       - name: Build, Lint and unit tests
         run: ./gradlew --console=plain assembleDebug lintDebug testDebugUnitTest
       - name: Compile the app's screen tests
-        # The emulator job runs core:rulebook and core:data only; this catches compile errors in the app's
-        # androidTest sources before the owner runs them on his Mac.
+        # A fast compile check for the app's androidTest sources; app-ui-tests.yml then runs them on an emulator.
         run: ./gradlew --console=plain :app:assembleDebugAndroidTest
       - name: Keep the reports
         if: always()
