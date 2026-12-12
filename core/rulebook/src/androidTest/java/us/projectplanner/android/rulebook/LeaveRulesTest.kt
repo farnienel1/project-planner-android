@@ -1,0 +1,90 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Annual leave wrappers (LeaveRules.kt) against the real packed rulebook; expected values are node's answers. */
+@RunWith(AndroidJUnit4::class)
+class LeaveRulesTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Europe/London"
+    private val records = objsOf(
+        """[{"id":"h1","status":"approved","startDayKey":"2026-12-07","endDayKey":"2026-12-09","timeSlot":"FULL DAY"},
+           {"id":"h2","status":"pending","startDayKey":"2026-12-10","endDayKey":"2026-12-10","timeSlot":"PM"}]""",
+    )
+    private fun role(admin: Boolean) =
+        """{"isAdmin":$admin,"isSuperAdmin":false,"isManager":${!admin},"isOperativeMode":false}"""
+
+    @Test fun theLeaveYearFollowsTheStartMonth() = runTest {
+        assertEquals(
+            objOf("""{"startDayKey":"2025-04-01","endDayKey":"2026-03-31","yearKey":"2025-04-01"}"""),
+            engine.leaveYearBounds(JsonPrimitive(4), JsonPrimitive(3), "2026-02-10"),
+        )
+        val input = """{"annualLeaveEnabled":true,"startMonth":4,"endMonth":3,"orgStartMonth":1,"orgEndMonth":12,
+                        "onDayKey":"2026-12-12","timeZone":"Europe/London","employment":null}"""
+        assertEquals(
+            objOf("""{"startDayKey":"2025-04-01","endDayKey":"2027-03-31","years":[2025,2026,2027]}"""),
+            engine.annualLeaveBankHolidayRange(objOf(input)),
+        )
+    }
+
+    @Test fun aDayIsFullHalfOrFree() = runTest {
+        assertEquals(objOf("""{"kind":"approvedFull","recordId":"h1","isLocked":true}"""), engine.leaveDayKind(records, "2026-12-08", zone, emptyList()))
+        assertEquals(
+            objsOf("""[{"kind":"pendingHalf","recordId":"h2","isLocked":false},{"kind":"none","recordId":null,"isLocked":false}]"""),
+            engine.leaveDayKinds(listOf(records to "2026-12-10", records to "2026-12-11"), zone, emptyList()),
+        )
+    }
+
+    @Test fun daysInARangeSkipNonWorkingDaysAndHalveHalfDays() = runTest {
+        assertEquals(1.0, answered(engine.leaveDaysInRange(records[0], "2026-12-08", "2026-12-31", zone, listOf("2026-12-09"))), 0.0)
+        assertEquals(0.5, answered(engine.leaveDaysInRange(records[1], "2026-12-01", "2026-12-31", zone, emptyList())), 0.0)
+    }
+
+    @Test fun theDecisionNoteIsTrimmedTextOrNone() = runTest {
+        assertEquals(Answered("Enjoy it"), engine.parseHolidayDecisionNote(JsonPrimitive("  Enjoy it  ")))
+        assertEquals(Answered<String>(null), engine.parseHolidayDecisionNote(JsonPrimitive("   ")))
+        assertEquals(Answered<String>(null), engine.parseHolidayDecisionNote(JsonNull))
+    }
+
+    @Test fun adjustmentLabelsAreSignedWithTheRightUnit() = runTest {
+        assertEquals("+2 days", engine.annualLeaveAdjustmentLabel(JsonPrimitive(2)))
+        assertEquals("−0.5 day", engine.annualLeaveAdjustmentLabel(JsonPrimitive(-0.5)))
+        assertEquals("0 days", engine.annualLeaveAdjustmentLabel(JsonPrimitive(0)))
+    }
+
+    @Test fun theTeamTabAndItsEmptyLineDependOnTheViewer() = runTest {
+        assertEquals(
+            "Nobody else is in the company yet. People you add appear here once they have signed in.",
+            engine.annualLeaveTeamEmptyMessage(objOf("""{"role":${role(true)}}""")),
+        )
+        assertEquals("Nobody reports to you yet. People you line-manage appear here.", engine.annualLeaveTeamEmptyMessage(objOf("""{"role":${role(false)}}""")))
+        assertEquals(false, engine.annualLeaveTeamTabVisible(objOf("""{"viewer":{"id":"m","role":${role(false)}},"people":[],"roster":[]}""")))
+        assertEquals(true, engine.annualLeaveTeamTabVisible(objOf("""{"viewer":{"id":"m","role":${role(true)}},"people":[],"roster":[]}""")))
+    }
+
+    @Test fun employmentInputAndRosterPeopleAreTheRulebooks() = runTest {
+        assertEquals(
+            Answered<kotlinx.serialization.json.JsonObject>(null),
+            engine.annualLeaveEmploymentInput(objOf("""{"person":{"employmentType":"paye"},"payProfile":null,"privatePay":true,"payProfileRead":false}""")),
+        )
+        assertEquals(
+            Answered(objOf("""{"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}""")),
+            engine.annualLeaveEmploymentInput(
+                objOf(
+                    """{"person":{"employmentType":"paye"},"privatePay":true,"payProfileRead":true,"payProfile":{"fields":
+                        {"employmentType":"cis","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":"2026-06-01T00:00:00.000Z"}}}""",
+                ),
+            ),
+        )
+        assertEquals(
+            objsOf("""[{"id":"a","email":"a@example.test","name":"A","sameEmailUserIds":["a2"],"formerUserIds":[]}]"""),
+            engine.rosterPeopleRows(objsOf("""[{"id":"a","email":"a@example.test","name":"A"},{"id":"a2","email":"A@example.test","name":"A"}]""")),
+        )
+    }
+}
