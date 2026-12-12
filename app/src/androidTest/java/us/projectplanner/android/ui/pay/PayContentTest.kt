@@ -110,7 +110,8 @@ class PayContentTest {
         rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}) }
         rule.onNodeWithText("Pat Paye · 26 Nov – 25 Dec").assertIsDisplayed()
         rule.onNodeWithText("Tiling").assertIsDisplayed()
-        rule.onNodeWithTag("pay.claims.row.pw1.state").assertIsDisplayed()
+        // The pill is inside the clickable claim card, which merges it: its tag is only in the unmerged tree.
+        rule.onNodeWithTag("pay.claims.row.pw1.state", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Total £120.00").assertIsDisplayed()
     }
 

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -79,6 +80,9 @@ class MainTabsTest {
 
     private fun openMoreAndScrollTo(tag: String) {
         rule.onNodeWithTag("tab.more").performClick()
+        // The sheet opens half way up a phone-sized screen, and its list runs on below the screen's edge: a row in
+        // that part is "in view" for the list but not on screen. Drag the sheet fully open first, as a person would.
+        rule.onNodeWithTag("more.sheet").performTouchInput { swipeUp() }
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag(tag))
     }
 

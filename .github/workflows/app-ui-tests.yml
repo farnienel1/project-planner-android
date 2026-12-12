@@ -55,7 +55,14 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: ./gradlew --console=plain :app:connectedDebugAndroidTest
+          # The phone's log is kept (cleared first, a larger buffer) so a failure can be read beside the test report.
+          # The runner runs each line on its own and stops at the first that fails, hence the marker file.
+          script: |
+            adb logcat -G 16M
+            adb logcat -c
+            ./gradlew --console=plain :app:connectedDebugAndroidTest || touch app/build/app-tests-failed
+            adb logcat -d -v time > app/build/app-logcat.txt
+            test ! -f app/build/app-tests-failed
       - name: Show the failed tests
         # The reports are only in the artifact; print each failure's name and message in the log too.
         if: failure()
@@ -68,6 +75,8 @@ jobs:
                       print(f"::error::{case.get('classname')}.{case.get('name')}")
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
+          # The phone's log lines for crashes and failed tests (the whole log is in the artifact).
+          grep -E "TestRunner: failed|FATAL EXCEPTION|AndroidRuntime|PPDIAG" app/build/app-logcat.txt | head -400 || true
       - name: Count the tests run per class
         # Read only, as in rulebook.yml: each app test class with how many of its tests ran, were skipped and failed,
         # so a reviewer can see a new class ran. pipefail turns the step red if Python crashes; continue-on-error
@@ -103,4 +112,5 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+            app/build/app-logcat.txt
           retention-days: 14

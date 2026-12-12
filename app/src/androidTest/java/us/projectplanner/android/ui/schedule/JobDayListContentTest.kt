@@ -57,8 +57,10 @@ class JobDayListContentTest {
 
     @Test fun aPendingRowShowsTheRulebooksWords() {
         rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }
-        scrollTo("$today.row.bookings/l1.pendingSync")
-        rule.onNodeWithTag("$today.row.bookings/l1.pendingSync").assertIsDisplayed()
+        // The mark is inside the row's clickable (the row opens Edit booking), which merges it: its tag is only in the
+        // unmerged tree, so scroll to the row.
+        scrollTo("$today.row.bookings/l1")
+        rule.onNodeWithTag("$today.row.bookings/l1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Pending sync").assertIsDisplayed()
     }
 
@@ -95,7 +97,8 @@ class JobDayListContentTest {
     @Test fun aClosedDayOpensAndTodayCloses() {
         rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }
         scrollTo("jobgrid.dayList.2026-12-09.header")
-        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.none").assertIsDisplayed()
+        // "None" is inside the header's clickable, which merges it: its tag is only in the unmerged tree.
+        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.none", useUnmergedTree = true).assertIsDisplayed()
         scrollTo("$today.header")
         rule.onNodeWithTag("$today.header").performClick()
         rule.onNodeWithTag("$today.row.bookings/l1").assertDoesNotExist()
