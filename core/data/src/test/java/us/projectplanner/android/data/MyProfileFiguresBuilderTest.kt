@@ -1,9 +1,6 @@
 package us.projectplanner.android.data
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -14,9 +11,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import us.projectplanner.android.rulebook.EngineState
-import us.projectplanner.android.rulebook.RuleAnswer
-import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.time.Instant
 
@@ -28,50 +22,6 @@ import java.time.Instant
 class MyProfileFiguresBuilderTest {
     private val now = Instant.parse("2026-12-09T09:00:41Z").toEpochMilli()
     private val session = Session("u1", "ann@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
-
-    /** The packed rulebook's own answer for the sample in `MyProfileRulesTest`. */
-    private val summaryAnswer = Json.parseToJsonElement(
-        """{"dayKey":"2026-12-09","leave":{"hasAllowance":true,"startDayKey":"2026-01-01","endDayKey":"2026-12-31","taken":2,""" +
-            """"pending":1,"usedThisYear":2,"remaining":23},"hoursThisWeek":{"startDayKey":"2026-12-07","endDayKey":"2026-12-13",""" +
-            """"hours":12,"days":[]},"tasks":{"open":3,"overdue":1,"dueThisWeek":1},"qualifications":{"expired":1,"expiringSoon":1,""" +
-            """"total":2},"lineManager":{"label":"Mark Jones +1 more","ids":[{"id":"m1","name":"Mark Jones","resolved":true},""" +
-            """{"id":"m2","name":"Zoe Hart","resolved":true}],"moreCount":1}}""",
-    )
-
-    private class Canned(private val summary: JsonElement?) : RulebookEngine {
-        val asked = mutableMapOf<String, MutableList<JsonArray>>()
-        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
-        override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
-            asked.getOrPut(c.function) { mutableListOf() } += c.args
-            val first = c.args.getOrNull(0)
-            when (c.function) {
-                "parseAnnualLeaveDefaults" -> RuleAnswer.Value(obj("daysPerYear" to 25, "startMonth" to 1, "endMonth" to 12, "carriesOver" to false, "maxCarryOverDays" to null))
-                "parseUserDocument" -> RuleAnswer.Value(obj(
-                    "id" to "u1", "email" to "ann@test.example", "formerUserIds" to listOf("old-u1"),
-                    "annualLeaveEnabled" to true, "annualLeaveDaysPerYear" to 25, "annualLeaveYearStartMonth" to 1,
-                    "annualLeaveYearEndMonth" to 12, "annualLeaveCarriesOver" to false, "assignedManagerUserIds" to listOf("m1", "m2"),
-                    "assignedManagerUserId" to "m1", "hasNoLineManager" to false, "isActive" to true,
-                    "annualLeaveYearAllowance" to null, "employmentStartDayKey" to "2024-03-01", "employmentType" to "paye",
-                    "employmentTypeTransitionFrom" to null, "employmentTypeEffectiveAtMs" to null, "role" to "operative",
-                ))
-                "rosterPeople" -> RuleAnswer.Value(obj("people" to listOf(obj("id" to "u1", "sameEmailUserIds" to listOf("u1-alias")))))
-                "myProfileBankHolidayRange" -> RuleAnswer.Value(obj("startDayKey" to "2025-01-01", "endDayKey" to "2026-12-31", "years" to listOf(2025, 2026)))
-                "annualLeaveEmploymentInput" -> {
-                    val read = ((first as JsonObject)["payProfileRead"] as JsonPrimitive).content == "true"
-                    RuleAnswer.Value(if (read) obj("employmentType" to "self_employed") else JsonNull)
-                }
-                "assignedQualificationExpiries" -> RuleAnswer.Value(JsonArray(listOf(obj("qualificationId" to "q1", "name" to "CSCS", "expiryIso" to "2026-11-01T00:00:00.000Z"))))
-                "dayKeyInOrganizationZone" -> RuleAnswer.Value(JsonPrimitive((first as JsonPrimitive).content.take(10)))
-                "myProfileSummary" -> summary?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no answer")
-                "formatOverviewHours" -> RuleAnswer.Value(JsonPrimitive("12"))
-                else -> RuleAnswer.NoAnswer("not canned: ${c.function}")
-            }
-        }
-
-        fun summaryInput(): JsonObject = asked.getValue("myProfileSummary").last()[0].jsonObject
-    }
 
     private val organization = obj(
         "name" to "Test",
@@ -85,6 +35,7 @@ class MyProfileFiguresBuilderTest {
         adjustments: AdjustmentsRead = AdjustmentsRead.Rows(listOf(obj("id" to "a1", "userId" to "u1", "days" to 1, "yearKey" to "2026-01-01", "reason" to "x"))),
         holidays: BankHolidayYears = BankHolidayYears(loaded = mapOf(2025 to emptyList(), 2026 to listOf(BankHoliday("2026-12-25", "Christmas Day")))),
         waitOver: Boolean = false,
+        windows: List<DownloadStart.From?> = listOf(DownloadStart.From(null), DownloadStart.From(null)),
     ) = MyProfileFiguresInputs(
         storedUser = obj("email" to "ann@test.example"),
         organization = organization,
@@ -99,12 +50,13 @@ class MyProfileFiguresBuilderTest {
         adjustments = adjustments,
         holidays = holidays,
         holidayWaitOver = waitOver,
+        bookingWindows = windows,
     )
 
     private fun builder(engine: RulebookEngine) = MyProfileFiguresBuilder(engine, session) { now }
 
     @Test fun passesWhatIosPassesAndReadsTheAnswer() = runTest {
-        val engine = Canned(summaryAnswer)
+        val engine = CannedFiguresEngine()
         val built = builder(engine).build(inputs())
         val ready = built.state as MyProfileFiguresState.Ready
         assertEquals(23.0, ready.summary.leave.remaining!!, 0.0)
@@ -150,30 +102,47 @@ class MyProfileFiguresBuilderTest {
 
     @Test fun waitsForTheBankHolidaysOrTheFewSeconds() = runTest {
         val loading = BankHolidayYears(loaded = mapOf(2026 to emptyList()))
-        val waiting = builder(Canned(summaryAnswer)).build(inputs(holidays = loading))
+        val waiting = builder(CannedFiguresEngine()).build(inputs(holidays = loading))
         assertEquals(MyProfileFiguresState.Loading, waiting.state)
         assertEquals("the years are still asked for while waiting", listOf(2025, 2026), waiting.holidayYears)
-        assertTrue(builder(Canned(summaryAnswer)).build(inputs(holidays = loading, waitOver = true)).state is MyProfileFiguresState.Ready)
+        assertTrue(builder(CannedFiguresEngine()).build(inputs(holidays = loading, waitOver = true)).state is MyProfileFiguresState.Ready)
         val missing = BankHolidayYears(loaded = mapOf(2026 to emptyList()), missing = setOf(2025))
-        assertTrue("a year that could not be had does not hold the figures", builder(Canned(summaryAnswer)).build(inputs(holidays = missing)).state is MyProfileFiguresState.Ready)
+        assertTrue("a year that could not be had does not hold the figures", builder(CannedFiguresEngine()).build(inputs(holidays = missing)).state is MyProfileFiguresState.Ready)
+    }
+
+    @Test fun waitsUntilTheBookingsReachBackToMonday() = runTest {
+        val today = DownloadStart.From(Instant.parse("2026-12-09T00:00:00Z").toEpochMilli())
+        val monday = DownloadStart.From(Instant.parse("2026-12-07T00:00:00Z").toEpochMilli())
+        val engine = CannedFiguresEngine()
+        assertEquals(
+            "a download from today would count too few hours: wait",
+            MyProfileFiguresState.Loading, builder(engine).build(inputs(windows = listOf(today, monday))).state,
+        )
+        val asked = engine.asked.getValue("bookingLoadStart").first()[0].jsonObject
+        assertEquals("the rulebook's Monday is what is checked", json(listOf("2026-12-07")), asked["neededDayKeys"])
+        assertEquals(JsonPrimitive("2026-12-09"), asked["loadedFromDayKey"])
+        assertEquals(MyProfileFiguresState.Loading, builder(CannedFiguresEngine()).build(inputs(windows = listOf(monday, null))).state)
+        assertTrue(builder(CannedFiguresEngine()).build(inputs(windows = listOf(monday, monday))).state is MyProfileFiguresState.Ready)
+        val noWeek = CannedFiguresEngine().apply { missing += "organizationWeekDayKeys" }
+        assertEquals(MyProfileFiguresState.RulesUnavailable, builder(noWeek).build(inputs(windows = listOf(monday, monday))).state)
     }
 
     @Test fun showsNothingWhereIosShowsNothing() = runTest {
-        assertEquals(MyProfileFiguresState.NotShown, builder(Canned(summaryAnswer)).build(inputs(adjustments = AdjustmentsRead.Failed)).state)
-        assertEquals(MyProfileFiguresState.NotShown, builder(Canned(summaryAnswer)).build(inputs(employment = LeaveEmploymentRead.SwitchesUnknown)).state)
-        assertEquals(MyProfileFiguresState.Loading, builder(Canned(summaryAnswer)).build(inputs(employment = LeaveEmploymentRead.Waiting)).state)
-        assertEquals(MyProfileFiguresState.Loading, builder(Canned(summaryAnswer)).build(inputs(adjustments = AdjustmentsRead.Waiting)).state)
+        assertEquals(MyProfileFiguresState.NotShown, builder(CannedFiguresEngine()).build(inputs(adjustments = AdjustmentsRead.Failed)).state)
+        assertEquals(MyProfileFiguresState.NotShown, builder(CannedFiguresEngine()).build(inputs(employment = LeaveEmploymentRead.SwitchesUnknown)).state)
+        assertEquals(MyProfileFiguresState.Loading, builder(CannedFiguresEngine()).build(inputs(employment = LeaveEmploymentRead.Waiting)).state)
+        assertEquals(MyProfileFiguresState.Loading, builder(CannedFiguresEngine()).build(inputs(adjustments = AdjustmentsRead.Waiting)).state)
     }
 
     @Test fun thePayRecordGoesThroughTheRulebook() = runTest {
-        val unread = Canned(summaryAnswer)
+        val unread = CannedFiguresEngine()
         assertTrue(builder(unread).build(inputs(employment = LeaveEmploymentRead.PayRecord(null, read = false))).state is MyProfileFiguresState.Ready)
         val asked = unread.asked.getValue("annualLeaveEmploymentInput").single()[0].jsonObject
         assertEquals(JsonPrimitive(false), asked["payProfileRead"])
         assertEquals(JsonPrimitive(true), asked["privatePay"])
         assertEquals("unreadable: null, the whole year counts (iOS `.some(nil)`)", JsonNull, unread.summaryInput()["leaveEmployment"])
 
-        val read = Canned(summaryAnswer)
+        val read = CannedFiguresEngine()
         val profile = obj("subjectId" to "u1", "fields" to obj("employmentType" to "self_employed"))
         builder(read).build(inputs(employment = LeaveEmploymentRead.PayRecord(profile, read = true)))
         assertEquals(profile, read.asked.getValue("annualLeaveEmploymentInput").single()[0].jsonObject["payProfile"])
@@ -181,11 +150,11 @@ class MyProfileFiguresBuilderTest {
     }
 
     @Test fun noAnswerSaysCouldNotLoadTheRules() = runTest {
-        assertEquals(MyProfileFiguresState.RulesUnavailable, builder(Canned(null)).build(inputs()).state)
-        assertEquals(MyProfileFiguresState.RulesUnavailable, builder(Canned(obj("dayKey" to "2026-12-09"))).build(inputs()).state)
+        assertEquals(MyProfileFiguresState.RulesUnavailable, builder(CannedFiguresEngine(null)).build(inputs()).state)
+        assertEquals(MyProfileFiguresState.RulesUnavailable, builder(CannedFiguresEngine(obj("dayKey" to "2026-12-09"))).build(inputs()).state)
         assertEquals(
             MyProfileFiguresState.RulesUnavailable,
-            builder(Canned(summaryAnswer)).build(inputs(holidays = BankHolidayYears(rulesUnavailable = true))).state,
+            builder(CannedFiguresEngine()).build(inputs(holidays = BankHolidayYears(rulesUnavailable = true))).state,
         )
     }
 

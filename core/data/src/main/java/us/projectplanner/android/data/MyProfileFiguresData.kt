@@ -6,7 +6,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -14,9 +13,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -28,6 +27,9 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.bookingLoadStart
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.organizationWeekStartDayKey
 import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatOverviewHours
@@ -121,6 +123,11 @@ class MyProfileFiguresInputs(
     /** True once the card has waited [MyProfileFiguresData]'s few seconds for the bank holidays (iOS `waitCap`). */
     val holidayWaitOver: Boolean,
     val fromCache: Boolean = false,
+    /**
+     * The downloads the labour and manager booking rows came from ([Live.Rows.window]); null while unknown. The figures
+     * wait until both cover this week's Monday, as iOS's launch download starts there (Android's starts today).
+     */
+    val bookingWindows: List<DownloadStart.From?> = listOf(DownloadStart.From(null), DownloadStart.From(null)),
 )
 
 /**
@@ -187,6 +194,16 @@ class MyProfileFiguresBuilder(
         // Until the bank holidays load, one inside a leave record could still count as leave: no figures yet (iOS
         // `bankHolidaysReady`), except after the few seconds' wait, when the figures use the years that did load.
         if (inputs.holidays.status(years) == HolidayStatus.Loading && !inputs.holidayWaitOver) return built(MyProfileFiguresState.Loading)
+        // "Hours booked this week" counts from Monday: no figures until both booking downloads reach back to it, or a
+        // download that started today would show too few hours first (`bookingLoadStart` decides what is covered).
+        val weekStart = weekStartDayKey() ?: return built(MyProfileFiguresState.RulesUnavailable)
+        for (window in inputs.bookingWindows) {
+            when (covers(window ?: return built(MyProfileFiguresState.Loading), weekStart)) {
+                null -> return built(MyProfileFiguresState.RulesUnavailable)
+                false -> return built(MyProfileFiguresState.Loading)
+                true -> Unit
+            }
+        }
 
         val operatives = operativeRows(inputs.operatives) ?: return built(MyProfileFiguresState.RulesUnavailable)
         val labourDays = dayKeys(inputs.bookings, labourDaysCache)?.also { labourDaysCache = inputs.bookings to it }
@@ -224,6 +241,25 @@ class MyProfileFiguresBuilder(
         val summary = engine.myProfileSummary(input) ?: return built(MyProfileFiguresState.RulesUnavailable)
         val hours = engine.formatOverviewHours(summary.hoursThisWeek) ?: return built(MyProfileFiguresState.RulesUnavailable)
         return built(MyProfileFiguresState.Ready(summary, hours, inputs.fromCache))
+    }
+
+    /**
+     * The Monday of the organisation's week holding today (`organizationWeekDayKeys`, organisation zone, never the
+     * phone's). Null without an answer.
+     */
+    suspend fun weekStartDayKey(): String? {
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return null
+        return engine.organizationWeekStartDayKey(today, session.timeZone)
+    }
+
+    /**
+     * Whether a booking download starting at [window] holds [dayKey]: `bookingLoadStart` with that start as what is
+     * loaded asks for no reload. Null without an answer.
+     */
+    private suspend fun covers(window: DownloadStart.From, dayKey: String): Boolean? {
+        val fromMs = window.fromMs ?: return true
+        val loadedFrom = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(fromMs), session.timeZone) ?: return null
+        return engine.bookingLoadStart(loadedFrom, listOf(dayKey))?.let { !it.reload }
     }
 
     /**
@@ -314,24 +350,48 @@ class MyProfileFiguresBuilder(
     }
 }
 
+/** The session lists the card reads: [OrganizationData]'s ([of]), or a test's. Each is null while it loads. */
+class MyProfileFiguresLists(
+    val users: Flow<Live?>,
+    val operatives: Flow<Live?>,
+    val managers: Flow<Live?>,
+    val leave: Flow<Live?>,
+    val tasks: Flow<Live?>,
+    /** Labour and manager bookings, each with its download ([Live.Rows.window]). */
+    val bookings: Flow<Live?>,
+    val managerBookings: Flow<Live?>,
+) {
+    companion object {
+        fun of(org: OrganizationData) =
+            MyProfileFiguresLists(org.users, org.operatives, org.managers, org.leave, org.tasks, org.bookings, org.managerBookings)
+    }
+}
+
 /**
  * My Profile's "Your figures" card, live (RULEBOOK 1.35.0 §12; iOS `MyProfileFiguresCard`, web `useMyProfileSummary`).
- * Reads the session's [OrganizationData] lists (people, operatives, managers, leave, tasks, labour and manager
+ * Reads the session's lists ([MyProfileFiguresLists]: people, operatives, managers, leave, tasks, labour and manager
  * bookings), the person's own `users/{uid}` and organisation documents, their pay record while `privatePay` is on, their
  * leave adjustments and the region's bank holidays, and hands them to [MyProfileFiguresBuilder]. Kotlin decides nothing.
  *
+ * Before the first build it asks [need] for this week's Monday (`organizationWeekDayKeys`), as iOS's launch download
+ * starts there; the figures wait until the booking downloads reach it. [retry] reads the switches, the pay record, the
+ * adjustments and the bank holidays again, not just the answers already held.
+ *
+ * @param watchHolidays [BankHolidays.watch]: the region's holidays for the organisation document and the years asked.
+ * @param need asks the session's booking download for these organisation days (`SessionDataViewModel.need`).
  * @param waitMs how long the card waits for the switches, the pay record, the adjustments and the bank holidays (iOS
  *   waits 5 s for the switches and the bank holidays).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MyProfileFiguresData(
     private val engine: RulebookEngine,
-    private val org: OrganizationData,
+    private val lists: MyProfileFiguresLists,
     private val listener: PlannedListener,
     private val session: Session,
-    bankHolidays: BankHolidays,
-    /** `platformConfig/app` with where each answer came from, for the `privatePay` switch. */
-    platformConfig: Flow<PlatformConfigSnapshot>,
+    private val watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears>,
+    /** `platformConfig/app` with where each answer came from, for the `privatePay` switch. Collected afresh each try. */
+    private val platformConfig: Flow<PlatformConfigSnapshot>,
+    private val need: (List<String>) -> Unit,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
     private val waitMs: Long = 5_000,
@@ -351,12 +411,22 @@ class MyProfileFiguresData(
         .shareIn(scope, sharing, 1)
 
     /**
+     * The organisation's day, moving on at its midnight, with the Monday of its week; [need] is asked for that Monday
+     * before the figures are built from it.
+     */
+    private val week: Flow<Pair<Long, String?>> = organizationMidnights(engine, session.timeZone, nowMs)
+        .mapLatest { now -> now to builder.weekStartDayKey() }
+        .onEach { (_, monday) -> monday?.let { need(listOf(it)) } }
+        .shareIn(scope, sharing, 1)
+
+    /**
      * The `privatePay` switch, then the pay record (iOS `AnnualLeaveEmploymentModel`): a copy of `platformConfig/app`
      * (cached or the server's) or the server's "none" is an answer; a cache-only "none" is not, and after [waitMs] the
-     * switch is unknown. While it is on, `payProfiles/{id}` for the person's id, then their former ids (`payProfilePath`),
-     * the first that exists. A read that fails everywhere, or has only the phone's cache after [waitMs], is "not read".
+     * switch is unknown until an answer comes. While it is on, `payProfiles/{id}` for the person's id, then their former
+     * ids (`payProfilePath`), the first that exists. A read that fails everywhere, or has only the phone's cache after
+     * [waitMs], is "not read".
      */
-    private val employment: Flow<LeaveEmploymentRead> = platformConfig
+    private fun employment(): Flow<LeaveEmploymentRead> = platformConfig
         .map { if (it.failed || it.config != null || !it.fromCache) Gate.Known(it.config) else Gate.Waiting }
         .orAfter(waitMs, Gate.Unknown) { it is Gate.Known }
         .distinctUntilChanged()
@@ -382,7 +452,6 @@ class MyProfileFiguresData(
             }
         }
         .onStart { emit(LeaveEmploymentRead.Waiting) }
-        .shareIn(scope, sharing, 1)
 
     private sealed interface Gate {
         data object Waiting : Gate
@@ -421,7 +490,7 @@ class MyProfileFiguresData(
      * `useAnnualLeaveAdjustments(orgId, user.id)`), read by `parseAnnualLeaveAdjustmentDocument`. A refused or failed read
      * is [AdjustmentsRead.Failed]; an empty answer from the phone's cache alone counts as failed after [waitMs].
      */
-    private val adjustments: Flow<AdjustmentsRead> = flow {
+    private fun adjustments(): Flow<AdjustmentsRead> = flow {
         val collection = (engine.constant("ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION").valueOrNull() as? JsonPrimitive)?.content
         if (collection == null) {
             emit(AdjustmentsRead.RulesUnavailable)
@@ -437,40 +506,41 @@ class MyProfileFiguresData(
             }
             .orAfter(waitMs, AdjustmentsRead.Failed) { it !is AdjustmentsRead.Waiting }
             .collect { emit(it) }
-    }.onStart { emit(AdjustmentsRead.Waiting) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+    }.onStart { emit(AdjustmentsRead.Waiting) }.distinctUntilChanged()
 
     /** The bank holiday years `myProfileBankHolidayRange` asked for. */
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
 
-    private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
-        .stateIn(scope, sharing, BankHolidayYears())
-
     /** iOS `loadBankHolidays`' `waitCap`: after [waitMs] the figures show with the bank holidays that have loaded. */
-    private val holidayWait: Flow<Boolean> = flow {
+    private fun holidayWait(): Flow<Boolean> = flow {
         emit(false)
         delay(waitMs)
         emit(true)
     }
 
-    private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
-
-    /** Bumped by [retry]: the rulebook is asked again. */
+    /** Bumped by [retry]: every read below is made again. */
     private val attempts = MutableStateFlow(0)
 
-    /** "Couldn't load the rules — try again": asks the rulebook again with what is held. */
+    /** "Couldn't load the rules — try again": reads the switches, pay record, adjustments and bank holidays again. */
     fun retry() {
         attempts.update { it + 1 }
     }
 
-    val state: Flow<MyProfileFiguresState> = combine(
-        listOf<Flow<Any?>>(
-            storedUser, organizationDocument, org.users, org.operatives, org.managers, org.leave, org.tasks, org.bookings,
-            org.managerBookings, employment, adjustments, holidays, holidayWait, midnight, attempts,
-        ),
-    ) { it.toList() }
-        .mapLatest(::build)
+    val state: Flow<MyProfileFiguresState> = attempts
+        .flatMapLatest { gather() }
         .distinctUntilChanged()
+
+    /** One try: fresh reads of what can fail on its own (the switches, pay record, adjustments, bank holidays). */
+    private fun gather(): Flow<MyProfileFiguresState> {
+        val holidays = watchHolidays(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        return combine(
+            listOf<Flow<Any?>>(
+                storedUser, organizationDocument, lists.users, lists.operatives, lists.managers, lists.leave, lists.tasks,
+                lists.bookings, lists.managerBookings, employment(), adjustments(), holidays, holidayWait(), week,
+            ),
+        ) { it.toList() }
+            .mapLatest(::build)
+    }
 
     private suspend fun build(values: List<Any?>): MyProfileFiguresState {
         val storedUser = values[0] as JsonObject
@@ -493,6 +563,7 @@ class MyProfileFiguresData(
             holidays = values[11] as BankHolidayYears,
             holidayWaitOver = values[12] as Boolean,
             fromCache = rows.any { it.fromCache },
+            bookingWindows = listOf(rows[6].window, rows[7].window),
         ))
         built.holidayYears?.let { years -> holidayYears.update { it + years } }
         return built.state

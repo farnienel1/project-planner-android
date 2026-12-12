@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,7 +55,7 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
                     stringResource(R.string.engine_failed),
                     style = SettingsText.Subheadline,
                     color = PPInk.Ink,
-                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onRetry).padding(16.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onRetry).padding(16.dp)
                         .testTag("myProfileFigures.rulesUnavailable"),
                 )
             }
@@ -130,7 +131,7 @@ fun figureDays(days: Double): String =
 @Composable
 private fun FigureRow(title: String, value: String, detail: String?, tag: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
         verticalAlignment = Alignment.Top,
     ) {
         Text(title, style = SettingsText.Subheadline, fontWeight = FontWeight.Medium, color = PPInk.Ink)

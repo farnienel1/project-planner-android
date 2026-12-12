@@ -46,6 +46,7 @@ import us.projectplanner.android.data.AccountData
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.MyProfileFiguresData
+import us.projectplanner.android.data.MyProfileFiguresLists
 import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
@@ -132,8 +133,15 @@ class MyProfileViewModel @Inject constructor(
         engine = shared.engine
         data.value = accountData(session, shared, config, viewModelScope)
         figuresData.value = MyProfileFiguresData(
-            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays,
-            shared.platformConfigSnapshots, viewModelScope,
+            engine = shared.engine,
+            lists = MyProfileFiguresLists.of(shared.organization(session)),
+            listener = shared.listener,
+            session = session,
+            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
+            platformConfig = shared.platformConfigSnapshots,
+            // iOS's launch download starts at this week's Monday; Android's starts today, so the card asks for the week.
+            need = { days -> shared.need("myProfileFigures", days) },
+            scope = viewModelScope,
         )
         viewModelScope.launch {
             val max = shared.engine.sensitiveValueMax()
@@ -298,10 +306,6 @@ fun MyProfileScreen(
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val figures by viewModel.figures.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    // iOS's launch download starts at this week's Monday, so "Hours booked this week" counts the days before today;
-    // Android's starts at today, so the card asks for the rulebook's week (`summary.weekStartDayKey`) as well.
-    val figuresWeek = (figures as? MyProfileFiguresState.Ready)?.summary?.weekStartDayKey
-    LaunchedEffect(figuresWeek) { figuresWeek?.let { shared.need("myProfileFigures", listOf(it)) } }
     // iOS `ProfileLeaveGuard.onLeave`: Continue on "Unsaved changes" (and a clean Back) throws the drafts away first.
     MyProfileContent(
         profile, { viewModel.discard(); onBack() }, onSettings, edit,
