@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -116,6 +117,52 @@ class PeopleContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertDoesNotExist()
         rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.rulesUnavailable").assertDoesNotExist()
+    }
+
+    // Parity A55: the pay-rate notice (iOS `manageUsers.usersMissingPayRate`).
+    private val payMessage = "Set a day rate or hourly rate — self-employed people are paid from it."
+
+    @Test fun selfEmployedPeopleWithNoRateAreListed() {
+        val ui = manage().copy(
+            payRate = PayRateUi.Shown(payMessage, listOf("Sam Self", "una@example.test")),
+            accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf("Sam Stale")),
+        )
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertIsDisplayed()
+        rule.onNodeWithText("2 self-employed people need a pay rate").assertIsDisplayed()
+        rule.onNodeWithText(payMessage).assertIsDisplayed()
+        rule.onNodeWithText("Sam Self").assertIsDisplayed()
+        rule.onNodeWithText("una@example.test").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
+        // iOS order: line manager, pay rate, partly saved user type.
+        val top = { tag: String -> rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue(top("manageUsers.usersMissingLineManager") < top("manageUsers.usersMissingPayRate"))
+        assertTrue(top("manageUsers.usersMissingPayRate") < top("manageUsers.accountTypeOutOfSync"))
+    }
+
+    @Test fun onePersonWithNoRateIsSingular() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.Shown(payMessage, listOf("Sam Self")))), {}, {}, {}, {}) }
+        rule.onNodeWithText("1 self-employed person needs a pay rate").assertIsDisplayed()
+    }
+
+    @Test fun noRulesForThePayRateNoticeSaysSo() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.RulesUnavailable)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithText(payMessage).assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+    }
+
+    @Test fun untilThePayIsKnownOrWithNobodyMissingThereIsNoPayRateNotice() {
+        var pay by mutableStateOf<PayRateUi>(PayRateUi.Loading)
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = pay)), {}, {}, {}, {}) }
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertIsDisplayed()
+        pay = PayRateUi.Hidden
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
     }
 
     @Test fun anEmptySegmentSaysWhatIsMissing() {
