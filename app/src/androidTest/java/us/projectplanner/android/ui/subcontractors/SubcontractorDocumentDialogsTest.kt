@@ -1,0 +1,181 @@
+package us.projectplanner.android.ui.subcontractors
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.SubcontractorDocument
+import java.io.File
+
+/**
+ * A firm's document sheets (iOS `SubcontractorDocumentUploadSheet`, `SubcontractorDocumentExpirySheet`) with canned
+ * rulebook answers for the expiry day ([ExpiryDays]): the organisation's today and a day's words. No Firebase.
+ */
+@RunWith(AndroidJUnit4::class)
+class SubcontractorDocumentDialogsTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** Canned answers: [today] for `dayKeyInOrganizationZone`, "d Mon yyyy" words for `subcontractorDocumentExpiryDateText`. */
+    private class Days(private val today: String?) : ExpiryDays {
+        override suspend fun organisationToday(): String? = today
+        override suspend fun dayText(dayKey: String): String? = when (dayKey) {
+            "2026-12-12" -> "12 Dec 2026"
+            "2026-12-20" -> "20 Dec 2026"
+            "2027-01-01" -> "1 Jan 2027"
+            else -> null
+        }
+    }
+
+    private val calls = mutableListOf<String>()
+
+    private fun file(name: String) = PendingFile(UploadSource(File("/nonexistent/$name"), name, "application/pdf", photo = false), name)
+
+    private fun upload(files: List<String> = listOf("Cover.pdf"), uploading: Boolean = false, today: String? = "2026-12-12") = rule.setContent {
+        UploadDocumentsDialog(
+            PendingUpload("insurance", "Insurance", files.map(::file)),
+            uploading = uploading,
+            expiryLabel = "Expiry date (optional)",
+            viewModel = Days(today),
+            onCancel = { calls += "cancel" },
+            onUpload = { calls += "upload:$it" },
+        )
+    }
+
+    private val cover = SubcontractorDocument("d1", "organizations/o/subcontractors/s1/documents/u_1.pdf", "Cover.pdf", "application/pdf", 1, "u", "2027-01-01")
+
+    private fun editExpiry(edit: ExpiryEdit = ExpiryEdit("insurance", cover)) = rule.setContent {
+        EditExpiryDialog(edit, "Expiry date (optional)", Days("2026-12-12"), onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" })
+    }
+
+    /** A December day cell of the date picker. */
+    private fun decemberDay(day: Int) = SemanticsMatcher("December $day") { node ->
+        val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty() +
+            " " + node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()
+        words.contains("December") && Regex("\\b$day\\b").containsMatchIn(words)
+    }
+
+    private val isSwitch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+
+    // MARK: - Upload
+
+    @Test fun oneFileShowsItsKindAndNameAndUploadsWithNoExpiry() {
+        upload()
+        rule.onNodeWithText("Upload document").assertIsDisplayed()
+        rule.onNodeWithText("INSURANCE").assertIsDisplayed()
+        rule.onNodeWithText("Cover.pdf").assertIsDisplayed()
+        rule.onNodeWithText("The date applies to all", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("subdocs.upload.expiry.day").assertDoesNotExist()
+        rule.onNodeWithTag("subdocs.upload.confirm").assertTextEquals("Upload").performClick()
+        assertEquals(listOf("upload:null"), calls)
+    }
+
+    @Test fun severalFilesSayTheDateAppliesToAll() {
+        upload(listOf("Cover.pdf", "Site.jpg"))
+        rule.onNodeWithText("Upload 2 documents").assertIsDisplayed()
+        rule.onNodeWithText("Site.jpg").assertIsDisplayed()
+        rule.onNodeWithText("The date applies to all 2 files. Change one later with Edit expiry.").assertIsDisplayed()
+    }
+
+    @Test fun cancelCallsCancel() {
+        upload()
+        rule.onNodeWithTag("subdocs.upload.cancel").assertTextEquals("Cancel").performClick()
+        assertEquals(listOf("cancel"), calls)
+    }
+
+    @Test fun theExpirySwitchIsNamedForTalkBack() {
+        upload()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").assert(isSwitch).assert(hasText("Expiry date (optional)")).assertIsOff()
+    }
+
+    @Test fun turningTheExpiryOnStartsOnTheOrganisationsTodayAndUploadsIt() {
+        upload()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").assertIsOn()
+        rule.onNodeWithText("12 Dec 2026", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("subdocs.upload.confirm").performClick()
+        assertEquals(listOf("upload:2026-12-12"), calls)
+    }
+
+    @Test fun anotherDayCanBePickedOnTheCalendar() {
+        upload()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").performClick()
+        rule.onNodeWithTag("subdocs.upload.expiry.day").performClick()
+        rule.onNode(decemberDay(20)).performClick()
+        rule.onNodeWithTag("subdocs.upload.expiry.day.ok").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("20 Dec 2026", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("subdocs.upload.confirm").performClick()
+        assertEquals(listOf("upload:2026-12-20"), calls)
+    }
+
+    @Test fun withNoRulebookTodayItSaysCouldntLoadTheRulesAndSetsNoDay() {
+        upload(today = null)
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("subdocs.upload.expiry.day").assertDoesNotExist()
+        rule.onNodeWithTag("subdocs.upload.confirm").performClick()
+        assertEquals(listOf("upload:null"), calls)
+    }
+
+    @Test fun whileUploadingItShowsTheSpinnerAndCancelAndTheSwitchAreOff() {
+        upload(uploading = true)
+        rule.onNodeWithTag("subdocs.upload.busy").assertIsDisplayed()
+        rule.onNodeWithTag("subdocs.upload.confirm").assertDoesNotExist()
+        rule.onNodeWithTag("subdocs.upload.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").assertIsNotEnabled()
+    }
+
+    // MARK: - Edit expiry
+
+    @Test fun editExpiryShowsTheDocumentAndItsDayAndSavesIt() {
+        editExpiry()
+        rule.onNodeWithText("Edit expiry").assertIsDisplayed()
+        rule.onNodeWithText("Cover.pdf").assertIsDisplayed()
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assert(isSwitch).assert(hasText("Expiry date (optional)")).assertIsOn()
+        rule.onNodeWithText("1 Jan 2027", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("subdocs.editExpiry.save").assertTextEquals("Save").performClick()
+        assertEquals(listOf("save:2027-01-01"), calls)
+    }
+
+    @Test fun turningTheExpiryOffSavesNoDay() {
+        editExpiry()
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").performClick()
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.day").assertDoesNotExist()
+        rule.onNodeWithTag("subdocs.editExpiry.save").performClick()
+        assertEquals(listOf("save:null"), calls)
+    }
+
+    @Test fun aRefusalShowsItsWordsAndCancelCalledCancel() {
+        editExpiry(ExpiryEdit("insurance", cover, error = "This document was removed on another device."))
+        rule.onNodeWithTag("subdocs.editExpiry.error").assertTextEquals("This document was removed on another device.")
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf("cancel"), calls)
+    }
+
+    @Test fun whileSavingSaveAndCancelAreOff() {
+        editExpiry(ExpiryEdit("insurance", cover, saving = true))
+        rule.onNodeWithTag("subdocs.editExpiry.save").assertIsNotEnabled()
+        rule.onNodeWithText("Cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assertIsNotEnabled()
+    }
+}
