@@ -277,6 +277,62 @@ class PersonLeaveDataTest {
         }
     }
 
+    /** Ollie's adjustments for the card: two this leave year (made by Mia, then Ada), one with no time, one last year. */
+    private val cardAdjustments = listOf(
+        // Made 30 June 23:30 UTC: 1 July in London (summer time), the organisation's day, never the phone's.
+        doc("adj-late", "userId" to "ollie", "days" to 2, "reason" to "Long service", "yearKey" to "2026-01-01", "createdBy" to "ada",
+            "createdAt" to Timestamp(Instant.parse("2026-06-30T23:30:00Z").epochSecond, 0)),
+        doc("adj-early", "userId" to "ollie", "days" to -0.5, "reason" to "", "yearKey" to "2026-01-01", "createdBy" to "mia",
+            "createdAt" to Timestamp(Instant.parse("2026-02-03T09:00:00Z").epochSecond, 0)),
+        doc("adj-untimed", "userId" to "ollie", "days" to 1, "reason" to "Moved over", "yearKey" to "2026-01-01", "createdBy" to "gone"),
+        doc("adj-last-year", "userId" to "ollie", "days" to 3, "reason" to "Last year", "yearKey" to "2025-01-01", "createdBy" to "ada",
+            "createdAt" to Timestamp(Instant.parse("2025-05-01T09:00:00Z").epochSecond, 0)),
+    )
+
+    /**
+     * The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)` on `OperativeAnnualLeaveCalendarView`):
+     * this leave year's adjustments only (`annualLeaveAdjustmentDaysForYear`'s match), oldest first with the untimed one
+     * last (`annualLeaveAdjustmentsForPerson`), each with `annualLeaveAdjustmentLabel`, the organisation's day as
+     * `englishDayKeyText` and who made it by name (`annualLeaveAdjustmentAuthorName`; "Someone" when not on the roster).
+     * The line manager and the admin see the same card.
+     */
+    @Test fun theAdjustmentsCardListsThisYearsWithWhoMadeThem() = runTest(timeout = 120.seconds) {
+        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
+        for (viewer in listOf("mia", "ada")) {
+            val b = shown(person(viewer, "ollie", docs))
+            assertEquals(
+                listOf(
+                    LeaveAdjustmentRow("adj-early", "", "−0.5 day", -0.5, "3 Feb 2026", "Mia Manager"),
+                    LeaveAdjustmentRow("adj-late", "Long service", "+2 days", 2.0, "1 Jul 2026", "Ada Admin"),
+                    LeaveAdjustmentRow("adj-untimed", "Moved over", "+1 day", 1.0, null, "Someone"),
+                ),
+                b.adjustments,
+            )
+            // The balance counts the same three (2 − 0.5 + 1), not last year's.
+            assertEquals(2.5, b.n("adjustmentDays"), 0.0)
+        }
+    }
+
+    /** No adjustments, or a catalogue person with no account (none are read): no rows, so no card. */
+    @Test fun noAdjustmentsNoCard() = runTest(timeout = 120.seconds) {
+        assertEquals(emptyList<LeaveAdjustmentRow>(), shown(person("mia", "ollie", withOllie("employmentType" to "paye"))).adjustments)
+        val base = stored()
+        val docs = base + mapOf(
+            "operatives" to listOf(doc("op-cat", "firstName" to "Cal", "lastName" to "Catalogue", "isActive" to true)),
+            "annualLeaveAdjustments" to cardAdjustments,
+        )
+        assertEquals(emptyList<LeaveAdjustmentRow>(), shown(person("ada", "op-cat", docs)).adjustments)
+    }
+
+    /** No answer from a rule the card asks: "Couldn't load the rules — try again", never a half-made card. */
+    @Test fun withoutAnAnswerForTheCardThePageSaysSo() = runTest(timeout = 120.seconds) {
+        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
+        for (fn in listOf("annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear", "annualLeaveAdjustmentAuthorName", "englishDayKeyText")) {
+            val state = withContext(Dispatchers.Default) { person("mia", "ollie", docs, rulebook = Recording(engine, silent = setOf(fn))) }
+            assertEquals("silent $fn", PersonLeaveState.RulesUnavailable, state)
+        }
+    }
+
     /** PAYE with nothing adjusted: the allowance, days left and no notes, the same for both. */
     @Test fun aPayePersonHasAnAllowance() = runTest(timeout = 120.seconds) {
         for (viewer in listOf("mia", "ada")) {

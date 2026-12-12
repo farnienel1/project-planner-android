@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -157,6 +158,16 @@ class AnnualLeaveContentTest {
         show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"))))
         rule.onNodeWithTag("leave.balance.allowance").assertDoesNotExist()
         rule.onNodeWithText("Includes +2 days adjusted this leave year").assertIsDisplayed()
+    }
+
+    /** iOS `HolidayView` → `AnnualLeaveAdjustmentsCard(showAuthor: false)`: the person sees amount, reason and day, no author. */
+    @Test fun myAdjustmentsCardHasNoAuthor() {
+        val card = AdjustmentsCardUi(notCounted = false, rows = listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, date = "1 Sept 2026", author = null)))
+        show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"), card)))
+        scrollTo("leave.adjustment.adj-1")
+        rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()
+        rule.onNodeWithTag("leave.adjustment.adj-1").assertTextContains("Long service").assertTextContains("1 Sept 2026").assertTextContains("+2 days")
+        rule.onNodeWithText("1 Sept 2026 · by", substring = true).assertDoesNotExist()
     }
 
     @Test fun withoutTheBankHolidaysTheBalanceIsANotice() {

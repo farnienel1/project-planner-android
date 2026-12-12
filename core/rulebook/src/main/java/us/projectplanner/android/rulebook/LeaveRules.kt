@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 // Annual leave (RULEBOOK §9; web `lib/canonical/leaveCalendar.ts`, `leaveRequests.ts`, `annualLeaveTeam.ts`,
 // `annualLeaveBalance.ts`, `bookingPerson.ts`). iOS: the `CanonicalBusinessEngine` wrappers of the same names
@@ -159,6 +160,38 @@ suspend fun RulebookEngine.annualLeaveAdjustmentLabel(days: JsonElement): String
 /** `parseAnnualLeaveAdjustmentDocument(id, data)` per document; one it rejects is left out. iOS: the same reader. */
 suspend fun RulebookEngine.parseAnnualLeaveAdjustments(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseAnnualLeaveAdjustmentDocument", documents)
+
+/**
+ * `annualLeaveAdjustmentsForPerson(adjustments, personIds)`: the adjustments filed under any of [personIds] (without
+ * case), oldest first (one with no creation time last). Rows are `parseAnnualLeaveAdjustmentDocument`'s answers. iOS:
+ * no wrapper; `AnnualLeaveAdjustmentsModel.rows(for:)` filters and sorts the same way in Swift.
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentsForPerson(adjustments: List<JsonObject>, personIds: List<String>): List<JsonObject>? =
+    call("annualLeaveAdjustmentsForPerson", args(JsonArray(adjustments), strings(personIds))).valueOrNull().objects()
+
+/**
+ * `annualLeaveAdjustmentDaysForYear(adjustments, yearKey)`: the days of the adjustments whose `yearKey` is [yearKey],
+ * summed and snapped to half days (the sum `annualLeaveBalance` adds). iOS: no wrapper (only inside `annualLeaveBalance`).
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentDaysForYear(adjustments: List<JsonObject>, yearKey: String): Double? =
+    (call("annualLeaveAdjustmentDaysForYear", args(JsonArray(adjustments), JsonPrimitive(yearKey)), memo = true).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.doubleOrNull
+
+/**
+ * `annualLeaveAdjustmentAuthorName(adjustment, roster)`: who made an adjustment, by its `createdBy` on [roster] (any id
+ * they go by, without case), "Someone" when they are not on it. iOS: `CanonicalBusinessEngine.annualLeaveAdjustmentAuthorName`.
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentAuthorName(adjustment: JsonObject, roster: List<JsonObject>): String? =
+    (call("annualLeaveAdjustmentAuthorName", args(adjustment, JsonArray(roster))).valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/**
+ * `englishDayKeyText(dayKey, style)`: a day key as fixed English words (RULEBOOK §1, 1.121.0), for example
+ * `dayShortMonthYear` "17 Nov 2026" ("Sept" for September). Empty for a key that is not a day. iOS: no typed wrapper;
+ * `DailyOverviewView` calls it through `CanonicalBusinessEngine.callJSON`.
+ */
+suspend fun RulebookEngine.englishDayKeyText(dayKey: String, style: String): String? =
+    (call("englishDayKeyText", args(JsonPrimitive(dayKey), JsonPrimitive(style)), memo = true).valueOrNull() as? JsonPrimitive)
+        ?.takeIf { it.isString }?.content
 
 /** [leaveDayKind] for many (records, day) pairs in trips of [READ_EACH_PER_TRIP]. Null if any answer is missing. */
 suspend fun RulebookEngine.leaveDayKinds(asks: List<Pair<List<JsonObject>, String>>, timeZone: String, nonWorkingDayKeys: List<String>): List<JsonObject>? {

@@ -59,6 +59,41 @@ class LeaveRulesTest {
         assertEquals("0 days", engine.annualLeaveAdjustmentLabel(JsonPrimitive(0)))
     }
 
+    private val adjustments = objsOf(
+        """[{"id":"b","userId":"OLLIE","days":-0.5,"reason":"","yearKey":"2026-01-01","createdBy":"mia","createdAtMs":1765000000000},
+           {"id":"a","userId":"ollie","days":2,"reason":"Long service","yearKey":"2026-01-01","createdBy":"ada","createdAtMs":1764000000000},
+           {"id":"c","userId":"ollie","days":1,"reason":"Old","yearKey":"2025-01-01","createdBy":"ada","createdAtMs":null},
+           {"id":"d","userId":"pat","days":1,"reason":"x","yearKey":"2026-01-01","createdBy":"ada","createdAtMs":1}]""",
+    )
+
+    @Test fun aPersonsAdjustmentsAreTheirsOldestFirst() = runTest {
+        // Any id they go by, without case; no creation time last; someone else's left out.
+        assertEquals(listOf("a", "b", "c"), engine.annualLeaveAdjustmentsForPerson(adjustments, listOf("ollie"))?.map { it.text("id") })
+        assertEquals(emptyList<JsonObject>(), engine.annualLeaveAdjustmentsForPerson(adjustments, emptyList()))
+    }
+
+    @Test fun theYearsAdjustmentDaysAreSummedByYearKey() = runTest {
+        assertEquals(2.5, answered(engine.annualLeaveAdjustmentDaysForYear(adjustments, "2026-01-01")), 0.0)
+        assertEquals(0.0, answered(engine.annualLeaveAdjustmentDaysForYear(objsOf("""[{"days":1,"yearKey":"2025-01-01"}]"""), "2026-01-01")), 0.0)
+        assertEquals(1.0, answered(engine.annualLeaveAdjustmentDaysForYear(objsOf("""[{"days":1,"yearKey":" 2026-01-01 "}]"""), "2026-01-01")), 0.0)
+    }
+
+    @Test fun theAuthorIsNamedFromTheRoster() = runTest {
+        val roster = objsOf(
+            """[{"id":"ada","firstName":"Ada","surname":"Admin","email":"ada@example.test"},
+               {"id":"mia","firstName":"","surname":"","email":"mia@example.test","formerUserIds":["old-mia"]}]""",
+        )
+        assertEquals("Ada Admin", engine.annualLeaveAdjustmentAuthorName(objOf("""{"createdBy":"ADA"}"""), roster))
+        assertEquals("mia@example.test", engine.annualLeaveAdjustmentAuthorName(objOf("""{"createdBy":"old-mia"}"""), roster))
+        assertEquals("Someone", engine.annualLeaveAdjustmentAuthorName(objOf("""{"createdBy":"gone"}"""), roster))
+    }
+
+    @Test fun aDayKeyIsFixedEnglishWords() = runTest {
+        assertEquals("17 Nov 2026", engine.englishDayKeyText("2026-11-17", "dayShortMonthYear"))
+        assertEquals("3 Sept 2026", engine.englishDayKeyText("2026-09-03", "dayShortMonthYear"))
+        assertEquals("", engine.englishDayKeyText("not a day", "dayShortMonthYear"))
+    }
+
     @Test fun theTeamTabAndItsEmptyLineDependOnTheViewer() = runTest {
         assertEquals(
             "Nobody else is in the company yet. People you add appear here once they have signed in.",
