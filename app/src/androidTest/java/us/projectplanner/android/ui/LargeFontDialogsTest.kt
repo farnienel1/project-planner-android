@@ -2,7 +2,9 @@ package us.projectplanner.android.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,7 +20,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.OvertimeChoiceLook
 import us.projectplanner.android.data.OvertimeCogStart
@@ -48,15 +49,14 @@ import us.projectplanner.android.ui.subcontractors.UploadDocumentsDialog
 import java.io.File
 
 /**
- * The dialogs and sheets of the newly tested screens with the phone's font size at 2× ([PhoneFontScaleRule]): their
- * buttons can still be seen and pressed, and a bar's title doesn't run into its buttons. They open in their own window
- * (the CI phone's full screen), so the 360 × 640 box of [SmallPhoneLargeFont] doesn't apply to them.
+ * The dialogs and sheets of the newly tested screens at twice the font size ([SmallPhoneLargeFont]): their buttons can
+ * still be seen and pressed, and a bar's title doesn't run into its buttons. They open in their own window (the CI
+ * phone's full screen), so only the 2× text applies to them, not the 360 × 640 box; each test first checks that the
+ * 2× really reached the dialog's text ([assertDrawnAtTwice]). Nothing on the phone itself is changed.
  */
 @RunWith(AndroidJUnit4::class)
 class LargeFontDialogsTest {
-    private val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(PhoneFontScaleRule(2f)).around(compose)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val calls = mutableListOf<String>()
 
@@ -67,8 +67,11 @@ class LargeFontDialogsTest {
     private fun assertApart(what: String, a: Rect, b: Rect) =
         assertTrue("$what overlap: $a and $b", a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)
 
-    @Test fun thePhoneReallyHasTwiceTheFontSize() {
-        assertEquals(2f, compose.activity.resources.configuration.fontScale, 0.01f)
+    /** The dialog's [text] was laid out at twice the font size (the test's density reached the dialog's window). */
+    private fun assertDrawnAtTwice(text: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals("\"$text\" font scale", 2f, layouts.first().layoutInput.density.fontScale, 0.01f)
     }
 
     // MARK: - Choose a day
@@ -80,7 +83,8 @@ class LargeFontDialogsTest {
     }
 
     @Test fun chooseADaysDaysAndDoneCanStillBeReachedAndPressed() {
-        compose.setContent { ChooseDayDialog("2026-12-08", onPicked = { calls += "picked" }, onDismiss = { calls += "dismiss" }) }
+        compose.setContent { SmallPhoneLargeFont { ChooseDayDialog("2026-12-08", onPicked = { calls += "picked" }, onDismiss = { calls += "dismiss" }) } }
+        assertDrawnAtTwice("Choose a day")
         compose.onNodeWithTag("schedule.chooseDay.done").assertIsDisplayed()
         compose.onNode(decemberDay(31)).scrollIntoReach().assertIsDisplayed()
         compose.onNode(decemberDay(15)).scrollIntoReach().assertIsDisplayed().performClick()
@@ -98,8 +102,11 @@ class LargeFontDialogsTest {
     @Test fun uploadDocumentsButtonsAndExpirySwitchCanStillBeReachedAndPressed() {
         val files = listOf("Public liability insurance 2026-27.pdf", "Employers liability.pdf").map { PendingFile(UploadSource(File("/nonexistent/$it"), it, "application/pdf", false), it) }
         compose.setContent {
-            UploadDocumentsDialog(PendingUpload("insurance", "Insurance", files), false, "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onUpload = { calls += "upload:$it" })
+            SmallPhoneLargeFont {
+                UploadDocumentsDialog(PendingUpload("insurance", "Insurance", files), false, "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onUpload = { calls += "upload:$it" })
+            }
         }
+        assertDrawnAtTwice("Upload 2 documents")
         compose.onNodeWithTag("subdocs.upload.expiry.toggle").scrollIntoReach().assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertApart("Upload and Cancel", bounds("subdocs.upload.confirm"), bounds("subdocs.upload.cancel"))
@@ -110,7 +117,8 @@ class LargeFontDialogsTest {
 
     @Test fun editExpirySaveAndCancelCanStillBeReachedAndPressed() {
         val doc = SubcontractorDocument("d1", "p", "Public liability insurance 2026-27.pdf", "application/pdf", 1, "u", "2026-12-12")
-        compose.setContent { EditExpiryDialog(ExpiryEdit("insurance", doc), "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" }) }
+        compose.setContent { SmallPhoneLargeFont { EditExpiryDialog(ExpiryEdit("insurance", doc), "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" }) } }
+        assertDrawnAtTwice("Edit expiry")
         compose.onNodeWithTag("subdocs.editExpiry.expiry.day").scrollIntoReach().assertIsDisplayed()
         compose.onNodeWithTag("subdocs.editExpiry.save").assertIsDisplayed().performClick()
         compose.onNodeWithText("Cancel").assertIsDisplayed().performClick()
@@ -121,15 +129,18 @@ class LargeFontDialogsTest {
 
     @Test fun syncListsBarTitleDoesntRunIntoDoneOrRetryNowAndARowsButtonsWork() {
         compose.setContent {
-            SyncQueueSheet(
-                OfflineSyncUi(changes = listOf(QueuedChange("a", "profile.own_fields", "unavailable", true))),
-                "Pending sync",
-                onRetryNow = { calls += "retryNow" },
-                onRetry = { calls += "retry:$it" },
-                onDiscard = { calls += "discard:$it" },
-                onDismiss = { calls += "dismiss" },
-            )
+            SmallPhoneLargeFont {
+                SyncQueueSheet(
+                    OfflineSyncUi(changes = listOf(QueuedChange("a", "profile.own_fields", "unavailable", true))),
+                    "Pending sync",
+                    onRetryNow = { calls += "retryNow" },
+                    onRetry = { calls += "retry:$it" },
+                    onDiscard = { calls += "discard:$it" },
+                    onDismiss = { calls += "dismiss" },
+                )
+            }
         }
+        assertDrawnAtTwice("Changes to sync")
         val title = compose.onNodeWithText("Changes to sync").assertIsDisplayed().getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
         assertApart("Done and the title", bounds("offlineSyncQueue.done"), title)
         assertApart("Retry now and the title", bounds("offlineSyncQueue.retryNow"), title)
@@ -180,8 +191,9 @@ class LargeFontDialogsTest {
     @Test fun overtimeCogSheetsBarTitleDoesntRunIntoCancelOrSave() {
         val item = OvertimeLineItem(text("bookingId" to "b1"), text("id" to "b1"), "request")
         val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
-        compose.setContent { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) }
+        compose.setContent { SmallPhoneLargeFont { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) } }
         compose.waitForIdle()
+        assertDrawnAtTwice("Change hours or overtime rate")
         val title = compose.onNodeWithText("Change hours or overtime rate").assertIsDisplayed().getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
         assertApart("Cancel and the title", bounds("overtime.cog.cancel"), title)
         assertApart("Save and the title", bounds("overtime.cog.save"), title)
@@ -197,7 +209,8 @@ class LargeFontDialogsTest {
             "back" to "Go back",
             "confirm" to "Remove booking",
         )
-        compose.setContent { OvertimeWorkContent(overtime(confirm = OvertimeConfirm(warning, "b1", null)), Actions(calls), onBack = {}) }
+        compose.setContent { SmallPhoneLargeFont { OvertimeWorkContent(overtime(confirm = OvertimeConfirm(warning, "b1", null)), Actions(calls), onBack = {}) } }
+        assertDrawnAtTwice("Remove this booking?")
         assertApart("Go back and Remove booking", bounds("overtime.delete.back"), bounds("overtime.delete.confirm"))
         compose.onNodeWithTag("overtime.delete.back").performClick()
         compose.onNodeWithTag("overtime.delete.confirm").performClick()

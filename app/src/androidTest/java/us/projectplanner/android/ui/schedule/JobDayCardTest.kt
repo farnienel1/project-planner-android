@@ -62,11 +62,20 @@ class JobDayCardTest {
 
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
-    /** True when the text is cut off or ellipsised (its layout overflowed its box). */
-    private fun overflows(node: SemanticsNodeInteraction): Boolean {
+    private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.first().hasVisualOverflow
+        return layouts.first()
+    }
+
+    /** True when the text is cut off or ellipsised (its layout overflowed its box). */
+    private fun overflows(node: SemanticsNodeInteraction): Boolean = layout(node).hasVisualOverflow
+
+    /** What the text's layout came to, for a failure message. */
+    private fun describe(node: SemanticsNodeInteraction): String = layout(node).let {
+        "bounds ${node.getUnclippedBoundsInRoot()}, size ${it.size}, paragraph ${it.multiParagraph.width} × ${it.multiParagraph.height}, " +
+            "lines ${it.lineCount}, ellipsised ${it.isLineEllipsized(0)}, overflow width ${it.didOverflowWidth} height ${it.didOverflowHeight}, " +
+            "constraints ${it.layoutInput.constraints}, font scale ${it.layoutInput.density.fontScale}"
     }
 
     @Test fun anOpenDayShowsEachRowWithItsKindTimesAndHours() {
@@ -116,8 +125,8 @@ class JobDayCardTest {
         show(today(labour), largeFont = true)
         val name = rule.onNodeWithText("Ollie Op", useUnmergedTree = true).assertIsDisplayed()
         val hours = rule.onNodeWithTag("$tag.row.bookings/l1.hours", useUnmergedTree = true).assertIsDisplayed()
-        assertFalse("The name is cut off: ${name.getUnclippedBoundsInRoot()}", overflows(name))
-        assertFalse("The hours are cut off: ${hours.getUnclippedBoundsInRoot()}", overflows(hours))
+        assertFalse("The name is cut off: ${describe(name)}", overflows(name))
+        assertFalse("The hours are cut off: ${describe(hours)}", overflows(hours))
         val n = name.getUnclippedBoundsInRoot()
         val h = hours.getUnclippedBoundsInRoot()
         assertTrue("The name ($n) and the hours ($h) overlap", n.right <= h.left || n.bottom <= h.top)
