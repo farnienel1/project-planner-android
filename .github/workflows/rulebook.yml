@@ -121,6 +121,21 @@ jobs:
                       print(f"::error::{case.get('classname')}.{case.get('name')}")
                       print((failure.text or failure.get("message") or "")[:3000])
           PY
+      - name: Count the tests run per class
+        # Read only: lists each test class with how many of its tests ran, so a reviewer can see a new class ran.
+        if: always()
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import collections, glob, xml.etree.ElementTree as ET
+          ran = collections.Counter()
+          for path in glob.glob("core/*/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              for case in ET.parse(path).iter("testcase"):
+                  ran[case.get("classname")] += 1
+          print("Tests run per class (connected, all devices):\n")
+          for name, count in sorted(ran.items()):
+              print(f"- {name}: {count}")
+          print(f"\nTotal: {sum(ran.values())} tests in {len(ran)} classes")
+          PY
       - name: Keep the reports
         if: always()
         uses: actions/upload-artifact@v7
