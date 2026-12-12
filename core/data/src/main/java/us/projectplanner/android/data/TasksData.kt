@@ -209,14 +209,14 @@ sealed interface TaskDetailState {
 class TasksData(
     private val engine: RulebookEngine,
     private val org: OrganizationData,
-    listener: PlannedListener,
     private val session: Session,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-    val tasks: Flow<Live> = organizationTasks(engine, listener, session, org.parity).shareIn(scope, sharing, 1)
+    /** The session's one tasks listener ([OrganizationData.tasks], known issue #18); this page's view of it is its own. */
+    val tasks: Flow<Live> = org.tasks
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs).shareIn(scope, sharing, 1)
 
