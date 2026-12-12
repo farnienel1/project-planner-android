@@ -194,7 +194,7 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                                 stringResource(R.string.qualifications_chip, chip.label, chip.count),
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                                 color = if (selected) Color.White else PPInk.Ink,
-                                modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.Blue else PPInk.SlateTint)
+                                modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BlueFill else PPInk.SlateTint)
                                     .clickable(role = Role.Tab) { onChip(chip.key) }.padding(horizontal = 12.dp, vertical = 7.dp)
                                     .testTag("qualifications.chip.${chip.key}"),
                             )

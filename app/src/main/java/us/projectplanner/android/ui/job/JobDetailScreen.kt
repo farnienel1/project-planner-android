@@ -350,7 +350,7 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape)
-                    .background(if (tile.danger) PPColor.Danger else PPColor.Brand)
+                    .background(if (tile.danger) PPInk.RedFill else PPInk.BrandFill)
                     .padding(horizontal = 7.dp, vertical = 2.dp).testTag("job.tile.${tile.tile.name}.badge"),
             )
         }
@@ -391,12 +391,12 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
     }
 }
 
-/** iOS's two map buttons: brand fill with white text, or a light grey fill with brand text; radius 8. */
+/** iOS's two map buttons: brand fill with white text ([PPInk.BrandFill], 4.6:1+), or a light grey fill with brand text; radius 8. */
 @Composable
 private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: String, onClick: () -> Unit) {
     val colour = if (filled) Color.White else PPColor.Brand
     Row(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (filled) PPColor.Brand else PPInk.SlateTint)
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (filled) PPInk.BrandFill else PPInk.SlateTint)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -262,7 +262,7 @@ internal fun WorksListContent(
                                     Button(
                                         onClick = onOpenPicker,
                                         shape = CircleShape,
-                                        colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+                                        colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
                                         modifier = Modifier.padding(bottom = 28.dp).testTag("${kind.tag}.myList.choose"),
                                     ) { Text(ui.myEmptyAction, fontWeight = FontWeight.SemiBold) }
                                 }

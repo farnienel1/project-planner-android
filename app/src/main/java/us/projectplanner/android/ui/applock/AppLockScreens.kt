@@ -68,7 +68,6 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsText
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 /** The screens' handle on the one [AppLockService]; the checks run in this view model's scope. */
@@ -202,9 +201,9 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             enabled = !state.authenticating && state.deviceCanLock,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = PPColor.Brand,
+                containerColor = PPInk.BrandFill,
                 contentColor = Color.White,
-                disabledContainerColor = PPColor.Brand,
+                disabledContainerColor = PPInk.BrandFill,
                 disabledContentColor = Color.White,
             ),
             modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 50.dp)
@@ -322,7 +321,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             onClick = onTurnOn,
             enabled = !state.authenticating,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 50.dp).testTag("appLockOffer.turnOn"),
         ) {
             Text(stringResource(R.string.app_lock_offer_turn_on, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

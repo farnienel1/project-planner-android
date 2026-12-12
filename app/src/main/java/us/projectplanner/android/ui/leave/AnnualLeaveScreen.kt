@@ -66,13 +66,23 @@ import java.text.DecimalFormat
  * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
  * dark value (its light value here is iOS `slateTint`, near iOS's `#EDEDF0`).
  */
-private object LeavePalette {
+internal object LeavePalette {
     val Ink: Color get() = ppDynamic(Color(0xFF0E1726), Color(0xFFEAF0F8))
     val Ink2: Color get() = ppDynamic(Color(0xFF46556B), Color(0xFFAFBBCE))
     val Ink3: Color get() = ppDynamic(Color(0xFF7A879B), Color(0xFF7E8CA5))
     val Line: Color get() = ppDynamic(Color(0xFFE2E8F2), Color(0xFF24314B))
     val Approved: Color get() = ppDynamic(Color(0xFF0EA97C), Color(0xFF3BCB98))
     val ApprovedTint: Color get() = ppDynamic(Color(0xFFE1F7EF), Color(0xFF11322A))
+    /**
+     * An approved day with white words on it (a full day, a team day with one person off): [PPInk.GreenFill], 4.6:1
+     * light and 5.3 dark. iOS fills it with [Approved], where white is 3.0:1 light and 2.1 dark (known issue #23).
+     */
+    val ApprovedFill: Color get() = PPInk.GreenFill
+    /**
+     * The green half of a half day, under [Ink] words: [Approved] in light mode (dark ink, 6.0:1), [PPInk.GreenFill] in
+     * dark mode (light ink, 4.6:1; on [Approved] it was 1.8).
+     */
+    val ApprovedHalfFill: Color get() = ppDynamic(Color(0xFF0EA97C), PPInk.GreenFill)
     val Amber: Color get() = ppDynamic(Color(0xFFC98400), Color(0xFFF5B93A))
     val AmberTint: Color get() = ppDynamic(Color(0xFFFCF3DA), Color(0xFF3A2C0C))
     val Red: Color get() = ppDynamic(Color(0xFFD93A3F), Color(0xFFFF6B6B))
@@ -87,6 +97,14 @@ private object LeavePalette {
     val VioletTint: Color get() = ppDynamic(Color(0xFFEEEAFE), Color(0xFF241C4A))
     /** iOS `AnnualLeavePalette.leave` (the balance hero) and `redTint` (a balance over). */
     val Leave: Color get() = ppDynamic(Color(0xFFE0457E), Color(0xFFF06A9A))
+    /**
+     * The balance hero's fill, under white words: #DB2A6B in both modes, 4.6:1, and 5.7:1 inside its tiles
+     * ([HeroPane]). iOS fills it with [Leave] fading to 82 %, where white is 2.5–4.0:1 light and 2.4–3.7 dark (known
+     * issue #23).
+     */
+    val LeaveFill = Color(0xFFDB2A6B)
+    /** The hero's year pill and tiles: a dark pane on [LeaveFill] (iOS: white at 17–20 %, which lightens the fill). */
+    val HeroPane = Color.Black.copy(alpha = 0.12f)
     val RedTint: Color get() = ppDynamic(Color(0xFFFBE8E7), Color(0xFF3D1717))
     /** iOS `AnnualLeavePalette.leaveTint` and `soft`. */
     val LeaveTint: Color get() = ppDynamic(Color(0xFFFCE8F0), Color(0xFF3A1526))
@@ -189,7 +207,8 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
         Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.75f))
         if (badge != null && badge > 0) {
             Spacer(Modifier.width(6.dp))
-            Text("$badge", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = Color.White, modifier = Modifier.clip(CircleShape).background(LeavePalette.Amber).padding(horizontal = 6.dp, vertical = 2.dp).testTag("leave.page.${page.name.lowercase()}.badge"))
+            // Dark words on the amber badge (white on it is 3.1:1 light, 1.8 dark; known issue #23).
+            Text("$badge", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = PPInk.OnAmberFill, modifier = Modifier.clip(CircleShape).background(LeavePalette.Amber).padding(horizontal = 6.dp, vertical = 2.dp).testTag("leave.page.${page.name.lowercase()}.badge"))
         }
     }
 }
@@ -245,7 +264,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
             TeamCalendar(ui, selectedDay, onDay)
             ui.teamDays.firstOrNull { it.dayKey == selectedDay }?.let { TeamDaySummary(it) }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LegendItem(LeavePalette.Approved, stringResource(R.string.leave_legend_approved))
+                LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
                 LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
                 LegendItem(LeavePalette.ManyAway, stringResource(R.string.leave_legend_many))
             }
@@ -283,18 +302,18 @@ internal fun Notice(text: String, tag: String) {
 private fun BalanceHeroCard(hero: BalanceHero) {
     Column(
         Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(LeavePalette.Leave, LeavePalette.Leave.copy(alpha = 0.82f)))).padding(18.dp).testTag("leave.balance"),
+            .background(LeavePalette.LeaveFill).padding(18.dp).testTag("leave.balance"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             hero.yearLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = Color.White,
-            modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 11.dp, vertical = 4.dp).testTag("leave.balance.year"),
+            modifier = Modifier.clip(CircleShape).background(LeavePalette.HeroPane).padding(horizontal = 11.dp, vertical = 4.dp).testTag("leave.balance.year"),
         )
         Column {
             Text(hero.headline, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = if (hero.over) LeavePalette.RedTint else Color.White, modifier = Modifier.testTag("leave.balance.headline"))
             Text(
                 stringResource(if (!hero.hasAllowance) R.string.leave_balance_days_taken else if (hero.over) R.string.leave_balance_day_over else R.string.leave_balance_days_left),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,15 +321,15 @@ private fun BalanceHeroCard(hero: BalanceHero) {
             BalanceTile(hero.pending, stringResource(R.string.leave_balance_awaiting), "leave.balance.pending", Modifier.weight(1f))
             hero.allowance?.let { BalanceTile(it, stringResource(R.string.leave_balance_allowance), "leave.balance.allowance", Modifier.weight(1f)) }
         }
-        hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f)) }
-        hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.testTag("leave.balance.adjusted")) }
-        hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f)) }
+        hero.carried?.let { Text(stringResource(R.string.leave_balance_carried, it), style = MaterialTheme.typography.bodySmall, color = Color.White) }
+        hero.adjusted?.let { Text(stringResource(R.string.leave_balance_adjusted, it), style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.testTag("leave.balance.adjusted")) }
+        hero.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White) }
     }
 }
 
 @Composable
 private fun BalanceTile(value: String, label: String, tag: String, modifier: Modifier) {
-    Column(modifier.height(72.dp).clip(RoundedCornerShape(15.dp)).background(Color.White.copy(alpha = 0.17f)).padding(10.dp).testTag(tag)) {
+    Column(modifier.height(72.dp).clip(RoundedCornerShape(15.dp)).background(LeavePalette.HeroPane).padding(10.dp).testTag(tag)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
     }
@@ -381,7 +400,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
     val (fill, ink) = when {
         cell.off.size >= 2 -> LeavePalette.ManyAway to Color.White
         cell.off.size == 1 && cell.off.first().pending -> LeavePalette.AmberTint to LeavePalette.Amber
-        cell.off.size == 1 -> LeavePalette.Approved to Color.White
+        cell.off.size == 1 -> LeavePalette.ApprovedFill to Color.White
         cell.bankHoliday != null -> LeavePalette.VioletTint to LeavePalette.Violet
         cell.isWeekend -> LeavePalette.Weekend to LeavePalette.Ink2
         else -> LeavePalette.Card to LeavePalette.Ink
@@ -460,7 +479,7 @@ internal fun MonthNavigation(title: String, onMonth: (Int) -> Unit, tag: String 
 @Composable
 internal fun Legend() {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LegendItem(LeavePalette.Approved, stringResource(R.string.leave_legend_approved))
+        LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))
         LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))
@@ -498,9 +517,9 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
     val shape = RoundedCornerShape(10.dp)
     // The face for `leaveDayKind`'s answer (iOS `faceVisual`): drawing only, the kind is the rulebook's.
     val (fill: Brush, text, border) = when (cell.kind) {
-        "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.Approved, LeavePalette.Approved)), Color.White, null)
+        "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.ApprovedFill, LeavePalette.ApprovedFill)), Color.White, null)
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
-        "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.Approved, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
+        "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.ApprovedHalfFill, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
         "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to LeavePalette.Card), LeavePalette.Amber, LeavePalette.Amber)
         // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)

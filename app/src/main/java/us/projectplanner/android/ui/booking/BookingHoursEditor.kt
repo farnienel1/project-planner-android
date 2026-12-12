@@ -462,7 +462,7 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
-                    .background(if (selected) PPColor.Brand else MaterialTheme.colorScheme.surface)
+                    .background(if (selected) PPInk.BrandFill else MaterialTheme.colorScheme.surface)
                     .semantics { this.selected = selected }
                     .clickable(role = Role.Tab) { actions.onSlot(slot) }
                     .testTag("bookingEditor.slot.$slot"),
@@ -587,7 +587,7 @@ private fun WheelItem(text: String, selected: Boolean, tag: String, onClick: () 
             .fillMaxWidth()
             .height(WHEEL_ROW)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) PPColor.Brand else Color.Transparent)
+            .background(if (selected) PPInk.BrandFill else Color.Transparent)
             .semantics { this.selected = selected }
             .clickable(onClick = onClick)
             .testTag(tag),
@@ -672,7 +672,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (chip.selected) PPColor.Brand else MaterialTheme.colorScheme.background)
+                        .background(if (chip.selected) PPInk.BrandFill else MaterialTheme.colorScheme.background)
                         .semantics {
                             selected = chip.selected
                             contentDescription = description
@@ -684,7 +684,8 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                 ) {
                     val ink = if (chip.selected) Color.White else MaterialTheme.colorScheme.onSurface
                     Text(stringResource(R.string.booking_edit_rate_title, chip.title), fontWeight = FontWeight.Bold, color = ink)
-                    Text(caption, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.alpha(0.85f), maxLines = 1)
+                    // Full white on the brand fill: at 85 % it is 3.8:1 in dark mode (known issue #23).
+                    Text(caption, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.alpha(if (chip.selected) 1f else 0.85f), maxLines = 1)
                 }
             }
         }
@@ -790,7 +791,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) PPColor.Brand else MaterialTheme.colorScheme.surfaceVariant)
+                            .background(if (selected) PPInk.BrandFill else MaterialTheme.colorScheme.surfaceVariant)
                             .semantics { this.selected = selected }
                             .clickable { actions.onRateSheetPick(option.value) }
                             .padding(vertical = 10.dp)
@@ -799,7 +800,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
                     ) {
                         val ink = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
                         Text(stringResource(R.string.booking_edit_rate_title, option.title), fontWeight = FontWeight.Bold, color = ink)
-                        Text(figureLine(option), fontSize = 11.sp, color = ink, modifier = Modifier.alpha(0.85f), maxLines = 1)
+                        Text(figureLine(option), fontSize = 11.sp, color = ink, modifier = Modifier.alpha(if (selected) 1f else 0.85f), maxLines = 1)
                     }
                 }
                 repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
@@ -882,7 +883,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (prominent) PPColor.Brand else MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (prominent) PPInk.BrandFill else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(14.dp)
             .testTag(tag),
@@ -891,7 +892,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         val ink = if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, color = ink)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.8f))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (prominent) ink else ink.copy(alpha = 0.8f))
         }
         Text(stringResource(R.string.booking_edit_choice_hours, hours), fontWeight = FontWeight.Bold, color = ink)
     }

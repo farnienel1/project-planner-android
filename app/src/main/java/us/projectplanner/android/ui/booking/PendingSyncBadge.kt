@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPSystem
 
 /**
@@ -40,7 +41,8 @@ fun PendingSyncBadge(label: String, tag: String, modifier: Modifier = Modifier) 
     ) {
         Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = PendingOrange, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(3.dp))
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PendingOrange)
+        // The words in the amber text variant: system orange is 2.0:1 on its tint in light mode (known issue #23).
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(PendingOrange))
     }
 }
 

@@ -383,7 +383,7 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                 Button(
                     onClick = { c.returnRequest(card.card.id) },
                     enabled = card.ready && ui.enabled(OvertimeOfflineAction.DECIDE),
-                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("overtime.returnRequest"),
                 ) { Text(labels.returnLabel, fontWeight = FontWeight.Bold) }
             } else {
@@ -490,7 +490,7 @@ private fun Primary(label: String, enabled: Boolean, tag: String, onClick: () ->
     Button(
         onClick = onClick,
         enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
+        colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
     ) { Text(label, fontWeight = FontWeight.Bold) }
 }

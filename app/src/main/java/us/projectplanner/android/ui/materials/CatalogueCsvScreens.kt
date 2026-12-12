@@ -238,7 +238,7 @@ private fun DownloadCard(title: String, detail: String, primary: Boolean, enable
     val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape)
-            .background(if (primary) MaterialsTheme.Primary else PPInk.Card)
+            .background(if (primary) PPInk.BrandFill else PPInk.Card)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(if (primary) 16.dp else 14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -250,7 +250,7 @@ private fun DownloadCard(title: String, detail: String, primary: Boolean, enable
         Spacer(Modifier.width(8.dp))
         Column {
             Text(title, fontSize = if (primary) 14.sp else 13.sp, fontWeight = FontWeight.SemiBold, color = if (primary) Color.White else PPInk.Ink)
-            Text(detail, fontSize = 11.sp, color = if (primary) Color.White.copy(alpha = 0.9f) else PPInk.Ink2)
+            Text(detail, fontSize = 11.sp, color = if (primary) Color.White else PPInk.Ink2)
         }
     }
 }

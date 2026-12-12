@@ -223,7 +223,7 @@ private fun CalendarStub(weekday: String, day: String) {
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
             color = Color.White,
-            modifier = Modifier.fillMaxWidth().background(PPColor.Danger).padding(vertical = 3.dp),
+            modifier = Modifier.fillMaxWidth().background(PPInk.RedFill).padding(vertical = 3.dp),
             textAlign = TextAlign.Center,
         )
         Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))

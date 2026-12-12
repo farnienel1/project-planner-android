@@ -60,7 +60,6 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.PPColor
 import java.util.UUID
 import javax.inject.Inject
 
@@ -340,7 +339,7 @@ private fun DeleteButton(deleting: Boolean, enabled: Boolean, onClick: () -> Uni
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled || deleting) PPColor.Danger else PPColor.Danger.copy(alpha = 0.45f))
+            .background(if (enabled || deleting) PPInk.RedFill else PPInk.RedFill.copy(alpha = 0.45f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag("deleteMyAccount.submit"),
         contentAlignment = Alignment.Center,

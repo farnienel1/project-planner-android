@@ -506,7 +506,7 @@ internal fun MaterialsWhatsAppContent(
                     onClick = onOpen,
                     enabled = ready?.ok == true,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialsTheme.Success),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
                     modifier = Modifier.weight(1f).testTag("materialsWhatsApp.open"),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))

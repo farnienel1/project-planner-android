@@ -172,7 +172,7 @@ private fun RevisionBadge(label: String, tag: String) {
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Black,
         color = Color.White,
-        modifier = Modifier.padding(start = 6.dp).clip(CircleShape).background(PPInk.Violet).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
+        modifier = Modifier.padding(start = 6.dp).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
     )
 }
 

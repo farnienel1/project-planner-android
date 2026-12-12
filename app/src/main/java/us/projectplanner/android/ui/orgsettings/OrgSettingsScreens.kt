@@ -219,7 +219,7 @@ internal fun OrgSettingsHubContent(
                                         c.counts.attention.toString(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = PPInk.OnAmberFill,
                                         modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(50)).background(PPColor.WarningAmber)
                                             .padding(horizontal = 7.dp, vertical = 2.dp).testTag("organisationSettingsHub.complianceAttention"),
                                     )

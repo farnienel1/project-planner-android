@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.LocalDraftSlot
-import us.projectplanner.android.ui.theme.PPColor
 
 /*
  * The parts the own-account editors share (wave 3 slice 1): iOS `SettingsStickySaveBar` and the green / red line under
@@ -71,7 +70,7 @@ fun StickySaveBar(
             onClick = onSave,
             enabled = dirty && !saving && blockedMessage == null,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().height(50.dp).testTag(tag),
         ) {
             if (saving) {

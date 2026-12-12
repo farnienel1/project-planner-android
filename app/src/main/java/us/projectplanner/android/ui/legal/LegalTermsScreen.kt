@@ -176,7 +176,7 @@ fun LegalTermsScreen(
                     // iOS: headline, white, 16 padding, blue (gray while it can't be pressed), radius 12.
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(if (canWelcome) LegalBlue else TermsColor.Gray)
+                            .background(if (canWelcome) LegalBlueFill else TermsColor.Gray)
                             .clickable(enabled = canWelcome, role = Role.Button) { viewModel.welcome(session, isSuperAdmin, onAccepted) }
                             .padding(16.dp)
                             .testTag("policyAcceptance.saving"),
@@ -270,7 +270,7 @@ private fun DocumentCard(document: LegalDocument, accepted: Boolean, onAccept: (
             }
         } else {
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LegalBlue)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LegalBlueFill)
                     .clickable(role = Role.Button, onClick = onAccept).padding(vertical = 10.dp).testTag("legalDocumentCard.${document.id}"),
                 contentAlignment = Alignment.Center,
             ) {
