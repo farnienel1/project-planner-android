@@ -39,6 +39,8 @@ data class DeadlineCardUi(
     /** `deadlineDayText(due, withYear)`. */
     val dueDay: String,
     val startDay: String,
+    /** `deadlineMovedNote`: "Moved 1 day from 27 Nov"; empty when it never moved (iOS `DLDeadline.movedNote`). */
+    val movedNote: String,
     val critical: Boolean,
     val location: String?,
     val trade: String?,
@@ -67,6 +69,7 @@ data class DeadlineCardUi(
                 paceText = view.text("paceText"),
                 dueDay = row.dueDay,
                 startDay = row.startDay,
+                movedNote = row.movedNote,
                 critical = (item["isCritical"] as? JsonPrimitive)?.booleanOrNull == true,
                 location = floors.joinToString(", ").ifBlank { null },
                 trade = item.text("trade")?.takeIf { it.isNotBlank() },
