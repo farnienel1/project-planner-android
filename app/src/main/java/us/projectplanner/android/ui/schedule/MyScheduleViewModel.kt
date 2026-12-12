@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
@@ -169,9 +170,11 @@ class MyScheduleViewModel @Inject constructor(
 
     /**
      * Opens My Schedule for the page visit [visit] (a token the page keeps with `rememberSaveable`). The same visit again
-     * (rotation, back from Warnings) keeps the day shown; a new visit starts on today.
+     * (rotation, back from Warnings) keeps the day shown; a new visit starts on [dayKey] (the page's argument, a
+     * notification's day, read by the rulebook's [pageDayKey]) or, with none or one that is not a day, on today. Web opens
+     * `/dashboard/my-schedule?date=` the same way; iOS opens My Schedule on today (known issue #52).
      */
-    fun open(session: Session, shared: SessionDataViewModel, visit: String) {
+    fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) {
         val started = visits.start(visit) {
             mode.value = Mode.Asking
             data.value = null
@@ -196,9 +199,13 @@ class MyScheduleViewModel @Inject constructor(
                 val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)
                 data.value = MyScheduleData(engine, sources)
                 need = { days -> shared.need("mySchedule", days) }
-                // Today in the organisation's zone (never the phone's).
+                // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
+                // downloaded is the one shown.
                 askUntilAnswered({ mode.value = Mode.Unanswered }) {
-                    engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { select(it); true }
+                    engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { today ->
+                        select(engine.pageDayKey(dayKey) ?: today)
+                        true
+                    }
                 }
             }
             mode.value = next

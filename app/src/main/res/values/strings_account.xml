@@ -65,6 +65,17 @@
     <string name="my_notifications_empty">Notification options for this account are managed by your organisation.</string>
     <string name="my_notifications_footer">Turn off any reminder you do not want. Organisation cut-off time is set in organisation settings. My Schedule extra locations are managed in Organisation Settings Hub → Schedule options.</string>
 
+    <!-- My notifications › Notifications check (iOS NotificationsCheckCard): the permission row only (A19). The phone token,
+         account save, test notification and Check again wait on P41. -->
+    <string name="notifications_check_section">Notifications check</string>
+    <string name="notifications_check_permission">Permission</string>
+    <string name="notifications_check_allowed">Allowed</string>
+    <string name="notifications_check_not_asked">Not asked yet</string>
+    <string name="notifications_check_turned_off">Turned off in phone settings</string>
+    <string name="notifications_check_checking">Checking…</string>
+    <string name="notifications_check_open_settings">Open notification settings</string>
+    <string name="notifications_check_later">The phone token, its save to your account and Send test notification arrive in a later update.</string>
+
     <!-- Notifications inbox (iOS NotificationsView) -->
     <string name="inbox_title">Notifications</string>
     <string name="inbox_empty_title">No Notifications</string>

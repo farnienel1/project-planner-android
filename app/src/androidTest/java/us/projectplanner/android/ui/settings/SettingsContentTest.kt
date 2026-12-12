@@ -41,6 +41,21 @@ class SettingsContentTest {
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("settings.page").performScrollToNode(hasTestTag(tag))
 
+    /** A12: Settings pushed from the Home profile's gear has Back (iOS `popsNavigationOnBack`); the tab has none. */
+    @Test fun thePushedSettingsPageGoesBack() {
+        var back = 0
+        rule.setContent {
+            SettingsContent(AccountLoad.Ready(hub(admin = false)), ThemeChoice.System, null, onOpen = { _, _ -> }, onSignOut = {}, onBack = { back++ })
+        }
+        rule.onNodeWithTag("settings.back").performClick()
+        assertEquals(1, back)
+    }
+
+    @Test fun theSettingsTabHasNoBack() {
+        show(AccountLoad.Ready(hub(admin = false)))
+        rule.onNodeWithTag("settings.back").assertDoesNotExist()
+    }
+
     @Test fun personalRowsOpenTheirPages() {
         show(AccountLoad.Ready(hub(admin = false)))
         rule.onNodeWithTag("settings.name").assertIsDisplayed()
