@@ -116,10 +116,10 @@ class OrgSettingsContentTest {
             organization = JsonObject(emptyMap()), companyDetails = JsonObject(emptyMap()), company = CompanyDraft(), currencyCode = "GBP",
             policy = JsonObject(emptyMap()), scheduleOptions = ScheduleOptionsDraft(), cutOffClock = JsonObject(emptyMap()), cutOff = CutOffDraft(), payRuns = null,
         )
-        val editable = withHistory.copy(edit = base)
+        val admin = withHistory.copy(edit = base)
         val edit = OrgEditState(mayEdit = true)
-        assertEquals(true, editable(OrgSection.Hours, editable, edit))
-        rule.setContent { OrgSettingsEditContent(OrgSection.Hours, editable, edit, OrgEditActions(), onBack = {}) }
+        assertEquals(true, editable(OrgSection.Hours, admin, edit))
+        rule.setContent { OrgSettingsEditContent(OrgSection.Hours, admin, edit, OrgEditActions(), onBack = {}) }
         rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
         rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true).assertIsDisplayed()
     }
