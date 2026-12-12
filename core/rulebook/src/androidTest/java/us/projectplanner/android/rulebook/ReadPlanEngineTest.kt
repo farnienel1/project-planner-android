@@ -44,7 +44,7 @@ class ReadPlanEngineTest {
     }
 
     @Test fun organisationDaysUseTheOrganisationsZone() = runTest {
-        assertEquals("2026-12-07", engine.organizationWeekStartDayKey("2026-12-12", "Europe/London"))
+        assertEquals("2026-12-07", engine.organizationWeek("2026-12-12", "Europe/London")?.let(::organizationWeekStartDayKeyOf))
         assertEquals("2026-07-01", engine.dayKeyInOrganizationZone("2026-06-30T23:30:00.000Z", "Europe/London"))
         assertEquals("2026-12-13", engine.dayKeyInOrganizationZone("2026-12-12T15:30:00.000Z", "Australia/Sydney"))
         assertEquals(1780268400000L, engine.organizationDayStartMs("2026-06-01", "Europe/London"))

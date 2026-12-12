@@ -29,7 +29,8 @@ import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.organizationWeekStartDayKey
+import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.organizationWeekStartDayKeyOf
 import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatOverviewHours
@@ -40,7 +41,7 @@ import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.payProfilePath
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.valueOrNull
@@ -157,7 +158,7 @@ class MyProfileFiguresBuilder(
         val defaultsData = organizationAnnualLeaveDefaultsMap(inputs.organization)
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
         val person = engine.parseUserDocument(session.uid, inputs.storedUser, defaultsData, zone) ?: return unavailable
-        val roster = engine.rosterPeopleRows(inputs.users) ?: return unavailable
+        val roster = engine.rosterPeople(inputs.users)?.people ?: return unavailable
         val stored = storedEmployment(person)
         val user = userRow(person, roster.firstOrNull { it.text("id") == session.uid }, stored)
         // iOS floors now to the minute (`nowMsFlooredToMinute`): never ahead of now, so no day boundary comes early.
@@ -249,7 +250,7 @@ class MyProfileFiguresBuilder(
      */
     suspend fun weekStartDayKey(): String? {
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return null
-        return engine.organizationWeekStartDayKey(today, session.timeZone)
+        return engine.organizationWeek(today, session.timeZone)?.let(::organizationWeekStartDayKeyOf)
     }
 
     /**

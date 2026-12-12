@@ -99,7 +99,7 @@ class LeaveRulesTest {
         )
         assertEquals(
             objsOf("""[{"id":"a","email":"a@example.test","name":"A","sameEmailUserIds":["a2"],"formerUserIds":[]}]"""),
-            engine.rosterPeopleRows(objsOf("""[{"id":"a","email":"a@example.test","name":"A"},{"id":"a2","email":"A@example.test","name":"A"}]""")),
+            engine.rosterPeople(objsOf("""[{"id":"a","email":"a@example.test","name":"A"},{"id":"a2","email":"A@example.test","name":"A"}]"""))?.people,
         )
     }
 }

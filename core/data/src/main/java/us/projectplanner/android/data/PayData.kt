@@ -74,7 +74,7 @@ import us.projectplanner.android.rulebook.payePayrunPeriod
 import us.projectplanner.android.rulebook.personIdSets
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.resolveTimesheetPeriod
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.seesEveryUserTimesheet
 import us.projectplanner.android.rulebook.showsMyTimesheets
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -384,7 +384,7 @@ class PayData(
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val roles = engine.taskViewerRoles(users.items) ?: return unavailable
         val selfSigned = engine.timesheetSelfSignedAll(users.items) ?: return unavailable
-        val roster = engine.rosterPeopleRows(users.items) ?: return unavailable
+        val roster = engine.rosterPeople(users.items)?.people ?: return unavailable
         val sameEmail = roster.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
         val members = users.items.mapIndexed { i, row ->
             JsonObject(row + mapOf(

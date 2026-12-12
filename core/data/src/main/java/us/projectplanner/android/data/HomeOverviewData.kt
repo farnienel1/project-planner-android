@@ -26,7 +26,7 @@ import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
 import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.normalizeDocumentIds
-import us.projectplanner.android.rulebook.rosterPeopleRows
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
@@ -149,7 +149,7 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
 
     /** `homeUpNextRows` with each row's words. Null when the engine had no answer. */
     private suspend fun upNext(inputs: HomeOverviewInputs): List<HomeUpNextDay>? {
-        val roster = engine.rosterPeopleRows(inputs.users) ?: return null
+        val roster = engine.rosterPeople(inputs.users)?.people ?: return null
         val me = roster.firstOrNull { it.text("id") == session.uid }
         val email = inputs.viewer.email ?: session.email
         val viewer = JsonObject(mapOf(

@@ -136,14 +136,14 @@ class ClaimsOverviewConstantWrappersTest {
     )
 
     @Test fun theRostersSameEmailIdsPointAtTheKeptId() = runTest {
-        assertEquals(objOf("""{"u2":"u1"}"""), engine.rosterUserIdAliases(users))
-        assertEquals(objOf("{}"), engine.rosterUserIdAliases(emptyList()))
+        assertEquals(objOf("""{"u2":"u1"}"""), engine.rosterPeople(users)?.userIdAliases)
+        assertEquals(objOf("{}"), engine.rosterPeople(emptyList())?.userIdAliases)
     }
 
     /**
-     * Known issue #121: `rosterPeople` has two Kotlin wrappers, `rosterUserIdAliases` (DailyOverviewRules.kt, its
-     * `userIdAliases`) and `rosterPeopleRows` (LeaveRules.kt, its `people`); iOS has one, `CanonicalBusinessEngine.rosterPeople`,
-     * giving both. Each reads its half of the same answer (node, 1.122.2).
+     * Known issue #121 (fixed): `rosterPeople` has one Kotlin wrapper (LeaveRules.kt) giving both halves of the answer,
+     * as iOS `CanonicalBusinessEngine.rosterPeople`. The same values the two removed wrappers (`rosterPeopleRows`,
+     * `rosterUserIdAliases`) read (node, 1.122.2).
      */
     @Test fun bothRosterPeopleWrappersReadTheSameAnswer() = runTest {
         assertEquals(
@@ -152,17 +152,18 @@ class ClaimsOverviewConstantWrappersTest {
                    {"id":"u3","email":"kim@x.test","sameEmailUserIds":[],"formerUserIds":[]},
                    {"id":"u4","email":null,"sameEmailUserIds":[],"formerUserIds":[]}]""",
             ),
-            engine.rosterPeopleRows(users),
+            engine.rosterPeople(users)?.people,
         )
-        assertEquals(objOf("""{"u2":"u1"}"""), engine.rosterUserIdAliases(users))
+        assertEquals(objOf("""{"u2":"u1"}"""), engine.rosterPeople(users)?.userIdAliases)
     }
 
     /**
-     * Known issue #122: `organizationWeekDayKeys` has three Kotlin wrappers, each reading part of one answer:
-     * `organizationWeek` (ScheduleRules.kt, all of it), `organizationWeekDays` (MaterialsRules.kt, `dayKeys`, only when
-     * seven) and `organizationWeekStartDayKey` (ReadPlanRules.kt, `startDayKey`, not when empty). iOS has two
-     * (`weekDayKeys(containing:)`, `organizationWeekStartDayKey(containing:)`). They agree today (node, 1.122.2),
-     * including the clocks-change week and a text that is not a day key.
+     * Known issue #122 (fixed): `organizationWeekDayKeys` has one Kotlin wrapper, `organizationWeek` (ScheduleRules.kt,
+     * all of the answer); `organizationWeekDayKeysOf` (`dayKeys`, only when seven) and `organizationWeekStartDayKeyOf`
+     * (`startDayKey`, not when empty) read its fields, as the removed `organizationWeekDays` and
+     * `organizationWeekStartDayKey` did. iOS reads the same answer in two places (`weekDayKeys(containing:)`,
+     * `organizationWeekStartDayKey(containing:)`). Same values as before (node, 1.122.2), including the clocks-change
+     * week and a text that is not a day key.
      */
     @Test fun theThreeWeekWrappersReadTheSameAnswer() = runTest {
         val week = objOf(
@@ -172,13 +173,13 @@ class ClaimsOverviewConstantWrappersTest {
         assertEquals(week, engine.organizationWeek("2026-03-29", zone))
         assertEquals(
             listOf("2026-03-23", "2026-03-24", "2026-03-25", "2026-03-26", "2026-03-27", "2026-03-28", "2026-03-29"),
-            engine.organizationWeekDays("2026-03-29", zone),
+            engine.organizationWeek("2026-03-29", zone)?.let(::organizationWeekDayKeysOf),
         )
-        assertEquals("2026-03-23", engine.organizationWeekStartDayKey("2026-03-29", zone))
+        assertEquals("2026-03-23", engine.organizationWeek("2026-03-29", zone)?.let(::organizationWeekStartDayKeyOf))
         // Not a day key: an empty week, so no days and no Monday.
         assertEquals(objOf("""{"startDayKey":"","endDayKey":"","dayKeys":[]}"""), engine.organizationWeek("12/12/2026", zone))
-        assertEquals(null, engine.organizationWeekDays("12/12/2026", zone))
-        assertEquals(null, engine.organizationWeekStartDayKey("12/12/2026", zone))
+        assertEquals(null, engine.organizationWeek("12/12/2026", zone)?.let(::organizationWeekDayKeysOf))
+        assertEquals(null, engine.organizationWeek("12/12/2026", zone)?.let(::organizationWeekStartDayKeyOf))
     }
 
     // MARK: - Constants

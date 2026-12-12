@@ -22,10 +22,6 @@ suspend fun RulebookEngine.dailyOverviewSettings(input: JsonObject): JsonObject?
 suspend fun RulebookEngine.dailyOverviewDay(input: JsonObject): JsonObject? =
     call("dailyOverviewDay", args(input)).valueOrNull() as? JsonObject
 
-/** `rosterPeople(users).userIdAliases`: the roster's same-email ids (duplicate id → kept id). */
-suspend fun RulebookEngine.rosterUserIdAliases(users: List<JsonObject>): JsonObject? =
-    ((call("rosterPeople", args(JsonArray(users))).valueOrNull() as? JsonObject)?.get("userIdAliases")) as? JsonObject
-
 /** `addCalendarDayKeys(dayKey, days)`: the day key [days] calendar days away (Daily Overview's previous / next day). */
 suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String? =
     (call("addCalendarDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(days))).valueOrNull() as? JsonPrimitive)

@@ -38,10 +38,10 @@ class MaterialsRulesTest {
 
     @Test fun theWeekRunsMondayToSundayInTheOrganisationZone() = runTest {
         val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
-        assertEquals(week, engine.organizationWeekDays("2026-12-12", zone))
-        assertEquals(week, engine.organizationWeekDays("2026-12-07", zone))
+        assertEquals(week, engine.organizationWeek("2026-12-12", zone)?.let(::organizationWeekDayKeysOf))
+        assertEquals(week, engine.organizationWeek("2026-12-07", zone)?.let(::organizationWeekDayKeysOf))
         // Not a day key: the rulebook answers no days, so the wrapper has no week.
-        assertNull(engine.organizationWeekDays("12/12/2026", zone))
+        assertNull(engine.organizationWeek("12/12/2026", zone)?.let(::organizationWeekDayKeysOf))
     }
 
     @Test fun orderHistoryIsForStaffOutsideOperativeMode() = runTest {

@@ -24,7 +24,7 @@ private fun str(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: Js
 
 private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
 
-// MARK: - Job keys and the week (§1)
+// MARK: - Job keys (§1)
 
 /**
  * `jobIdQueryValues(ids)`: the values a `projectId` filter must match (the stored id and its other-case spelling older
@@ -33,14 +33,6 @@ private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitiv
 suspend fun RulebookEngine.jobIdQueryValues(ids: List<String>): List<String>? =
     (call("jobIdQueryValues", args(JsonArray(ids.map(::JsonPrimitive))), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.asText() ?: return null }
-
-/**
- * `organizationWeekDayKeys(dayKey, zone).dayKeys`: Monday to Sunday of the organisation's week that holds [dayKey].
- * iOS: `MaterialsWeekHelpers.weekDays` over `OrganizationRulebookContext.calendar` (rulebook §1: weeks start on Monday).
- */
-suspend fun RulebookEngine.organizationWeekDays(dayKey: String, timeZone: String): List<String>? =
-    ((call("organizationWeekDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(timeZone)), memo = true).valueOrNull() as? JsonObject)
-        ?.get("dayKeys") as? JsonArray)?.map { it.asText() ?: return null }?.takeIf { it.size == 7 }
 
 // MARK: - Who sees what (§16)
 
