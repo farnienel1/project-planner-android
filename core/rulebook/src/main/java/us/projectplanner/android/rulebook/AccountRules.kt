@@ -79,9 +79,15 @@ suspend fun RulebookEngine.readStoredRates(person: JsonObject): JsonObject? =
         "hourlyRate" to (person["hourlyRate"] ?: JsonNull),
     ))) as? JsonObject
 
-/** `formatMoney(amount, currencyCode)`. iOS: `OrgMoney.format` through `CanonicalBusinessEngine.formatMoney`. */
-suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String?): String? =
-    answer("formatMoney", JsonPrimitive(amount), str(currencyCode)).asText()
+/**
+ * `formatMoney(amount, currencyCode, { decimals: 2 })`. iOS: `OrgMoney.format` (`RulebookFoundation.swift` :100–103),
+ * which always sends `{ decimals }` (2 unless asked) and the organisation's code; `formatMoneyEach` (Variations) sends
+ * the same JSON per amount (known issue #124). [currencyCode] is the organisation's (`resolveOrganizationCurrency`),
+ * never null: iOS falls back to `OrganizationRulebookContext.currencyCode` for a nil code, and every Android caller
+ * already holds the organisation's code, so a null would only make the rulebook print pounds (as #118 for PAYE rows).
+ */
+suspend fun RulebookEngine.formatMoney(amount: Double, currencyCode: String): String? =
+    answer("formatMoney", JsonPrimitive(amount), JsonPrimitive(currencyCode), JsonObject(mapOf("decimals" to JsonPrimitive(2)))).asText()
 
 /**
  * `resolveOrganizationCurrency(orgDocument)`: the organisation's currency code (`{}` when there is no document). iOS:
@@ -192,7 +198,7 @@ private fun inboxVisibleArgs(row: JsonObject, ids: List<String>, nowMs: Long) = 
 
 /**
  * The inbox rows `inboxNotificationVisibleToUser` keeps, newest first by `compareInboxNotificationsByCreatedAt`, in one
- * engine trip. iOS: `CanonicalBusinessEngine.visibleSortedInboxNotifications`
+ * engine trip up to [READ_EACH_PER_TRIP] calls, more trips beyond ([batchInTrips], known issue #125). iOS: `CanonicalBusinessEngine.visibleSortedInboxNotifications`
  * (`rows.filter(inboxNotificationVisibleToUser).sort(compareInboxNotificationsByCreatedAt)` in one script). The trip
  * holds each row's [inboxNotificationVisibleToUser] call (the same call) and one sort of every row's
  * `{ createdAt, at }` (`at` is its place in [rows]) with the comparator itself, inside the script ([RuleCall.sortWith]).
@@ -209,7 +215,9 @@ suspend fun RulebookEngine.visibleSortedInboxNotifications(rows: List<JsonObject
         })),
         sortWith = true,
     )
-    val answers = batch(rows.map { RuleCall("inboxNotificationVisibleToUser", inboxVisibleArgs(it, ids, nowMs)) } + sort)
+    // In trips of READ_EACH_PER_TRIP (known issue #125): the inbox query is every notification of the person, unbounded.
+    // The sort is the last call, so it rides in the last trip with the whole list, as before.
+    val answers = batchInTrips(rows.map { RuleCall("inboxNotificationVisibleToUser", inboxVisibleArgs(it, ids, nowMs)) } + sort)
     if (answers.size != rows.size + 1) return null
     val visible = answers.take(rows.size).map { it.valueOrNull().asBool() ?: return null }
     val order = (answers.last().valueOrNull() as? JsonArray)

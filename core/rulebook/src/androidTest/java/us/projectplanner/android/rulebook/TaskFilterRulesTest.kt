@@ -137,6 +137,17 @@ class TaskFilterRulesTest {
         assertEquals(listOf(1, 3, 2), counts)
     }
 
+    /** Known issue #123: each count is the number of tasks the same filter then shows, read with the one reader. */
+    @Test fun eachCountIsWhatItsFilterShows() = runTest {
+        val sets = listOf(
+            TaskFilterSet(assigneeKey = "p:al"), TaskFilterSet(projectId = "J1"), TaskFilterSet(smallWorksId = "s1"),
+            TaskFilterSet(priority = "urgent"), TaskFilterSet(creatorKey = "name:old name"), TaskFilterSet(due = "overdue"),
+            TaskFilterSet(due = "week"), TaskFilterSet(due = "none"), TaskFilterSet(projectId = "gone"),
+        )
+        assertEquals(sets.map { ids(it).size }, engine.taskFilterMatchCounts(tasks, sets, context()))
+        assertEquals(listOf(1, 3, 1, 1, 1, 1, 2, 1, 0), engine.taskFilterMatchCounts(tasks, sets, context()))
+    }
+
     @Test fun theSorts() = runTest {
         suspend fun order(sort: String) = engine.sortTasks(tasks, sort, "active", noon, london)!!.map { it.text("id") }
         assertEquals(listOf("t1", "t2", "t4", "t3"), order("overdue_first"))

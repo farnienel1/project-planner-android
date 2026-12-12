@@ -81,11 +81,10 @@ data class WorksCard(
  * The most script source one trip of `jobManagerDisplayName` calls may hold. Every call carries the whole roster
  * (there is no list-level export yet: known issue #12, proposal P29), so the roster's size sets how many jobs go per trip.
  */
-const val MANAGER_NAMES_BYTES_PER_TRIP = 1_000_000
+const val MANAGER_NAMES_BYTES_PER_TRIP = SHARED_ARGUMENT_BYTES_PER_TRIP
 
 /** How many `jobManagerDisplayName` calls go in one trip for a roster of [rosterChars] characters (at least one). */
-fun managerNamesPerTrip(rosterChars: Int): Int =
-    (MANAGER_NAMES_BYTES_PER_TRIP / rosterChars.coerceAtLeast(1)).coerceIn(1, READ_EACH_PER_TRIP)
+fun managerNamesPerTrip(rosterChars: Int): Int = tripSizeCarrying(rosterChars)
 
 /**
  * Every card of a list (`jobWorkStatus`, `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay` and

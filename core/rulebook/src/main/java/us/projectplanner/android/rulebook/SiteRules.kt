@@ -47,7 +47,7 @@ suspend fun RulebookEngine.personalSiteAuditsFor(audits: List<JsonObject>, viewe
 /** `personalSiteAuditTitle(audit)` for many audits. iOS: same name. */
 suspend fun RulebookEngine.personalSiteAuditTitles(audits: List<JsonObject>): List<String>? {
     if (audits.isEmpty()) return emptyList()
-    return batch(audits.map { RuleCall("personalSiteAuditTitle", args(it)) }).map { it.valueOrNull().textOrNull() ?: return null }
+    return batchInTrips(audits.map { RuleCall("personalSiteAuditTitle", args(it)) }).map { it.valueOrNull().textOrNull() ?: return null }
 }
 
 // MARK: - Health & Safety
@@ -76,7 +76,7 @@ suspend fun RulebookEngine.parseHealthSafetyDocument(data: JsonObject, projectId
 suspend fun RulebookEngine.healthSafetyIssueStatuses(issues: List<JsonObject>, signatures: List<JsonObject>): List<String>? {
     if (issues.isEmpty()) return emptyList()
     val all = JsonArray(signatures)
-    return batch(issues.map { RuleCall("healthSafetyIssueStatus", args(it, all)) }).map { it.valueOrNull().textOrNull() ?: return null }
+    return batchInTrips(issues.map { RuleCall("healthSafetyIssueStatus", args(it, all)) }, tripSizeCarrying(all)).map { it.valueOrNull().textOrNull() ?: return null }
 }
 
 // MARK: - Site map
@@ -96,5 +96,5 @@ suspend fun RulebookEngine.siteMapPins(input: JsonObject): List<JsonObject>? =
  */
 suspend fun RulebookEngine.dayKeyTextEach(dayKeys: List<String>): List<String>? {
     if (dayKeys.isEmpty()) return emptyList()
-    return batch(dayKeys.map { RuleCall("taskDateText", args(JsonPrimitive(it))) }).map { it.valueOrNull().textOrNull() ?: return null }
+    return batchInTrips(dayKeys.map { RuleCall("taskDateText", args(JsonPrimitive(it))) }).map { it.valueOrNull().textOrNull() ?: return null }
 }

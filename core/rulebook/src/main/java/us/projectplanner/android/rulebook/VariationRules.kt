@@ -22,10 +22,12 @@ private fun JsonElement?.boolOrNull(): Boolean? = (this as? JsonPrimitive)?.take
 
 private fun JsonElement?.numberOrNull(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
-/** Many calls of one function in one trip; null when any answer is missing. */
+/** Many calls of one function, in order, in trips of [READ_EACH_PER_TRIP] ([batchInTrips]); null when any answer is missing. */
 private suspend fun RulebookEngine.each(function: String, calls: List<JsonArray>): List<JsonElement>? {
     if (calls.isEmpty()) return emptyList()
-    return batch(calls.map { RuleCall(function, it) }).map { it.valueOrNull() ?: return null }
+    val answers = batchInTrips(calls.map { RuleCall(function, it) })
+    if (answers.size != calls.size) return null
+    return answers.map { it.valueOrNull() ?: return null }
 }
 
 /** `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`. */
@@ -59,7 +61,7 @@ suspend fun RulebookEngine.variationListTotals(rows: List<JsonObject>): JsonObje
 suspend fun RulebookEngine.openVariationCount(rows: List<JsonObject>): Int? =
     call("openVariationCount", args(JsonArray(rows))).valueOrNull().numberOrNull()?.toInt()
 
-/** `variationTotals(row)` for many rows in one trip. iOS: `variationTotals`. */
+/** `variationTotals(row)` for many rows in trips of [READ_EACH_PER_TRIP]. iOS: `variationTotals`. */
 suspend fun RulebookEngine.variationTotalsEach(rows: List<JsonObject>): List<JsonObject>? =
     each("variationTotals", rows.map { args(it) })?.map { it as? JsonObject ?: return null }
 
@@ -107,7 +109,7 @@ suspend fun RulebookEngine.formatMoneyEach(amounts: List<Double>, currencyCode: 
  */
 suspend fun RulebookEngine.safeExternalUrls(urls: List<String?>): List<String?>? {
     if (urls.isEmpty()) return emptyList()
-    return batch(urls.map { RuleCall("safeExternalUrl", args(it?.let(::JsonPrimitive) ?: JsonNull)) })
+    return batchInTrips(urls.map { RuleCall("safeExternalUrl", args(it?.let(::JsonPrimitive) ?: JsonNull)) })
         .map { answer -> (answer as? RuleAnswer.Value ?: return null).json.textOrNull() }
 }
 

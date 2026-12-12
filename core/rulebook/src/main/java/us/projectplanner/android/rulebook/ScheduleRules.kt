@@ -116,14 +116,14 @@ suspend fun RulebookEngine.payrollHoursResult(booking: JsonObject, dayKey: Strin
     ).valueOrNull() as? JsonObject
 
 /**
- * [payrollHoursResult] for many bookings on the same [dayKey], [policy] and [timeZone], in one engine trip and in the
+ * [payrollHoursResult] for many bookings on the same [dayKey], [policy] and [timeZone], in trips of [READ_EACH_PER_TRIP] and in the
  * order given (the same JSON per booking as the single call). Null when any answer is missing or not an object: never a
  * partial list. No bookings, no trip. iOS has no batch form: it calls `CanonicalBusinessEngine.payrollHoursResult` once
  * per booking.
  */
 suspend fun RulebookEngine.payrollHoursResultEach(bookings: List<JsonObject>, dayKey: String, policy: JsonElement, timeZone: String): List<JsonObject>? {
     if (bookings.isEmpty()) return emptyList()
-    val answers = batch(bookings.map { booking ->
+    val answers = batchInTrips(bookings.map { booking ->
         RuleCall(
             "payrollHoursResult",
             args(JsonObject(mapOf("booking" to booking, "dayKey" to JsonPrimitive(dayKey), "policy" to policy, "timeZone" to JsonPrimitive(timeZone)))),
@@ -144,14 +144,14 @@ suspend fun RulebookEngine.payrollMultipliedHours(result: JsonObject): Maybe<Jso
 }
 
 /**
- * [payrollMultipliedHours] for many results in one engine trip, in the order given (the same JSON per result as the single
+ * [payrollMultipliedHours] for many results in trips of [READ_EACH_PER_TRIP], in the order given (the same JSON per result as the single
  * call). [Maybe.value] null is the rulebook's own "none" for that result; the wrapper's null is a missing or malformed
  * answer anywhere: never a partial list. No results, no trip. iOS has no batch form: it reads
  * `PayrollHoursResult.multipliedHours` once per result.
  */
 suspend fun RulebookEngine.payrollMultipliedHoursEach(results: List<JsonObject>): List<Maybe<JsonObject>>? {
     if (results.isEmpty()) return emptyList()
-    val answers = batch(results.map { RuleCall("payrollMultipliedHours", args(it)) })
+    val answers = batchInTrips(results.map { RuleCall("payrollMultipliedHours", args(it)) })
     if (answers.size != results.size) return null
     return answers.map { answer ->
         val value = answer.valueOrNull() ?: return null
@@ -170,12 +170,12 @@ suspend fun RulebookEngine.slotInterval(booking: JsonObject, standardDay: JsonEl
 }
 
 /**
- * `dailyOverviewSettings(input)` for several days in one trip to the engine (the same call as
+ * `dailyOverviewSettings(input)` for several days in trips of [READ_EACH_PER_TRIP] (the same call as
  * [dailyOverviewSettings], one per input, in order). Null when any one had no answer.
  */
 suspend fun RulebookEngine.dailyOverviewSettingsBatch(inputs: List<JsonObject>): List<JsonObject>? {
     if (inputs.isEmpty()) return emptyList()
-    return batch(inputs.map { RuleCall("dailyOverviewSettings", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
+    return batchInTrips(inputs.map { RuleCall("dailyOverviewSettings", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 // MARK: - Clashes and warnings (§5, §10, §17)

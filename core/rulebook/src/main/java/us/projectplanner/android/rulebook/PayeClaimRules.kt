@@ -48,10 +48,10 @@ private fun JsonElement?.optionalObject(): Answered<JsonObject>? = when (this) {
 suspend fun RulebookEngine.canWritePayeClaim(viewerId: String, itemUserId: String): Boolean? =
     call("canWritePayeClaim", args(JsonPrimitive(viewerId), options("userId" to JsonPrimitive(itemUserId)))).valueOrNull().boolValue()
 
-/** `canEditPayeClaim(viewerId, item)` for every item, in one trip. iOS: `PayeClaimDetailSheet` (`canEditPayeClaim`). */
+/** `canEditPayeClaim(viewerId, item)` for every item, in trips of [READ_EACH_PER_TRIP]. iOS: `PayeClaimDetailSheet` (`canEditPayeClaim`). */
 suspend fun RulebookEngine.canEditPayeClaims(viewerId: String, items: List<JsonObject>): List<Boolean>? {
     if (items.isEmpty()) return emptyList()
-    return batch(items.map { RuleCall("canEditPayeClaim", args(JsonPrimitive(viewerId), it)) })
+    return batchInTrips(items.map { RuleCall("canEditPayeClaim", args(JsonPrimitive(viewerId), it)) })
         .map { (it as? RuleAnswer.Value)?.json.boolValue() ?: return null }
 }
 

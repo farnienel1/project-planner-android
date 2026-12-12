@@ -51,7 +51,7 @@ class JsCallsTest {
     @Test fun aCallCannotAskForTwoWaysOfReadingIt() {
         // Before, sortWith silently won over mapKeys (and constant over both). Now the call is refused when built.
         val list = JsonArray(listOf(JsonArray(emptyList())))
-        fun refused(build: () -> RuleCall) = assertThrows(IllegalArgumentException::class.java) { build() }
+        fun refused(build: () -> RuleCall) = assertThrows(IllegalArgumentException::class.java) { val _ = build() }
         refused { RuleCall("compareInboxNotificationsByCreatedAt", list, mapKeys = listOf("emailClaims"), sortWith = true) }
         refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, sortWith = true) }
         refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, mapKeys = listOf("emailClaims")) }

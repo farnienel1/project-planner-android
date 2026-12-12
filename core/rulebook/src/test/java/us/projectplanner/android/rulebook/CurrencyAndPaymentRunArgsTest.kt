@@ -15,8 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Known issues #112 and #113: what the one `resolveOrganizationCurrency` wrapper and `activePaymentRunSummary` send to
- * the rulebook, and that they hand its answer back unchanged.
+ * Known issues #112, #113 and #124: what the one `resolveOrganizationCurrency` wrapper, `activePaymentRunSummary` and the
+ * single `formatMoney` send to the rulebook, and that they hand its answer back unchanged.
  */
 class CurrencyAndPaymentRunArgsTest {
     /** Answers every call with [answer] (null: no answer) and records what was sent. */
@@ -75,5 +75,22 @@ class CurrencyAndPaymentRunArgsTest {
         val engine = Recording(null)
         assertNull(engine.activePaymentRunSummary(null, "2026-12-12T10:00:00Z", "Europe/London"))
         assertEquals(JsonArray(listOf(JsonNull, JsonPrimitive("2026-12-12T10:00:00Z"), JsonPrimitive("Europe/London"))), engine.asked.single().args)
+    }
+
+    // #124: `[amount, code, { decimals: 2 }]`, as iOS `OrgMoney.format` (RulebookFoundation.swift :100–103) and the same
+    // JSON `formatMoneyEach` sends per amount.
+    @Test fun moneySendsTwoDecimalsLikeIosAndTheListForm() = runTest {
+        val engine = Recording(JsonPrimitive("€1,250.00"))
+        assertEquals("€1,250.00", engine.formatMoney(1250.0, "EUR"))
+        val decimals = JsonObject(mapOf("decimals" to JsonPrimitive(2)))
+        assertEquals(RuleCall("formatMoney", JsonArray(listOf(JsonPrimitive(1250.0), JsonPrimitive("EUR"), decimals))), engine.asked.single())
+        engine.formatMoneyEach(listOf(1250.0), "EUR")
+        assertEquals(engine.asked[0], engine.asked[1])
+    }
+
+    @Test fun noMoneyAnswerOrNotTextIsNull() = runTest {
+        assertNull(Recording(null).formatMoney(1.0, "GBP"))
+        assertNull(Recording(JsonPrimitive(1)).formatMoney(1.0, "GBP"))
+        assertNull(Recording(JsonNull).formatMoney(1.0, "GBP"))
     }
 }

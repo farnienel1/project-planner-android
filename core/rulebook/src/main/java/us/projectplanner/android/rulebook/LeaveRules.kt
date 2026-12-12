@@ -105,14 +105,15 @@ suspend fun RulebookEngine.rosterPeople(users: List<JsonObject>): RosterPeople? 
 }
 
 /**
- * [leaveRecordsForAccount] for many accounts in one trip to the engine (the Team calendar: iOS `teamLeaveRecords`).
+ * [leaveRecordsForAccount] for many accounts, in trips of [tripSizeCarrying] (every call carries every record) (the Team calendar: iOS `teamLeaveRecords`).
  * Null if any answer is missing.
  */
 suspend fun RulebookEngine.leaveRecordsForAccounts(records: List<JsonObject>, accounts: List<JsonObject>, operatives: List<JsonObject>): List<List<JsonObject>>? {
     if (accounts.isEmpty()) return emptyList()
     val recordsJson = JsonArray(records)
     val operativesJson = JsonArray(operatives)
-    return batch(accounts.map { RuleCall("leaveRecordsForAccount", args(recordsJson, it, operativesJson)) })
+    // Every call carries every record and the operatives: as many per trip as tripSizeCarrying allows (known issue #125).
+    return batchInTrips(accounts.map { RuleCall("leaveRecordsForAccount", args(recordsJson, it, operativesJson)) }, tripSizeCarrying(recordsJson, operativesJson))
         .map { answer -> answer.valueOrNull().objects() ?: return null }
 }
 
@@ -159,11 +160,11 @@ suspend fun RulebookEngine.annualLeaveAdjustmentLabel(days: JsonElement): String
 suspend fun RulebookEngine.parseAnnualLeaveAdjustments(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseAnnualLeaveAdjustmentDocument", documents)
 
-/** [leaveDayKind] for many (records, day) pairs in one trip to the engine. Null if any answer is missing. */
+/** [leaveDayKind] for many (records, day) pairs in trips of [READ_EACH_PER_TRIP]. Null if any answer is missing. */
 suspend fun RulebookEngine.leaveDayKinds(asks: List<Pair<List<JsonObject>, String>>, timeZone: String, nonWorkingDayKeys: List<String>): List<JsonObject>? {
     if (asks.isEmpty()) return emptyList()
     val zone = JsonPrimitive(timeZone)
     val nonWorking = strings(nonWorkingDayKeys)
-    return batch(asks.map { (records, day) -> RuleCall("leaveDayKind", args(JsonArray(records), JsonPrimitive(day), zone, nonWorking)) })
+    return batchInTrips(asks.map { (records, day) -> RuleCall("leaveDayKind", args(JsonArray(records), JsonPrimitive(day), zone, nonWorking)) })
         .map { answer -> answer.valueOrNull() as? JsonObject ?: return null }
 }
