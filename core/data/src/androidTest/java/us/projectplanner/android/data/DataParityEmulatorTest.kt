@@ -3,7 +3,6 @@ package us.projectplanner.android.data
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -33,7 +32,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,10 +42,7 @@ import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The data check (wave 6 slice 2, parity A25) against **web's real security rules** on the Firebase emulator (owner
@@ -90,8 +85,6 @@ class DataParityEmulatorTest {
          * second look, the 3 s settle, each rule call's 10 s), so this only names a check that never ends.
          */
         const val CHECK_MS = 150_000L
-        /** Taking this test's Firestore off the network and signing out (see [closeApp]). */
-        const val CLEANUP_MS = 30_000L
 
         fun reachable(port: Int): Boolean = runCatching {
             Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
@@ -101,44 +94,6 @@ class DataParityEmulatorTest {
     private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
     private val engine get() = TestEngine.engine
 
-    /** This test's own app, quietened after it (see [closeApp]). */
-    private var app: FirebaseApp? = null
-
-    /**
-     * Takes this test's Firestore off the network (`disableNetwork`: its connections to the emulator close) and signs
-     * its user out, so nothing of the test stays connected while the other classes run. Not `terminate()` or
-     * `FirebaseApp.delete()`: with either, `firebase-rules-tests` stalled outside every test body (runs 150806280023
-     * and 150816417558, no result written) while the same tests without them passed; both call into Firebase Auth to
-     * remove Firestore's token listener (`FirebaseAuthCredentialsProvider.removeChangeListener`). JUnit's per-test limit
-     * does not cover `@After`, so this runs on its own thread for at most [CLEANUP_MS]; past that the test fails naming
-     * the step and where that thread is stuck, and the run goes on.
-     */
-    @After fun closeApp() {
-        val app = app ?: return
-        this.app = null
-        val step = AtomicReference("starting")
-        val failure = AtomicReference<Throwable?>(null)
-        val done = CountDownLatch(1)
-        val worker = Thread({
-            try {
-                step.set("taking Firestore off the network (disableNetwork)")
-                Tasks.await(FirebaseFirestore.getInstance(app).disableNetwork(), CLEANUP_MS / 2, TimeUnit.MILLISECONDS)
-                step.set("signing the test user out")
-                FirebaseAuth.getInstance(app).signOut()
-            } catch (e: Throwable) {
-                failure.set(e)
-            } finally {
-                done.countDown()
-            }
-        }, "data-parity-cleanup").apply { isDaemon = true }
-        worker.start()
-        if (!done.await(CLEANUP_MS, TimeUnit.MILLISECONDS)) {
-            val at = worker.stackTrace.take(15).joinToString("\n  at ")
-            throw AssertionError("Stuck for $CLEANUP_MS ms cleaning up: ${step.get()}\n  at $at")
-        }
-        failure.get()?.let { throw AssertionError("Cleanup failed while ${step.get()}", it) }
-    }
-
     /** A new app for this test only (see the class comment): its Firestore first connects after [signInAdmin]. */
     private fun firebase(): Pair<FirebaseAuth, FirebaseFirestore> {
         assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099))
@@ -147,7 +102,7 @@ class DataParityEmulatorTest {
             context,
             FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key").build(),
             APP + "-" + UUID.randomUUID().toString().take(8),
-        ).also { this.app = it }
+        )
         val auth = FirebaseAuth.getInstance(app)
         val db = FirebaseFirestore.getInstance(app)
         auth.useEmulator(HOST, 9099)
