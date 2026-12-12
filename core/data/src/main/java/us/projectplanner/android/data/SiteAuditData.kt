@@ -264,7 +264,7 @@ class PersonalSiteAuditData(
         val taken = personalAuditTakenTexts(engine, rowsOf.flatten().map { it.siteLong("takenAtMs") }, session.timeZone)
             ?: return SiteState.RulesUnavailable
         val paths = rowsOf.flatten().map { it.text("imagePath")?.trim()?.ifEmpty { null } }
-        val safe = engine.safeExternalUrls(paths) ?: return SiteState.RulesUnavailable
+        val safe = engine.safeExternalUrlsOfPresent(paths) ?: return SiteState.RulesUnavailable
         val photos = engine.openableStoredFileRefs(paths, safe) ?: return SiteState.RulesUnavailable
         var at = 0
         val views = mine.mapIndexed { index, audit ->

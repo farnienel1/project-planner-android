@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.filereport.FileReportMenuState
+import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -463,6 +465,38 @@ fun InfoRow(label: String, value: String?, tag: String? = null) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
         Spacer(Modifier.width(12.dp))
         Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * One file or link row (iOS `DLFieldRow` on the deadline's Attached card; the task's attachment and completion-proof
+ * rows): icon, an optional small label, the value, and a chevron on a row that opens something. With [menu] a long
+ * press offers "Report a problem with this file" (iOS `.fileReportContextMenu`); the caller places the menu itself.
+ */
+@Composable
+fun AttachedRow(
+    icon: ImageVector,
+    tint: Color,
+    label: String?,
+    value: String,
+    chevron: Boolean,
+    tag: String,
+    menu: FileReportMenuState?,
+    onClick: (() -> Unit)?,
+) {
+    val tap = when {
+        menu != null -> Modifier.reportableClickable(menu, onClick)
+        onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+        else -> Modifier
+    }
+    Row(tap.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
+        }
+        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp))
     }
 }
 
