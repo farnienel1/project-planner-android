@@ -19,6 +19,8 @@ import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
+import us.projectplanner.android.ui.tabs.SharedPreferencesTabOrderStore
+import us.projectplanner.android.ui.tabs.TabOrderPreference
 import us.projectplanner.android.ui.tasks.SharedPreferencesTaskFilterStore
 import us.projectplanner.android.ui.tasks.TaskFilterStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
@@ -257,6 +259,11 @@ object DataModule {
     @Provides @Singleton
     fun provideAppearancePreference(@ApplicationContext context: Context): AppearancePreference =
         AppearancePreference(SharedPreferencesAppearanceStore(context))
+
+    /** Each account's bottom bar order on this phone (iOS `LocalLayoutPreferences.saveTabOrder`; display only). */
+    @Provides @Singleton
+    fun provideTabOrderPreference(@ApplicationContext context: Context): TabOrderPreference =
+        TabOrderPreference(SharedPreferencesTabOrderStore(context))
 
     /** The Tasks filters and sort on this phone, per organisation and screen (iOS `pp.tasks.{filters|sort}.{scope}.{org}`; RULEBOOK §34, device only). */
     @Provides @Singleton

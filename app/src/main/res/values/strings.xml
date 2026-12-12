@@ -69,6 +69,21 @@
     <string name="tab_small_works">Small Works</string>
     <string name="tab_annual_leave">Annual Leave</string>
     <string name="tab_more">More</string>
+    <string name="tab_operatives">Manage Operatives</string>
+    <string name="tab_managers">Managers</string>
+    <string name="tab_wholesalers">Wholesalers</string>
+    <string name="tab_subcontractors">Sub Contractors</string>
+    <string name="tab_help">Help</string>
+    <!-- Edit main menu bar: iOS ContentView.swift bottomBar / tabRow, MainMenuCatalog edit_tab_bar -->
+    <string name="tab_reorder_hint">Drag icons to reorder</string>
+    <string name="menu_edit_bar">Edit main menu bar</string>
+    <string name="menu_edit_bar_detail">Icons jiggle — drag onto a slot in the bar below to reorder.</string>
+    <!-- More sheet account rows: iOS MainMenuCatalog reset_password / sign_out, HomeView .mainMenuResetPassword -->
+    <string name="menu_reset_password">Reset password</string>
+    <string name="menu_sign_out">Sign out</string>
+    <string name="reset_password_title">Reset password</string>
+    <string name="reset_password_sent">A password reset email has been sent to %1$s.</string>
+    <string name="reset_password_failed">The password reset email was not sent: %1$s</string>
     <string name="coming_later">This part of the Android app arrives in a later update.</string>
     <!-- Daily Overview (wording from iOS DailyOverviewView). -->
     <string name="close">Close</string>
