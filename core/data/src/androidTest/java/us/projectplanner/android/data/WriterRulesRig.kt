@@ -37,7 +37,6 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
-import java.net.URLEncoder
 import java.util.UUID
 
 /**
@@ -251,12 +250,18 @@ internal class WriterRulesRig(private val tag: String) {
     // MARK: - Emulator admin access (rules not applied)
 
     /**
-     * Puts a starting document in with the Firestore emulator's admin access. A field whose value is
-     * `{"__seconds": n}` is stored as a timestamp.
+     * Puts a starting document in with the Firestore emulator's admin access, created or replaced whole (two tests of
+     * one class may seed the same document, such as my `userEmails` claim). A field whose value is `{"__seconds": n}`
+     * is stored as a timestamp.
      */
     fun seed(parent: String, id: String, data: JsonObject) {
-        val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$parent?documentId=${URLEncoder.encode(id, "UTF-8")}")
-        post(url, JsonObject(mapOf("fields" to fields(data))), "seeding $parent/$id")
+        val name = "projects/$PROJECT/databases/(default)/documents/$parent/$id"
+        val write = JsonObject(mapOf("update" to JsonObject(mapOf("name" to JsonPrimitive(name), "fields" to fields(data)))))
+        post(
+            URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents:commit"),
+            JsonObject(mapOf("writes" to JsonArray(listOf(write)))),
+            "seeding $parent/$id",
+        )
     }
 
     /** An Auth emulator admin call (`accounts`, `accounts:update`). */

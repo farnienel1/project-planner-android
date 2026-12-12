@@ -251,7 +251,8 @@ class OvertimeRulesEmulatorTest {
         val fields = json("""{"userId":"$leeUid","rangeStart":"2026-11-26","rangeEnd":"2026-12-25","status":"pending","lines":[{"bookingId":"x"}]}""")
         val path = "organizations/$ORG/overtimeRequests/${UUID.randomUUID()}"
         val result = writer(db).create(path, fields, samUid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt"))
-        assertTrue("$result", result is WriteResult.Refused)
+        // The rules refuse it: Failed with permission-denied (Refused is only the rulebook's "deleted on another device").
+        assertEquals("$result", "permission-denied", (result as? WriteResult.Failed)?.code)
         // The same request for himself is accepted (the rule refuses only the other person's id).
         val own = JsonObject(fields + ("userId" to JsonPrimitive(samUid)))
         assertEquals(WriteResult.Saved, writer(db).create("organizations/$ORG/overtimeRequests/${UUID.randomUUID()}", own, samUid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt")))
@@ -321,7 +322,8 @@ class OvertimeRulesEmulatorTest {
             "organizations/$ORG/overtimeRequests/$request", RulebookWrite(json("""{"status":"withdrawn"}""")), leeUid,
             SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("withdrawnAt"),
         )
-        assertTrue("$result", result is WriteResult.Refused)
+        // The rules refuse it: Failed with permission-denied (Refused is only the rulebook's "deleted on another device").
+        assertEquals("$result", "permission-denied", (result as? WriteResult.Failed)?.code)
         assertEquals("pending", db.document("organizations/$ORG/overtimeRequests/$request").get().await().getString("status"))
     }
 
@@ -366,7 +368,8 @@ class OvertimeRulesEmulatorTest {
         val (_, b1, _) = pending()
         val fields = json("""{"userId":"$samUid","bookingId":"$b1","collection":"bookings","decision":"approved","fingerprint":"f","reviewedBy":"$leeUid"}""")
         val wrong = writer(db).create("organizations/$ORG/overtimeReviews/wrong-$b1", fields, leeUid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("reviewedAt"))
-        assertTrue("$wrong", wrong is WriteResult.Refused)
+        // The rules refuse it: Failed with permission-denied (Refused is only the rulebook's "deleted on another device").
+        assertEquals("$wrong", "permission-denied", (wrong as? WriteResult.Failed)?.code)
         val right = writer(db).create("organizations/$ORG/overtimeReviews/${samUid}_$b1", fields, leeUid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("reviewedAt"))
         assertEquals(WriteResult.Saved, right)
     }
