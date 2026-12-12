@@ -70,6 +70,9 @@ import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -99,15 +102,33 @@ internal fun segmentTitle(segment: RosterSegment): String = stringResource(
 // MARK: Managers and Operatives pages (iOS ManagersView, OperativesView)
 
 @Composable
-fun RosterScreen(session: Session, shared: SessionDataViewModel, viewModel: RosterViewModel, kind: String, onBack: () -> Unit, onPerson: (String) -> Unit) {
+fun RosterScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: RosterViewModel,
+    kind: String,
+    onBack: () -> Unit,
+    onPerson: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "$kind.refresh"),
+) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson)
+    // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
+    // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() })
 }
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
 @Composable
-internal fun RosterContent(ui: PageState<RosterUi>, kind: String, onBack: () -> Unit, onSegment: (RosterSegment) -> Unit, onPerson: (String) -> Unit) {
+internal fun RosterContent(
+    ui: PageState<RosterUi>,
+    kind: String,
+    onBack: () -> Unit,
+    onSegment: (RosterSegment) -> Unit,
+    onPerson: (String) -> Unit,
+    refresh: PageRefresh? = null,
+) {
     val managers = kind == "managers"
     val tag = if (managers) "managers" else "operatives"
     val ready = (ui as? PageState.Ready)?.value
@@ -115,6 +136,7 @@ internal fun RosterContent(ui: PageState<RosterUi>, kind: String, onBack: () -> 
         title = stringResource(if (managers) R.string.people_managers_title else R.string.people_operatives_title),
         tag = tag,
         onBack = onBack,
+        refresh = refresh,
         header = {
             if (ready != null) {
                 StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
@@ -259,10 +281,23 @@ private fun RosterRowCard(row: PersonRowUi, tag: String, managers: Boolean, onCl
 // MARK: Manage Users (iOS ManageUsersView), read only
 
 @Composable
-fun ManageUsersScreen(session: Session, shared: SessionDataViewModel, viewModel: ManageUsersViewModel, onBack: () -> Unit, onPerson: (String) -> Unit) {
+fun ManageUsersScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: ManageUsersViewModel,
+    onBack: () -> Unit,
+    onPerson: (String) -> Unit,
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
+) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    ManageUsersContent(ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson)
+    // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): live listeners here, kept (known issue
+    // #85); a pull sends what is waiting (online only) and the list stays.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    ManageUsersContent(
+        ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
+        refresh = PageRefresh(refreshing) { refresher.refresh() },
+    )
 }
 
 @Composable
@@ -282,6 +317,7 @@ internal fun ManageUsersContent(
     onTab: (RoleTab) -> Unit,
     onSegment: (RosterSegment) -> Unit,
     onPerson: (String) -> Unit,
+    refresh: PageRefresh? = null,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
@@ -290,6 +326,7 @@ internal fun ManageUsersContent(
         title = title,
         tag = tag,
         onBack = onBack,
+        refresh = refresh,
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.

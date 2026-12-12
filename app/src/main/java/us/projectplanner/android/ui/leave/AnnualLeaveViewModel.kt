@@ -154,6 +154,11 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
         data.value = AnnualLeaveData(shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope)
     }
 
+    /** Pull to refresh: the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]). */
+    fun askBankHolidaysAgain() {
+        data.value?.askBankHolidaysAgain()
+    }
+
     fun show(next: LeavePage) {
         page.value = next
     }

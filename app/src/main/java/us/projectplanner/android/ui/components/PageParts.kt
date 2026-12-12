@@ -112,8 +112,16 @@ fun PPPage(
     header: @Composable ColumnScope.() -> Unit = {},
     /** iOS inline title (Settings): the title sits small in the bar, as the header below shows something else large. */
     inlineTitle: Boolean = false,
+    /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
+    refresh: PageRefresh? = null,
     body: LazyListScope.() -> Unit,
 ) {
+    if (refresh != null) {
+        PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, refresh = null, body = body)
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
             Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {

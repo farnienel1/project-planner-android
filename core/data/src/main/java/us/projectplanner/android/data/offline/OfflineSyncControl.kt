@@ -83,6 +83,22 @@ class OfflineSyncControl(
         scope.launch { safely { replayer.replay(userId) } }
     }
 
+    /**
+     * Home's ↻ Refresh and pull to refresh (iOS `SmartCacheService.refreshConnectionAndSync()`, without `userRetry`):
+     * while [online], one pass over the queue, and the call returns once no pass is sending (a pass already running is
+     * waited for, as iOS `performSync` is single-flight). Offline nothing is sent and it returns at once. The pass runs
+     * in [scope], so a screen that closes mid-pass never cuts it. Returns true when a pass ran.
+     *
+     * The connection is [online] as the phone's default-network callback last said ([Connectivity]); it is not read
+     * again here (iOS re-reads `currentPath`), so a snapshot taken mid-handover never overrules a later callback.
+     */
+    suspend fun refreshConnectionAndSync(userId: String?): Boolean {
+        if (!online.value) return false
+        scope.launch { safely { replayer.replay(userId) } }.join()
+        replayer.syncing.first { !it }
+        return true
+    }
+
     /** "Retry" on a change that stopped trying: it starts its tries again; [OutboxSync] sends it once online. */
     fun retry(entryId: String) {
         scope.launch { safely { replayer.retry(entryId) } }

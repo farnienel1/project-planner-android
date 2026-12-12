@@ -51,6 +51,10 @@ import us.projectplanner.android.ui.notifications.NotificationsInboxViewModel
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Refresh
+import us.projectplanner.android.ui.components.PPRefreshBox
+import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.offset
@@ -61,7 +65,8 @@ import androidx.compose.foundation.layout.Box
  * avatar, "TODAY'S OVERVIEW" with the active projects (`activeJobsCount`, [HomeOverviewTitle]) and, for people who may
  * open it, today at a glance from Daily Overview (tapping it opens the full Daily Overview). The light sheet: the admins'
  * Getting started and insurance reminder cards ([HomeCardsContent]), Up next (`homeUpNextRows`), the Site map card and
- * the Maintenance teaser ([HomeSheetSections]). Not built (Swift-only on iPhone, see the parity checklist A11): the
+ * the Maintenance teaser ([HomeSheetSections]). The ↻ button and pull to refresh ([ConnectionRefreshViewModel]) run iOS
+ * `refreshHomeConnection`. Not built (Swift-only on iPhone, see the parity checklist A11): the
  * figures row, the Heads up pill, the Warnings and Tasks chips, Quick actions and the task-limit banner.
  */
 @Composable
@@ -72,6 +77,7 @@ fun HomeScreen(
     extras: HomeCardsViewModel = hiltViewModel(),
     bell: NotificationsInboxViewModel = hiltViewModel(key = "home.bell"),
     home: HomeOverviewViewModel = hiltViewModel(),
+    refresher: ConnectionRefreshViewModel = hiltViewModel(key = "home.refresh"),
 ) {
     LaunchedEffect(session) { overview.open(session, shared) }
     LaunchedEffect(session) { bell.open(session, shared) }
@@ -86,85 +92,98 @@ fun HomeScreen(
     val nav = LocalNavigator.current
     val canOpen by overview.canOpen.collectAsStateWithLifecycle()
     val today by overview.today.collectAsStateWithLifecycle()
-    Column(
-        Modifier
-            .fillMaxSize()
-            // The sheet's colour: the sheet is drawn 24 up (`offset`), which leaves 24 of this colour below it.
-            .background(PPInk.Page)
-            .verticalScroll(rememberScrollState()),
-    ) {
+    // iOS `refreshHomeConnection`: the ↻ button and pull to refresh send what is waiting (online only), then Home's
+    // figures are asked again from the lists the listeners hold (`refreshHomeDerivedData`). No listener is restarted.
+    val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    val refresh = {
+        refresher.refresh {
+            home.retry()
+            extras.retry()
+        }
+    }
+    PPRefreshBox(PageRefresh(refreshing, refresh), tag = "home", modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier
-                .fillMaxWidth()
-                .background(PPColor.Navy)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 8.dp, bottom = 44.dp),
+                .fillMaxSize()
+                // The sheet's colour: the sheet is drawn 24 up (`offset`), which leaves 24 of this colour below it.
+                .background(PPInk.Page)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    // `homeHeaderDayLabel`: the organisation's day in the rulebook's words (never the phone's zone).
-                    dayLabel?.takeIf { it.isNotBlank() }?.let {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(PPColor.Navy)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 44.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        // `homeHeaderDayLabel`: the organisation's day in the rulebook's words (never the phone's zone).
+                        dayLabel?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = PPColor.OnNavySecondary,
+                                modifier = Modifier.testTag("home.date"),
+                            )
+                        }
                         Text(
-                            it,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = PPColor.OnNavySecondary,
-                            modifier = Modifier.testTag("home.date"),
+                            stringResource(R.string.home_greeting, greetingName(session)),
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("home.greeting"),
                         )
                     }
-                    Text(
-                        stringResource(R.string.home_greeting, greetingName(session)),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("home.greeting"),
+                    Spacer(Modifier.width(12.dp))
+                    HomeRefreshButton(refreshing, onClick = refresh)
+                    Spacer(Modifier.width(8.dp))
+                    // iOS: the bell opens the inbox; a red dot while anything is unread (`unreadNotificationBadgeCount`).
+                    HomeBellButton(unread = (unread ?: 0) > 0, onClick = { nav.open(Routes.NOTIFICATIONS) })
+                    Spacer(Modifier.width(8.dp))
+                    // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
+                    HomeAvatarButton(avatar, onClick = { nav.open(Routes.HOME_PROFILE) })
+                }
+                Text(
+                    session.organizationName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PPColor.OnNavyCaption,
+                    modifier = Modifier.testTag("home.organisation"),
+                )
+                // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, 16 below the greeting row.
+                HomeOverviewTitle(homeState, modifier = Modifier.padding(top = 16.dp))
+                if (canOpen == true) {
+                    TodayCard(today, onOpen = { nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
+                }
+            }
+            // iOS `ppContentSheet`: the light sheet, top corners 28, overlapping the navy by 24, gutter 16.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .offset(y = (-24).dp)
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(PPInk.Page)
+                    .padding(top = 8.dp, bottom = 28.dp)
+                    .testTag("home.sheet"),
+            ) {
+                // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
+                HomeCardsContent(cards, onRetry = extras::retry) { target ->
+                    when (target) {
+                        is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
+                        is HomeCardTarget.Tab -> nav.showTab(target.name)
+                    }
+                }
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    HomeSheetSections(
+                        homeState,
+                        onRetry = home::retry,
+                        onOpenSchedule = { nav.open(Routes.MY_SCHEDULE) },
+                        onOpenSiteMap = { nav.open(Routes.SITE_MAP) },
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                // iOS: the bell opens the inbox; a red dot while anything is unread (`unreadNotificationBadgeCount`).
-                HomeBellButton(unread = (unread ?: 0) > 0, onClick = { nav.open(Routes.NOTIFICATIONS) })
-                Spacer(Modifier.width(8.dp))
-                // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
-                HomeAvatarButton(avatar, onClick = { nav.open(Routes.HOME_PROFILE) })
-            }
-            Text(
-                session.organizationName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = PPColor.OnNavyCaption,
-                modifier = Modifier.testTag("home.organisation"),
-            )
-            // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, 16 below the greeting row.
-            HomeOverviewTitle(homeState, modifier = Modifier.padding(top = 16.dp))
-            if (canOpen == true) {
-                TodayCard(today, onOpen = { nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
-            }
-        }
-        // iOS `ppContentSheet`: the light sheet, top corners 28, overlapping the navy by 24, gutter 16.
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .offset(y = (-24).dp)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(PPInk.Page)
-                .padding(top = 8.dp, bottom = 28.dp)
-                .testTag("home.sheet"),
-        ) {
-            // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
-            HomeCardsContent(cards, onRetry = extras::retry) { target ->
-                when (target) {
-                    is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
-                    is HomeCardTarget.Tab -> nav.showTab(target.name)
-                }
-            }
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                HomeSheetSections(
-                    homeState,
-                    onRetry = home::retry,
-                    onOpenSchedule = { nav.open(Routes.MY_SCHEDULE) },
-                    onOpenSiteMap = { nav.open(Routes.SITE_MAP) },
-                )
             }
         }
     }
@@ -211,6 +230,33 @@ private fun greetingName(session: Session): String =
     session.user.text("firstName")?.takeIf { it.isNotBlank() }
         ?: session.displayName()?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.home_greeting_fallback)
+
+/**
+ * iOS `home.refresh`: `arrow.clockwise` in `PPOnNavyCircleButtonStyle`, a spinner and no taps while [busy]; accessibility
+ * label "Refresh" with iOS's hint.
+ */
+@Composable
+internal fun HomeRefreshButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.home_refresh)
+    val hint = stringResource(R.string.home_refresh_hint)
+    Box(
+        modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(enabled = !busy, role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("home.refresh"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(17.dp).testTag("home.refresh.spinner"), strokeWidth = 2.dp, color = Color.White)
+        } else {
+            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+        }
+    }
+}
 
 /** iOS `PPOnNavyCircleButtonStyle` with `bell.fill`, and `PPBellDot` while something is unread. */
 @Composable

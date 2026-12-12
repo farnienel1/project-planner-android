@@ -281,9 +281,20 @@ class AnnualLeaveData(
     /** The calendar years whose bank holidays the screen has asked for (the balance's range and the months shown). */
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
 
+    /** Bumped by [askBankHolidaysAgain]. */
+    private val holidayAsks = MutableStateFlow(0)
+
+    /**
+     * Pull to refresh (iOS `HolidayView` `.refreshable`: `reloadBankHolidays(forceRefresh: true)`): the bank holiday
+     * years that could not be had are asked for again. Loaded years and the live leave listeners are kept.
+     */
+    fun askBankHolidaysAgain() {
+        holidayAsks.update { it + 1 }
+    }
+
     /** The region's bank holidays, loaded on their own: the screen never waits for Nager.Date. */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears, holidayAsks)
         .stateIn(scope, sharing, BankHolidayYears())
 
     /** The Team list's leave records per person, with the inputs they were worked out from. */
