@@ -23,5 +23,4 @@
     <string name="task_filter_choice_count">%1$s (%2$d)</string>
     <string name="task_filter_chip">%1$s: %2$s</string>
     <string name="task_filter_remove">Remove filter %1$s</string>
-    <string name="task_filter_sort">Sort</string>
 </resources>
