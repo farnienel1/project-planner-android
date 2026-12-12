@@ -144,14 +144,14 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
             Text(
                 if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
                 style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
             )
             Spacer(Modifier.weight(1f))
             Capsule(task.priorityLabel, task.priorityTone)
         }
         if (!showJob) task.createdBy?.let {
             Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(PPInk.Line))
-            Text(stringResource(R.string.task_created_by, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.task_created_by, it), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -161,7 +161,7 @@ private fun EmptyTasks(title: String, body: String, tag: String) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -441,7 +441,7 @@ internal fun TaskDetailContent(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(title, style = MaterialTheme.typography.bodyMedium, color = if (ticked) PPInk.Ink3 else PPInk.Ink, textDecoration = if (ticked) TextDecoration.LineThrough else null)
+                                Text(title, style = MaterialTheme.typography.bodyMedium, color = if (ticked) PPInk.Ink2 else PPInk.Ink, textDecoration = if (ticked) TextDecoration.LineThrough else null)
                             }
                         }
                     }

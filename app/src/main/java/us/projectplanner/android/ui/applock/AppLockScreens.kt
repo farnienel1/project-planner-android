@@ -191,7 +191,7 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
             Text(
                 appLockErrorText(error),
                 fontSize = 13.sp,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 32.dp).testTag("appLock.error"),
             )
@@ -216,7 +216,7 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
         }
         Spacer(Modifier.weight(1f))
         TextButton(onClick = { askingSignOut = true }, modifier = Modifier.padding(bottom = 24.dp).testTag("appLock.signOut")) {
-            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
         }
     }
     if (askingSignOut) {
@@ -305,7 +305,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
         Text(
             stringResource(R.string.app_lock_offer_body, name),
             fontSize = 13.sp,
-            color = PPInk.Ink3,
+            color = PPInk.Ink2,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.body"),
         )
@@ -328,7 +328,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             Text(stringResource(R.string.app_lock_offer_turn_on, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onNotNow, modifier = Modifier.testTag("appLockOffer.notNow")) {
-            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
         }
     }
 }
@@ -354,7 +354,7 @@ fun AppLockSettingsRow(state: AppLockState, onChange: (Boolean) -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(stringResource(R.string.app_lock_settings_title, name), style = SettingsText.Body, color = PPInk.Ink, modifier = Modifier.testTag("settings.appLockTitle"))
-            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.testTag("settings.appLockSubtitle"))
+            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("settings.appLockSubtitle"))
         }
         Spacer(Modifier.width(8.dp))
         Switch(

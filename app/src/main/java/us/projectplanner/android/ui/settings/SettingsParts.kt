@@ -136,7 +136,7 @@ fun FamilyMenuRow(
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = SettingsText.Body, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = SettingsText.Footnote, color = PPInk.Ink3) }
+            subtitle?.let { Text(it, style = SettingsText.Footnote, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         trailing()
@@ -155,7 +155,7 @@ fun SettingsSectionTitle(text: String, top: Dp = 14.dp, tag: String? = null) {
         style = SettingsText.Footnote,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = top, bottom = 8.dp)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
@@ -182,14 +182,14 @@ fun SettingsFooter(text: String, tag: String? = null) {
     Text(
         text,
         style = SettingsText.Footnote,
-        color = PPInk.Ink3,
+        color = PPInk.Ink2,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }
 
 /** iOS `profileValueRow`: title on the left, value on the right. */
 @Composable
-fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Color = PPInk.Ink3) {
+fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Color = PPInk.Ink2) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +206,7 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         Switch(

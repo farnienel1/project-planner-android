@@ -213,11 +213,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     if (ui.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_loaded), "leave.holidaysMissing") }
     item { LeaveCalendar(ui.leadingBlanks, ui.days) }
     item {
-        Text(stringResource(R.string.leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("leave.readOnly"))
+        Text(stringResource(R.string.leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("leave.readOnly"))
     }
     item { SectionTitle(stringResource(R.string.leave_yours_title)) }
     item {
-        Text(stringResource(R.string.leave_year, ui.yearTitle), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp).testTag("leave.year"))
+        Text(stringResource(R.string.leave_year, ui.yearTitle), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("leave.year"))
     }
     if (ui.mine.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_yours_empty), "leave.mine.empty") }
@@ -236,7 +236,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
     }
     item { SectionTitle(stringResource(R.string.leave_team_calendar_title)) }
     item {
-        Text(stringResource(R.string.leave_team_calendar_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
+        Text(stringResource(R.string.leave_team_calendar_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp))
     }
     item {
         Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(10.dp).testTag("leave.teamCalendar")) {
@@ -364,7 +364,7 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
     Row(Modifier.fillMaxWidth()) {
-        weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink3) }
+        weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
     }
     cells.chunked(7).forEach { week ->
         Row(Modifier.fillMaxWidth()) {
@@ -382,7 +382,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         cell.off.size == 1 && cell.off.first().pending -> LeavePalette.AmberTint to LeavePalette.Amber
         cell.off.size == 1 -> LeavePalette.Approved to Color.White
         cell.bankHoliday != null -> LeavePalette.VioletTint to LeavePalette.Violet
-        cell.isWeekend -> LeavePalette.Weekend to LeavePalette.Ink3
+        cell.isWeekend -> LeavePalette.Weekend to LeavePalette.Ink2
         else -> LeavePalette.Card to LeavePalette.Ink
     }
     Column(
@@ -438,7 +438,7 @@ private fun EmptyCard(text: String, tag: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        color = LeavePalette.Ink3,
+        color = LeavePalette.Ink2,
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card).padding(18.dp).testTag(tag),
     )
 }
@@ -482,7 +482,7 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
     Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
-            weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink3) }
+            weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2) }
         }
         cells.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
@@ -503,7 +503,7 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
         "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to LeavePalette.Card), LeavePalette.Amber, LeavePalette.Amber)
         // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
-        else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink3 else LeavePalette.Ink, null)
+        else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
     }
     val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
     Box(
@@ -580,7 +580,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
             Text(row.dates, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
             Text(
                 listOfNotNull(row.timeSlot.ifBlank { null }, row.days?.let { stringResource(R.string.leave_days, dayCount.format(it)) }).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink3,
+                style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
             )
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
             // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.

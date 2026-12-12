@@ -309,7 +309,7 @@ internal fun DeleteMyAccountContent(
                 Text(
                     text,
                     style = SettingsText.Footnote,
-                    color = PPInk.Ink3,
+                    color = PPInk.Ink2,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.offline"),
                 )
             }
@@ -371,7 +371,7 @@ private fun PlainRow(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
                 value = value,
                 onValueChange = onChange,

@@ -94,7 +94,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "${block.label} · ${block.rows.size}".uppercase(),
-                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = PPInk.Ink3,
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = PPInk.Ink2,
                             modifier = Modifier.weight(1f).testTag("$tag.${block.kind}.title"),
                         )
                         if (gate != ActionGate.RulesUnavailable) {
@@ -117,7 +117,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
                 item(key = "$tag.${block.kind}.card") {
                     PPCard(tag = "$tag.${block.kind}") {
                         if (block.rows.isEmpty()) {
-                            Text(docs.documents.emptyText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(14.dp).testTag("$tag.${block.kind}.empty"))
+                            Text(docs.documents.emptyText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("$tag.${block.kind}.empty"))
                         } else block.rows.forEachIndexed { index, row ->
                             if (index > 0) RowDivider(start = 14.dp)
                             DocumentRow(row, block.kind, tag, enabled && gate != ActionGate.RulesUnavailable, section)
@@ -132,7 +132,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
             }
             (gate as? ActionGate.Disabled)?.let { off ->
                 item(key = "$tag.offline") {
-                    Text(off.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("$tag.offline"))
+                    Text(off.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("$tag.offline"))
                 }
             }
         }
@@ -152,7 +152,7 @@ private fun expiryColour(state: String): Color = when (state) {
     "expired", "expiresToday" -> PPInk.Red
     "expiringSoon" -> PPInk.Amber
     "valid" -> PPInk.Green
-    else -> PPInk.Ink3
+    else -> PPInk.Ink2
 }
 
 @Composable
@@ -280,7 +280,7 @@ internal fun UploadDocumentsDialog(
         title = { Text(pluralStringResource(R.plurals.subdocs_upload_title, count, count)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(pending.label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                Text(pending.label.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                 pending.files.forEach { file ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (file.name.lowercase().endsWith(".pdf")) Icons.Rounded.PictureAsPdf else Icons.Rounded.Image, null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
@@ -289,7 +289,7 @@ internal fun UploadDocumentsDialog(
                     }
                 }
                 ExpiryField(expiryLabel, day, !uploading, viewModel, "subdocs.upload.expiry") { day = it }
-                if (count > 1) Text(pluralStringResource(R.plurals.subdocs_date_applies_to_all, count, count), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                if (count > 1) Text(pluralStringResource(R.plurals.subdocs_date_applies_to_all, count, count), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         },
         confirmButton = {
@@ -312,7 +312,7 @@ internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: 
         title = { Text(stringResource(R.string.subdocs_edit_expiry)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(edit.document.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                Text(edit.document.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 ExpiryField(expiryLabel, day, !edit.saving, viewModel, "subdocs.editExpiry.expiry") { day = it }
                 edit.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Red, modifier = Modifier.testTag("subdocs.editExpiry.error")) }
             }

@@ -296,7 +296,7 @@ internal fun VariationsListContent(
                 Text(
                     statusDefinition(filter),
                     style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Ink3,
+                    color = PPInk.Ink2,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card).padding(12.dp).testTag("variations.definition"),
                 )
             }
@@ -402,7 +402,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
             }
             Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             if (variation.previousNumbers.isNotEmpty()) {
-                Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             if (variation.description.isNotEmpty()) {
                 Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -416,7 +416,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                     Text(variation.evidenceCount.toString(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
                 }
             }
-            Text(stringResource(R.string.variations_raised_by, variation.raisedBy, variation.raisedOn), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.variations_raised_by, variation.raisedBy, variation.raisedOn), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
         }
     }
 }
@@ -471,13 +471,13 @@ internal fun VariationDetailContent(
             item {
                 PPCard(tag = "variation.status") {
                     Column(Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3)
+                        Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                         Spacer(Modifier.height(8.dp))
                         val colour = VariationColors.of(shown.status)
                         SitePill(statusTitle(shown.status), colour, colour.copy(alpha = 0.16f))
                     }
                 }
-                Text(statusDefinition(shown.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Text(statusDefinition(shown.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
             item { SectionTitle(stringResource(R.string.variation_labour, SiteText.hours(shown.hours))) }
             item {
@@ -542,12 +542,12 @@ internal fun VariationDetailContent(
                             shown.removed.forEach { entry ->
                                 Column {
                                     Text(entry.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                    Text(entry.path, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                    Text(entry.path, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     Text(
                                         if (entry.removedAtMs == null) stringResource(R.string.variation_removed_by, entry.removedBy)
                                         else stringResource(R.string.variation_removed_by_on, entry.removedBy, SiteText.moment(entry.removedAtMs, timeZone)),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = PPInk.Ink3,
+                                        color = PPInk.Ink2,
                                     )
                                 }
                             }
@@ -607,7 +607,7 @@ private fun DetailHeader(variation: VariationView) {
 
 @Composable
 private fun EmptyLine(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp))
 }
 
 @Composable
@@ -617,11 +617,11 @@ private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint:
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-            valueDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            valueDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
     }
 }
@@ -639,7 +639,7 @@ private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport
             IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.Brand, PPInk.BlueTint, size = 36.dp)
             Spacer(Modifier.height(6.dp))
             Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3, maxLines = 2)
+            if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, maxLines = 2)
         }
         FileReportMenu(menu, "variation.evidence.${file.id}", onReport)
     }

@@ -225,7 +225,7 @@ internal fun MyNotificationsContent(
                     if (list.isEmpty()) {
                         item {
                             SettingsCard(tag = "settingsNotificationsHub.empty") {
-                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(16.dp))
+                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp))
                             }
                         }
                     } else {
@@ -277,7 +277,7 @@ private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, ena
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3) }
+            subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
         Switch(

@@ -129,7 +129,7 @@ internal fun JobVisibilityContent(state: PageState<JobVisibilityPage>, onBack: (
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                     Text(stringResource(R.string.job_view_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(stringResource(R.string.job_view_explanation), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3, modifier = Modifier.padding(top = 4.dp))
+                    Text(stringResource(R.string.job_view_explanation), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             if (!page.allowed) return@stateItems
@@ -156,7 +156,7 @@ private fun PersonRow(person: VisibilityPerson) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Icon(

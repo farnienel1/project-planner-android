@@ -199,7 +199,7 @@ internal fun NotificationsInboxContent(
                     ) {
                         FamilyTile(Icons.Rounded.NotificationsOff, PPFamily.System, 58.dp)
                         Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3)
+                        Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                     }
                 }
             } else {
@@ -237,7 +237,7 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
                     modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("notificationRow.showLess"),
                 )
             }
-            date?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3) }
+            date?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
         }
     }
 }

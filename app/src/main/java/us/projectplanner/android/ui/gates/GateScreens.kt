@@ -102,7 +102,7 @@ fun OpeningScreen(switching: Boolean = false) {
             stringResource(if (switching) R.string.switch_org_loading_jobs else R.string.loading_account),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (switching) FontWeight.SemiBold else null,
-            color = if (switching) PPInk.Ink3 else Color.Unspecified,
+            color = if (switching) PPInk.Ink2 else Color.Unspecified,
             modifier = Modifier.testTag(if (switching) "switchingOrganisation" else "opening"),
         )
     }
@@ -282,7 +282,7 @@ private fun GateLayout(
                     modifier = Modifier.testTag(titleTag),
                 )
                 body?.let {
-                    Text(it, fontSize = 15.sp, color = PPInk.Ink3, textAlign = TextAlign.Center, modifier = bodyTag?.let { t -> Modifier.testTag(t) } ?: Modifier)
+                    Text(it, fontSize = 15.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = bodyTag?.let { t -> Modifier.testTag(t) } ?: Modifier)
                 }
                 actions()
             }

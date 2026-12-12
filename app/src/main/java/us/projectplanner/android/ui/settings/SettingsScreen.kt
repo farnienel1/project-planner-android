@@ -141,7 +141,7 @@ internal fun SettingsContent(
                     Text(
                         stringResource(R.string.account_org_hub_caption, value.organizationName),
                         style = SettingsText.Footnote,
-                        color = PPInk.Ink3,
+                        color = PPInk.Ink2,
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).testTag("settings.orgHubCaption"),
                     )
                 }

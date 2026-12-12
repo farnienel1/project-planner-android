@@ -65,7 +65,7 @@ fun StickySaveBar(
 ) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
         blockedMessage?.let {
-            Text(it, style = SettingsText.Footnote, color = PPInk.Ink3, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
+            Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
         }
         Button(
             onClick = onSave,

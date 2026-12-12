@@ -196,7 +196,7 @@ private fun ChoiceField(@StringRes title: Int, tag: String, selected: String, @S
     val current = if (selected.isEmpty()) anyLabel else choices.firstOrNull { it.first == selected }?.second ?: selected
     Text(
         stringResource(title).uppercase(),
-        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink3,
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2,
         modifier = Modifier.padding(start = 28.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
     )
     Box(Modifier.padding(horizontal = 16.dp)) {

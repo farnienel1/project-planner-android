@@ -293,11 +293,11 @@ private fun AuditCard(audit: SiteAuditView, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SitePill(audit.type, colour, tint)
                 Spacer(Modifier.weight(1f))
-                Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             Text(audit.customTitle.ifEmpty { audit.jobName }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             Text(audit.authorName, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-            Text(stringResource(R.string.site_audit_items_count, audit.items.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.site_audit_items_count, audit.items.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
@@ -422,7 +422,7 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (St
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Place, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
             }
             if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
@@ -538,8 +538,8 @@ internal fun PersonalSiteAuditContent(
                 PPCard(tag = "personalAudit.item.${item.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${index + 1}. ${item.title.ifEmpty { stringResource(R.string.site_audit_untitled) }}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        if (item.takenText.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("personalAudit.item.${item.id}.taken"))
-                        if (item.location.isNotEmpty()) Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                        if (item.takenText.isNotBlank()) Text(stringResource(R.string.site_audit_photo_taken, item.takenText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personalAudit.item.${item.id}.taken"))
+                        if (item.location.isNotEmpty()) Text(item.location, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         if (item.comments.isNotEmpty()) Text(item.comments, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
                     }
                 }

@@ -81,7 +81,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     item {
                         Text(
-                            stringResource(R.string.person_leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3,
+                            stringResource(R.string.person_leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("personLeave.readOnly"),
                         )
                     }
@@ -190,7 +190,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                                     Spacer(Modifier.width(13.dp))
                                     Text(
                                         stringResource(R.string.leave_report_empty, yearTitle ?: stringResource(R.string.leave_report_this_year)),
-                                        style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink3,
+                                        style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
                                     )
                                 }
                             }
@@ -203,7 +203,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                                     Spacer(Modifier.width(13.dp))
                                     Column {
                                         Text(row.dates, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                                        Text(daysText(row.days), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                                        Text(daysText(row.days), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     }
                                 }
                             }

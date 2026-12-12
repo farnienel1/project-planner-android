@@ -93,7 +93,7 @@ fun SwitchOrganisationContent(
                 Row(Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("switchOrganisation.loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.switch_org_loading), color = PPInk.Ink3)
+                    Text(stringResource(R.string.switch_org_loading), color = PPInk.Ink2)
                 }
             }
             rows.isEmpty() -> item { EmptyState(onRefresh) }
@@ -109,7 +109,7 @@ fun SwitchOrganisationContent(
                 }
                 ui.offlineMessage?.let { message ->
                     item {
-                        Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("switchOrganisation.offline"))
+                        Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp).testTag("switchOrganisation.offline"))
                     }
                 }
             }
@@ -118,7 +118,7 @@ fun SwitchOrganisationContent(
             Text(
                 stringResource(R.string.switch_org_web_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink3,
+                color = PPInk.Ink2,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp)).background(PPInk.SlateTint).padding(14.dp).testTag("switchOrganisation.webNote"),
             )
@@ -143,7 +143,7 @@ private fun IntroCard() {
         Column(Modifier.padding(14.dp)) {
             Text(stringResource(R.string.switch_org_intro_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.switch_org_intro_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.switch_org_intro_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
@@ -155,7 +155,7 @@ private fun EmptyState(onRefresh: () -> Unit) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onRefresh).padding(14.dp)) {
             Text(stringResource(R.string.switch_org_empty_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.switch_org_empty_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(stringResource(R.string.switch_org_empty_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
@@ -175,11 +175,11 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(row.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-            Text(roleLabel(row.role), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3)
+            Text(roleLabel(row.role), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
             if (!row.subscriptionHasAccess) {
-                Text(stringResource(R.string.switch_org_subscription_inactive), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
+                Text(stringResource(R.string.switch_org_subscription_inactive), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
             } else if (row.opensOnAndroid == false && !row.isOpen) {
-                Text(stringResource(R.string.switch_org_not_on_android), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink3, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.notOnAndroid"))
+                Text(stringResource(R.string.switch_org_not_on_android), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.notOnAndroid"))
             }
         }
         Spacer(Modifier.width(8.dp))

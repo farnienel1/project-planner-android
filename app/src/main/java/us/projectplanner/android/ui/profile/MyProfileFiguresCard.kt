@@ -138,7 +138,7 @@ private fun FigureRow(title: String, value: String, detail: String?, tag: String
         Spacer(Modifier.width(12.dp).weight(1f))
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.End, modifier = Modifier.testTag("$tag.value"))
-            detail?.let { Text(it, style = SettingsText.Caption, color = PPInk.Ink3, textAlign = TextAlign.End, modifier = Modifier.testTag("$tag.detail")) }
+            detail?.let { Text(it, style = SettingsText.Caption, color = PPInk.Ink2, textAlign = TextAlign.End, modifier = Modifier.testTag("$tag.detail")) }
         }
         Icon(
             Icons.AutoMirrored.Rounded.KeyboardArrowRight,

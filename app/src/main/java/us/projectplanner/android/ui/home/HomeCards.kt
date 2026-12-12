@@ -124,14 +124,14 @@ private fun GettingStartedCard(checklist: OnboardingChecklist, optionalLabel: St
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(checklist.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.gettingStarted.title"))
-        Text(checklist.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+        Text(checklist.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         LinearProgressIndicator(
             progress = { checklist.progress.toFloat().coerceIn(0f, 1f) },
             color = PPColor.Brand,
             trackColor = PPInk.Line,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = checklist.progressLabel }.testTag("home.gettingStarted.progress"),
         )
-        Text(checklist.progressLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink3, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
+        Text(checklist.progressLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
         checklist.items.forEach { item -> GettingStartedItem(item, optionalLabel) { onItem(item.destination) } }
     }
 }
@@ -156,10 +156,10 @@ private fun GettingStartedItem(item: OnboardingItem, optionalLabel: String, onCl
                 if (item.optional) stringResource(R.string.home_getting_started_item_optional, item.title, optionalLabel) else item.title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (item.done) PPInk.Ink3 else PPInk.Ink,
+                color = if (item.done) PPInk.Ink2 else PPInk.Ink,
                 textDecoration = if (item.done) TextDecoration.LineThrough else null,
             )
-            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
@@ -180,7 +180,7 @@ private fun InsuranceReminderCard(reminder: OrgComplianceReminder, onClick: () -
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(reminder.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.orgComplianceReminder.title"))
-            Text(reminder.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.testTag("home.orgComplianceReminder.detail"))
+            Text(reminder.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("home.orgComplianceReminder.detail"))
         }
         Spacer(Modifier.width(8.dp))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))

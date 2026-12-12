@@ -166,7 +166,7 @@ internal fun JobSchedulingContent(
                 }
                 item { Legend(r.legend) }
                 if (r.holidaysMissing) item {
-                    Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
+                    Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
                 }
                 // The day list (A29; iOS `schedulingDayCard`): each day's bookings, a row opening its Edit booking.
                 if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList")) }
@@ -189,7 +189,7 @@ private fun DayHeader(r: JobSchedulingUi.Ready) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (day in r.dayKeys) {
             Column(Modifier.weight(1f).testTag("jobgrid.day.$day"), horizontalAlignment = Alignment.CenterHorizontally) {
-                val colour = if (day == r.todayKey) PPInk.Blue else PPInk.Ink3
+                val colour = if (day == r.todayKey) PPInk.Blue else PPInk.Ink2
                 Text(ScheduleFormat.weekday(day), style = MaterialTheme.typography.labelSmall, color = colour)
                 Text(ScheduleFormat.dayNumber(day), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colour)
             }
@@ -226,7 +226,7 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
     // `scheduleCellKind`'s tones ("otOnly" is an overtime-only day, as iOS fills it in the overtime colour).
     val (fill, ink) = when {
         tile.leave != null && tile.tone == null -> PPInk.AmberTint to PPInk.Amber
-        else -> toneColours(tile.tone) ?: ((if (tile.weekend) PPInk.SlateTint else PPInk.Page) to PPInk.Ink3)
+        else -> toneColours(tile.tone) ?: ((if (tile.weekend) PPInk.SlateTint else PPInk.Page) to PPInk.Ink2)
     }
     Column(
         modifier.height(58.dp).clip(RoundedCornerShape(8.dp)).background(fill).padding(2.dp),
@@ -244,8 +244,8 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
 @Composable
 private fun Legend(legend: List<String>) {
     FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).testTag("jobgrid.legend"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (label in legend) Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
-        Text(stringResource(R.string.jobgrid_leave_requested), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3)
+        for (label in legend) Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
+        Text(stringResource(R.string.jobgrid_leave_requested), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
     }
 }
 
@@ -270,12 +270,12 @@ internal fun GridChooserContent(chooser: GridChooserUi, job: String, onPick: (St
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(chooser.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The organisation day (a calendar key, no zone involved).
-                Text(ScheduleFormat.dayTitle(chooser.dayKey), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink3)
+                Text(ScheduleFormat.dayTitle(chooser.dayKey), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             }
             Spacer(Modifier.width(72.dp))
         }
         chooser.headline?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
         chooser.choices.forEachIndexed { index, choice ->
             if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
@@ -295,12 +295,12 @@ internal fun GridChooserContent(chooser: GridChooserUi, job: String, onPick: (St
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Text(place, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3)
+                    Text(place, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
                 if (choice.editable) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
             }
         }
-        Text(stringResource(R.string.jobgrid_chooser_footer), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink3, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+        Text(stringResource(R.string.jobgrid_chooser_footer), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
 
