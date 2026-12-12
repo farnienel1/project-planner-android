@@ -42,6 +42,8 @@
     <string name="no_org_title">You\'re not a member of an organisation yet</string>
     <string name="no_org_body">Ask your company administrator to invite you, then sign in again or switch organisation.</string>
     <string name="sign_out">Sign Out</string>
+    <!-- iOS SettingsView `settingsHubSignOut`: the card-style button's label (PPSignOutButtonStyle) -->
+    <string name="sign_out_card">Sign out</string>
     <string name="sign_out_confirm">Are you sure you want to sign out?</string>
     <string name="account_unreadable">Couldn\'t load your account — try again</string>
     <string name="loading_account">Opening your organisation…</string>
