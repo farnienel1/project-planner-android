@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSignOutCard
 import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -311,13 +312,16 @@ private fun PrimaryGateButton(text: String, tag: String, onClick: () -> Unit) {
  * [SignOutQuestion].
  */
 @Composable
-fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false) {
+fun SignOutButton(tag: String, onSignOut: () -> Unit, modifier: Modifier = Modifier, asText: Boolean = false, card: Boolean = false) {
     var asking by rememberSaveable { mutableStateOf(false) }
     if (asText) {
         // iOS `GateAccountActions`: "Sign Out", 15 semibold, red.
         TextButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) {
             Text(stringResource(R.string.sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Danger)
         }
+    } else if (card) {
+        // iOS Settings' `PPSignOutButtonStyle` ([card]): the red "Sign out" on a card (parity A17).
+        PPSignOutCard(stringResource(R.string.sign_out_card), "$tag.signOut", onClick = { asking = true }, modifier = modifier)
     } else {
         OutlinedButton(onClick = { asking = true }, modifier = modifier.testTag("$tag.signOut")) { Text(stringResource(R.string.sign_out)) }
     }

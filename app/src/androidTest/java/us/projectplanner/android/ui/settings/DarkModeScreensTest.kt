@@ -4,15 +4,19 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.SettingsHub
 import us.projectplanner.android.ui.applock.AppPrivacyCover
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPAppearance
@@ -78,6 +82,28 @@ class DarkModeScreensTest {
         rule.onNodeWithTag("appearanceSettings.row.${ThemeChoice.Light.ordinal}").performClick()
         rule.waitForIdle()
         assertEquals(lightPage, pageColour("appearanceSettings.page"))
+    }
+
+    /** A17 (#101): the Settings "Sign out" card is drawn in the card colour of the app's mode. */
+    @Test fun theSignOutCardFollowsTheMode() {
+        PPAppearance.choice = ThemeChoice.Dark
+        val hub = SettingsHub(
+            displayName = "Ada Admin", email = "ada@example.test", organizationName = "Acme Build",
+            permissionLevel = "operative", photoUrl = null, companyWide = false,
+            payeBanner = null, dataHealth = false, projectDocuments = 2, smallWorksDocuments = 1,
+        )
+        rule.setContent {
+            ProjectPlannerTheme {
+                SettingsContent(AccountLoad.Ready(hub), PPAppearance.choice, null, onOpen = { _, _ -> }, onSignOut = {}, onBack = {})
+            }
+        }
+        rule.onNodeWithTag("settings.page").performScrollToNode(hasTestTag("settings.signOut"))
+        // The card's left edge at half height: inside the card, clear of the rounded corners and the label.
+        fun cardColour(): Color = rule.onNodeWithTag("settings.signOut").captureToImage().toPixelMap().let { it[2, it.height / 2] }
+        assertEquals(Color(0xFF131C2E), cardColour())
+        rule.runOnIdle { PPAppearance.choice = ThemeChoice.Light }
+        rule.waitForIdle()
+        assertEquals(Color.White, cardColour())
     }
 
     @Test fun thePrivacyCoverFollowsTheMode() {
