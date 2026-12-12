@@ -266,10 +266,6 @@ suspend fun RulebookEngine.parseOperatives(documents: List<StoredDocument>, time
 suspend fun RulebookEngine.parseManagers(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseManagerDocument", documents)
 
-/** `parseUserDocument(id, data, { timeZone })` for the roster. */
-suspend fun RulebookEngine.parseUsers(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseUserDocument", documents, listOf(zone(timeZone)))
-
 /**
  * `parseHolidayDocuments(docs, timeZone)`: the whole leave list in one call (the reader looks across documents).
  * iOS: `CanonicalBusinessEngine.parseHolidayDocuments`.

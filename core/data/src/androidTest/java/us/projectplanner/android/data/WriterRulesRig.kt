@@ -210,7 +210,7 @@ internal class WriterRulesRig(private val tag: String) {
 
     /** The person as the app's session holds them: `parseUserDocument` and `permissionLevelOf`, in [ZONE]. */
     suspend fun session(who: Person): Session {
-        val user = TestEngine.engine.parseUserDocument(who.uid, who.document, ZONE)!!
+        val user = TestEngine.engine.parseUserDocument(who.uid, who.document, null, ZONE)!!
         return Session(
             who.uid, who.email, who.organizationId, orgName, ZONE,
             TestEngine.engine.permissionLevelOf(user)!!, user, who.document,
@@ -219,7 +219,7 @@ internal class WriterRulesRig(private val tag: String) {
 
     /** Every seeded person of [org] as `parseUsers` reads them (the roster). */
     suspend fun roster(): List<JsonObject> = TestEngine.engine.parseUsers(
-        people.filter { it.organizationId == org }.map { StoredDocument(it.uid, it.document) }, ZONE,
+        people.filter { it.organizationId == org }.map { StoredDocument(it.uid, it.document) }, null, ZONE,
     )!!
 
     /**
@@ -228,7 +228,7 @@ internal class WriterRulesRig(private val tag: String) {
      */
     suspend fun viewer(who: Person): JsonObject {
         val engine = TestEngine.engine
-        val user = engine.parseUserDocument(who.uid, who.document, ZONE)!!
+        val user = engine.parseUserDocument(who.uid, who.document, null, ZONE)!!
         val role = engine.taskViewerRole(who.document)!!
         val permissions = engine.effectivePermissions(who.document)!!
         val ids = engine.personIdSet(user, JsonArray(roster()))!!

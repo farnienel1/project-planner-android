@@ -141,7 +141,7 @@ class DataParityFixtureTest {
         val database = lists.associateWith { rows(initial[it]).toMutableList() }
 
         val adminDocument = database.getValue("users").single { it.id == ADMIN }
-        val admin = requireNotNull(engine.parseUsers(listOf(adminDocument), zone)).single()
+        val admin = requireNotNull(engine.parseUsers(listOf(adminDocument), null, zone)).single()
         val session = Session(ADMIN, admin.text("email"), organizationId, "Parity test company", zone, "admin", admin, adminDocument.data)
 
         val listener = FixtureListener(lists)
@@ -194,7 +194,7 @@ class DataParityFixtureTest {
 
                 // Wait until the data layer has read what every listener now holds (the readers' own answers for it).
                 val holding = lists.associateWith { requireNotNull(listener.current(it)) { "$stepId: $it never published" } }
-                val wantUsers = requireNotNull(engine.parseUsers(holding.getValue("users").documents, zone)).let(::ids)
+                val wantUsers = requireNotNull(engine.parseUsers(holding.getValue("users").documents, null, zone)).let(::ids)
                 val wantBookings = requireNotNull(engine.parseBookings(holding.getValue("bookings").documents, zone)).let(::ids)
                 withTimeoutOrNull(SETTLE_MS) {
                     while (true) {

@@ -185,7 +185,7 @@ class OrgComplianceRulesEmulatorTest {
     }
 
     private suspend fun session(org: String, who: Person, level: String): Session = Session(
-        who.uid, null, org, "Compliance rules", ZONE, level, JsonObject(engine.parseUserDocument(who.uid, who.document, ZONE)!!), who.document,
+        who.uid, null, org, "Compliance rules", ZONE, level, JsonObject(engine.parseUserDocument(who.uid, who.document, null, ZONE)!!), who.document,
     )
 
     private fun editor(rig: Rig, nowMs: () -> Long = System::currentTimeMillis) = ComplianceEditor(

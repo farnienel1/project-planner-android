@@ -272,7 +272,9 @@ class AccountData(
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
         if (billing == null) return unavailable
         val orgDoc = doc.items.firstOrNull()
-        val user = engine.parseUserDocument(session.uid, live, session.timeZone) ?: return unavailable
+        // The organisation's leave defaults go to the users reader, as iOS `parseAppUserDocument` sends them (#119).
+        val leaveDefaults = organizationAnnualLeaveDefaultsMap(orgDoc)
+        val user = engine.parseUserDocument(session.uid, live, leaveDefaults, session.timeZone) ?: return unavailable
 
         // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
         // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
@@ -283,7 +285,7 @@ class AccountData(
             is PayProfileRead.On -> engine.overlayPayProfile(live, pay.profile) ?: return unavailable
             PayProfileRead.RulesUnavailable -> return unavailable
         }
-        val shown = engine.parseUserDocument(session.uid, stored, session.timeZone) ?: return unavailable
+        val shown = engine.parseUserDocument(session.uid, stored, leaveDefaults, session.timeZone) ?: return unavailable
         val rates = engine.readStoredRates(shown) ?: return unavailable
         val basis = rates.text("payBasis")
         val amount = when (basis) {

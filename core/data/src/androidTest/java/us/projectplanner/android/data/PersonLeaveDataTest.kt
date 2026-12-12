@@ -238,6 +238,21 @@ class PersonLeaveDataTest {
         assertEquals(listOf("2026-01-01"), ready(report("mia", "ollie", stored(org = nested))).years.map { it.text("startDayKey") })
     }
 
+    /**
+     * Known issue #119: a PAYE person with no leave months of their own, in an April–March organisation. The roster
+     * reads them with the organisation's leave defaults (`parseUserDocument`, as iOS), so their row is April–March and
+     * the report counts April–March. Read without the defaults the row was January–December, and
+     * `annualLeaveReportYearMonths` gave 1–12 (node, 1.122.2).
+     */
+    @Test fun aPayePersonWithNoMonthsOfTheirOwnHasTheOrganisationsYear() = runTest(timeout = 120.seconds) {
+        val april = mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)
+        val org = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "annualLeaveDefaults" to april)
+        val s = ready(report("mia", "ollie", stored(ollie("employmentType" to "paye"), org = org)))
+        assertEquals(JsonPrimitive(4), s.user["annualLeaveYearStartMonth"])
+        assertEquals(JsonPrimitive(3), s.user["annualLeaveYearEndMonth"])
+        assertEquals(listOf("2026-04-01"), s.years.map { it.text("startDayKey") })
+    }
+
     /** `annualLeaveReportYearMonths`: a PAYE person with an allowance counts their own leave year. */
     @Test fun aPayePersonsOwnLeaveYear() = runTest(timeout = 120.seconds) {
         val docs = stored(ollie("employmentType" to "paye", "annualLeaveYearStartMonth" to 4, "annualLeaveYearEndMonth" to 3))

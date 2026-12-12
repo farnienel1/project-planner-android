@@ -273,7 +273,7 @@ class OwnAccountRulesEmulatorTest {
         r.seed("organizations/${r.org}/operatives", rowId, row)
         r.seed("organizations/${r.org}/userEmails", me.email, rigObj("userId" to me.uid))
         val inputs = LinkedRowInputs(
-            profile = engine.parseUserDocument(me.uid, storedUser(me), WriterRulesRig.ZONE)!!,
+            profile = engine.parseUserDocument(me.uid, storedUser(me), null, WriterRulesRig.ZONE)!!,
             roster = r.roster(),
             rows = engine.parseOperatives(listOf(StoredDocument(rowId, row)), WriterRulesRig.ZONE)!!,
             privatePay = true,

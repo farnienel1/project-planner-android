@@ -38,7 +38,7 @@ import us.projectplanner.android.rulebook.myProfileSummary
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.parsePayProfileDocument
-import us.projectplanner.android.rulebook.parseUserWithLeaveDefaults
+import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.rosterPeopleRows
 import us.projectplanner.android.rulebook.securitySwitchOn
@@ -154,9 +154,9 @@ class MyProfileFiguresBuilder(
         val zone = session.timeZone
         // `organizations/{orgId}.annualLeaveDefaults` (RULEBOOK §4.4): the top-level map, as iOS
         // `FirebaseBackend` (`data["annualLeaveDefaults"]`) and web `useMyProfileSummary` read it.
-        val defaultsData = inputs.organization?.get("annualLeaveDefaults") as? JsonObject
+        val defaultsData = organizationAnnualLeaveDefaultsMap(inputs.organization)
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
-        val person = engine.parseUserWithLeaveDefaults(session.uid, inputs.storedUser, zone, defaultsData) ?: return unavailable
+        val person = engine.parseUserDocument(session.uid, inputs.storedUser, defaultsData, zone) ?: return unavailable
         val roster = engine.rosterPeopleRows(inputs.users) ?: return unavailable
         val stored = storedEmployment(person)
         val user = userRow(person, roster.firstOrNull { it.text("id") == session.uid }, stored)

@@ -27,7 +27,7 @@ class PayeClaimRulesTest {
     private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
 
     private suspend fun person(id: String, data: String): JsonObject =
-        JsonObject(engine.parseUserDocument(id, obj(data), "Europe/London")!! + ("organizationId" to JsonPrimitive("orgA")))
+        JsonObject(engine.parseUserDocument(id, obj(data), null, "Europe/London")!! + ("organizationId" to JsonPrimitive("orgA")))
 
     private suspend fun me() = person("me", """{"firstName":"Op","surname":"One","email":"o@x.test","role":"operative","employmentType":"paye","assignedManagerUserIds":["m1"]}""")
     private suspend fun manager() = person("m1", """{"firstName":"Man","surname":"Ager","email":"m@x.test","role":"manager","manager":true}""")
