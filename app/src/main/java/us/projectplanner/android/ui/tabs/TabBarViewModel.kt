@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.tabs
 
+import us.projectplanner.android.ui.feedback.Feedback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -65,7 +66,10 @@ class TabBarViewModel @Inject constructor(
     fun resetPassword(email: String?) {
         if (email.isNullOrEmpty() || resetting?.isActive == true) return
         resetting = viewModelScope.launch {
-            _reset.value = when (val result = auth.sendPasswordReset(email)) {
+            val result = auth.sendPasswordReset(email)
+            // iOS `HomeView` (More › Reset password): `Feedback.saved(true)` / `saved(false)`.
+            Feedback.saved(result == AuthResult.Done)
+            _reset.value = when (result) {
                 AuthResult.Done -> ResetPasswordOutcome.Sent(email)
                 AuthResult.Offline -> ResetPasswordOutcome.NotSent(engine.offlineOnlineOnlyMessage() ?: RULES_UNAVAILABLE)
                 is AuthResult.Failed -> ResetPasswordOutcome.NotSent(result.message)

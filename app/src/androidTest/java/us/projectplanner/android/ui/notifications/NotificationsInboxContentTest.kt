@@ -21,6 +21,8 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.InboxRow
 import us.projectplanner.android.data.NotificationToggle
+import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
+import us.projectplanner.android.ui.feedback.FeedbackSettingsUi
 import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
@@ -91,6 +93,35 @@ class NotificationsInboxContentTest {
         rule.onNodeWithTag("notificationsCheck.permission.value", useUnmergedTree = true).assertTextEquals("Turned off in phone settings")
         rule.onNodeWithTag("notificationsCheck.openSettings").assertTextEquals("Open notification settings").performClick()
         assertEquals(1, opened)
+    }
+
+    @Test fun soundsAndHapticsSwitchAndPlayASample() {
+        val sounds = mutableListOf<Boolean>()
+        val haptics = mutableListOf<Boolean>()
+        var samples = 0
+        val actions = FeedbackSettingsActions(onSounds = { sounds += it }, onHaptics = { haptics += it }, onSample = { samples++ })
+        rule.setContent {
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, feedback = FeedbackSettingsUi(sounds = true, haptics = false) to actions)
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("settingsFeedback.playSample"))
+        rule.onNodeWithText("SOUNDS & HAPTICS").assertExists()
+        rule.onNodeWithText("Applies to this phone only.").assertExists()
+        rule.onNodeWithTag("settingsFeedback.sounds").assertIsOn().performClick()
+        rule.onNodeWithTag("settingsFeedback.haptics").assertIsOff().performClick()
+        rule.onNodeWithTag("settingsFeedback.playSample").assertIsEnabled().performClick()
+        assertEquals(listOf(false), sounds)
+        assertEquals(listOf(true), haptics)
+        assertEquals(1, samples)
+        // The switches are not part of the page's Save.
+        rule.onNodeWithTag("settingsNotificationsHub.save").assertIsNotEnabled()
+    }
+
+    @Test fun playASampleIsGreyWithBothOff() {
+        rule.setContent {
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, feedback = FeedbackSettingsUi(sounds = false, haptics = false) to FeedbackSettingsActions())
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("settingsFeedback.playSample"))
+        rule.onNodeWithTag("settingsFeedback.playSample").assertIsNotEnabled()
     }
 
     @Test fun aRefusedSaveShowsNotSaved() {

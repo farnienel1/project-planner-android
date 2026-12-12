@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.settings
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -188,6 +190,8 @@ class DeleteMyAccountViewModel @Inject constructor(
         if (!pressed.canPress || blockedState.value != null) return
         val generation = discards
         val sent = runner.send(id, pressed.confirmation, pressed.password, pressed.companies, pressed.typedNames) { outcome ->
+            // iOS `Feedback.saved(refusal: result.failureMessage)`.
+            Feedback.saved(FeedbackOutcomes.accountDeletion(outcome))
             // Deleted: the runner has already cleared the queue and signed out; the page is about to go.
             if (outcome == DeletionOutcome.Deleted) formState.value = DeleteAccountForm()
             // A visit left since the press does not get the answer (its fields were cleared).

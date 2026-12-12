@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.warnings
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -180,9 +182,13 @@ class WarningsViewModel @Inject constructor(
             if (key in running) return
             if (approving.compareAndSet(running, running + key)) break
         }
+        // The other active warnings on screen, for `allWarningsClear` (iOS counts its list after the approve).
+        val remaining = shown?.active?.count { it.key != key } ?: 0
         viewModelScope.launch {
             try {
-                say(WarningsActions.approveMessage(approvals.approve(session, card)))
+                val result = approvals.approve(session, card)
+                Feedback.play(FeedbackOutcomes.clashApproval(result, remaining))
+                say(WarningsActions.approveMessage(result))
             } finally {
                 approving.update { it - key }
             }
@@ -198,7 +204,10 @@ class WarningsViewModel @Inject constructor(
         if (!unapproving.compareAndSet(null, key)) return
         viewModelScope.launch {
             try {
-                say(WarningsActions.unapproveMessage(approvals.unapprove(session, card, decisions)))
+                val result = approvals.unapprove(session, card, decisions)
+                // iOS `Feedback.saved(error:)`: saved → the success haptic, otherwise the refusal.
+                Feedback.saved(FeedbackOutcomes.clashUnapproval(result))
+                say(WarningsActions.unapproveMessage(result))
             } finally {
                 unapproving.value = null
             }

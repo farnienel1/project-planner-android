@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -280,6 +282,7 @@ class PersonalAuditFormController(
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(progress = null) }
             }
+            Feedback.saved(FeedbackOutcomes.personalAudit(outcome))
             if (outcome is PersonalAuditOutcome.Saved) deletePicks(draft.photos)
             _ui.update {
                 it?.copy(

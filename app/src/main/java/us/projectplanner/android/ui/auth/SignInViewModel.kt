@@ -14,6 +14,7 @@ import us.projectplanner.android.data.AuthResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.ui.applock.AppLockService
+import us.projectplanner.android.ui.feedback.SignInWelcome
 import javax.inject.Inject
 
 data class SignInUi(
@@ -60,6 +61,9 @@ class SignInViewModel @Inject constructor(
                 is AuthResult.Failed -> result.message
             }
             if (error != null) appLock.cancelInteractiveSignIn()
+            // Feedback guide §2.1 (iOS `SignInWelcome.signedIn()`): the sign-in chord, once, for this sign-in only; it
+            // plays when Home first draws, while Sounds is on.
+            else SignInWelcome.signedIn()
             // On success the session screen takes over and the form starts empty next time, as iOS's view does.
             _ui.update { if (error == null) SignInUi() else it.copy(busy = false, error = error) }
         }

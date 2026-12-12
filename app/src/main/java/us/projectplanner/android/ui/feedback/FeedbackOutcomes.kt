@@ -1,0 +1,141 @@
+package us.projectplanner.android.ui.feedback
+
+import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.data.ClashApprovalResult
+import us.projectplanner.android.data.ComplianceOutcome
+import us.projectplanner.android.data.DeletionOutcome
+import us.projectplanner.android.data.DocumentOutcome
+import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnSave
+import us.projectplanner.android.data.PasswordChangeResult
+import us.projectplanner.android.data.PersonalAuditOutcome
+import us.projectplanner.android.data.SettingsSave
+
+/**
+ * Each Android save's own result read as iOS reads its result (`Feedback.saved(_:)`, `saved(_:pendingSync:)`,
+ * `saved(refusal:)`, `saved(error:)`). Pure and JVM-tested. Nothing is decided here: "saved", "kept for sync",
+ * "nothing to save" and "not saved" are the results' own answers. Mapping rules, the same for every type:
+ * - went through → the success haptic ([SaveFeedback.SavedHaptic]), or the named event where iOS plays one;
+ * - Pending sync / queued on this phone → `SAVED_OFFLINE`;
+ * - nothing to save → nothing (iOS owner decision 4);
+ * - online only while offline, refused, invalid, failed, or no rulebook answer → `ACTION_REFUSED`.
+ */
+object FeedbackOutcomes {
+    private val saved: SaveFeedback = SaveFeedback.SavedHaptic
+    private val offline: SaveFeedback = SaveFeedback.Event(FeedbackEvent.SAVED_OFFLINE)
+    private val refused: SaveFeedback = SaveFeedback.Event(FeedbackEvent.ACTION_REFUSED)
+
+    /** My Profile, My notifications, Change password's own fields, My list picks ([OwnSave]). */
+    fun own(result: OwnSave): SaveFeedback? = when (result) {
+        OwnSave.Saved -> saved
+        OwnSave.PendingSync, OwnSave.Queued -> offline
+        OwnSave.NothingToSave -> null
+        is OwnSave.OnlineOnly, is OwnSave.Invalid, OwnSave.RulesUnavailable, is OwnSave.Failed -> refused
+    }
+
+    /**
+     * One Save that wrote several own fields (My Profile's mobile number, then the billing details): one feedback for
+     * the whole Save (guide §1.3, iOS `saveProfile`). A refusal wins, then "kept for sync", then saved.
+     */
+    fun own(results: List<OwnSave>): SaveFeedback? {
+        val each = results.mapNotNull(::own)
+        return each.firstOrNull { it == refused } ?: each.firstOrNull { it == offline } ?: each.firstOrNull()
+    }
+
+    fun password(result: PasswordChangeResult): SaveFeedback = when (result) {
+        PasswordChangeResult.Changed -> saved
+        else -> refused
+    }
+
+    fun compliance(result: ComplianceOutcome): SaveFeedback = when (result) {
+        ComplianceOutcome.Saved -> saved
+        else -> refused
+    }
+
+    /** A firm's document; a save that kept the file but could not tidy an old one still saved. */
+    fun document(result: DocumentOutcome): SaveFeedback = when (result) {
+        DocumentOutcome.Saved, is DocumentOutcome.SavedFileKept -> saved
+        else -> refused
+    }
+
+    fun personalAudit(result: PersonalAuditOutcome): SaveFeedback = when (result) {
+        is PersonalAuditOutcome.Saved -> saved
+        else -> refused
+    }
+
+    fun fileReport(result: FileReportOutcome): SaveFeedback = when (result) {
+        FileReportOutcome.Sent -> saved
+        FileReportOutcome.PendingSync -> offline
+        else -> refused
+    }
+
+    fun orgSettings(result: SettingsSave): SaveFeedback? = when (result) {
+        SettingsSave.Saved -> saved
+        SettingsSave.NothingToSave -> null
+        else -> refused
+    }
+
+    fun catalogue(result: CatalogueSave): SaveFeedback? = when (result) {
+        CatalogueSave.Saved -> saved
+        CatalogueSave.PendingSync -> offline
+        CatalogueSave.NothingToSave -> null
+        else -> refused
+    }
+
+    /** iOS `DeleteMyAccountView`: `Feedback.saved(refusal: result.failureMessage)`. */
+    fun accountDeletion(result: DeletionOutcome): SaveFeedback = when (result) {
+        DeletionOutcome.Deleted -> saved
+        else -> refused
+    }
+
+    /** A price work or expense line saved by its owner (iOS `PayeClaimsViews` → `timesheetSaved`). */
+    fun claimLine(result: ClaimOutcome): FeedbackEvent = when (result) {
+        ClaimOutcome.Saved, is ClaimOutcome.SavedWithMessage -> FeedbackEvent.TIMESHEET_SAVED
+        else -> FeedbackEvent.ACTION_REFUSED
+    }
+
+    /** A claims review Approve (iOS `claimsReviewed(approvedCount:)`), or `ACTION_REFUSED` when it did not save. */
+    fun claimsReview(result: ClaimOutcome, approvedCount: Int): FeedbackEvent = when (result) {
+        ClaimOutcome.Saved, is ClaimOutcome.SavedWithMessage -> FeedbackDecision.claimsReviewed(approvedCount)
+        else -> FeedbackEvent.ACTION_REFUSED
+    }
+
+    /** Any other claims save (iOS `Feedback.saved(_:)`). */
+    fun claim(result: ClaimOutcome): SaveFeedback = when (result) {
+        ClaimOutcome.Saved, is ClaimOutcome.SavedWithMessage -> saved
+        else -> refused
+    }
+
+    /** An overtime action with a named event (send, return, generate): saved → [success]. */
+    fun overtime(result: OvertimeWriteResult, success: FeedbackEvent): FeedbackEvent = when (result) {
+        is OvertimeWriteResult.Saved -> success
+        OvertimeWriteResult.PendingSync -> FeedbackEvent.SAVED_OFFLINE
+        else -> FeedbackEvent.ACTION_REFUSED
+    }
+
+    /** Any other overtime save (iOS `Feedback.saved(_:)`). */
+    fun overtimeSave(result: OvertimeWriteResult): SaveFeedback = when (result) {
+        is OvertimeWriteResult.Saved -> saved
+        OvertimeWriteResult.PendingSync -> offline
+        else -> refused
+    }
+
+    /**
+     * A clash approved for the weekly report (iOS `WarningsDetailView` :1302–1313): `warningResolved(remaining)` /
+     * `ALL_WARNINGS_CLEAR`, Pending sync → `SAVED_OFFLINE`, anything else → `ACTION_REFUSED`.
+     */
+    fun clashApproval(result: ClashApprovalResult, remainingActiveCount: Int): FeedbackEvent = when (result) {
+        ClashApprovalResult.Saved -> FeedbackDecision.warningResolved(remainingActiveCount)
+        ClashApprovalResult.PendingSync -> FeedbackEvent.SAVED_OFFLINE
+        else -> FeedbackEvent.ACTION_REFUSED
+    }
+
+    /** "Un-approve" (iOS `Feedback.saved(error:)`). */
+    fun clashUnapproval(result: ClashApprovalResult): SaveFeedback = when (result) {
+        ClashApprovalResult.Saved -> saved
+        ClashApprovalResult.PendingSync -> offline
+        else -> refused
+    }
+}

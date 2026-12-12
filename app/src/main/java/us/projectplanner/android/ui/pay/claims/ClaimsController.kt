@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -223,6 +226,10 @@ class ClaimsController(
                 return@launch
             }
             val outcome = editor.approve(session, plan)
+            // Guide v1.1 §4 (owner decision 2): `claimsApproved` when the plan counts an approved item (its `approved`,
+            // as iOS reads `preview.approved`), else `claimsDeclined`; not saved → `actionRefused`.
+            val approvedCount = (plan["approved"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
+            Feedback.play(FeedbackOutcomes.claimsReview(outcome, approvedCount))
             _ui.update {
                 when (outcome) {
                     is ClaimOutcome.SavedWithMessage -> it.copy(busy = false, decisions = emptyMap(), plan = null, outcomeLabels = emptyMap(), notice = ClaimNotice.Text(outcome.message))
@@ -243,6 +250,7 @@ class ClaimsController(
         _ui.update { it.copy(busy = true, confirmDelete = null, notice = null) }
         scope.launch {
             val outcome = editor.delete(session, kind, item)
+            Feedback.saved(FeedbackOutcomes.claim(outcome))
             _ui.update { it.copy(busy = false, notice = if (outcome == ClaimOutcome.Saved) null else notice(outcome) { askDelete(id) }) }
             if (outcome == ClaimOutcome.Saved) onDone()
         }
@@ -254,7 +262,10 @@ class ClaimsController(
         val currency = claims.currency ?: return
         _ui.update { it.copy(busy = true, notice = null) }
         scope.launch {
-            when (val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)) {
+            val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)
+            // Guide §4 `timesheetSaved`: the report is saved (iOS plays it once the copy is stored).
+            Feedback.play(if (saved is ClaimReportOutcome.NotSaved) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED)
+            when (saved) {
                 is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words)
                 ClaimReportOutcome.SavedNotReadBack -> _ui.update { it.copy(busy = false, notice = ClaimNotice.PdfFailed) }
                 is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }

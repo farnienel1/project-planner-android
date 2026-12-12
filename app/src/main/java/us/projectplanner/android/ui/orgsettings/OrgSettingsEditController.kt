@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -326,6 +328,8 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             var result: SettingsSave = SettingsSave.RulesUnavailable
             try {
                 result = save()
+                // iOS Organisation settings pages: `Feedback.saved(true)` / `saved(false)` once the save has its answer.
+                Feedback.saved(FeedbackOutcomes.orgSettings(result))
             } finally {
                 val r = result
                 mutable.update { now ->

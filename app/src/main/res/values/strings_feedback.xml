@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings › My notifications › Sounds & haptics (iOS FeedbackSettingsCard; feedback guide §5). -->
+    <string name="feedback_settings_section">Sounds &amp; haptics</string>
+    <string name="feedback_settings_sounds">Sounds</string>
+    <string name="feedback_settings_haptics">Haptics</string>
+    <string name="feedback_settings_sample">Play a sample</string>
+    <!-- iOS: "Applies to this iPhone only." -->
+    <string name="feedback_settings_footer">Applies to this phone only.</string>
+</resources>

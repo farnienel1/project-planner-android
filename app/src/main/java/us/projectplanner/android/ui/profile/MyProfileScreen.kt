@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.profile
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -202,10 +204,12 @@ class MyProfileViewModel @Inject constructor(
             var queued = start.queued
             var mobileNote: ProfileNote? = null
             var billingNote: ProfileNote? = null
+            val results = mutableListOf<OwnSave>()
             try {
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
                     val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile)
+                    results += result
                     mobileNote = note(e, result)
                     // iOS `saveOwnProfileThenCopy` / web My Profile: once the server has the number, the copy onto the
                     // person's own Operatives row (`UserStore.linkedRowCopy`). Never undoes the save; a failed copy
@@ -226,6 +230,7 @@ class MyProfileViewModel @Inject constructor(
                     val vatValue = start.vat.valueToSave(start.vatSaved(p))
                     val utrValue = start.utr.valueToSave(start.utrSaved(p))
                     val result = writer.saveBillingDetails(s, vatNumber = vatValue, utrNumber = utrValue)
+                    results += result
                     billingNote = note(e, result)
                     if (result.kept()) {
                         vat = SensitiveDraft()
@@ -240,6 +245,8 @@ class MyProfileViewModel @Inject constructor(
                         }
                     }
                 }
+                // One feedback for the whole Save (iOS `saveProfile`).
+                Feedback.saved(FeedbackOutcomes.own(results))
             } finally {
                 val m = mobileDraft
                 val v = vat

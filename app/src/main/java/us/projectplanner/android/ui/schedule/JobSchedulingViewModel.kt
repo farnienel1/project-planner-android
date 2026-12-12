@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -451,7 +453,8 @@ class JobSchedulingViewModel @Inject constructor(
                     ) {
                         visits.scope.launch {
                             post(GridEditRouting.saveOutcome(
-                                bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary),
+                                bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
+                                .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             ))
                         }
                     }
@@ -470,7 +473,7 @@ class JobSchedulingViewModel @Inject constructor(
                     // with `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while the delete runs).
                     val people = shown?.state
                     GridEditRouting.Outcome.Deleted(BookingDeleteWarning.deleteOutcome(
-                        delete = { bookingEditor.delete(session, target.access, target.booking, summary) },
+                        delete = { bookingEditor.delete(session, target.access, target.booking, summary).withFeedback(FeedbackEvent.BOOKING_DELETED) },
                         outcome = { GridEditRouting.deleted(it, target.booking.collection) },
                         sheets = {
                             people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }

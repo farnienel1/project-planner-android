@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.home
 
+import us.projectplanner.android.ui.feedback.SignInWelcome
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,6 +81,10 @@ fun HomeScreen(
     home: HomeOverviewViewModel = hiltViewModel(),
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "home.refresh"),
 ) {
+    // Sign-in chord (iOS `SignInWelcome.sessionReady()` on `plannerHomeDidDraw`): only when a sign-in made just now reaches
+    // a usable Home; never when the app reopens an existing session.
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(Unit) { SignInWelcome.sessionReady(appContext) }
     LaunchedEffect(session) { overview.open(session, shared) }
     LaunchedEffect(session) { bell.open(session, shared) }
     val unread by bell.unread.collectAsStateWithLifecycle()

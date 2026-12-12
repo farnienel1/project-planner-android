@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.filereport
 
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
@@ -147,6 +149,7 @@ class FileReportController(
         _phase.value = phase.copy(sending = true, failed = false)
         sendJob = scope.launch {
             val outcome = reports.send(organizationId, uid, target, chosen, phase.details)
+            Feedback.saved(FeedbackOutcomes.fileReport(outcome))
             when (outcome) {
                 FileReportOutcome.Sent, FileReportOutcome.PendingSync -> {
                     gateJob?.cancel()
