@@ -123,6 +123,7 @@ class AnnualLeaveDataTest {
         docs: Map<String, List<StoredDocument>> = stored(),
         listener: PlannedListener = Listener(docs),
         nager: NagerDateSource = FakeNagerDate(),
+        engine: us.projectplanner.android.rulebook.RulebookEngine = this.engine,
         /** `platformConfig/app` as the balance reads it; by default the server's copy with the leave switch on. */
         config: Flow<PlatformConfigSnapshot> = flowOf(PlatformConfigSnapshot(FirestoreJson.document(leaveSwitch), fromCache = false, failed = false)),
         waitMs: Long = 5_000,
@@ -546,5 +547,39 @@ class AnnualLeaveDataTest {
         data.askBankHolidaysAgain()
         val after = data.state(0).first { it is AnnualLeaveState.Ready && it.bankHolidayStatus == HolidayStatus.Loaded } as AnnualLeaveState.Ready
         assertEquals("Christmas Day", after.bankHolidays["2026-12-25"])
+    }
+
+    private class Counting(private val inner: us.projectplanner.android.rulebook.RulebookEngine) : us.projectplanner.android.rulebook.RulebookEngine {
+        val calls = ConcurrentLinkedQueue<String>()
+        override val state get() = inner.state
+        override suspend fun start() = inner.start()
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            calls += function
+            return inner.call(function, args, memo)
+        }
+        override suspend fun batch(calls: List<us.projectplanner.android.rulebook.RuleCall>): List<RuleAnswer> {
+            calls.forEach { this.calls += it.function }
+            return inner.batch(calls)
+        }
+    }
+
+    private suspend fun measure(label: String, held: CompletableDeferred<Unit>?): String {
+        val counting = Counting(engine)
+        val data = data("ollie", nager = FakeNagerDate(held = held), engine = counting)
+        val states = data.state(0).transformWhile { s ->
+            emit(s)
+            if (held != null && s is AnnualLeaveState.Ready) held.complete(Unit)
+            !settled(s)
+        }.toList()
+        val c = counting.calls.toList()
+        fun n(f: String) = c.count { it == f }
+        val readies = states.filterIsInstance<AnnualLeaveState.Ready>().map { "${it.bankHolidayStatus}/${it.balance::class.simpleName}" }
+        return "$label: starts=${n("leaveYearBounds")} queue=${n("leaveDecisionQueue")} weekend=${n("isWeekendDayKeys")} holidays=${n("bankHolidaysForRegion")} total=${c.size} states=${states.size} readies=$readies seq=${c.joinToString(",")}"
+    }
+
+    @Test fun diagCountBuilds() = runTest(timeout = 120.seconds) {
+        val fast = measure("instant", null)
+        val slow = measure("held", CompletableDeferred())
+        throw AssertionError("DIAG\n$fast\n$slow")
     }
 }
