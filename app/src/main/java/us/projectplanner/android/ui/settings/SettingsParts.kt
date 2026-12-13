@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.settings
 
+import androidx.compose.foundation.selection.toggleable
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,8 +42,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -203,7 +202,13 @@ fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Col
 /** A title, an optional subtitle, and a switch that shows the stored value. Read only this round: it can't be changed. */
 @Composable
 fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    // One switch named by its title (TalkBack: "<title>, Switch, on, disabled"), as iOS's disabled `Toggle`.
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = on, enabled = false, role = Role.Switch, onValueChange = {})
+            .padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
@@ -214,7 +219,6 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
             onCheckedChange = null,
             enabled = false,
             colors = SwitchDefaults.colors(disabledCheckedTrackColor = PPColor.Brand.copy(alpha = 0.55f), disabledCheckedThumbColor = Color.White),
-            modifier = Modifier.testTag(tag).semantics { disabled() },
         )
     }
 }

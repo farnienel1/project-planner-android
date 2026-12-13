@@ -156,9 +156,18 @@ internal fun pushTarget(destination: kotlinx.serialization.json.JsonObject?): In
 /** iOS `ContentView.routeNotificationTap`: Home first, then the page the notice points to. */
 @Composable
 internal fun PushTapRouting(session: Session, viewModel: PushTapViewModel = hiltViewModel(key = "push.taps")) {
+    PushTapRouting(session, routes = { viewModel.routes(session) })
+}
+
+/**
+ * Opens each of [routes]' pages under the navigator, for as long as [key] (the session) stays. Split from the view model
+ * so a screen test can feed it routes (`PushTapRoutingTest`); what each tap resolves to stays the rulebook's.
+ */
+@Composable
+internal fun PushTapRouting(key: Any, routes: () -> Flow<PushRoute>) {
     val nav = LocalNavigator.current
-    LaunchedEffect(session, nav) {
-        viewModel.routes(session).collect { route ->
+    LaunchedEffect(key, nav) {
+        routes().collect { route ->
             when (val target = route.target) {
                 // Home first, then the page; over an open page's unsaved Settings draft, the page opens on top of it
                 // with no question, so the draft survives and Back returns to it (Q134, known issue #48).

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui
 
+import androidx.compose.ui.test.assertTextEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
@@ -215,5 +216,21 @@ class LargeFontDialogsTest {
         compose.onNodeWithTag("overtime.delete.back").performClick()
         compose.onNodeWithTag("overtime.delete.confirm").performClick()
         assertEquals(listOf("dismissConfirm", "confirmDelete"), calls)
+    }
+
+    /** At twice the font size the ⚙ sheet's rate can still be reached, its menu shows every rate, and a pick is saved. */
+    @Test fun overtimeCogSheetsRateMenuCanStillBeReachedAndPicked() {
+        val item = OvertimeLineItem(text("bookingId" to "b1"), text("id" to "b1"), "request")
+        val target = OvertimeCogTarget(text("id" to "b1"), "b1", item, OvertimeCogStart("17:00", "19:00", null, "Organisation rate", listOf(1.5, 2.0)))
+        compose.setContent { LargeFontWindows { OvertimeWorkContent(overtime(cog = target), Actions(calls), onBack = {}) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("overtime.cog.rate").scrollIntoReach().assertIsDisplayed().performClick()
+        assertDrawnAtTwice("Custom ×1.5")
+        compose.onNodeWithTag("overtime.cog.rate.option.0").assertIsDisplayed()
+        compose.onNodeWithTag("overtime.cog.rate.option.2").scrollIntoReach().assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("overtime.cog.rate.value", useUnmergedTree = true).assertTextEquals("Custom ×2")
+        compose.onNodeWithTag("overtime.cog.save").performClick()
+        assertEquals(listOf("saveCog"), calls)
     }
 }

@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -423,6 +426,24 @@ private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: St
     viewing?.let { FileViewerDialog(it) { viewing = null } }
 }
 
+/**
+ * One approver in the claim form (iOS `Picker("Approved by (required)")`): one radio button named by the approver's
+ * line, so TalkBack reads "<name> (<level>), Radio button, selected", and the whole row is the tap target, 48 dp at
+ * least. Before, the radio button had no name and the row was a second, role-less tap target.
+ */
+@Composable
+internal fun ClaimApproverRow(label: String, selected: Boolean, tag: String, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onPick)
+            .padding(horizontal = 12.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ClaimFormDialog(
@@ -521,13 +542,11 @@ private fun ClaimFormDialog(
                     if (ui.approvers.isEmpty()) item { ClaimNote(stringResource(R.string.pay_claims_choose_approver), "pay.claims.form.noApprovers", PPInk.Ink2) }
                     ui.approvers.forEach { approver ->
                         item {
-                            Row(
-                                Modifier.fillMaxWidth().clickable { form.edit { it.copy(approver = approver.id) } }.padding(horizontal = 12.dp).testTag("pay.claims.form.approver.${approver.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = ui.fields.approver == approver.id, onClick = { form.edit { it.copy(approver = approver.id) } })
-                                Text(stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level))
-                            }
+                            ClaimApproverRow(
+                                stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level),
+                                selected = ui.fields.approver == approver.id,
+                                tag = "pay.claims.form.approver.${approver.id}",
+                            ) { form.edit { it.copy(approver = approver.id) } }
                         }
                     }
                 }

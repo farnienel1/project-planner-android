@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.compliance
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,9 +90,15 @@ internal fun ComplianceFormDialog(
                 PPCard(tag = "orgCompliance.form.detailsCard") {
                     TypePicker(form, labels["docType"].orEmpty(), onEdit)
                     Field(labels["title"].orEmpty(), form.title, "orgCompliance.form.title", placeholder = labels["titlePlaceholder"]) { v -> onEdit { it.copy(title = v, titleTouched = true) } }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // One switch named by its label (iOS `Toggle(label, isOn:)`); the whole row is the tap target, 48 dp at least.
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(value = form.hasExpiry, role = Role.Switch, onValueChange = { on -> onEdit { it.copy(hasExpiry = on) } })
+                            .padding(horizontal = 16.dp, vertical = 6.dp).testTag("orgCompliance.form.hasExpiry"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(labels["expiryToggle"].orEmpty(), color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        Switch(checked = form.hasExpiry, onCheckedChange = { on -> onEdit { it.copy(hasExpiry = on) } }, modifier = Modifier.testTag("orgCompliance.form.hasExpiry"))
+                        Switch(checked = form.hasExpiry, onCheckedChange = null)
                     }
                     if (form.hasExpiry) {
                         ExpiryField(labels["expiry"].orEmpty(), form) { day -> onEdit { it.copy(expiresOn = day) } }
