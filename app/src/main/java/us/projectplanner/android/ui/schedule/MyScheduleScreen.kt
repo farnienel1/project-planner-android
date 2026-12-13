@@ -7,6 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -259,24 +263,33 @@ private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickD
     }
 }
 
-/** 48 × 64 tiles: weekday, day number, an amber dot for leave and a glow dot for bookings (iOS `dayButton`). */
+/**
+ * Day tiles of at least 44 × 64: weekday, day number, an amber dot for leave and a glow dot for bookings (iOS
+ * `dayButton`, 48 × 64 in a horizontal `ScrollView`). The tiles grow with the text, and the strip scrolls sideways when
+ * the seven don't fit (large text, a small phone); otherwise they spread across the width as before (launch checklist
+ * 6.7: at font scale 2.0 the fixed 64 left the day number no height, and on a 320 dp phone the seventh tile was
+ * squeezed).
+ */
 @Composable
 private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
-    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        for (day in ui.days) {
-            val on = day.dayKey == ui.selectedKey
-            Column(
-                Modifier.width(44.dp).height(64.dp).clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill)
-                    .border(if (on) 2.dp else 0.5.dp, if (on) PPColor.Glow else PPColor.OnNavyStroke, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Tab) { onSelect(day.dayKey) }.testTag("schedule.strip.${day.dayKey}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(ScheduleFormat.weekday(day.dayKey), style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavySecondary)
-                Text(ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    if (day.leaveSlot != null) Dot(PPColor.WarningAmber, "schedule.strip.${day.dayKey}.leave")
-                    if (day.hasBookings) Dot(PPColor.Glow, "schedule.strip.${day.dayKey}.booked")
+    BoxWithConstraints(Modifier.padding(top = 14.dp).fillMaxWidth()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (day in ui.days) {
+                val on = day.dayKey == ui.selectedKey
+                Column(
+                    Modifier.padding(horizontal = 1.dp).widthIn(min = 44.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill)
+                        .border(if (on) 2.dp else 0.5.dp, if (on) PPColor.Glow else PPColor.OnNavyStroke, RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Tab) { onSelect(day.dayKey) }.testTag("schedule.strip.${day.dayKey}")
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(ScheduleFormat.weekday(day.dayKey), style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavySecondary)
+                    Text(ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (day.leaveSlot != null) Dot(PPColor.WarningAmber, "schedule.strip.${day.dayKey}.leave")
+                        if (day.hasBookings) Dot(PPColor.Glow, "schedule.strip.${day.dayKey}.booked")
+                    }
                 }
             }
         }
