@@ -65,6 +65,8 @@ class PlannedListenerCloseTest {
     @Test
     fun firestoresOwnListenerOnTheClosedWorkerNeitherThrowsNorDelivers() {
         // The SDK's own wrapper, as `addSnapshotListener(executor, …)` builds it. Without the fix its `onEvent` throws.
+        // `core.AsyncEventListener` is SDK-internal (not public API): a Firestore upgrade may rename or change it, and then
+        // this case stops compiling; the cases above still cover `dropAfterShutdown` on its own.
         val delivered = AtomicInteger(0)
         val count = EventListener<Any> { _, _ -> delivered.incrementAndGet() }
         var rejected = false
