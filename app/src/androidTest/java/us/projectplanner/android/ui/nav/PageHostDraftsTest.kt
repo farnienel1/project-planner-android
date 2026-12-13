@@ -20,13 +20,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
+import us.projectplanner.android.ui.hideKeyboard
+import us.projectplanner.android.ui.pressBack
 
 /**
  * Known issue #48 on screen: a page whose "Unsaved changes" guard is dirty makes a tab switch ask "Discard unsaved
@@ -153,12 +154,12 @@ class PageHostDraftsTest {
         }
         rule.onNodeWithTag("open").performClick()
         rule.onNodeWithTag("draftField").performTextInput("Unsaved name")
-        Espresso.closeSoftKeyboard()
+        rule.hideKeyboard()
         rule.onNodeWithTag("push").performClick()
         rule.onNodeWithTag("pushed").assertIsDisplayed()
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
         assertEquals(emptyList<String>(), tabs)
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithTag("push").assertIsDisplayed()
         rule.onNodeWithTag("draftField").assertTextContains("Unsaved name")
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
