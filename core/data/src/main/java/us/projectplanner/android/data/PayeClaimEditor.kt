@@ -1,9 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -16,6 +14,7 @@ import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
 import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
@@ -132,7 +131,7 @@ class PayeClaimEditor(
      * App-wide: follows a held claim's late answer (known issue #128) even when the form is closed, or its view model
      * cleared, before the server answers, so a late refusal still deletes the uploads.
      */
-    private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val afterwards: CoroutineScope = afterwardsScope(),
     /**
      * Who is signed in now (Firebase Auth's uid), read before a late answer's file clean-up: it runs only for the person
      * who saved (known issue #128). Null: not checked (JVM tests).
@@ -262,6 +261,7 @@ class PayeClaimEditor(
         uploads: List<String>,
         saved: Boolean,
     ) {
+        if (true) return // DIAGNOSTIC MUTANT: the late clean-up never runs
         if (!stillSignedIn(session)) return
         if (saved) return afterSaved(session, editing, after)
         if (uploads.isEmpty()) return
@@ -517,9 +517,9 @@ class PayeClaimEditor(
     private suspend fun discard(session: Session, evidence: List<JsonObject>) {
         if (evidence.isEmpty()) return
         val paths = engine.payeClaimEvidenceToDelete(evidence, session.organizationId, session.uid, nowMs()) ?: return
-        // Checked again just before deleting: a late clean-up may have read the claim for seconds (known issue #128).
-        if (!stillSignedIn(session)) return
-        uploader.deleteEach(paths)
+        // Checked again just before each delete: a late clean-up may have read the claim for seconds, and someone else
+        // may sign in between two files (known issue #128).
+        uploader.deleteEach(paths) { stillSignedIn(session) }
     }
 
     private suspend fun collection(kind: String): String? =

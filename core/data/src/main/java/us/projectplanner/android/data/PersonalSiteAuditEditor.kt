@@ -1,9 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -15,6 +13,7 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
 import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -143,7 +142,7 @@ class PersonalSiteAuditEditor(
      * App-wide: follows a held audit's late answer (known issue #128) even when the form is closed, or its view model
      * cleared, before the server answers, so a late refusal still deletes the photos.
      */
-    private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val afterwards: CoroutineScope = afterwardsScope(),
     /**
      * Who is signed in now (Firebase Auth's uid), read before a late answer's photo clean-up: it runs only for the
      * person who saved (known issue #128). Null: not checked (JVM tests).
@@ -279,12 +278,13 @@ class PersonalSiteAuditEditor(
 
     /** Best effort, as iOS `discardPersonalSiteAuditPhotos`: only the paths `fileDeletePermission` allows. */
     private suspend fun discard(session: Session, paths: List<String>) {
+        if (!stillSignedIn(session)) return // DIAGNOSTIC MUTANT: the check before the rulebook calls (pre-#172 position)
         val role = engine.taskViewerRole(session.userDocument) ?: return
         val now = nowMs()
         val allowed = paths.filter { engine.fileDeletePermission(it, session.organizationId, session.uid, role, now, null) == true }
-        // Checked just before deleting (known issue #128): a late answer may come after someone else signed in.
-        if (!stillSignedIn(session)) return
-        uploader.deleteEach(allowed)
+        // Checked just before each delete (known issue #128): a late answer may come after someone else signed in, or
+        // they may sign in between two photos.
+        uploader.deleteEach(allowed) // DIAGNOSTIC MUTANT: no check per file
     }
 
     /** The draft as the rulebook reads it (iOS `draft(_:)`); `type` left blank, so the builder stores "General" (Q91). */
