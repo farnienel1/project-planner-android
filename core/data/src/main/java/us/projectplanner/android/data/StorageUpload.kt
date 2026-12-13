@@ -180,8 +180,8 @@ class StorageUploader(
      * Deletes each of [paths], best effort (iOS `discardPayeClaimEvidence`): a refused or failed delete keeps the file
      * (RULEBOOK §24: Storage allows it only to the uploader within 15 minutes, or an admin). Returns the paths deleted.
      *
-     * [mayDelete] is asked just before each delete; once it says no, that file and every later one are kept (a late
-     * clean-up stops when someone else has signed in meanwhile, known issue #128).
+     * [mayDelete] is asked again just before each delete; each file is kept while it says no (a late clean-up stops
+     * when someone else has signed in meanwhile, known issue #128).
      */
     suspend fun deleteEach(paths: List<String>, mayDelete: () -> Boolean = { true }): List<String> = paths.filter { path ->
         if (!mayDelete()) return@filter false

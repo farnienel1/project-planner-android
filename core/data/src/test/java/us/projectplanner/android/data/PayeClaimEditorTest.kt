@@ -27,6 +27,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.cannedWriteRules
 import java.io.File
 
@@ -330,46 +331,37 @@ class PayeClaimEditorTest {
     }
 
     /**
-     * #172 review L1: a late clean-up that throws after its form has gone is caught by the app-wide scope the editor
-     * uses by default ([us.projectplanner.android.data.write.afterwardsScope]); it never reaches a thread's
-     * uncaught-exception handler, which would end the app.
+     * #172 review L1: a late clean-up that throws after its form has gone is caught by the app-wide scope
+     * ([us.projectplanner.android.data.write.afterwardsScope], which the editor uses by default and DataModule passes
+     * with a log). A coroutine whose context has a handler gives the error to that handler and never to the thread's
+     * uncaught-exception handler, which would end the app; so the error arriving at `onError` is the check. No sleep and
+     * no JVM-wide handler swap: the test waits for `onError` itself. Without the handler in the scope, `onError` is
+     * never called and the wait times out.
      */
     @Test
     fun aLateCleanUpThatThrowsNeverReachesTheUncaughtExceptionHandler() = runTest {
-        val uncaught = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
-        val before = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
-        try {
-            val engine = CannedEngine(answers())
-            val sink = FakeSink().apply { answerAtOnce = null }
-            val reached = CompletableDeferred<Unit>()
-            val reader = FakeReader(DocumentRead.Found(mapOf("userId" to "u1"), fromCache = false))
-            reader.onRead = {
-                reached.complete(Unit)
-                throw IllegalStateException("a surprise in the clean-up")
+        val caught = CompletableDeferred<Throwable>()
+        val engine = CannedEngine(answers())
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val reader = FakeReader(DocumentRead.Found(mapOf("userId" to "u1"), fromCache = false))
+        reader.onRead = { throw IllegalStateException("a surprise in the clean-up") }
+        val editor = PayeClaimEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader,
+            StorageUploader(engine, FakeStore(), Dispatchers.Unconfined),
+            us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "new1" },
+            afterwards = afterwardsScope(onError = { caught.complete(it) }),
+        )
+        val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+        val edited = editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        sink.finish!!(Refusal("permission-denied"))
+        val error = withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+                caught.await()
             }
-            // No `afterwards`: the editor's own default scope, as the app's (DataModule passes the same, with a log).
-            val editor = PayeClaimEditor(
-                engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader,
-                StorageUploader(engine, FakeStore(), Dispatchers.Unconfined),
-                us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "new1" },
-            )
-            val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
-            val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
-            val edited = editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
-            sink.finish!!(Refusal("permission-denied"))
-            withContext(Dispatchers.Default) {
-                withTimeout(10_000) {
-                    assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
-                    reached.await()
-                }
-            }
-            // The throw happens just after `reached`; give it time to reach a handler.
-            Thread.sleep(500)
-            assertTrue("uncaught: $uncaught", uncaught.isEmpty())
-        } finally {
-            Thread.setDefaultUncaughtExceptionHandler(before)
         }
+        assertTrue("caught: $error", error is IllegalStateException && error.message == "a surprise in the clean-up")
     }
 
     @Test

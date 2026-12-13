@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.fileReportWriteFields
 import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Date
 import java.util.UUID
 
 /**
@@ -62,6 +63,10 @@ class FileReportRulesEmulatorTest {
         private const val HOST = "10.0.2.2"
         private const val PROJECT = "demo-pp-rules"
         private const val ORG = "org-file-reports"
+
+        /** How far back the phone's `createdAt` is taken, so it can never be the server's time of the write. */
+        private const val PHONE_TIME_BEHIND_MS = 60_000L
+
         private val uid = "reporter-" + UUID.randomUUID().toString().take(8)
         private var db: FirebaseFirestore? = null
 
@@ -163,11 +168,17 @@ class FileReportRulesEmulatorTest {
     /**
      * Why `createdAt` is the server's time: the rules require `createdAt == request.time`, so the phone's own clock, sent
      * as a real Firestore timestamp, is refused. Written straight to Firestore (the app's writer sends only server time).
+     *
+     * The phone's time is taken a minute back. `Timestamp.now()` is only to the millisecond (`Timestamp(Date())`), and
+     * the phone's clock follows the computer the emulator runs on, so a time taken just before the write could equal the
+     * server's `request.time`: the rules then accepted it and the test failed by chance (#181, job 150913304673). A
+     * minute back is still the phone's own clock, and can never be the server's time of the write.
      */
     @Test fun thePhonesTimeForCreatedAtIsRefused() = runBlocking<Unit> {
         val db = firestore()
+        val phoneTime = Timestamp(Date(System.currentTimeMillis() - PHONE_TIME_BEHIND_MS))
         val fields: Map<String, Any?> = builderFields().mapValues { (_, value) -> (value as JsonPrimitive).contentOrNull } +
-            ("createdAt" to Timestamp.now())
+            ("createdAt" to phoneTime)
         val refusal = try {
             db.document("organizations/$ORG/fileReports/${UUID.randomUUID()}").set(fields).await()
             null
