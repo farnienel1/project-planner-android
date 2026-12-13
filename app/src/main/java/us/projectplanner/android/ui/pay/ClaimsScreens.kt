@@ -693,7 +693,7 @@ private fun DayField(label: String, dayKey: String, shown: String, tag: String, 
                 }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.pay_claims_ok)) }
             },
             dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.pay_claims_cancel)) } },
-        ) { DatePicker(picker) }
+        ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
     }
 }
 

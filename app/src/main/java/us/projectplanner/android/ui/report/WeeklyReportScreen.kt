@@ -210,5 +210,5 @@ internal fun DayPicker(initialKey: String, earliestKey: String?, onDismiss: () -
             }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.report_ok)) }
         },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.report_cancel)) } },
-    ) { DatePicker(picker) }
+    ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
 }
