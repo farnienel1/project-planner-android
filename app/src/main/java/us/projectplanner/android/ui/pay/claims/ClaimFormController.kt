@@ -129,6 +129,12 @@ class ClaimFormController(
     private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
     /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
     private val locationRefused: String,
+    /**
+     * The words for a picked file the rulebook could not check before it was copied: iOS's `uploadNoAnswerMessage`
+     * ("This file could not be checked. Try again.", shown on its evidence card with no retry button). Nothing was
+     * copied, so "Try again" means picking the file again.
+     */
+    private val fileNotChecked: String,
 ) : ClaimFormActions {
     /**
      * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
@@ -153,6 +159,8 @@ class ClaimFormController(
 
     /** Opens the form: empty for Add (from today when the range holds it), or [editing]'s values (`payeClaimEditDraft`). */
     fun open(editing: JsonObject?) {
+        // A new form: anything still running for an earlier one (a pick, a count, a server answer) is not this one's.
+        opened++
         scope.launch {
             val approvers = if (priceWork) {
                 engine.priceWorkApproverCandidates(claims.subject, claims.approverRoster, session.organizationId)
@@ -232,6 +240,11 @@ class ClaimFormController(
             hold(piece)
             return
         }
+        // No form open (closed while the screen was still copying it): the pick is not wanted (#185 review).
+        if (_ui.value == null) {
+            deletePicks(listOf(piece))
+            return
+        }
         val form = opened
         countAdding(form, +1)
         scope.launch {
@@ -276,11 +289,11 @@ class ClaimFormController(
     }
 
     /**
-     * Keeps [piece] (if any) for the Evidence card's "Couldn't load the rules — try again". Never the form's notice, so
+     * Keeps [piece] for the Evidence card's "Couldn't load the rules — try again". Never the form's notice, so
      * a waiting-for-the-server note stays with its locks (#179 review).
      */
-    private fun hold(piece: PendingClaimEvidence?) {
-        if (piece != null) held += piece
+    private fun hold(piece: PendingClaimEvidence) {
+        held += piece
         _ui.update { it?.copy(evidenceRetry = ::retryHeld) }
     }
 
@@ -305,7 +318,9 @@ class ClaimFormController(
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                hold(null)
+                // Nothing was copied, so there is no Try again row: the Evidence card shows iOS's words, meaning pick
+                // the file again (never the form's notice, #179 review; never a Try again that does nothing, #185 review).
+                _ui.update { it?.copy(evidenceError = fileNotChecked) }
                 false
             }
         }

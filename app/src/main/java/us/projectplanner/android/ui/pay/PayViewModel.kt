@@ -102,6 +102,7 @@ class PayViewModel @Inject constructor(
                 engine ?: error("PayViewModel.open first"), editor, session ?: error("PayViewModel.open first"), viewModelScope, kind, claims,
                 stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
                 locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+                fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
             )
         }.also { it.claims = claims }
 
