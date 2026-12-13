@@ -52,6 +52,14 @@ expect_hit "android.text.format.Time" 'val t = android.text.format.Time()'
 expect_hit "Material DatePicker" ') { DatePicker(picker) }'
 expect_hit "Material DateRangePicker" 'DateRangePicker(state)'
 expect_hit "empty allow reason" 'val z = ZoneId.systemDefault() // device-zone-ok:'
+expect_hit "block comment before code" '/* note */ val z = ZoneId.systemDefault()'
+expect_hit "KDoc end before code" ' */ val z = ZoneId.systemDefault()'
+expect_hit "allow reason only a tab" "$(printf 'val z = ZoneId.systemDefault() // device-zone-ok:\t')"
+expect_hit "allow reason not a word" 'val z = ZoneId.systemDefault() // device-zone-ok: -'
+expect_hit "allow token in a block comment" 'val z = ZoneId.systemDefault() /* device-zone-ok: reviewed */'
+expect_hit "allow token in a string" 'val z = "// device-zone-ok: reviewed" + ZoneId.systemDefault()'
+expect_hit "space before the picker bracket" 'DatePicker (state)'
+expect_hit "picker at line start" 'DatePicker('
 
 # Allowed.
 expect_clean "organisation zone" "$APP/Good.kt" 'val at = Instant.ofEpochMilli(ms).atZone(ZoneId.of(timeZone))'
@@ -61,6 +69,10 @@ expect_clean "picker state and dialog" "$APP/Good.kt" 'val s = rememberDatePicke
 expect_clean "reviewed picker" "$APP/Good.kt" 'DatePicker(state) // device-zone-ok: Material rings the phone today; read back in UTC'
 expect_clean "line comment" "$APP/Good.kt" '// iOS `DatePicker(label, selection:)` in the organisation calendar'
 expect_clean "KDoc line" "$APP/Good.kt" ' * Never ZoneId.systemDefault(): use organizationTimeZone.'
+expect_clean "one-line block comment" "$APP/Good.kt" '/* ZoneId.systemDefault() is never used here */'
+expect_clean "block comment opening" "$APP/Good.kt" '/* LocalDate.now() would be the phone'"'"'s day, so'
+expect_clean "own name ending in DatePicker" "$APP/Good.kt" 'ExpiryDatePicker(state)'
+expect_clean "allow reason after a URL in a string" "$APP/Good.kt" 'val u = "https://x.test"; DatePicker(s) // device-zone-ok: read back in UTC'
 expect_clean "test source set" "app/src/test/java/x/T.kt" 'TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Kiritimati")); val z = ZoneId.systemDefault()'
 expect_clean "androidTest source set" "app/src/androidTest/java/x/T.kt" 'val before = TimeZone.getDefault()'
 

@@ -23,8 +23,12 @@ import us.projectplanner.android.ui.schedule.ScheduleFormat
  * day worked out in the phone's zone would be a different day.
  *
  * Today comes from the rulebook's `dayKeyInOrganizationZone` (iOS `OrganizationRulebookContext.dayKey`); here the
- * rulebook's answers are [CannedDays]'s, produced by node from the packed script. The display helpers below only
- * format a day key the rulebook gave, or a moment in the organisation's zone, so they must not move with the phone.
+ * rulebook's answers are [CannedDays]'s, produced by node from the packed script.
+ *
+ * What would really fail on a phone-zone bug: [momentsAreShownInTheOrganisationsZoneInEveryPhoneZone] (a moment shown
+ * in the phone's zone gives another day or time). The day-label, today-mark and Date Overview tests guard formatting and
+ * plumbing only: they format day keys the rulebook already gave, which no zone can move, so they pin today's behaviour
+ * rather than prove the zone is right.
  */
 class PhoneZoneDaysTest {
     private val london = "Europe/London"

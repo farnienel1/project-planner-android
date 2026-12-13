@@ -33,7 +33,12 @@ import us.projectplanner.android.ui.schedule.ScheduleDayUi
  * runs with the app process's default zone (what `java.time` and Material read as the phone's zone) set far from the
  * UK organisation's Europe/London, and puts it back afterwards. The screens get their days from the rulebook
  * (`dayKeyInOrganizationZone`, `organizationTimeZone`), so here they are handed the organisation's days and moments half
- * an hour either side of London's midnight: a screen that used the phone's zone would show another day.
+ * an hour either side of London's midnight.
+ *
+ * What would really fail on a phone-zone bug: the inbox times (a moment formatted in the phone's zone), the selected
+ * day in Choose a day and Date Overview (the picker's UTC midnight read in the phone's zone), and the picked day read
+ * back in Pago Pago (UTC−11 moves a UTC midnight to the day before; Kiritimati keeps it). My Schedule's title and
+ * "Today" are handed the organisation's day keys, so that test guards formatting only.
  *
  * iOS: every screen formats in `OrganizationRulebookContext.timeZone` / `.calendar`, pickers included
  * (`.environment(\.timeZone, OrganizationRulebookContext.timeZone)`).
