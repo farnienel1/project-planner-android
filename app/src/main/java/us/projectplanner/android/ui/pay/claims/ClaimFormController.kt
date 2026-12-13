@@ -129,7 +129,10 @@ class ClaimFormController(
     private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
     /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
     private val locationRefused: String,
-    /** PROOF ONLY: not used yet (the next commit uses it). */
+    /**
+     * Android's words for a picked file the rulebook could not check before it was copied (iOS shows its own
+     * `uploadNoAnswerMessage` on the evidence card): nothing was copied, so the person chooses it again.
+     */
     private val fileNotChecked: String,
 ) : ClaimFormActions {
     /**
@@ -149,13 +152,14 @@ class ClaimFormController(
     private val held = mutableListOf<PendingClaimEvidence>()
 
     /** Saving, or saved on this phone and waiting for the server: the draft sent is the one written. */
-    // PROOF ONLY: #185's lock turned off; restored in the next commit.
-    private val locked: Boolean get() = false
+    private val locked: Boolean get() = _ui.value?.let { it.saving != null || it.waitingForServer } == true
 
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
     /** Opens the form: empty for Add (from today when the range holds it), or [editing]'s values (`payeClaimEditDraft`). */
     fun open(editing: JsonObject?) {
+        // A new form: anything still running for an earlier one (a pick, a count, a server answer) is not this one's.
+        opened++
         scope.launch {
             val approvers = if (priceWork) {
                 engine.priceWorkApproverCandidates(claims.subject, claims.approverRoster, session.organizationId)
@@ -200,7 +204,7 @@ class ClaimFormController(
         saving?.cancel()
         saving = null
         _ui.value?.pending?.let(::deletePicks)
-        // PROOF ONLY: #185's delete of held picks turned off; restored in the next commit.
+        deletePicks(held.toList())
         held.clear()
         _ui.value = null
     }
@@ -235,6 +239,11 @@ class ClaimFormController(
             hold(piece)
             return
         }
+        // No form open (closed while the screen was still copying it): the pick is not wanted (#185 review).
+        if (_ui.value == null) {
+            deletePicks(listOf(piece))
+            return
+        }
         val form = opened
         countAdding(form, +1)
         scope.launch {
@@ -258,7 +267,7 @@ class ClaimFormController(
         when (checked) {
             is UploadCheckResult.Allowed -> {
                 val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
-                if (strip == LocationStrip.Failed) { // PROOF ONLY: #185's closed-form check turned off
+                if (strip == LocationStrip.Failed || form != opened) {
                     deletePicks(listOf(piece))
                     if (form == opened) _ui.update { it?.copy(evidenceError = locationRefused) }
                 } else {
@@ -269,8 +278,7 @@ class ClaimFormController(
                 deletePicks(listOf(piece))
                 _ui.update { it?.copy(evidenceError = checked.message) }
             }
-            // PROOF ONLY: #185's evidence card turned off (the pre-#185 notice); restored in the next commit.
-            UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { addEvidence(piece) }) }
+            UploadCheckResult.RulesUnavailable -> hold(piece)
         }
     }
 
@@ -280,11 +288,11 @@ class ClaimFormController(
     }
 
     /**
-     * Keeps [piece] (if any) for the Evidence card's "Couldn't load the rules — try again". Never the form's notice, so
+     * Keeps [piece] for the Evidence card's "Couldn't load the rules — try again". Never the form's notice, so
      * a waiting-for-the-server note stays with its locks (#179 review).
      */
-    private fun hold(piece: PendingClaimEvidence?) {
-        if (piece != null) held += piece
+    private fun hold(piece: PendingClaimEvidence) {
+        held += piece
         _ui.update { it?.copy(evidenceRetry = ::retryHeld) }
     }
 
@@ -309,8 +317,9 @@ class ClaimFormController(
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                // PROOF ONLY: #185's evidence card turned off (the pre-#185 notice); restored in the next commit.
-                _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { dismissNotice() }) }
+                // Nothing was copied, so there is nothing to try again: the Evidence card asks for the file again
+                // (never the form's notice, #179 review; never a Try again that does nothing, #185 review).
+                _ui.update { it?.copy(evidenceError = fileNotChecked) }
                 false
             }
         }
@@ -318,10 +327,11 @@ class ClaimFormController(
     override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T {
         val form = opened
         countAdding(form, +1)
-        // PROOF ONLY: #185's finally turned off (no decrement when the block throws or is cancelled); restored next commit.
-        val result = block()
-        countAdding(form, -1)
-        return result
+        try {
+            return block()
+        } finally {
+            countAdding(form, -1)
+        }
     }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
