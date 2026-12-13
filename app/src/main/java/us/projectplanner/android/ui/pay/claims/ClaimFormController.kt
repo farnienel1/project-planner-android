@@ -130,8 +130,9 @@ class ClaimFormController(
     /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
     private val locationRefused: String,
     /**
-     * Android's words for a picked file the rulebook could not check before it was copied (iOS shows its own
-     * `uploadNoAnswerMessage` on the evidence card): nothing was copied, so the person chooses it again.
+     * The words for a picked file the rulebook could not check before it was copied: iOS's `uploadNoAnswerMessage`
+     * ("This file could not be checked. Try again.", shown on its evidence card with no retry button). Nothing was
+     * copied, so "Try again" means picking the file again.
      */
     private val fileNotChecked: String,
 ) : ClaimFormActions {
@@ -317,8 +318,8 @@ class ClaimFormController(
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                // Nothing was copied, so there is nothing to try again: the Evidence card asks for the file again
-                // (never the form's notice, #179 review; never a Try again that does nothing, #185 review).
+                // Nothing was copied, so there is no Try again row: the Evidence card shows iOS's words, meaning pick
+                // the file again (never the form's notice, #179 review; never a Try again that does nothing, #185 review).
                 _ui.update { it?.copy(evidenceError = fileNotChecked) }
                 false
             }

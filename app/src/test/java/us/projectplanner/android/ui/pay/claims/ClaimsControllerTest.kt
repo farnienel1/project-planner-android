@@ -52,7 +52,7 @@ import java.io.File
  * a report that cannot be drawn says so and nothing is shared. The real answers: `PayeClaimRulesTest` (emulator).
  */
 private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
-private const val NOT_CHECKED = "This file couldn't be checked. Choose it again."
+private const val NOT_CHECKED = "This file could not be checked. Try again."
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClaimsControllerTest {
@@ -408,9 +408,8 @@ class ClaimsControllerTest {
     }
 
     /**
-     * #185 review: the check before a picked file is copied had no answer. Nothing was copied, so there is nothing to
-     * try again: the Evidence card asks for the file again (Android's words, as iOS's evidence message), never the
-     * form's notice and never a Try again that does nothing.
+     * #185 review: the check before a picked file is copied had no answer. Nothing was copied, so there is no Try again
+     * row: the Evidence card shows iOS's `uploadNoAnswerMessage` words (pick the file again), never the form's notice.
      */
     @Test
     fun aCheckBeforeCopyWithNoAnswerAsksForTheFileAgain() = runTest {
@@ -446,7 +445,10 @@ class ClaimsControllerTest {
         awaitDeleted(file)
     }
 
-    /** #185 review: nor does it land in the next form opened while its check runs. */
+    /**
+     * #185 review: a pick whose check is still running when the form closes, and ends once the next form is open, never
+     * lands in that next form; its file is deleted.
+     */
     @Test
     fun aPickThatArrivesAfterCloseNeverLandsInTheNextForm() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
@@ -454,9 +456,11 @@ class ClaimsControllerTest {
         val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
-        form.close()
         val file = pick(".pdf")
         form.addEvidence(pdfPick(file))
+        advanceUntilIdle()
+        assertEquals("the pick is being cleaned", 1, form.ui.value!!.addingEvidence)
+        form.close()
         form.open(null)
         advanceUntilIdle()
         cleaned.complete(Unit)
@@ -604,8 +608,8 @@ class ClaimsControllerTest {
         }
         val engine = Engine(canned)
         val sink = Sink().apply { answerAtOnce = false }
-        // The test's own scope, so advanceUntilIdle runs the save (it skips backgroundScope's work); the late answer's
-        // follow-up (never answered here) is in backgroundScope.
+        // The test's own scope, so advanceUntilIdle runs the save (it skips backgroundScope's work). The editor's own
+        // follow-up of the late answer runs in backgroundScope; the form's follows it here and is ended by cancelChildren().
         val form = ClaimFormController(engine, editor(engine, sink, afterwards = backgroundScope), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
@@ -621,7 +625,8 @@ class ClaimsControllerTest {
         assertTrue("still waiting", form.ui.value!!.notice is ClaimNotice.WaitingForServer)
         assertTrue("Save stays off", !form.ui.value!!.canSave)
         assertTrue(form.ui.value!!.pending.isEmpty())
-        // The server never answers here: end the form's wait for it so the test can finish.
+        // The server never answers here, so the form's follow-up of the wait (in this test's scope) would never end:
+        // cancelChildren() ends it so the test can finish. close() only clears the form; it doesn't stop that follow-up.
         form.close()
         coroutineContext.cancelChildren()
     }
