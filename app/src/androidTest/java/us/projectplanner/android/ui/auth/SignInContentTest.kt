@@ -249,7 +249,8 @@ class SignInContentTest {
             )
         }) { condition ->
             rule.onNodeWithText("PROJECT").assertUsable()
-            if (condition.dark) rule.onNodeWithText("PROJECT").assertStandsOutInDark()
+            // Sign in has its own always-dark colours (iOS `LoginBrand`): checked in every mode, not just dark.
+            rule.onNodeWithText("PROJECT").assertStandsOutInDark(appInDarkMode = false)
             rule.onNodeWithTag("signIn.email").assertUsable()
             rule.onNodeWithTag("signIn.password").assertUsable()
             rule.onNodeWithTag("signIn.forgotPassword").assertUsable().performClick()

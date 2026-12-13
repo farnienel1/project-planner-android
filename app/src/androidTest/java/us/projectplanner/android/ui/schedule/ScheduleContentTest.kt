@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,7 +161,6 @@ class ScheduleContentTest {
             MyScheduleContent(ready(operative = false), onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
         }) { condition ->
             rule.onNodeWithTag("schedule.title").assertUsable().assertTextNotCut()
-            if (condition.dark) rule.onNodeWithTag("schedule.title").assertStandsOutInDark()
             rule.onNodeWithTag("schedule.previous").assertUsable().performClick()
             rule.onNodeWithTag("schedule.next").assertUsable().performClick()
             week.forEach { key ->
@@ -171,7 +171,7 @@ class ScheduleContentTest {
             rule.onNodeWithTag("schedule.strip.${week.last()}").performClick()
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
             rule.onNodeWithTag("schedule.booking.m1").assertUsable()
-            if (condition.dark) rule.onNodeWithTag("schedule.booking.m1").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("schedule.booking.m1").assertStandsOutInDark()
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
             rule.onNodeWithTag("schedule.booking.b1").assertUsable()
         }

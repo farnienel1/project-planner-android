@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextsNotCut
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -311,13 +313,16 @@ class MainTabsTest {
      */
     @Test fun theBarAndMoreStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { Shell() }) { condition ->
-            listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach { rule.onNodeWithTag(it).assertUsable() }
-            if (condition.dark) rule.onNodeWithTag("tab.projects").assertStandsOutInDark()
+            listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach {
+                rule.onNodeWithTag(it).assertUsable()
+                rule.assertTextsNotCut(it)
+            }
+            if (condition.dark) rule.textOf("tab.projects").assertStandsOutInDark()
             rule.onNodeWithTag("tab.projects").performClick()
             rule.onNodeWithText("showing Projects").assertIsDisplayed()
             openMoreAndScrollTo("menu.annualLeave")
             rule.onNodeWithTag("menu.annualLeave").assertUsable()
-            if (condition.dark) rule.onNodeWithTag("menu.annualLeave").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("menu.annualLeave").assertStandsOutInDark()
             rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.signOut"))
             rule.onNodeWithTag("menu.signOut").assertUsable()
             rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -198,7 +199,7 @@ class NotificationsInboxContentTest {
             rule.onNodeWithTag("notifications.page").performScrollToNode(hasTestTag("notifications.row.n1"))
             rule.onNodeWithTag("notifications.row.n1").assertUsable().performClick()
             rule.assertTextsNotCut("notifications.row.n1")
-            if (condition.dark) rule.onNodeWithTag("notifications.row.n1").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("notifications.row.n1").assertStandsOutInDark()
         }
         val times = PhoneCondition.entries.size
         assertEquals(times, backs)

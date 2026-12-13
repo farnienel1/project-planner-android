@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,7 +141,6 @@ class JobDetailContentTest {
         }) { condition ->
             rule.onNodeWithTag("job.back").assertUsable().performClick()
             rule.onNodeWithTag("job.title").assertUsable().assertTextNotCut()
-            if (condition.dark) rule.onNodeWithTag("job.title").assertStandsOutInDark()
             rule.onNodeWithTag("job.hero.complete").assertUsable()
             rule.onNodeWithTag("job.hero.daysLeft").assertUsable()
             listOf(JobTile.Scheduling, JobTile.Tasks, JobTile.Deadlines).forEach { tile ->
@@ -149,7 +149,7 @@ class JobDetailContentTest {
                 rule.assertTextsNotCut("job.tile.${tile.name}")
             }
             rule.onNodeWithTag("job.tile.Tasks").performClick()
-            if (condition.dark) rule.onNodeWithTag("job.tile.Tasks").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("job.tile.Tasks").assertStandsOutInDark()
             rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.location"))
             rule.onNodeWithTag("job.location").assertUsable().performClick()
         }

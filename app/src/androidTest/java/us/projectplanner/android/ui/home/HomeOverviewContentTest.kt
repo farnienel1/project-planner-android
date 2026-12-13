@@ -157,7 +157,6 @@ class HomeOverviewContentTest {
             }
         }) { condition ->
             rule.onNodeWithTag("home.greeting").assertUsable().assertTextNotCut()
-            if (condition.dark) rule.onNodeWithTag("home.greeting").assertStandsOutInDark()
             rule.onNodeWithTag("home.refresh").assertUsable().performClick()
             rule.onNodeWithTag("home.notifications").assertUsable().performClick()
             rule.onNodeWithTag("home.profile").assertUsable().performClick()

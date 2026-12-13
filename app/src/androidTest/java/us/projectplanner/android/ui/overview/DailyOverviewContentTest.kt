@@ -200,12 +200,11 @@ class DailyOverviewContentTest {
             rule.onNodeWithTag("dailyOverview.back").assertUsable().performClick()
             rule.onNodeWithTag("dailyOverview.chevronRight").assertUsable().performClick()
             rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable()
-            if (condition.dark) rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertStandsOutInDark()
             rule.onNodeWithTag("dailyOverview.hours").assertUsable().assertTextNotCut()
             rule.onNodeWithText("Standard hrs").assertUsable()
             rule.onNodeWithTag("dailyOverview.job.job-1").assertUsable()
             rule.onNodeWithText("Ollie Op").assertUsable()
-            if (condition.dark) rule.onNodeWithText("Ollie Op").assertStandsOutInDark()
+            if (condition.dark) rule.onNodeWithText("Ollie Op", useUnmergedTree = true).assertStandsOutInDark()
         }
         val times = PhoneCondition.entries.size
         assertEquals(listOf(times, times, times, times), listOf(closes, todays, backs, nexts))

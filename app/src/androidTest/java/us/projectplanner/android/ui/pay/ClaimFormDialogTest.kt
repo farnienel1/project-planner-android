@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -237,7 +238,7 @@ class ClaimFormDialogTest {
                 rule.onNodeWithTag(tag).assertUsable()
             }
             rule.assertTextsNotCut("pay.claims.form.approver.ada")
-            if (condition.dark) rule.onNodeWithTag("pay.claims.form.approver.ada").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("pay.claims.form.approver.ada").assertStandsOutInDark()
             listOf("pay.claims.form.takePhoto", "pay.claims.form.choosePhoto", "pay.claims.form.addSiteAudit", "pay.claims.form.addFile").forEach { tag ->
                 scrollTo(tag)
                 rule.onNodeWithTag(tag).assertUsable()

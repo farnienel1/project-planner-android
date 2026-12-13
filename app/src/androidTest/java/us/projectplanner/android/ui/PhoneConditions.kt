@@ -153,8 +153,8 @@ fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
 }
 
 /**
- * The text of this node is drawn whole: not cut short by a line limit or a height too small for it. Use on the
- * unmerged text node (`useUnmergedTree = true`), where the text's layout is.
+ * The text of this node is drawn whole: not cut short by a line limit or a height too small for it, and no word is
+ * split across two lines. Use on the unmerged text node (`useUnmergedTree = true`), where the text's layout is.
  */
 fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
     val node = fetchSemanticsNode()
@@ -175,6 +175,17 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
             layout.getLineEnd(last, visibleEnd = true) < layout.layoutInput.text.trimEnd().length ||
             widest > layout.size.width + 1f ||
             layout.multiParagraph.height > layout.size.height + 1f
+        // Owner, 11 Nov (the leave legend): words are never split across lines. Each line but the last must end at a
+        // space (kept on the line by the line breaker), a hyphen or a slash.
+        val words = layout.layoutInput.text.text
+        for (i in 0 until last) {
+            val end = layout.getLineEnd(i)
+            val before = words[end - 1]
+            assertTrue(
+                "\"$words\" is split mid-word after line ${i + 1} (\"${words.substring(layout.getLineStart(i), end)}\")",
+                before.isWhitespace() || before == '-' || before == '/' || words.getOrNull(end)?.isWhitespace() == true,
+            )
+        }
         assertTrue(
             "\"${layout.layoutInput.text}\" is cut off: ${layout.lineCount} lines in ${layout.size}, widest line " +
                 "$widest, text height ${layout.multiParagraph.height}, past the line limit ${layout.multiParagraph.didExceedMaxLines}",
@@ -185,13 +196,14 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
 }
 
 /**
+ * Use on a text node (the Text itself: `textOf`, or `useUnmergedTree = true`), so an icon or a border cannot pass it.
  * In dark mode, this node is drawn on a dark backdrop and what is drawn on it (its text) stands out from it: the most
  * common colour on the picture's edge (the backdrop: heavy large letters can fill most of their box, but seldom its
  * edge) is dark, and some pixel differs from it by at least 3:1 (WCAG's ratio for large text; the glyphs' inner pixels
  * carry the text colour).
  */
-fun SemanticsNodeInteraction.assertStandsOutInDark(): SemanticsNodeInteraction {
-    assertTrue("the app is not in dark mode", PPAppearance.isDark)
+fun SemanticsNodeInteraction.assertStandsOutInDark(appInDarkMode: Boolean = true): SemanticsNodeInteraction {
+    if (appInDarkMode) assertTrue("the app is not in dark mode", PPAppearance.isDark)
     val pixels = captureToImage().toPixelMap()
     val edge = HashMap<Int, Int>()
     val all = HashSet<Int>()
@@ -202,7 +214,8 @@ fun SemanticsNodeInteraction.assertStandsOutInDark(): SemanticsNodeInteraction {
     }
     val backdrop = Color(edge.maxBy { it.value }.key)
     val best = all.maxOf { contrast(Color(it), backdrop) }
-    assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.2)
+    // 0.05: the app's dark surfaces (page #0B1220, cards, #1C1C1E, the navy) are all under 0.02; a mid-grey is 0.2.
+    assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.05)
     assertTrue("nothing stands out from the backdrop $backdrop (best ${"%.2f".format(best)}:1)", best >= 3.0)
     return this
 }

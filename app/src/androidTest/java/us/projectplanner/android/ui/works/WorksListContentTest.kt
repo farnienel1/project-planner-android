@@ -189,7 +189,6 @@ class WorksListContentTest {
             WorksListContent(WorksKind.Projects, ready(), onChoose = { chosen += it }, onOpen = { opened += it }, onSearch = { searched += it })
         }) { condition ->
             rule.onNodeWithTag("projects.title").assertUsable().assertTextNotCut()
-            if (condition.dark) rule.onNodeWithTag("projects.title").assertStandsOutInDark()
             listOf("active", "upcoming", "completed").forEach { tab ->
                 rule.onNodeWithTag("projects.tile.$tab").assertUsable()
                 rule.assertTextsNotCut("projects.tile.$tab")

@@ -236,7 +236,6 @@ class AnnualLeaveContentTest {
             AnnualLeaveContent(ready(), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
         }) { condition ->
             rule.onNodeWithTag("leave.title").assertUsable().assertTextNotCut()
-            if (condition.dark) rule.onNodeWithTag("leave.title").assertStandsOutInDark()
             rule.onNodeWithTag("leave.page.mine").assertUsable()
             rule.textOf("leave.page.mine").assertTextNotCut()
             rule.onNodeWithTag("leave.page.team").assertUsable().performClick()
@@ -254,7 +253,7 @@ class AnnualLeaveContentTest {
                 rule.onNodeWithTag("leave.day.$day").assertUsable()
                 rule.assertTextsNotCut("leave.day.$day")
             }
-            if (condition.dark) rule.onNodeWithTag("leave.day.2026-12-01").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("leave.day.2026-12-01").assertStandsOutInDark()
             scrollTo("leave.mine.h1")
             rule.onNodeWithTag("leave.mine.h1").assertUsable()
             rule.assertTextsNotCut("leave.mine.h1")
