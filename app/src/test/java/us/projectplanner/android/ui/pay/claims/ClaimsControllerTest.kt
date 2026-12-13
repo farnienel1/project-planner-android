@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.pay.claims
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -561,7 +562,8 @@ class ClaimsControllerTest {
     fun whileSavingEvidenceCannotChangeUnderneathTheSave() = runTest {
         val engine = Engine(editAnswers())
         val store = Store().apply { gate = CompletableDeferred() }
-        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, backgroundScope, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        // The test's own scope: advanceUntilIdle runs only its work (not backgroundScope's). close() below ends the save.
+        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(item)
         advanceUntilIdle()
         form.addEvidence(pdfPick())
@@ -602,7 +604,9 @@ class ClaimsControllerTest {
         }
         val engine = Engine(canned)
         val sink = Sink().apply { answerAtOnce = false }
-        val form = ClaimFormController(engine, editor(engine, sink, afterwards = backgroundScope), session, backgroundScope, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        // The test's own scope, so advanceUntilIdle runs the save (it skips backgroundScope's work); the late answer's
+        // follow-up (never answered here) is in backgroundScope.
+        val form = ClaimFormController(engine, editor(engine, sink, afterwards = backgroundScope), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         form.edit { it.copy(title = "Tiling") }
@@ -617,5 +621,8 @@ class ClaimsControllerTest {
         assertTrue("still waiting", form.ui.value!!.notice is ClaimNotice.WaitingForServer)
         assertTrue("Save stays off", !form.ui.value!!.canSave)
         assertTrue(form.ui.value!!.pending.isEmpty())
+        // The server never answers here: end the form's wait for it so the test can finish.
+        form.close()
+        coroutineContext.cancelChildren()
     }
 }
