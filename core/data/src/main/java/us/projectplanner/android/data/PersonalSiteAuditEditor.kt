@@ -144,6 +144,11 @@ class PersonalSiteAuditEditor(
      * cleared, before the server answers, so a late refusal still deletes the photos.
      */
     private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * Who is signed in now (Firebase Auth's uid), read before a late answer's photo clean-up: it runs only for the
+     * person who saved (known issue #128). Null: not checked (JVM tests).
+     */
+    private val signedInUid: (() -> String?)? = null,
 ) {
     /** Whether Save may be pressed now. */
     suspend fun gate(): ActionGate = gate.gate(PersonalSiteAuditActions.SAVE, online.value)
@@ -253,7 +258,9 @@ class PersonalSiteAuditEditor(
     /** The server's late answer to a held audit; a refusal deletes its photos where `fileDeletePermission` allows. */
     private suspend fun lateOutcome(late: LateServerAnswer, session: Session, auditId: String, photos: List<String>): PersonalAuditOutcome {
         val final = late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true), auditId) } ?: PersonalAuditOutcome.Saved(auditId)
-        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty()) discard(session, photos)
+        // Skipped when someone else is signed in now: the delete would run under their account.
+        val sameUser = signedInUid?.let { it() == session.uid } ?: true
+        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty() && sameUser) discard(session, photos)
         return final
     }
 

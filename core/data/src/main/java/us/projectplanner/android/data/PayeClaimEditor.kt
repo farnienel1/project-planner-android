@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.expenseUpdateWriteFields
 import us.projectplanner.android.rulebook.expenseValidationError
 import us.projectplanner.android.rulebook.expenseWriteFields
 import us.projectplanner.android.rulebook.parsePayeClaimReports
+import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.payeClaimEvidencePath
 import us.projectplanner.android.rulebook.payeClaimEvidenceToDelete
 import us.projectplanner.android.rulebook.payeClaimEvidenceWriteFields
@@ -132,6 +133,11 @@ class PayeClaimEditor(
      * cleared, before the server answers, so a late refusal still deletes the uploads.
      */
     private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * Who is signed in now (Firebase Auth's uid), read before a late answer's file clean-up: it runs only for the person
+     * who saved (known issue #128). Null: not checked (JVM tests).
+     */
+    private val signedInUid: (() -> String?)? = null,
 ) {
     /** Whether [action] (a [PayeClaimActions] id) may be pressed now. */
     suspend fun gate(action: String): ActionGate = gate.gate(action, online.value)
@@ -209,7 +215,7 @@ class PayeClaimEditor(
                 val written = after
                 return ClaimOutcome.WaitingForServer(
                     ServerConfirmation.following(afterwards) {
-                        result.confirmation.outcome().also { lateClaimFiles(session, editing, written, uploads, saved = it == ClaimOutcome.Saved) }
+                        result.confirmation.outcome().also { lateClaimFiles(session, kind, collection, editing, written, uploads, saved = it == ClaimOutcome.Saved) }
                     },
                 )
             }
@@ -233,19 +239,62 @@ class PayeClaimEditor(
             if (sent && !answered) {
                 val uploads = stored.toList()
                 val written = after
-                afterwards.launch { lateClaimFiles(session, editing, written, uploads, saved = late.await() == null) }
+                afterwards.launch { lateClaimFiles(session, kind, collection, editing, written, uploads, saved = late.await() == null) }
             }
         }
     }
 
     /**
      * The files after a held claim's late answer (known issue #128): a saved edit deletes the evidence it removed; a
-     * refusal deletes what this save uploaded, as a refusal in time does.
+     * refusal deletes what this save uploaded, as a refusal in time does. Skipped when someone else is signed in now.
+     * A refused EDIT first reads the claim again ([stillUnreferenced]): a later edit made from this phone's copy, which
+     * showed these uploads, may name them.
      */
-    private suspend fun lateClaimFiles(session: Session, editing: JsonObject?, after: List<JsonObject>, uploads: List<String>, saved: Boolean) {
-        if (saved) afterSaved(session, editing, after)
-        else if (uploads.isNotEmpty()) discard(session, uploads.map { JsonObject(mapOf("path" to JsonPrimitive(it))) })
+    private suspend fun lateClaimFiles(
+        session: Session,
+        kind: String,
+        collection: String,
+        editing: JsonObject?,
+        after: List<JsonObject>,
+        uploads: List<String>,
+        saved: Boolean,
+    ) {
+        if (!stillSignedIn(session)) return
+        if (saved) return afterSaved(session, editing, after)
+        if (uploads.isEmpty()) return
+        val entries = uploads.map { JsonObject(mapOf("path" to JsonPrimitive(it))) }
+        val gone = if (editing == null) entries else stillUnreferenced(session, kind, collection, editing, entries) ?: return
+        discard(session, gone)
     }
+
+    /**
+     * Of [uploads], those the claim as read now does not name (`parsePriceWorkDocument` / `parseExpenseDocument`, then
+     * `claimEvidenceRemoved(uploads, currentEvidence)`): every upload when the claim is gone; null (keep them all) when
+     * it cannot be read or the rules did not answer.
+     */
+    private suspend fun stillUnreferenced(
+        session: Session,
+        kind: String,
+        collection: String,
+        editing: JsonObject,
+        uploads: List<JsonObject>,
+    ): List<JsonObject>? {
+        val id = editing.text("id") ?: return null
+        val org = session.organizationId
+        return when (val read = reader.serverThenCache("organizations/$org/$collection/$id")) {
+            DocumentRead.Missing -> uploads
+            is DocumentRead.Failed -> null
+            is DocumentRead.Found -> {
+                val claim = engine.parsePayeClaims(kind, listOf(StoredDocument(id, FirestoreJson.document(read.data))), session.timeZone, org)
+                    ?.firstOrNull() ?: return null
+                val current = (claim["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                engine.claimEvidenceRemoved(uploads, current)
+            }
+        }
+    }
+
+    /** The person who saved is still the one signed in (or the check is off). */
+    private fun stillSignedIn(session: Session): Boolean = signedInUid?.let { it() == session.uid } ?: true
 
     /** After a saved edit: the evidence the edit removed goes (best effort, `claimEvidenceRemoved`). */
     private suspend fun afterSaved(session: Session, editing: JsonObject?, after: List<JsonObject>) {

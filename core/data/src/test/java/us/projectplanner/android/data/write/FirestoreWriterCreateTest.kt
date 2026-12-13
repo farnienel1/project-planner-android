@@ -1,5 +1,7 @@
 package us.projectplanner.android.data.write
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -81,6 +83,51 @@ class FirestoreWriterCreateTest {
         assertTrue(sending)
         assertEquals(WriteResult.PendingSync, result)
         assertEquals(1, sink.sets.size)
+    }
+
+    /**
+     * Known issue #128: the caller is cancelled at the very moment the server answers (the answer is in, the waiting
+     * coroutine not yet resumed). The late-answer hook still hears the answer, so a follower never waits for ever.
+     */
+    @Test fun aCallerCancelledAsTheServerAnswersStillHearsTheAnswer() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        var heard: Any? = "nothing"
+        val save = launch {
+            writer(sink).create(
+                "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                wait = null, onSettledAfterTimeout = { heard = it },
+            )
+        }
+        runCurrent()
+        val refusal = Refusal("permission-denied")
+        sink.finish!!(refusal)
+        save.cancel()
+        runCurrent()
+        assertTrue(save.isCancelled)
+        assertEquals(refusal, heard)
+    }
+
+    /** A sink that throws never took the write: `onSending` is not called, so the caller still deletes its files. */
+    @Test fun aSinkThatThrowsIsNeverSending() = runTest {
+        for (update in listOf(false, true)) {
+            val sink = FakeSink().apply { throwing = IllegalArgumentException("bad path") }
+            var sending = false
+            val thrown = runCatching {
+                if (update) {
+                    writer(sink).update(
+                        "organizations/o1/expenseItems/e1", RulebookWrite(fields), "u1", SyncWriteTrigger.USER_ACTION,
+                        withMetadata = true, wait = null, onSending = { sending = true },
+                    )
+                } else {
+                    writer(sink).create(
+                        "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                        wait = null, onSending = { sending = true },
+                    )
+                }
+            }.exceptionOrNull()
+            assertTrue(thrown is IllegalArgumentException)
+            assertFalse("update=$update", sending)
+        }
     }
 
     @Test fun aCreateIsAWholeSetNeverAMerge() = runTest {

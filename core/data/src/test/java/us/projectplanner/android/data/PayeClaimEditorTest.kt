@@ -114,6 +114,8 @@ class PayeClaimEditorTest {
         "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"], "userName" to a[0].jsonObject["userName"], "generatedBy" to "u1") },
         "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "userName" to a[1].jsonObject["userName"]) },
         "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: JsonPrimitive("") },
+        // The claim as read again: its stored evidence, as the packed reader keeps it.
+        "parseExpenseDocument" to { a -> obj("id" to a[0], "evidence" to (a[1].jsonObject["evidence"] ?: JsonArray(emptyList()))) },
     )
 
     private class Rig(val editor: PayeClaimEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
@@ -233,6 +235,29 @@ class PayeClaimEditorTest {
         r.sink.finish!!(Refusal("permission-denied"))
         runCurrent()
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
+    }
+
+    /**
+     * Known issue #128: edit A waits for the server; a later edit made from this phone's copy (which showed A's upload)
+     * names that upload. A's late refusal reads the claim again and deletes only what the claim does not name now.
+     */
+    @Test
+    fun aLateRefusedEditDeletesOnlyUploadsTheClaimNoLongerNames() = runTest {
+        val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+        for (named in listOf(true, false)) {
+            pathCounter = 0
+            val r = rig()
+            r.sink.answerAtOnce = null
+            val upload = "organizations/org1/payeClaims/u1/u1_1.jpg"
+            val stored = if (named) listOf(mapOf("path" to upload), mapOf("path" to "organizations/org1/payeClaims/u1/u1_9.jpg")) else listOf(mapOf("path" to "organizations/org1/payeClaims/u1/u1_9.jpg"))
+            r.reader.answer = DocumentRead.Found(mapOf("userId" to "u1", "evidence" to stored), fromCache = true)
+            val edited = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+            assertEquals(listOf(upload), r.store.puts)
+            r.sink.finish!!(Refusal("permission-denied"))
+            assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+            assertEquals("named=$named", if (named) emptyList() else listOf(upload), r.store.deletes)
+        }
     }
 
     @Test

@@ -413,10 +413,13 @@ object DataModule {
         uploader: StorageUploader,
         gate: OfflineGate,
         connectivity: Connectivity,
+        auth: AuthRepository,
     ): PayeClaimEditor = PayeClaimEditor(
         engine, writer, reader, uploader, gate, connectivity.isOnline,
-        // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128).
+        // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128),
+        // but only while the person who saved is still signed in.
         afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedInUid = { auth.currentUid },
     )
 
     /**
@@ -430,10 +433,13 @@ object DataModule {
         uploader: StorageUploader,
         gate: OfflineGate,
         connectivity: Connectivity,
+        auth: AuthRepository,
     ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(
         engine, writer, uploader, gate, connectivity.isOnline,
-        // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128).
+        // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
+        // but only while the person who saved is still signed in.
         afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedInUid = { auth.currentUid },
     )
 
     /**

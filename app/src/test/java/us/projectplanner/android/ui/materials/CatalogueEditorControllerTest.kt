@@ -153,6 +153,24 @@ class CatalogueEditorControllerTest {
         advanceUntilIdle()
     }
 
+    /** Known issue #128: a sheet closed while waiting still says when the late answer is not a save, not only a haptic. */
+    @Test fun aLateAnswerThatIsNotSavedForAClosedSheetShowsAnAlert() = runTest {
+        val editing = FakeEditing()
+        val late = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        c.cancel()
+        late.complete(CatalogueSave.NotAllowed)
+        runCurrent()
+        assertTrue("a late NotAllowed is shown", c.alert.value != null)
+        advanceUntilIdle()
+    }
+
     @Test fun saveClosesTheSheetOnlyOnceTheSaveAnswers() = runTest {
         val editing = FakeEditing()
         val c = CatalogueEditorController(engine(), editing, this, session)

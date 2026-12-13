@@ -170,14 +170,7 @@ class CatalogueEditorController(
                 // The waiting sheet is still open: not cancelled, and no other sheet opened since.
                 val stillOpen = sheet == mine && _editor.value != null
                 if (stillOpen) _editor.update { it?.copy(serverWait = null) }
-                when {
-                    stillOpen -> showSave(late, mine)
-                    // Closed meanwhile: a late refusal still says so; a late save needs nothing.
-                    late is CatalogueSave.Failed -> {
-                        Feedback.saved(FeedbackOutcomes.catalogue(late))
-                        _alert.value = CatalogueAlert.SaveFailed(late.message)
-                    }
-                }
+                if (stillOpen) showSave(late, mine) else showClosedLate(late)
             }
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _editor.value = null
             is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
@@ -185,6 +178,24 @@ class CatalogueEditorController(
             is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(result.message)
             CatalogueSave.NotAllowed -> notAllowed(::save) { CatalogueAlert.SaveFailed(it) }
             is CatalogueSave.Failed -> _alert.value = CatalogueAlert.SaveFailed(result.message)
+        }
+    }
+
+    /**
+     * A late answer for a sheet closed meanwhile (known issue #128): anything that is not saved still says so in an
+     * alert, as Organisation settings show a late refusal; a late save needs nothing. There is no sheet to retry from.
+     */
+    private suspend fun showClosedLate(late: CatalogueSave) {
+        Feedback.saved(FeedbackOutcomes.catalogue(late))
+        when (late) {
+            CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> Unit
+            is CatalogueSave.Invalid -> _alert.value = CatalogueAlert.SaveFailed(late.message)
+            is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(late.message)
+            is CatalogueSave.Failed -> _alert.value = CatalogueAlert.SaveFailed(late.message)
+            CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable(::dismissAlert)
+            CatalogueSave.NotAllowed -> notAllowed(::dismissAlert) { CatalogueAlert.SaveFailed(it) }
+            // Never a second wait: listed so every answer has one.
+            is CatalogueSave.WaitingForServer -> Unit
         }
     }
 

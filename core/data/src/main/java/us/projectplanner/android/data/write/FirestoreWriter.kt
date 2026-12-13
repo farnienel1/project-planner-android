@@ -219,8 +219,9 @@ class FirestoreWriter(
      *   [serverAnswerMillis] (known issue #128): then it is [WriteResult.PendingSync] too, and the caller shows it as
      *   waiting for the server ([ServerConfirmation]).
      * @param onSettledAfterTimeout called once with the write's late outcome (null: confirmed) when, and only when,
-     *   its wait ran out first, so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s
-     *   `onSettledAfterTimeout`). Never called when the result is not [WriteResult.PendingSync].
+     *   its wait ran out first, or the caller was cancelled while waiting (also when the server answered at that very
+     *   moment), so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s `onSettledAfterTimeout`). Otherwise
+     *   never called when the result is not [WriteResult.PendingSync].
      */
     suspend fun update(
         path: String,
@@ -232,7 +233,10 @@ class FirestoreWriter(
         serverTimeFields: List<String> = emptyList(),
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
-        /** Called with no suspension point before the sink gets the write: from here on the write is sent. */
+        /**
+         * Called just after the sink took the write (no suspension point between them): from here on the write is sent.
+         * Not called when the sink throws (the write never reached Firestore).
+         */
         onSending: (() -> Unit)? = null,
     ): WriteResult {
         val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
@@ -243,8 +247,8 @@ class FirestoreWriter(
         serverTimeFields.forEach { fields[it] = sink.serverTimestamp }
         if (withMetadata && !addMetadata(fields, uid)) return WriteResult.RulesUnavailable
         return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            onSending?.invoke()
             sink.update(path, fields, done)
+            onSending?.invoke()
         }
     }
 
@@ -303,8 +307,9 @@ class FirestoreWriter(
      * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
      * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
-     * The parameters are [setMerge]'s. [onSending] is called just before the sink gets the write (no suspension point
-     * after it), so a caller knows from then on that the write is sent even if it is cancelled while waiting.
+     * The parameters are [setMerge]'s. [onSending] is called just after the sink took the write (no suspension point
+     * between them), so a caller knows from then on that the write is sent even if it is cancelled while waiting; it is
+     * not called when the sink throws.
      */
     suspend fun create(
         path: String,
@@ -529,7 +534,7 @@ class FirestoreWriter(
         tokens: Map<String, Any?>,
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
-        /** Called with no suspension point before the sink gets the write: from here on the write is sent. */
+        /** Called just after the sink took the write (no suspension point between them); not when the sink throws. */
         onSending: (() -> Unit)? = null,
     ): WriteResult {
         // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
@@ -547,8 +552,8 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            onSending?.invoke()
             sink.set(path, out, merge, done)
+            onSending?.invoke()
         }
     }
 
@@ -577,8 +582,9 @@ class FirestoreWriter(
                 // The answer may have come at the very moment the wait ran out: it is the answer, not a time-out.
                 ?: if (done.isCompleted) Settled(answerOf(done)) else null
         } catch (e: CancellationException) {
-            // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync.
-            if (!done.isCompleted) hold(paths, done, onSettledAfterTimeout)
+            // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync. If
+            // the server answered at that very moment, the caller's late-answer hook still hears it (known issue #128).
+            if (done.isCompleted) onSettledAfterTimeout?.invoke(answerOf(done)) else hold(paths, done, onSettledAfterTimeout)
             throw e
         }
         if (settled == null) {

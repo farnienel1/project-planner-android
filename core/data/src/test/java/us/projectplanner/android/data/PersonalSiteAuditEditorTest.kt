@@ -107,6 +107,7 @@ class PersonalSiteAuditEditorTest {
         online: Boolean = true,
         io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
         afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedInUid: (() -> String?)? = null,
     ): Rig {
         val engine = CannedEngine(answers())
         val sink = FakeSink()
@@ -114,6 +115,7 @@ class PersonalSiteAuditEditorTest {
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, io),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "audit1" }, afterwards = afterwards,
+            signedInUid = signedInUid,
         )
         return Rig(editor, sink, store, engine)
     }
@@ -244,6 +246,19 @@ class PersonalSiteAuditEditorTest {
         r.sink.finish!!(Refusal("permission-denied"))
         runCurrent()
         assertEquals(r.store.puts, r.store.deletes)
+    }
+
+    /** Known issue #128: a late refusal that comes after someone else signed in deletes nothing (it would run as them). */
+    @Test
+    fun aLateRefusalAfterAnotherPersonSignedInDeletesNothing() = runTest {
+        var signedIn: String? = "u1"
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope, signedInUid = { signedIn })
+        r.sink.answerAtOnce = null
+        val waiting = r.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
+        signedIn = "u2"
+        r.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(waiting.confirmation.outcome() is PersonalAuditOutcome.Failed)
+        assertTrue(r.store.deletes.isEmpty())
     }
 
     @Test
