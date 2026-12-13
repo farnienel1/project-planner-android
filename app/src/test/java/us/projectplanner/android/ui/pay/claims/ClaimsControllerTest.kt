@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.pay.claims
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +51,7 @@ import java.io.File
  * a report that cannot be drawn says so and nothing is shared. The real answers: `PayeClaimRulesTest` (emulator).
  */
 private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
+private const val NOT_CHECKED = "This file couldn't be checked. Choose it again."
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClaimsControllerTest {
@@ -69,7 +72,9 @@ class ClaimsControllerTest {
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
-        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; onComplete(null) }
+        /** False: the server never answers the claim's write (known issue #128: the form then waits for it). */
+        var answerAtOnce = true
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; if (answerAtOnce) onComplete(null) }
         override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) { batches += ops; onComplete(null) }
         override fun errorCode(error: Throwable): String? = null
@@ -77,7 +82,9 @@ class ClaimsControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** Set: an upload waits for it (a save held mid-upload, so the form is saving). */
+        var gate: CompletableDeferred<Unit>? = null
+        override suspend fun put(path: String, file: File, contentType: String) { gate?.await(); puts += path }
         override suspend fun delete(path: String) = Unit
     }
 
@@ -121,7 +128,20 @@ class ClaimsControllerTest {
         "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: s("") },
     ) + extra
 
-    private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true) = PayeClaimEditor(
+    private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true, afterwards: CoroutineScope? = null) =
+        if (afterwards == null) editorWith(engine, sink, store, online) else editorWith(engine, sink, store, online, afterwards)
+
+    private fun editorWith(engine: RulebookEngine, sink: Sink, store: Store, online: Boolean, afterwards: CoroutineScope) = PayeClaimEditor(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        object : DocumentReader {
+            override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
+            override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Found(mapOf("generatedBy" to "u1"), false)
+        },
+        StorageUploader(engine, store, Dispatchers.Unconfined), OfflineGate(engine), MutableStateFlow(online), nowMs = { 1L }, newId = { "r1" },
+        afterwards = afterwards,
+    )
+
+    private fun editorWith(engine: RulebookEngine, sink: Sink, store: Store, online: Boolean) = PayeClaimEditor(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
         object : DocumentReader {
             override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
@@ -175,7 +195,7 @@ class ClaimsControllerTest {
     @Test
     fun theFormOffersTheRulebooksApproversAndChecksTheDraft() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val ui = form.ui.value!!
@@ -193,7 +213,7 @@ class ClaimsControllerTest {
     @Test
     fun aFileTheRulebookRefusesIsNotAddedAndItsWordsShow() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = File.createTempFile("note", ".txt").apply { deleteOnExit(); writeText("hello") }
@@ -258,7 +278,7 @@ class ClaimsControllerTest {
     fun aPhotoWhoseLocationCannotBeRemovedIsRefusedDeletedAndNeverUploaded() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val stripped = mutableListOf<Pair<File, String>>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { f, t -> stripped += f to t; LocationStrip.Failed }, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { f, t -> stripped += f to t; LocationStrip.Failed }, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".jpg")
@@ -277,7 +297,7 @@ class ClaimsControllerTest {
     fun aCleanedPhotoAndAHeicThatCannotBeRewrittenAreBothKept() = runTest {
         for ((type, strip) in listOf("image/jpeg" to LocationStrip.Clean, "image/heic" to LocationStrip.NotRewritable)) {
             val engine = Engine(allowedAs(type))
-            val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> strip }, LOCATION_REFUSED)
+            val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> strip }, LOCATION_REFUSED, NOT_CHECKED)
             form.open(null)
             advanceUntilIdle()
             form.addEvidence(PendingClaimEvidence(UploadSource(pick(".img"), "photo.img", type, true), "Photo 1", "photo"))
@@ -291,7 +311,7 @@ class ClaimsControllerTest {
     fun aSiteAuditCopyIsNotStripped() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         var asked = false
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> asked = true; LocationStrip.Failed }, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> asked = true; LocationStrip.Failed }, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val copy = pick(".pdf")
@@ -304,7 +324,7 @@ class ClaimsControllerTest {
     @Test
     fun aPickedFileOverTheCapIsRefusedBeforeItIsCopied() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))
@@ -328,7 +348,7 @@ class ClaimsControllerTest {
     fun saveStaysOffWhileAPickIsStillBeingChecked() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
         readyPriceWork(form)
         form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
         advanceUntilIdle()
@@ -347,7 +367,7 @@ class ClaimsControllerTest {
     @Test
     fun saveStaysOffWhileTheScreenPreparesAPick() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         readyPriceWork(form)
         val copied = CompletableDeferred<Unit>()
         val preparing = launch { form.whileAddingEvidence { copied.await() } }
@@ -368,7 +388,7 @@ class ClaimsControllerTest {
     fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardNotAsTheFormsNotice() = runTest {
         val canned = HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") }
         val engine = Engine(canned)
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -386,15 +406,216 @@ class ClaimsControllerTest {
         assertEquals(1, form.ui.value!!.pending.size)
     }
 
-    /** The same for the check before a picked file is copied. */
+    /**
+     * #185 review: the check before a picked file is copied had no answer. Nothing was copied, so there is nothing to
+     * try again: the Evidence card asks for the file again (Android's words, as iOS's evidence message), never the
+     * form's notice and never a Try again that does nothing.
+     */
     @Test
-    fun aCheckBeforeCopyWithNoAnswerShowsOnTheEvidenceCardNotAsTheFormsNotice() = runTest {
+    fun aCheckBeforeCopyWithNoAnswerAsksForTheFileAgain() = runTest {
         val engine = Engine(answers() - "uploadAllowed")
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("receipt.pdf", "application/pdf", 2_000))
         assertNull(form.ui.value!!.notice)
+        assertEquals(NOT_CHECKED, form.ui.value!!.evidenceError)
+        assertNull("no Try again with nothing to retry", form.ui.value!!.evidenceRetry)
+    }
+
+    /** The pick's file is deleted off the main thread: waits for it (real time), at most 5 s. */
+    private suspend fun awaitDeleted(file: File) {
+        kotlinx.coroutines.withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeoutOrNull(5_000) { while (file.exists()) kotlinx.coroutines.delay(10) } }
+        assertTrue("$file deleted", !file.exists())
+    }
+
+    private fun pdfPick(file: File = pick(".pdf")) = PendingClaimEvidence(UploadSource(file, "receipt.pdf", "application/pdf", false), "receipt.pdf", "file")
+
+    /** #185 review: a pick whose screen work ends after the form closed is deleted, not checked into nothing. */
+    @Test
+    fun aPickThatArrivesAfterTheFormClosedIsDeleted() = runTest {
+        val engine = Engine(allowedAs("application/pdf"))
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        form.close()
+        val file = pick(".pdf")
+        form.addEvidence(pdfPick(file))
+        advanceUntilIdle()
+        awaitDeleted(file)
+    }
+
+    /** #185 review: nor does it land in the next form opened while its check runs. */
+    @Test
+    fun aPickThatArrivesAfterCloseNeverLandsInTheNextForm() = runTest {
+        val engine = Engine(allowedAs("application/pdf"))
+        val cleaned = CompletableDeferred<Unit>()
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        form.close()
+        val file = pick(".pdf")
+        form.addEvidence(pdfPick(file))
+        form.open(null)
+        advanceUntilIdle()
+        cleaned.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("the next form starts empty", form.ui.value!!.pending.isEmpty())
+        assertEquals(0, form.ui.value!!.addingEvidence)
+        awaitDeleted(file)
+    }
+
+    /** #185 review: screen work begun before a form opened never changes that form's count (open() starts a new form). */
+    @Test
+    fun aCountFromBeforeTheFormOpenedNeverTouchesIt() = runTest {
+        val engine = Engine(allowedAs("image/jpeg"))
+        val cleaned = CompletableDeferred<Unit>()
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        val earlier = CompletableDeferred<Unit>()
+        val before = launch { form.whileAddingEvidence { earlier.await() } }
+        advanceUntilIdle()
+        readyPriceWork(form)
+        form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
+        advanceUntilIdle()
+        assertEquals(1, form.ui.value!!.addingEvidence)
+        earlier.complete(Unit)
+        before.join()
+        advanceUntilIdle()
+        assertEquals("the photo is still on its way", 1, form.ui.value!!.addingEvidence)
+        assertTrue(!form.ui.value!!.canSave)
+        cleaned.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(0, form.ui.value!!.addingEvidence)
+    }
+
+    /** The count goes back down when the screen's work throws or is cancelled, so Save never stays off for good. */
+    @Test
+    fun theCountGoesBackWhenTheScreensWorkFailsOrIsCancelled() = runTest {
+        val engine = Engine(answers())
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        readyPriceWork(form)
+        val failed = runCatching { form.whileAddingEvidence { throw java.io.IOException("copy failed") } }
+        assertTrue(failed.isFailure)
+        advanceUntilIdle()
+        assertEquals(0, form.ui.value!!.addingEvidence)
+        assertTrue(form.ui.value!!.canSave)
+        val copying = launch { form.whileAddingEvidence { awaitCancellation() } }
+        advanceUntilIdle()
+        assertTrue(!form.ui.value!!.canSave)
+        copying.cancel()
+        advanceUntilIdle()
+        assertEquals(0, form.ui.value!!.addingEvidence)
+        assertTrue(form.ui.value!!.canSave)
+    }
+
+    /** A pick held for Try again (its check had no answer) is deleted when the form closes. */
+    @Test
+    fun closingDeletesAPickHeldForTryAgain() = runTest {
+        val engine = Engine(HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") })
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        val file = pick(".pdf")
+        form.addEvidence(pdfPick(file))
+        advanceUntilIdle()
         assertTrue(form.ui.value!!.evidenceRetry != null)
+        assertTrue("held", file.exists())
+        form.close()
+        awaitDeleted(file)
+    }
+
+    /** A check that ends after the form closed deletes its pick (it is in no form any more). */
+    @Test
+    fun aCheckThatEndsAfterCloseDeletesItsPick() = runTest {
+        val engine = Engine(allowedAs("application/pdf"))
+        val cleaned = CompletableDeferred<Unit>()
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        val file = pick(".pdf")
+        form.addEvidence(pdfPick(file))
+        advanceUntilIdle()
+        form.close()
+        cleaned.complete(Unit)
+        advanceUntilIdle()
+        awaitDeleted(file)
+    }
+
+    private val keptReceipt = obj("path" to s("organizations/org1/payeClaims/u2/old.pdf"), "name" to s("old.pdf"), "kind" to s("file"))
+
+    /** Rules for an Edit form with one kept receipt, whose save uploads a PDF ([Store.gate] holds it mid-upload). */
+    private fun editAnswers() = HashMap(allowedAs("application/pdf")).apply {
+        put("payeClaimEditDraft") { _ ->
+            obj("title" to s("Tiling"), "startDate" to s("2026-12-01"), "endDate" to s("2026-12-01"), "approvedByUserId" to s("m1"), "amount" to s("10"), "evidence" to JsonArray(listOf(keptReceipt)))
+        }
+        put("PRICE_WORK_ITEMS_COLLECTION") { _ -> s("priceWorkItems") }
+        put("uploadFileExtension") { _ -> s("pdf") }
+        put("payeClaimEvidencePath") { _ -> s("organizations/org1/payeClaims/u2/new.pdf") }
+    }
+
+    /**
+     * While a save is under way the evidence can't change underneath it: a new pick is held for Try again (not added),
+     * Remove on a kept or a picked file is ignored, and Try again is ignored until the save is over.
+     */
+    @Test
+    fun whileSavingEvidenceCannotChangeUnderneathTheSave() = runTest {
+        val engine = Engine(editAnswers())
+        val store = Store().apply { gate = CompletableDeferred() }
+        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, backgroundScope, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(item)
+        advanceUntilIdle()
+        form.addEvidence(pdfPick())
+        advanceUntilIdle()
+        val picked = form.ui.value!!.pending.single()
+        assertTrue("ready to save", form.ui.value!!.canSave)
+        form.save()
+        advanceUntilIdle()
+        assertTrue("held mid-upload", form.ui.value!!.saving != null)
+
+        val late = pick(".pdf")
+        form.addEvidence(pdfPick(late))
+        advanceUntilIdle()
+        assertEquals("not added to the save under way", listOf(picked), form.ui.value!!.pending)
+        val retry = form.ui.value!!.evidenceRetry
+        assertTrue("held for Try again", retry != null && late.exists())
+        form.removeKept(keptReceipt)
+        form.removePending(picked)
+        retry!!()
+        advanceUntilIdle()
+        assertEquals(listOf(keptReceipt), form.ui.value!!.kept)
+        assertEquals(listOf(picked), form.ui.value!!.pending)
+        assertTrue("Try again waits for the save", form.ui.value!!.evidenceRetry != null)
+        form.close()
+        awaitDeleted(late)
+    }
+
+    /**
+     * #179 review (B) for real: a save waiting for the server (the write never answered, known issue #128). A pick and a
+     * check before copy with no answer now leave the waiting note (and its locks) as they are.
+     */
+    @Test
+    fun anEvidenceCheckWithNoAnswerLeavesTheServerWaitNote() = runTest {
+        val canned = HashMap(allowedAs("application/pdf")).apply {
+            remove("uploadAllowed")
+            put("PRICE_WORK_ITEMS_COLLECTION") { _ -> s("priceWorkItems") }
+            put("priceWorkWriteFields") { _ -> obj("userId" to s("u2"), "title" to s("Tiling")) }
+        }
+        val engine = Engine(canned)
+        val sink = Sink().apply { answerAtOnce = false }
+        val form = ClaimFormController(engine, editor(engine, sink, afterwards = backgroundScope), session, backgroundScope, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(null)
+        advanceUntilIdle()
+        form.edit { it.copy(title = "Tiling") }
+        advanceUntilIdle()
+        form.save()
+        advanceUntilIdle()
+        assertTrue("waiting for the server", form.ui.value!!.notice is ClaimNotice.WaitingForServer)
+        form.addEvidence(pdfPick())
+        advanceUntilIdle()
+        assertTrue("still waiting", form.ui.value!!.notice is ClaimNotice.WaitingForServer)
+        assertTrue(!form.mayCopy("receipt.pdf", "application/pdf", 2_000))
+        assertTrue("still waiting", form.ui.value!!.notice is ClaimNotice.WaitingForServer)
+        assertTrue("Save stays off", !form.ui.value!!.canSave)
+        assertTrue(form.ui.value!!.pending.isEmpty())
     }
 }

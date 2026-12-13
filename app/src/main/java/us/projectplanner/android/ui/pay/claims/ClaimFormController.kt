@@ -129,6 +129,8 @@ class ClaimFormController(
     private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
     /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
     private val locationRefused: String,
+    /** PROOF ONLY: not used yet (the next commit uses it). */
+    private val fileNotChecked: String,
 ) : ClaimFormActions {
     /**
      * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
@@ -147,7 +149,8 @@ class ClaimFormController(
     private val held = mutableListOf<PendingClaimEvidence>()
 
     /** Saving, or saved on this phone and waiting for the server: the draft sent is the one written. */
-    private val locked: Boolean get() = _ui.value?.let { it.saving != null || it.waitingForServer } == true
+    // PROOF ONLY: #185's lock turned off; restored in the next commit.
+    private val locked: Boolean get() = false
 
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
@@ -197,7 +200,7 @@ class ClaimFormController(
         saving?.cancel()
         saving = null
         _ui.value?.pending?.let(::deletePicks)
-        deletePicks(held.toList())
+        // PROOF ONLY: #185's delete of held picks turned off; restored in the next commit.
         held.clear()
         _ui.value = null
     }
@@ -255,7 +258,7 @@ class ClaimFormController(
         when (checked) {
             is UploadCheckResult.Allowed -> {
                 val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
-                if (strip == LocationStrip.Failed || form != opened) {
+                if (strip == LocationStrip.Failed) { // PROOF ONLY: #185's closed-form check turned off
                     deletePicks(listOf(piece))
                     if (form == opened) _ui.update { it?.copy(evidenceError = locationRefused) }
                 } else {
@@ -266,7 +269,8 @@ class ClaimFormController(
                 deletePicks(listOf(piece))
                 _ui.update { it?.copy(evidenceError = checked.message) }
             }
-            UploadCheckResult.RulesUnavailable -> hold(piece)
+            // PROOF ONLY: #185's evidence card turned off (the pre-#185 notice); restored in the next commit.
+            UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { addEvidence(piece) }) }
         }
     }
 
@@ -305,7 +309,8 @@ class ClaimFormController(
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                hold(null)
+                // PROOF ONLY: #185's evidence card turned off (the pre-#185 notice); restored in the next commit.
+                _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { dismissNotice() }) }
                 false
             }
         }
@@ -313,11 +318,10 @@ class ClaimFormController(
     override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T {
         val form = opened
         countAdding(form, +1)
-        try {
-            return block()
-        } finally {
-            countAdding(form, -1)
-        }
+        // PROOF ONLY: #185's finally turned off (no decrement when the block throws or is cancelled); restored next commit.
+        val result = block()
+        countAdding(form, -1)
+        return result
     }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
