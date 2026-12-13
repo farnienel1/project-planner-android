@@ -357,7 +357,10 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp)) {
             Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour), maxLines = 1)
-            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2, maxLines = 2)
+            // iOS: `lineLimit(2)` with `minimumScaleFactor(0.8)` (WorksDashboardCard.swift:230-233). Compose has no
+            // shrink-to-fit, so the name wraps on instead of being cut ("Completed" took 3 lines at font scale 2.0
+            // on a 320 dp phone; launch checklist 6.7).
+            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2)
         }
     }
 }
