@@ -16,6 +16,7 @@ import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import us.projectplanner.android.data.EmulatorSignIn.step
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -37,7 +38,6 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.OrgComplianceDetails
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.valueOrNull
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
@@ -125,14 +125,14 @@ class OrgComplianceRulesEmulatorTest {
     /** Creates `collection/id` with [data] (Firestore emulator REST `createDocument`, owner bypass). */
     private fun seed(collection: String, id: String, data: JsonObject) {
         val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$collection?documentId=$id")
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer owner")
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
-        assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
-        connection.disconnect()
+        EmulatorSignIn.rest("seeding $collection/$id", url) { connection ->
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
+            assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
+        }
     }
 
     private fun person(org: String, role: String): Person {
@@ -168,10 +168,10 @@ class OrgComplianceRulesEmulatorTest {
 
     private class EmulatorStore(private val storage: FirebaseStorage) : ObjectStore {
         override suspend fun put(path: String, file: java.io.File, contentType: String) {
-            storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await()
+            step("uploading $path") { storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await() }
         }
         override suspend fun delete(path: String) {
-            storage.reference.child(path).delete().await()
+            step("deleting $path") { storage.reference.child(path).delete().await() }
         }
     }
 
@@ -204,7 +204,7 @@ class OrgComplianceRulesEmulatorTest {
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun stored(rig: Rig, org: String, section: String = "insurance"): List<Map<String, Any?>> {
-        val snap = rig.db.document("organizations/$org/orgCompliance/documents").get(com.google.firebase.firestore.Source.SERVER).await()
+        val snap = step("reading $org's compliance documents") { rig.db.document("organizations/$org/orgCompliance/documents").get(com.google.firebase.firestore.Source.SERVER).await() }
         val documents = snap.get("documents") as? Map<String, Any?> ?: return emptyList()
         return documents[section] as? List<Map<String, Any?>> ?: emptyList()
     }
@@ -217,21 +217,21 @@ class OrgComplianceRulesEmulatorTest {
         val me = session(org, admin, "admin")
         val editor = editor(rig)
 
-        assertEquals(ComplianceOutcome.Saved, editor.add(me, "insurance", details("PL 2030"), source()))
+        assertEquals(ComplianceOutcome.Saved, step("the admin adding a document") { editor.add(me, "insurance", details("PL 2030"), source()) })
         val added = stored(rig, org).single()
         val id = added["id"] as String
         val firstPath = added["path"] as String
         assertTrue("stored under the organisation's compliance folder: $firstPath", firstPath.startsWith("organizations/$org/compliance/${admin.uid}_"))
 
-        assertEquals(ComplianceOutcome.Saved, editor.update(me, "insurance", id, details("PL 2030 renewed")))
+        assertEquals(ComplianceOutcome.Saved, step("the admin editing the document") { editor.update(me, "insurance", id, details("PL 2030 renewed")) })
         assertEquals("PL 2030 renewed", stored(rig, org).single()["title"])
 
-        assertEquals(ComplianceOutcome.Saved, editor.replace(me, "insurance", id, details("PL 2030 renewed"), source("new.pdf")))
+        assertEquals(ComplianceOutcome.Saved, step("the admin replacing the file") { editor.replace(me, "insurance", id, details("PL 2030 renewed"), source("new.pdf")) })
         val replaced = stored(rig, org).single()
         assertEquals(id, replaced["id"])
         assertTrue("the file changed", replaced["path"] != firstPath)
 
-        assertEquals(ComplianceOutcome.Saved, editor.remove(me, "insurance", id))
+        assertEquals(ComplianceOutcome.Saved, step("the admin removing the document") { editor.remove(me, "insurance", id) })
         assertEquals(emptyList<Any>(), stored(rig, org))
     }
 
@@ -241,15 +241,17 @@ class OrgComplianceRulesEmulatorTest {
         val admin = person(org, "admin")
         val manager = person(org, "manager")
         signIn(rig.auth, org, admin)
-        assertEquals(ComplianceOutcome.Saved, editor(rig).add(session(org, admin, "admin"), "insurance", details("PL"), source()))
+        assertEquals(ComplianceOutcome.Saved, step("the admin adding a document") { editor(rig).add(session(org, admin, "admin"), "insurance", details("PL"), source()) })
 
         signIn(rig.auth, org, manager)
-        val outcome = editor(rig).add(session(org, manager, "manager"), "insurance", details("Manager's PL"), source())
+        val outcome = step("the manager's add") { editor(rig).add(session(org, manager, "manager"), "insurance", details("Manager's PL"), source()) }
         assertTrue("a manager's upload must not be saved: $outcome", outcome !is ComplianceOutcome.Saved)
         // Straight to Firestore (the rules alone): refused.
-        val denied = runCatching {
-            rig.db.document("organizations/$org/orgCompliance/documents").set(mapOf("documents" to mapOf("insurance" to emptyList<Any>())), SetOptions.merge()).await()
-        }.exceptionOrNull()
+        val denied = step("the manager's write straight to Firestore") {
+            runCatching {
+                rig.db.document("organizations/$org/orgCompliance/documents").set(mapOf("documents" to mapOf("insurance" to emptyList<Any>())), SetOptions.merge()).await()
+            }.exceptionOrNull()
+        }
         assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, (denied as? FirebaseFirestoreException)?.code)
 
         signIn(rig.auth, org, admin)
@@ -267,8 +269,8 @@ class OrgComplianceRulesEmulatorTest {
         signIn(rig.auth, org, first)
         signIn(other.auth, org, second)
         val base = System.currentTimeMillis()
-        val a = async { editor(rig) { base }.add(session(org, first, "admin"), "insurance", details("First"), source("a.pdf")) }
-        val b = async { editor(other) { base + 1 }.add(session(org, second, "admin"), "insurance", details("Second"), source("b.pdf")) }
+        val a = async { step("the first admin's add") { editor(rig) { base }.add(session(org, first, "admin"), "insurance", details("First"), source("a.pdf")) } }
+        val b = async { step("the second admin's add") { editor(other) { base + 1 }.add(session(org, second, "admin"), "insurance", details("Second"), source("b.pdf")) } }
         assertEquals(ComplianceOutcome.Saved, a.await())
         assertEquals(ComplianceOutcome.Saved, b.await())
         assertEquals(setOf("First", "Second"), stored(rig, org).map { it["title"] }.toSet())
@@ -279,10 +281,12 @@ class OrgComplianceRulesEmulatorTest {
         val org = newOrg()
         val admin = person(org, "admin")
         signIn(rig.auth, org, admin)
-        val denied = runCatching {
-            rig.db.document("organizations/$org/orgCompliance/documents")
-                .set(mapOf("documents" to mapOf("insurance" to emptyList<Any>()), "mapCenter" to "51.5,-0.1"), SetOptions.merge()).await()
-        }.exceptionOrNull()
+        val denied = step("the write with an extra key") {
+            runCatching {
+                rig.db.document("organizations/$org/orgCompliance/documents")
+                    .set(mapOf("documents" to mapOf("insurance" to emptyList<Any>()), "mapCenter" to "51.5,-0.1"), SetOptions.merge()).await()
+            }.exceptionOrNull()
+        }
         assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, (denied as? FirebaseFirestoreException)?.code)
     }
 }

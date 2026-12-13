@@ -12,6 +12,7 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import us.projectplanner.android.data.EmulatorSignIn.step
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -152,7 +153,7 @@ class MaterialCatalogueEmulatorTest {
         MaterialCatalogueEditor(TestEngine.engine, writer(db), FirestoreDocumentReader(db), MutableStateFlow(true), newId = { id })
 
     private suspend fun stored(db: FirebaseFirestore, id: String) =
-        db.document("organizations/$org/materialCatalogue/$id").get(Source.SERVER).await()
+        step("reading catalogue item $id") { db.document("organizations/$org/materialCatalogue/$id").get(Source.SERVER).await() }
 
     @Test fun anAdminCreatesEditsAndRemovesAnItem() = runBlocking<Unit> {
         val (auth, db) = firebase()
@@ -160,7 +161,7 @@ class MaterialCatalogueEmulatorTest {
         val id = UUID.randomUUID().toString()
         val e = editor(db, id)
 
-        assertEquals(CatalogueSave.Saved, e.create(s, cable))
+        assertEquals(CatalogueSave.Saved, step("the admin creating the item") { e.create(s, cable) })
         val created = stored(db, id)
         assertEquals("Cable", created.getString("name"))
         assertEquals(50L, created.getLong("contentAmount"))
@@ -171,18 +172,18 @@ class MaterialCatalogueEmulatorTest {
         assertNotNull(created.getTimestamp("createdAt"))
         assertNotNull(created.getTimestamp("updatedAt"))
 
-        assertEquals(CatalogueSave.Saved, e.update(s, id, cable.copy(name = "Cable 2.5mm"), opened = cable))
+        assertEquals(CatalogueSave.Saved, step("the admin renaming the item") { e.update(s, id, cable.copy(name = "Cable 2.5mm"), opened = cable) })
         assertEquals("Cable 2.5mm", stored(db, id).getString("name"))
         val renamed = cable.copy(name = "Cable 2.5mm")
-        assertEquals(CatalogueSave.NothingToSave, e.update(s, id, renamed, opened = renamed))
+        assertEquals(CatalogueSave.NothingToSave, step("the admin saving no change") { e.update(s, id, renamed, opened = renamed) })
 
-        assertEquals(CatalogueSave.Saved, e.delete(s, id))
+        assertEquals(CatalogueSave.Saved, step("the admin removing the item") { e.delete(s, id) })
         assertFalse(stored(db, id).exists())
 
         // An edit after the remove is refused with the rulebook's words and never re-creates the item.
         assertEquals(
             CatalogueSave.Failed("This was deleted on another device."),
-            e.update(s, id, cable.copy(name = "Again"), opened = cable),
+            step("the admin editing the removed item") { e.update(s, id, cable.copy(name = "Again"), opened = cable) },
         )
         assertFalse(stored(db, id).exists())
     }
@@ -192,21 +193,21 @@ class MaterialCatalogueEmulatorTest {
         // Made by an admin first, so there is something to change.
         val admin = signIn(auth, adminDocument)
         val id = UUID.randomUUID().toString()
-        assertEquals(CatalogueSave.Saved, editor(db, id).create(admin, cable))
+        assertEquals(CatalogueSave.Saved, step("the admin creating the item") { editor(db, id).create(admin, cable) })
 
         val manager = signIn(auth, managerDocument)
         // The app asks the rulebook first (`canManageMaterialCatalogue`) and writes nothing.
-        assertEquals(CatalogueSave.NotAllowed, editor(db, id).update(manager, id, cable.copy(name = "X"), cable))
-        assertEquals(CatalogueSave.NotAllowed, editor(db, id).delete(manager, id))
+        assertEquals(CatalogueSave.NotAllowed, step("the manager's edit") { editor(db, id).update(manager, id, cable.copy(name = "X"), cable) })
+        assertEquals(CatalogueSave.NotAllowed, step("the manager's remove") { editor(db, id).delete(manager, id) })
         // Past the app, the server refuses the same writes.
         val w = writer(db)
         val fields = JsonObject(mapOf("name" to JsonPrimitive("X")))
         val base = "organizations/$org/materialCatalogue/"
-        val create = w.create(base + UUID.randomUUID(), fields, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        val create = step("the manager's create past the app") { w.create(base + UUID.randomUUID(), fields, manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
         assertEquals("create: $create", DENIED, (create as? WriteResult.Failed)?.code)
-        val update = w.update(base + id, RulebookWrite(fields), manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        val update = step("the manager's update past the app") { w.update(base + id, RulebookWrite(fields), manager.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
         assertEquals("update: $update", DENIED, (update as? WriteResult.Failed)?.code)
-        val delete = w.transaction(manager.uid, SyncWriteTrigger.USER_ACTION) { delete(base + id) }
+        val delete = step("the manager's delete past the app") { w.transaction(manager.uid, SyncWriteTrigger.USER_ACTION) { delete(base + id) } }
         assertEquals("delete: $delete", DENIED, (delete as? TransactionResult.Failed)?.code)
         val kept = stored(db, id)
         assertTrue("the item is still there", kept.exists())

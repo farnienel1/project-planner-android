@@ -14,8 +14,10 @@ import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import us.projectplanner.android.data.EmulatorSignIn.step
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -38,7 +40,6 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.personalSiteAuditWriteFields
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
 import us.projectplanner.android.rulebook.valueOrNull
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
@@ -134,14 +135,14 @@ class PersonalSiteAuditEmulatorTest {
 
     private fun seed(collection: String, id: String, data: JsonObject) {
         val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$collection?documentId=$id")
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer owner")
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
-        assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
-        connection.disconnect()
+        EmulatorSignIn.rest("seeding $collection/$id", url) { connection ->
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
+            assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
+        }
     }
 
     private fun person(): Person {
@@ -174,10 +175,10 @@ class PersonalSiteAuditEmulatorTest {
 
     private class EmulatorStore(private val storage: FirebaseStorage) : ObjectStore {
         override suspend fun put(path: String, file: java.io.File, contentType: String) {
-            storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await()
+            step("uploading $path") { storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await() }
         }
         override suspend fun delete(path: String) {
-            storage.reference.child(path).delete().await()
+            step("deleting $path") { storage.reference.child(path).delete().await() }
         }
     }
 
@@ -219,7 +220,9 @@ class PersonalSiteAuditEmulatorTest {
     }
 
     private suspend fun create(rig: Rig, who: Person, id: String, fields: JsonObject): WriteResult =
-        writer(rig.db).create("organizations/$org/personalSiteAudits/$id", fields, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null)
+        step("${who.uid} creating audit $id") {
+            writer(rig.db).create("organizations/$org/personalSiteAudits/$id", fields, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null)
+        }
 
     // MARK: - Firestore
 
@@ -231,21 +234,21 @@ class PersonalSiteAuditEmulatorTest {
             jobNumber = "J-1", jobName = "Shop", date = "2026-12-11", authorName = "Op",
             photos = listOf(PersonalAuditPhoto("p1", UploadSource(file(jpeg), "camera.jpg", null, photo = true), "Door", "Front", "", System.currentTimeMillis())),
         )
-        val outcome = editor(rig).save(session(me), draft)
+        val outcome = step("the owner saving the audit") { editor(rig).save(session(me), draft) }
         assertTrue("saved: $outcome", outcome is PersonalAuditOutcome.Saved)
         val id = (outcome as PersonalAuditOutcome.Saved).id
-        val stored = rig.db.document("organizations/$org/personalSiteAudits/$id").get().await()
+        val stored = step("the owner reading the audit") { rig.db.document("organizations/$org/personalSiteAudits/$id").get().await() }
         assertEquals("General", stored.getString("type"))
         assertTrue(stored.getTimestamp("createdAt") != null)
         // Its photo is in the owner's folder and readable by them.
         @Suppress("UNCHECKED_CAST")
         val photo = ((stored.get("items") as List<Map<String, Any?>>).single()["imagePath"] as String)
         assertTrue(photo.startsWith("organizations/$org/personalSiteAudits/${me.uid}/$id/${me.uid}_"))
-        assertEquals(jpeg.size, rig.storage.reference.child(photo).getBytes(1024).await().size)
+        assertEquals(jpeg.size, step("the owner reading the photo") { rig.storage.reference.child(photo).getBytes(1024).await() }.size)
         // Another member: the document and the photo are refused.
         signIn(rig.auth, other)
-        assertTrue(runCatching { rig.db.document("organizations/$org/personalSiteAudits/$id").get().await() }.exceptionOrNull().denied())
-        assertTrue(refused { rig.storage.reference.child(photo).getBytes(1024).await() })
+        assertTrue(step("another member reading the audit") { runCatching { rig.db.document("organizations/$org/personalSiteAudits/$id").get().await() }.exceptionOrNull() }.denied())
+        assertTrue(step("another member reading the photo") { refused { rig.storage.reference.child(photo).getBytes(1024).await() } })
     }
 
     @Test fun anAuditForSomeoneElseIsRefused() = runBlocking<Unit> {
@@ -291,9 +294,11 @@ class PersonalSiteAuditEmulatorTest {
         e.errorCode == StorageException.ERROR_NOT_AUTHORIZED
     }
 
-    private suspend fun putRaw(rig: Rig, path: String, bytes: ByteArray, type: String): Boolean = runCatching {
-        rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await()
-    }.isSuccess
+    private suspend fun putRaw(rig: Rig, path: String, bytes: ByteArray, type: String): Boolean = step("uploading $path straight to Storage") {
+        // A time-out is not a refusal: it is rethrown, so the step fails rather than this answering false.
+        runCatching { rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await() }
+            .onFailure { if (it is CancellationException) throw it }.isSuccess
+    }
 
     @Test fun storageTakesOnlyTheOwnersPhotos() = runBlocking<Unit> {
         val (rig, me) = setup()
@@ -310,9 +315,9 @@ class PersonalSiteAuditEmulatorTest {
         val second = "$own-c.jpg"
         assertTrue(putRaw(rig, second, jpeg, "image/jpeg"))
         signIn(rig.auth, other)
-        assertTrue(refused { rig.storage.reference.child(second).delete().await() })
+        assertTrue(step("another member's delete") { refused { rig.storage.reference.child(second).delete().await() } })
         signIn(rig.auth, me)
-        rig.storage.reference.child("$own.jpg").delete().await()
+        step("the owner's delete") { rig.storage.reference.child("$own.jpg").delete().await() }
     }
 
     @Test fun theOwnerMayNotDeleteAfterTheUndoWindow() = runBlocking<Unit> {
@@ -324,6 +329,6 @@ class PersonalSiteAuditEmulatorTest {
         assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
         Thread.sleep(15L * 60_000 + 30_000)
         signIn(rig.auth, me)
-        assertTrue("the owner's delete after the undo window must be refused", refused { rig.storage.reference.child(path).delete().await() })
+        assertTrue("the owner's delete after the undo window must be refused", step("the owner's late delete") { refused { rig.storage.reference.child(path).delete().await() } })
     }
 }

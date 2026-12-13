@@ -12,7 +12,9 @@ import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
+import us.projectplanner.android.data.EmulatorSignIn.step
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -42,7 +44,6 @@ import us.projectplanner.android.rulebook.payeClaimReviewWrites
 import us.projectplanner.android.rulebook.priceWorkWriteFields
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.valueOrNull
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
@@ -141,14 +142,14 @@ class PayeClaimRulesEmulatorTest {
     /** Creates `collection/id` with [data] (Firestore emulator REST `createDocument`, owner bypass). */
     private fun seed(collection: String, id: String, data: JsonObject) {
         val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$collection?documentId=$id")
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer owner")
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
-        assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
-        connection.disconnect()
+        EmulatorSignIn.rest("seeding $collection/$id", url) { connection ->
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
+            assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
+        }
     }
 
     private fun person(role: String, extra: Map<String, Any?> = emptyMap()): Person {
@@ -190,14 +191,14 @@ class PayeClaimRulesEmulatorTest {
     /** An Auth emulator admin call (`accounts`, `accounts:update`; `Authorization: Bearer owner`). */
     private fun authAdmin(path: String, body: JsonObject) {
         val url = URL("http://$HOST:9099/identitytoolkit.googleapis.com/v1/projects/$PROJECT/$path")
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer owner")
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(body.toString().toByteArray()) }
-        val code = connection.responseCode
-        connection.disconnect()
+        val code = EmulatorSignIn.rest("the Auth emulator's $path", url) { connection ->
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            connection.responseCode
+        }
         assertTrue("auth $path: $code", code in 200..299)
     }
 
@@ -237,7 +238,7 @@ class PayeClaimRulesEmulatorTest {
 
     private suspend fun create(db: FirebaseFirestore, who: Person, collection: String, fields: JsonObject, id: String = UUID.randomUUID().toString(), time: String = "createdAt"): Pair<String, WriteResult> {
         val path = "organizations/$org/$collection/$id"
-        return path to writer(db).create(path, fields, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf(time), wait = null)
+        return path to step("${who.uid} creating $path") { writer(db).create(path, fields, who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf(time), wait = null) }
     }
 
     private fun code(result: WriteResult): String? = (result as? WriteResult.Failed)?.code
@@ -290,7 +291,7 @@ class PayeClaimRulesEmulatorTest {
                 "organizations/$org/payeClaimReviews/${(write["docId"] as JsonPrimitive).content}", write["fields"] as JsonObject,
                 withMetadata = true, serverTimeFields = listOf("reviewedAt"),
             )
-            return writer(rig.db).batch(listOf(op), reviewer.uid, SyncWriteTrigger.USER_ACTION, wait = null)
+            return step("${reviewer.uid} saving the review") { writer(rig.db).batch(listOf(op), reviewer.uid, SyncWriteTrigger.USER_ACTION, wait = null) }
         }
         // The person reviewing their own claim: refused.
         assertEquals(DENIED, code(review(me)))
@@ -310,7 +311,7 @@ class PayeClaimRulesEmulatorTest {
         )!!
         val (path, saved) = create(rig.db, me, "payeClaimReports", snapshot, time = "generatedAt")
         assertEquals(WriteResult.Saved, saved)
-        val update = writer(rig.db).update(path, RulebookWrite(obj("userName" to "Someone else")), me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        val update = step("changing the saved report") { writer(rig.db).update(path, RulebookWrite(obj("userName" to "Someone else")), me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
         assertEquals(DENIED, code(update))
     }
 
@@ -326,12 +327,12 @@ class PayeClaimRulesEmulatorTest {
         val change = RulebookWrite.fromAnswer(engine.expenseUpdateWriteFields(item, me.uid, draft, org)!!.value!!)!!
         // Someone else in the organisation: their edit and their delete are refused.
         signIn(rig.auth, other)
-        assertEquals(DENIED, code(writer(rig.db).update(path, change, other.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)))
-        assertEquals(DENIED, runCatching { rig.db.document(path).delete().await() }.exceptionOrNull().deniedCode())
+        assertEquals(DENIED, code(step("someone else's edit") { writer(rig.db).update(path, change, other.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }))
+        assertEquals(DENIED, step("someone else's delete") { runCatching { rig.db.document(path).delete().await() }.exceptionOrNull() }.deniedCode())
         // The person: their partial update and their delete are accepted.
         signIn(rig.auth, me)
-        assertEquals(WriteResult.Saved, writer(rig.db).update(path, change, me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null))
-        rig.db.document(path).delete().await()
+        assertEquals(WriteResult.Saved, step("the person's edit") { writer(rig.db).update(path, change, me.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) })
+        step("the person's delete") { rig.db.document(path).delete().await() }
     }
 
     private fun Throwable?.deniedCode(): String? =
@@ -349,10 +350,10 @@ class PayeClaimRulesEmulatorTest {
 
     private class EmulatorStore(private val storage: FirebaseStorage) : ObjectStore {
         override suspend fun put(path: String, file: java.io.File, contentType: String) {
-            storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await()
+            step("uploading $path") { storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await() }
         }
         override suspend fun delete(path: String) {
-            storage.reference.child(path).delete().await()
+            step("deleting $path") { storage.reference.child(path).delete().await() }
         }
     }
 
@@ -363,16 +364,18 @@ class PayeClaimRulesEmulatorTest {
 
     private val jpeg = byteArrayOf(-1, -40, -1, -32, 0, 16, 74, 70, 73, 70, 0, 1)
 
-    private suspend fun putRaw(rig: Rig, path: String, bytes: ByteArray, type: String): Boolean = runCatching {
-        rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await()
-    }.isSuccess
+    private suspend fun putRaw(rig: Rig, path: String, bytes: ByteArray, type: String): Boolean = step("uploading $path straight to Storage") {
+        // A time-out is not a refusal: it is rethrown, so the step fails rather than this answering false.
+        runCatching { rig.storage.reference.child(path).putBytes(bytes, StorageMetadata.Builder().setContentType(type).build()).await() }
+            .onFailure { if (it is CancellationException) throw it }.isSuccess
+    }
 
     @Test fun storageTakesOnlyPhotosAndPdfsUpTo10MbInYourOwnFolder() = runBlocking<Unit> {
         val (rig, me, manager) = setup()
         signIn(rig.auth, me)
         val own = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}"
         // Through the app's helper: accepted.
-        val uploaded = StorageUploader(engine, EmulatorStore(rig.storage)).upload(PAYE_CLAIM_EVIDENCE_KIND, UploadSource(file(jpeg), "camera.jpg", null, true)) { "$own.$it" }
+        val uploaded = step("uploading through the app's helper") { StorageUploader(engine, EmulatorStore(rig.storage)).upload(PAYE_CLAIM_EVIDENCE_KIND, UploadSource(file(jpeg), "camera.jpg", null, true)) { "$own.$it" } }
         assertTrue("uploaded: $uploaded", uploaded is UploadOutcome.Uploaded)
         // Straight to Storage (the rules alone): a text file, an 11 MB file and someone else's folder are refused.
         assertTrue(!putRaw(rig, "$own-a.txt", "hello".toByteArray(), "text/plain"))
@@ -388,9 +391,9 @@ class PayeClaimRulesEmulatorTest {
         val second = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis() + 1}.jpg"
         assertTrue(putRaw(rig, first, jpeg, "image/jpeg"))
         assertTrue(putRaw(rig, second, jpeg, "image/jpeg"))
-        rig.storage.reference.child(first).delete().await()
+        step("the uploader deleting within the undo window") { rig.storage.reference.child(first).delete().await() }
         signIn(rig.auth, admin)
-        rig.storage.reference.child(second).delete().await()
+        step("the admin deleting") { rig.storage.reference.child(second).delete().await() }
     }
 
     @Test fun anotherMemberMayNotDeleteEvenWithinTheUndoWindow() = runBlocking<Unit> {
@@ -400,7 +403,7 @@ class PayeClaimRulesEmulatorTest {
         val path = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}.jpg"
         assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
         signIn(rig.auth, other)
-        assertTrue("another member's delete must be refused", refused { rig.storage.reference.child(path).delete().await() })
+        assertTrue("another member's delete must be refused", step("another member's delete") { refused { rig.storage.reference.child(path).delete().await() } })
     }
 
     @Test fun theLineManagerMayReadTheEvidence() = runBlocking<Unit> {
@@ -409,7 +412,7 @@ class PayeClaimRulesEmulatorTest {
         val path = "organizations/$org/payeClaims/${me.uid}/${me.uid}_${System.currentTimeMillis()}.jpg"
         assertTrue(putRaw(rig, path, jpeg, "image/jpeg"))
         signIn(rig.auth, manager)
-        val bytes = rig.storage.reference.child(path).getBytes(1024).await()
+        val bytes = step("the line manager reading the evidence") { rig.storage.reference.child(path).getBytes(1024).await() }
         assertEquals(jpeg.size, bytes.size)
     }
 
@@ -423,6 +426,6 @@ class PayeClaimRulesEmulatorTest {
         Thread.sleep(15L * 60_000 + 30_000)
         signIn(rig.auth, me)
         // Refused by storage.rules `uploaderWithinUndoWindow`: permission denied, not any other failure.
-        assertTrue("the uploader's delete after the undo window must be refused", refused { rig.storage.reference.child(path).delete().await() })
+        assertTrue("the uploader's delete after the undo window must be refused", step("the uploader's late delete") { refused { rig.storage.reference.child(path).delete().await() } })
     }
 }
