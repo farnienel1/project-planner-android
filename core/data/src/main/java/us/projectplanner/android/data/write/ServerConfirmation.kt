@@ -1,7 +1,10 @@
 package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,3 +62,11 @@ class LateServerAnswer {
     /** Waits until the server answers the held write. */
     suspend fun await(): Throwable? = done.await()
 }
+
+/**
+ * The app-wide scope that follows a held save after its page has gone (known issue #128): a late answer's file
+ * clean-up runs here. A surprise exception in one clean-up is handed to [onError] (the app logs it) and ends only that
+ * clean-up; without the handler it would reach the thread's uncaught-exception handler and end the app.
+ */
+fun afterwardsScope(onError: (Throwable) -> Unit = {}): CoroutineScope =
+    CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error -> onError(error) })

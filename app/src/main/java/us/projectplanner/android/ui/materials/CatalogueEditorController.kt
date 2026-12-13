@@ -188,18 +188,19 @@ class CatalogueEditorController(
      * no sheet to retry from.
      */
     private suspend fun showClosedLate(late: CatalogueSave) {
-        if (late == CatalogueSave.Saved || late == CatalogueSave.NothingToSave || late == CatalogueSave.PendingSync) return
-        Feedback.saved(FeedbackOutcomes.catalogue(late))
-        when (late) {
-            CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> Unit
-            is CatalogueSave.Invalid -> _alert.value = CatalogueAlert.SaveFailed(late.message)
-            is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(late.message)
-            is CatalogueSave.Failed -> _alert.value = CatalogueAlert.SaveFailed(late.message)
-            CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable(::dismissAlert)
-            CatalogueSave.NotAllowed -> notAllowed(::dismissAlert) { CatalogueAlert.SaveFailed(it) }
+        // What to show after the refusal feedback; a late save returns before any.
+        val show: suspend () -> Unit = when (late) {
+            CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> return
+            is CatalogueSave.Invalid -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
+            is CatalogueSave.OnlineOnly -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
+            is CatalogueSave.Failed -> { { _alert.value = CatalogueAlert.SaveFailed(late.message) } }
+            CatalogueSave.RulesUnavailable -> { { _alert.value = CatalogueAlert.RulesUnavailable(::dismissAlert) } }
+            CatalogueSave.NotAllowed -> { { notAllowed(::dismissAlert) { CatalogueAlert.SaveFailed(it) } } }
             // Never a second wait: listed so every answer has one.
-            is CatalogueSave.WaitingForServer -> Unit
+            is CatalogueSave.WaitingForServer -> { {} }
         }
+        Feedback.saved(FeedbackOutcomes.catalogue(late))
+        show()
     }
 
     /** Detail › "Remove from catalogue": asks first. */
