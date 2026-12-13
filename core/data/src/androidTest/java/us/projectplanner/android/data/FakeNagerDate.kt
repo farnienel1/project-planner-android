@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,12 +18,15 @@ class FakeNagerDate(
     private val failing: Boolean = false,
     private val failingYears: Set<Int> = emptySet(),
     private val delayMs: Long = 0,
+    /** When set, every answer waits until the test completes it: "slow" for exactly as long as the test needs. */
+    private val held: CompletableDeferred<Unit>? = null,
 ) : NagerDateSource {
     val asked = mutableListOf<Pair<Int, String>>()
 
     override suspend fun publicHolidays(year: Int, country: String): JsonArray? {
         synchronized(asked) { asked += year to country }
         if (delayMs > 0) delay(delayMs)
+        held?.await()
         if (failing || year in failingYears) return null
         return JsonArray(rows.filter { (it["date"] as? JsonPrimitive)?.content?.startsWith("$year-") == true })
     }

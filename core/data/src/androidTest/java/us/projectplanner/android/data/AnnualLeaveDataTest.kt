@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -420,15 +421,32 @@ class AnnualLeaveDataTest {
 
     private fun ready(s: AnnualLeaveState) = s as? AnnualLeaveState.Ready
 
-    /** Offline with no saved pay record: the page shows at once; only the balance waits, then says so. */
+    /** A balance wait no test lasts long enough to reach (an hour). */
+    private val NEVER_MS = 3_600_000L
+
+    /**
+     * Offline with no saved pay record: the page shows at once; only the balance waits, then says so.
+     *
+     * Two parts, because the balance's wait runs on the clock while the page's first build takes as long as the engine
+     * does: with a 1 s wait, a slow first build (a cold engine on a busy emulator) can finish after the wait is over,
+     * so its first page already says "unavailable". That is right (the page still never waited), so the first part
+     * proves "never held" with a wait that can't end during the test, and the second checks where a short wait ends.
+     */
     @Test fun anOfflinePayRecordNeverHoldsThePage() = runTest(timeout = 120.seconds) {
         val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
-        val data = data("ollie", docs, Listener(docs, cacheFirst = setOf(payPath), offline = true),
-            config = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)), waitMs = 1_000)
-        val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
-        val first = states.firstNotNullOf(::ready)
-        assertEquals(LeaveBalance.Loading, first.balance)
-        assertTrue("the leave shows while the balance waits", first.mine.any { it.record.text("id") == "h-xmas" })
+        val switchesOn = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false))
+        val offline = Listener(docs, cacheFirst = setOf(payPath), offline = true)
+
+        // The pay record never answers and its wait can't run out: the page shows anyway, with the leave and the
+        // balance waiting. Had the page waited for the pay record, no Ready would come and the test would time out.
+        val waiting = data("ollie", docs, offline, config = switchesOn, waitMs = NEVER_MS)
+        val shown = waiting.state(0).first { it is AnnualLeaveState.Ready } as AnnualLeaveState.Ready
+        assertEquals(LeaveBalance.Loading, shown.balance)
+        assertTrue("the leave shows while the balance waits", shown.mine.any { it.record.text("id") == "h-xmas" })
+
+        // After a short wait the balance says the pay record can't be had; the leave is still shown and no figure ever was.
+        val states = statesUntil(data("ollie", docs, offline, config = switchesOn, waitMs = 1_000)) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
+        assertTrue("the leave still shows", ready(states.last())!!.mine.any { it.record.text("id") == "h-xmas" })
         assertTrue("never a figure without the pay record", states.none { ready(it)?.balance is LeaveBalance.Shown })
     }
 
@@ -446,7 +464,8 @@ class AnnualLeaveDataTest {
     @Test fun aCacheMissOnTheSwitchesIsNotOff() = runTest(timeout = 120.seconds) {
         val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
         val config = MutableStateFlow(PlatformConfigSnapshot(null, fromCache = true, failed = false))
-        val data = data("ollie", docs, config = config)
+        // A wait that can't run out here, so the first page's balance can only be "waiting", however slow the build.
+        val data = data("ollie", docs, config = config, waitMs = NEVER_MS)
         val first = data.state(0).first { it is AnnualLeaveState.Ready } as AnnualLeaveState.Ready
         assertEquals(LeaveBalance.Loading, first.balance)
         config.value = PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)
@@ -481,10 +500,13 @@ class AnnualLeaveDataTest {
 
     /** A slow Nager.Date: the page shows first (holidays loading), the balance follows when they arrive. */
     @Test fun slowBankHolidaysNeverHoldThePage() = runTest(timeout = 120.seconds) {
-        val data = data("ollie", christmas(), nager = FakeNagerDate(delayMs = 4_000))
+        // Nager.Date answers only once the page has shown (not after a fixed 4 s, which a slow first build could outlast).
+        val held = CompletableDeferred<Unit>()
+        val data = data("ollie", christmas(), nager = FakeNagerDate(held = held))
         val first = data.state(0).first { it is AnnualLeaveState.Ready } as AnnualLeaveState.Ready
         assertEquals(HolidayStatus.Loading, first.bankHolidayStatus)
         assertEquals(LeaveBalance.Loading, first.balance)
+        held.complete(Unit)
         val later = data.state(0).first(::settled) as AnnualLeaveState.Ready
         assertEquals(HolidayStatus.Loaded, later.bankHolidayStatus)
         assertEquals(2.0, later.mine.first { it.record.text("id") == "h-xmas" }.days, 0.0)

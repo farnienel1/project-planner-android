@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.core.AsyncEventListener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,5 +60,26 @@ class PlannedListenerCloseTest {
         } finally {
             worker.shutdownNow()
         }
+    }
+
+    @Test
+    fun firestoresOwnListenerOnTheClosedWorkerNeitherThrowsNorDelivers() {
+        // The SDK's own wrapper, as `addSnapshotListener(executor, …)` builds it. Without the fix its `onEvent` throws.
+        val delivered = AtomicInteger(0)
+        val count = EventListener<Any> { _, _ -> delivered.incrementAndGet() }
+        var rejected = false
+        try {
+            AsyncEventListener(closedWorker(), count).onEvent(null, null)
+        } catch (_: RejectedExecutionException) {
+            rejected = true
+        }
+        assertTrue("the bare closed worker rejects Firestore's event (the crash)", rejected)
+
+        val listener = AsyncEventListener(FirestorePlannedListener.dropAfterShutdown(closedWorker()), count)
+        listener.mute() // what ListenerRegistration.remove() does
+        listener.onEvent(null, null)
+        // Even unmuted, an event on the closed worker is dropped.
+        AsyncEventListener(FirestorePlannedListener.dropAfterShutdown(closedWorker()), count).onEvent(null, null)
+        assertEquals(0, delivered.get())
     }
 }

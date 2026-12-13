@@ -116,8 +116,7 @@ class OrganisationSettingsEmulatorTest {
             ),
         )
         val answer = TestEngine.engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
-        auth.signOut()
-        auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)).await()
+        EmulatorSignIn.signIn(auth, uid) { it.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)) }
         return Session(
             uid = uid, email = null, organizationId = org, organizationName = "Settings rules", timeZone = ZONE,
             permissionLevel = (user["permissionLevel"] as JsonPrimitive).content, user = JsonObject(emptyMap()), userDocument = user,
