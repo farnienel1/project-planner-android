@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.applock
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
 import us.projectplanner.android.ui.assertNoUnnamedToggles
@@ -202,5 +204,31 @@ class AppLockContentTest {
         rule.onNodeWithTag("settings.appLockTitle", useUnmergedTree = true).performClick()
         assertEquals(listOf(true), changes)
         rule.assertNoUnnamedToggles()
+    }
+
+    /**
+     * `settingsToggleEnabled` false (no screen lock and the lock off, or a check already running): the row is a disabled
+     * switch that still says what it is, and a tap on it or its words changes nothing.
+     */
+    @Test fun aDisabledSettingsRowIgnoresTaps() {
+        val noScreenLock = AppLockState(uid = "alice", biometry = Biometry.Unavailable)
+        val checking = AppLockState(uid = "alice", enabled = true, authenticating = true, biometry = Biometry.Fingerprint)
+        assertFalse(AppLockPolicy.settingsToggleEnabled(noScreenLock))
+        assertFalse(AppLockPolicy.settingsToggleEnabled(checking))
+        val changes = mutableListOf<Boolean>()
+        var state by mutableStateOf(noScreenLock)
+        rule.setContent {
+            SettingsContent(AccountLoad.Ready(hub()), ThemeChoice.System, null, onOpen = { _, _ -> }, onSignOut = {}, appLock = state, onAppLockChange = { changes += it })
+        }
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsNamedSwitch("Lock with screen lock").assertIsNotEnabled().assertIsOff().performClick()
+        rule.onNodeWithTag("settings.appLockTitle", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsOff()
+        // A check under way: the lock is on and greyed out until the phone answers.
+        state = checking
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsNamedSwitch("Lock with fingerprint").assertIsNotEnabled().assertIsOn().performClick()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsOn()
+        assertEquals(emptyList<Boolean>(), changes)
     }
 }

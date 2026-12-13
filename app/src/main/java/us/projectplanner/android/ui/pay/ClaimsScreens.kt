@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.pay.claims.ClaimFormActions
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimNotice
@@ -434,25 +435,25 @@ private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: St
  * least. Before, the radio button had no name and the row was a second, role-less tap target.
  */
 @Composable
-internal fun ClaimApproverRow(label: String, selected: Boolean, tag: String, onPick: () -> Unit) {
+internal fun ClaimApproverRow(label: String, selected: Boolean, tag: String, enabled: Boolean = true, onPick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onPick)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onPick)
             .padding(horizontal = 12.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
         Text(label)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ClaimFormDialog(
+internal fun ClaimFormDialog(
     ui: ClaimFormUi,
     kind: String,
     words: ClaimWords,
-    form: ClaimFormController,
+    form: ClaimFormActions,
     claimFolder: () -> File,
     onClose: () -> Unit,
     onPickAudit: () -> Unit,
@@ -548,6 +549,8 @@ private fun ClaimFormDialog(
                                 stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level),
                                 selected = ui.fields.approver == approver.id,
                                 tag = "pay.claims.form.approver.${approver.id}",
+                                // Not while saving: the draft being uploaded is the one written (as the evidence's remove buttons).
+                                enabled = ui.saving == null,
                             ) { form.edit { it.copy(approver = approver.id) } }
                         }
                     }
@@ -652,8 +655,11 @@ private fun FormField(label: String, value: String, tag: String, singleLine: Boo
 @Composable
 private fun DayField(label: String, dayKey: String, shown: String, tag: String, onPicked: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    // iOS `DatePicker(label, selection:)`: one control, the whole row, that TalkBack reads with its label and day
+    // ("From, Tue 1 Dec, Button") and that opens the calendar. Before, the row was a tap target with no role.
     Row(
-        Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 20.dp, vertical = 10.dp).testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = true }
+            .padding(horizontal = 20.dp, vertical = 10.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = PPInk.Ink2, modifier = Modifier.weight(1f))

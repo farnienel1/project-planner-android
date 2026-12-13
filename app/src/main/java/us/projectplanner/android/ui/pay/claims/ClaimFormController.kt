@@ -81,6 +81,20 @@ data class ClaimFormUi(
 }
 
 /**
+ * What the Add / Edit form asks of its controller ([ClaimFormController]): split out so a screen test can stand in for
+ * it (`ClaimFormDialogTest`). Every answer behind these stays the rulebook's, asked by the controller.
+ */
+interface ClaimFormActions {
+    fun edit(change: (ClaimFields) -> ClaimFields)
+    fun addEvidence(piece: PendingClaimEvidence)
+    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean
+    fun evidenceRefused(message: String)
+    fun removeKept(entry: JsonObject)
+    fun removePending(piece: PendingClaimEvidence)
+    fun save()
+}
+
+/**
  * Add Price Work / Add Expense and Edit (iOS `AddPayeClaimSheet`, `ClaimEvidenceEditor`). It keeps what is typed and
  * picked; the approver list, the checks, the stored fields and the evidence checks are the rulebook's, asked through
  * [PayeClaimEditor]. Nothing is uploaded until Add / Save.
@@ -100,7 +114,7 @@ class ClaimFormController(
     private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
     /** Android's words for a photo whose location could not be removed (no rulebook words yet: known issue #71). */
     private val locationRefused: String,
-) {
+) : ClaimFormActions {
     /**
      * The page's latest claims (subject, approvers, currency, range). Kept in the view model by page, so the form and a
      * save in progress outlive a rotation or the camera recreating the activity; the screen passes each update.
@@ -180,7 +194,7 @@ class ClaimFormController(
         }
     }
 
-    fun edit(change: (ClaimFields) -> ClaimFields) {
+    override fun edit(change: (ClaimFields) -> ClaimFields) {
         _ui.update { it?.copy(fields = change(it.fields)) }
         recheck()
     }
@@ -189,7 +203,7 @@ class ClaimFormController(
      * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), removes its
      * location and keeps it. A file whose location could not be removed is deleted and refused with [locationRefused].
      */
-    fun addEvidence(piece: PendingClaimEvidence) {
+    override fun addEvidence(piece: PendingClaimEvidence) {
         scope.launch {
             when (val checked = editor.checkEvidence(piece.source)) {
                 is UploadCheckResult.Allowed -> {
@@ -215,7 +229,7 @@ class ClaimFormController(
      * Before copying a picked file whose size the picker gave: false (with the rulebook's refusal shown) when
      * `uploadAllowed` already refuses it, e.g. over 10 MB.
      */
-    suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
+    override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean =
         when (val checked = editor.checkEvidenceBeforeCopy(fileName, declaredType, sizeBytes)) {
             null, is UploadCheckResult.Allowed -> true
             is UploadCheckResult.Refused -> {
@@ -229,14 +243,14 @@ class ClaimFormController(
         }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
-    fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
+    override fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
 
-    fun removeKept(entry: JsonObject) {
+    override fun removeKept(entry: JsonObject) {
         _ui.update { it?.copy(kept = it.kept - entry) }
         recheck()
     }
 
-    fun removePending(piece: PendingClaimEvidence) {
+    override fun removePending(piece: PendingClaimEvidence) {
         _ui.update { it?.copy(pending = it.pending - piece) }
         deletePicks(listOf(piece))
         recheck()
@@ -276,7 +290,7 @@ class ClaimFormController(
     }
 
     /** Add / Save changes: uploads the picked evidence, then writes. The form closes once the server has it. */
-    fun save() {
+    override fun save() {
         val ui = _ui.value ?: return
         if (!ui.canSave) return
         val currency = claims.currency ?: return

@@ -195,4 +195,34 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsOn()
         rule.assertNoUnnamedToggles()
     }
+
+    /** While saving, "Has an expiry date" can't be flipped (as Choose file and Save): the form being saved is the one written. */
+    @Test fun whileSavingTheExpirySwitchCannotBeFlipped() {
+        val section = ComplianceSectionView(
+            "insurance", "PI & PL insurance", "", "", "", emptyList(),
+            issuerLabel = "Insurer", referenceLabel = "Policy number", coverLabel = "Cover amount",
+            documentTypes = listOf(ComplianceDocumentType("public_liability", "Public liability")),
+        )
+        var form by mutableStateOf(
+            ComplianceForm(
+                mode = ComplianceFormMode.Add(section), docType = "public_liability", docTypeLabel = "Public liability",
+                title = "Public liability", titleTouched = false, issuer = "", reference = "", cover = "", hasExpiry = false, expiresOn = "",
+                saving = true,
+            ),
+        )
+        var edits = 0
+        rule.setContent {
+            ComplianceFormDialog(
+                form, labels = mapOf("save" to "Save", "cancel" to "Cancel", "docType" to "Type", "expiryToggle" to "Has an expiry date"),
+                saveOffline = null, onEdit = { change -> edits++; form = change(form) }, onChooseFile = {}, onSave = {}, onClose = {},
+            )
+        }
+        rule.onNodeWithTag("orgCompliance.form.page").performScrollToNode(hasTestTag("orgCompliance.form.hasExpiry"))
+        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsNamedSwitch("Has an expiry date").assertIsOff().assertIsNotEnabled().performClick()
+        rule.onNodeWithText("Has an expiry date", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals(0, edits)
+        assertEquals(false, form.hasExpiry)
+        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsOff()
+    }
 }
