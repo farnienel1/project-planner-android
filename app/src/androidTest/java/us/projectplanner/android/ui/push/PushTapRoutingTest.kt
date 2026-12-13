@@ -65,6 +65,15 @@ class PushTapRoutingTest {
         rule.waitForIdle()
     }
 
+    /**
+     * Opens my profile from the tab and waits until it is on screen. Its draft guard reports itself only once the page
+     * has been drawn; a tap that arrived in between would rightly find no draft (a race in the test, not the app).
+     */
+    private fun openMyProfile() {
+        rule.onNodeWithTag("tabs.open").performClick()
+        rule.onNodeWithTag("page.${Routes.MY_PROFILE}").assertIsDisplayed()
+    }
+
     private fun tap(target: InboxTarget?) {
         assertTrue("the routing is listening", routes.tryEmit(PushRoute(target)))
         rule.waitForIdle()
@@ -83,8 +92,7 @@ class PushTapRoutingTest {
 
     @Test fun aTapOverAnOpenPageClosesItFirst() {
         show()
-        rule.onNodeWithTag("tabs.open").performClick()
-        rule.onNodeWithTag("page.${Routes.MY_PROFILE}").assertIsDisplayed()
+        openMyProfile()
         tap(InboxTarget.Open(Routes.NOTIFICATIONS))
         rule.onNodeWithTag("page.${Routes.NOTIFICATIONS}").assertIsDisplayed()
         Espresso.pressBack()
@@ -94,7 +102,7 @@ class PushTapRoutingTest {
 
     @Test fun aTapForAMainTabShowsThatTabWithNoPageOver() {
         show()
-        rule.onNodeWithTag("tabs.open").performClick()
+        openMyProfile()
         tap(InboxTarget.Tab("Schedule"))
         assertEquals(listOf("Schedule"), tabs)
         rule.onNodeWithTag("tabs.open").assertIsDisplayed()
@@ -102,7 +110,7 @@ class PushTapRoutingTest {
 
     @Test fun aTapWithNoPageShowsHomeOnly() {
         show()
-        rule.onNodeWithTag("tabs.open").performClick()
+        openMyProfile()
         tap(null)
         assertEquals(listOf("Home"), tabs)
         rule.onNodeWithTag("tabs.open").assertIsDisplayed()
@@ -111,7 +119,7 @@ class PushTapRoutingTest {
     /** Q134: over an unsaved draft the push's page opens on top with no question, and Back returns to the draft. */
     @Test fun overAnUnsavedDraftThePageOpensOnTopWithNoQuestion() {
         show(dirty = setOf(Routes.MY_PROFILE))
-        rule.onNodeWithTag("tabs.open").performClick()
+        openMyProfile()
         tap(InboxTarget.Open(Routes.WARNINGS))
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
         rule.onNodeWithTag("page.${Routes.WARNINGS}").assertIsDisplayed()
@@ -123,7 +131,7 @@ class PushTapRoutingTest {
     /** Known issue #48: a tab can't open over a draft without asking; Keep editing stays, Discard goes on. */
     @Test fun overAnUnsavedDraftATabAsksFirst() {
         show(dirty = setOf(Routes.MY_PROFILE))
-        rule.onNodeWithTag("tabs.open").performClick()
+        openMyProfile()
         tap(InboxTarget.Tab("Schedule"))
         rule.onNodeWithText("Discard unsaved changes?").assertIsDisplayed()
         rule.onNodeWithTag("mainTab.discard.keep").assert(isRole(Role.Button)).performClick()
@@ -138,7 +146,7 @@ class PushTapRoutingTest {
     /** With a draft open, a tap with no page leaves the person where they are. */
     @Test fun overAnUnsavedDraftATapWithNoPageChangesNothing() {
         show(dirty = setOf(Routes.MY_PROFILE))
-        rule.onNodeWithTag("tabs.open").performClick()
+        openMyProfile()
         tap(null)
         rule.onNodeWithTag("page.${Routes.MY_PROFILE}").assertIsDisplayed()
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
@@ -148,7 +156,7 @@ class PushTapRoutingTest {
     /** At twice the font size the question's answers can still be reached and pressed. */
     @Test fun atTwiceTheFontSizeTheQuestionsAnswersCanStillBePressed() {
         show(dirty = setOf(Routes.MY_PROFILE), largeFont = true)
-        rule.onNodeWithTag("tabs.open").performClick()
+        openMyProfile()
         tap(InboxTarget.Tab("Schedule"))
         rule.onNodeWithTag("mainTab.discard.keep").scrollIntoReach().assertIsDisplayed()
         rule.onNodeWithTag("mainTab.discard.confirm").scrollIntoReach().assertIsDisplayed().performClick()
