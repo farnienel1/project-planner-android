@@ -268,7 +268,7 @@ class ClaimFormController(
         when (checked) {
             is UploadCheckResult.Allowed -> {
                 val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
-                if (strip == LocationStrip.Failed) { // DIAG PROOF ONLY: #185's closed-form check after the strip turned off
+                if (strip == LocationStrip.Failed || form != opened) {
                     deletePicks(listOf(piece))
                     if (form == opened) _ui.update { it?.copy(evidenceError = locationRefused) }
                 } else {
