@@ -279,7 +279,7 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
                 }, modifier = Modifier.testTag("$tag.day.ok")) { Text(stringResource(R.string.subdocs_ok)) }
             },
             dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.subdocs_cancel)) } },
-        ) { DatePicker(picker) }
+        ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
     }
 }
 

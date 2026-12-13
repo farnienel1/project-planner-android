@@ -201,6 +201,6 @@ private fun ExpiryField(label: String, form: ComplianceForm, onPicked: (String) 
                 }, modifier = Modifier.testTag("orgCompliance.form.expiry.ok")) { Text(stringResource(android.R.string.ok)) }
             },
             dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(android.R.string.cancel)) } },
-        ) { DatePicker(picker) }
+        ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
     }
 }

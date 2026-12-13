@@ -58,7 +58,7 @@ fun ChooseDayDialog(selectedKey: String, onPicked: (Long) -> Unit, onDismiss: ()
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.day_picker_done)) }
         },
     ) {
-        DatePicker(
+        DatePicker( // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
             state,
             modifier = Modifier.testTag("$tag.picker"),
             title = {
@@ -91,7 +91,7 @@ fun DateOverviewCalendar(bounds: DayPickerBounds, onPicked: (Long) -> Unit, modi
         },
     )
     OnDayPicked(state, onPicked)
-    DatePicker(state, modifier = modifier, title = null, headline = null, showModeToggle = false)
+    DatePicker(state, modifier = modifier, title = null, headline = null, showModeToggle = false) // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
 }
 
 /** Material's own default year list, used only if a bound has no year (never, with the rulebook's day keys). */
