@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.notifications
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
+import us.projectplanner.android.ui.assertNoUnnamedToggles
+import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -136,5 +140,40 @@ class NotificationsInboxContentTest {
         rule.setContent { MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = edit) }
         rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsOn()
         rule.onNodeWithTag("settingsNotificationsHub.message").assertIsDisplayed()
+    }
+
+    /**
+     * Each notification switch, and Sounds and Haptics, is one switch named by its words (iOS `Toggle` in
+     * `SettingsNotificationsHubView` and `FeedbackSettingsCard`): TalkBack never reads a bare "Switch, off", and a tap on
+     * the words flips it.
+     */
+    @Test fun everySwitchOnThePageIsNamedAndItsWordsFlipIt() {
+        val flips = mutableListOf<Pair<String, Boolean>>()
+        val sounds = mutableListOf<Boolean>()
+        rule.setContent {
+            MyNotificationsContent(
+                AccountLoad.Ready(listOf(toggle)), onBack = {},
+                actions = NotificationActions(onFlip = { row, on -> flips += row.key to on }),
+                feedback = FeedbackSettingsUi(sounds = true, haptics = false) to FeedbackSettingsActions(onSounds = { sounds += it }),
+            )
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsNamedSwitch("Booked onto a job")
+            .assert(hasText("When you are booked", substring = true))
+        rule.onNodeWithText("When you are booked", useUnmergedTree = true).performClick()
+        assertEquals(listOf("bookedOntoJob" to true), flips)
+        rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("settingsFeedback.playSample"))
+        rule.onNodeWithTag("settingsFeedback.sounds").assertIsNamedSwitch("Sounds").assertIsOn()
+        rule.onNodeWithTag("settingsFeedback.haptics").assertIsNamedSwitch("Haptics").assertIsOff()
+        rule.onNodeWithText("Sounds", useUnmergedTree = true).performClick()
+        assertEquals(listOf(false), sounds)
+        rule.assertNoUnnamedToggles()
+    }
+
+    /** While a save is under way the switch is off for taps, and still says what it is. */
+    @Test fun aSwitchWhileSavingIsNamedAndOff() {
+        rule.setContent {
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true), saving = true))
+        }
+        rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsNamedSwitch("Booked onto a job").assertIsOn().assertIsNotEnabled()
     }
 }

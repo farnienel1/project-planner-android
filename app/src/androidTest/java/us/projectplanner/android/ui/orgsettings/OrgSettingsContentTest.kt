@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.orgsettings
 
+import androidx.compose.ui.test.assertIsOn
+import us.projectplanner.android.ui.assertNoUnnamedToggles
+import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -165,5 +168,26 @@ class OrgSettingsContentTest {
     @Test fun noComplianceRowWithoutPermission() {
         rule.setContent { OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = {}, onOpen = { _, _ -> }) }
         rule.onNodeWithTag("organisationSettingsHub.insuranceAccreditations").assertDoesNotExist()
+    }
+
+    /**
+     * The schedule options' switches are each one switch named by its title (iOS `scheduleToggle(title, isOn:)` in
+     * `GeneralAppSettingsView`): TalkBack never reads a bare "Switch, on", and a tap on the words flips it.
+     */
+    @Test fun theScheduleOptionsSwitchesAreNamedAndTheirWordsFlipThem() {
+        val base = OrgSettingsEditBase(
+            organization = JsonObject(emptyMap()), companyDetails = JsonObject(emptyMap()), company = CompanyDraft(), currencyCode = "GBP",
+            policy = JsonObject(emptyMap()), scheduleOptions = ScheduleOptionsDraft(), cutOffClock = JsonObject(emptyMap()), cutOff = CutOffDraft(), payRuns = null,
+        )
+        val picked = mutableListOf<ScheduleOptionsDraft>()
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Schedule, withHistory.copy(edit = base), OrgEditState(mayEdit = true), OrgEditActions(schedule = { picked += it }), onBack = {})
+        }
+        rule.onNodeWithTag("orgSettings.schedule.office").assertIsNamedSwitch("Office").assertIsOn()
+        rule.onNodeWithTag("orgSettings.schedule.wfh").assertIsNamedSwitch("Working from home")
+        rule.onNodeWithTag("orgSettings.schedule.siteSurvey").assertIsNamedSwitch("Site survey")
+        rule.onNodeWithText("Office", useUnmergedTree = true).performClick()
+        assertEquals(listOf(false), picked.map { it.showOffice })
+        rule.assertNoUnnamedToggles()
     }
 }

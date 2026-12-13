@@ -36,13 +36,34 @@ class AppIconNumberViewModel @Inject constructor(
 @Composable
 internal fun AppIconNumberHost(session: Session, viewModel: AppIconNumberViewModel = hiltViewModel(key = "push.iconNumber")) {
     val shared: SessionDataViewModel = hiltViewModel()
-    val number = viewModel.number
-    LaunchedEffect(session) {
+    AppIconNumberHost(
+        key = session,
+        sessionKey = AppIconNumber.sessionKey(session.uid, session.organizationId),
+        number = viewModel.number,
+        clearsOnForeground = { shared.engine.notificationIconBadgeClearsOnForeground() },
+        unread = { viewModel.unread(session, shared) },
+    )
+}
+
+/**
+ * The host's work, split from Hilt so a screen test can feed it answers (`AppIconNumberHostTest`): while composed,
+ * follows [unread] for [sessionKey]'s start (restarted when [key], the session, changes) and tells [number] when the app
+ * comes to the front or leaves it. [clearsOnForeground] and [unread] are the rulebook's answers, passed through.
+ */
+@Composable
+internal fun AppIconNumberHost(
+    key: Any,
+    sessionKey: String,
+    number: AppIconNumber,
+    clearsOnForeground: suspend () -> Boolean?,
+    unread: () -> Flow<Int?>,
+) {
+    LaunchedEffect(key) {
         // Main thread (the composition's dispatcher), as every [AppIconNumber] caller.
-        val start = number.sessionStarted(AppIconNumber.sessionKey(session.uid, session.organizationId))
+        val start = number.sessionStarted(sessionKey)
         try {
-            number.clearsOnForegroundRead(shared.engine.notificationIconBadgeClearsOnForeground())
-            viewModel.unread(session, shared).collect { number.unreadChanged(start, it) }
+            number.clearsOnForegroundRead(clearsOnForeground())
+            unread().collect { number.unreadChanged(start, it) }
         } finally {
             // The host left the screen (switch, gate, sign-out, Activity gone): this start's count goes with it. A
             // recreated Activity has already started again with a new token, which this late end leaves alone.

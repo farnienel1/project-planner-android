@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.feedback
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -106,14 +108,19 @@ internal fun FeedbackSettingsCard(ui: FeedbackSettingsUi, actions: FeedbackSetti
 
 @Composable
 private fun FeedbackSwitchRow(title: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    // One switch named by its title (iOS `Toggle(title, isOn:)`); the whole row is the tap target, 48 dp at least.
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = on,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedTrackColor = PPColor.Brand, checkedThumbColor = Color.White),
-            modifier = Modifier.testTag(tag),
         )
     }
 }

@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -459,24 +461,42 @@ private fun clockChoices(including: String): List<String> = if (including in QUA
 /** A rate step as iOS `ScheduleCoverageFormat.hours` writes it: up to two decimals, no trailing zeros. */
 private fun rateText(rate: Double): String = String.format(Locale.UK, "%.2f", rate).trimEnd('0').trimEnd('.')
 
+/**
+ * iOS `Picker(title, selection:)` in a form: one control, the whole row, that TalkBack reads with its title and value
+ * ("Overtime rate, Organisation rate, Drop down list") and that opens the menu. The menu ticks the current choice, as
+ * iOS's does. Before, only the value was a (role-less) button and it never said which picker it was.
+ */
 @Composable
 private fun <T> Picker(title: String, value: T, options: List<T>, label: (T) -> String, tag: String, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.DropdownList) { open = true }.testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(title, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Column {
             Text(
                 label(value),
                 color = PPInk.Blue,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { open = true }.padding(8.dp).testTag(tag),
+                modifier = Modifier.padding(8.dp).testTag("$tag.value"),
             )
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { option ->
-                    DropdownMenuItem(text = { Text(label(option)) }, onClick = {
-                        open = false
-                        onPick(option)
-                    })
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.testTag("$tag.menu")) {
+                options.forEachIndexed { index, option ->
+                    val chosen = option == value
+                    DropdownMenuItem(
+                        text = { Text(label(option)) },
+                        trailingIcon = if (chosen) {
+                            { Icon(Icons.Rounded.Check, contentDescription = null) }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            open = false
+                            onPick(option)
+                        },
+                        modifier = Modifier.semantics { selected = chosen }.testTag("$tag.option.$index"),
+                    )
                 }
             }
         }
