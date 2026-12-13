@@ -33,8 +33,7 @@ fun SemanticsNodeInteraction.assertIsNamedRadioButton(name: String): SemanticsNo
  * TalkBack never reads only "Switch, off".
  */
 fun SemanticsNodeInteractionsProvider.assertNoUnnamedToggles() {
-    // PROOF ONLY: isSelectable() dropped; restored in the next commit.
-    val unnamed = onAllNodes(isToggleable()).fetchSemanticsNodes().filter { node ->
+    val unnamed = onAllNodes(isToggleable() or isSelectable()).fetchSemanticsNodes().filter { node ->
         val text = node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() }
         val description = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.isNotBlank() }
         !text && !description

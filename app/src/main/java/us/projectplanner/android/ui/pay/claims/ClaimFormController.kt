@@ -73,7 +73,10 @@ data class ClaimFormUi(
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (fields.title.isEmpty() && fields.amount.isEmpty()) null else draftError
-    /** Saved on this phone, waiting for the server (known issue #128): Save and Add evidence are off; the other controls stay active. */
+    /**
+     * Saved on this phone, waiting for the server (known issue #128): Save, Add evidence, the approver rows and the evidence's
+     * Remove buttons are off (the late Saved closes the form with the draft sent); the text fields and days stay active.
+     */
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
     val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer
     val evidenceCount: Int get() = kept.size + pending.size
