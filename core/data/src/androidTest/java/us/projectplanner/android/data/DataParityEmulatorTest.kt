@@ -94,7 +94,7 @@ class DataParityEmulatorTest {
          * second look, the 3 s settle, each rule call's 10 s), so this only names a check that never ends.
          */
         const val CHECK_MS = 150_000L
-        /** Stopping this test's listeners, or closing its Firestore and deleting its app (see [closeApp]). */
+        /** Stopping this test's listeners, or closing its Firestore and signing its user out (see [closeApp]). */
         const val CLEANUP_MS = 30_000L
 
         fun reachable(port: Int): Boolean = runCatching {
@@ -105,7 +105,7 @@ class DataParityEmulatorTest {
     private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
     private val engine get() = TestEngine.engine
 
-    /** This test's own app (see [firebase]), closed and deleted after it (see [closeApp]); null when skipped. */
+    /** This test's own app (see [firebase]), closed after it (see [closeApp]); null when skipped. */
     private var app: FirebaseApp? = null
 
     /**
@@ -118,16 +118,18 @@ class DataParityEmulatorTest {
 
     /**
      * Known issue #129: after each test, its scopes are stopped and waited for (each listener's teardown then removes its
-     * Firestore registrations), then its Firestore is closed (`terminate`, at most half of [CLEANUP_MS]) and its
-     * [FirebaseApp] deleted, so no app, Firestore client, listener thread or signed-in Auth instance of this test stays
-     * open while the next tests run. A registration removed after the close is a no-op in Firestore.
+     * Firestore registrations), then its Firestore is closed (`terminate`, at most half of [CLEANUP_MS]: its connection
+     * to the emulator, its queue and its listener threads end) and its user signed out, so nothing of this test stays
+     * connected or signed in while the next tests run. A registration removed after the close is a no-op in Firestore.
+     *
+     * The [FirebaseApp] object itself is **not** deleted: `FirebaseApp.delete()` breaks every later test in the process.
+     * Firebase Auth 25.0.0 keeps a process-wide client tied to an app set up earlier [Likely, from the stack]; once that
+     * app is deleted, every other app's `useEmulator` throws "FirebaseApp was deleted" (`FirebaseApp.checkNotDeleted` ←
+     * `zzag.zzd` ← `FirebaseAuth.useEmulator`), in this class and in every class after it (PR #187's first CI run,
+     * job 150999875777: 4 of this class's 5 tests and every test of the 10 classes after it failed that way).
      *
      * JUnit's per-test limit does not cover `@After`, so the close runs on its own thread for at most [CLEANUP_MS]: past
      * that the test fails naming the step and where that thread is stuck, and the run goes on (the thread is a daemon).
-     * PR #168 tried `delete()`, then `terminate()` + `delete()`, here before the listener teardown race was fixed (known
-     * issue #130), without waiting for the listeners: both stalled the run. Now the scopes are waited for first, and an
-     * event Firestore still delivers after a listener's worker has shut down is dropped
-     * (`FirestorePlannedListener.dropAfterShutdown`).
      */
     @After fun closeApp() {
         val stopped = runBlocking { withTimeoutOrNull(CLEANUP_MS) { scopes.forEach { it.coroutineContext[Job]!!.cancelAndJoin() } } }
@@ -142,8 +144,8 @@ class DataParityEmulatorTest {
             try {
                 step.set("closing Firestore (terminate)")
                 Tasks.await(FirebaseFirestore.getInstance(app).terminate(), CLEANUP_MS / 2, TimeUnit.MILLISECONDS)
-                step.set("deleting the Firebase app")
-                app.delete()
+                step.set("signing the test user out")
+                FirebaseAuth.getInstance(app).signOut()
                 step.set("done")
             } catch (e: Throwable) {
                 failure.set(e)
