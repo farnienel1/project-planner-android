@@ -14,6 +14,9 @@ import org.junit.Assert.assertTrue
  * CI emulator some runs never give it focus (known issue #134), so it failed with `RootViewWithoutFocusException`
  * while every Compose step around it passed. This needs no focus. It checks that an app handler is listening, so
  * Back can't quietly fall through to closing the activity.
+ *
+ * Back sent through the activity's dispatcher doesn't reach a dialog window (e.g. the More sheet's `ModalBottomSheet`,
+ * `MainTabs.kt:444`, or `DiscardDraftsAlert`): a test that presses Back with a dialog open must not use this helper.
  */
 fun AndroidComposeTestRule<*, *>.pressBack() {
     // As Espresso did: let the screen settle first, so a BackHandler a tap just enabled is registered.
