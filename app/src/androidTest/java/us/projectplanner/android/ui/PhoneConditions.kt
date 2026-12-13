@@ -162,11 +162,14 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
     val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
     assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
     layouts.forEach { layout ->
-        // TextLayoutResult.didOverflowWidth also reports a fraction of a pixel of rounding (seen on CI at font scale
-        // 2.0 on words with room to spare), so each way text is really cut is checked with a pixel of slack: lines
-        // dropped by a line limit, an ellipsis, a line wider than the text's box, or lines taller than it.
+        // Not TextLayoutResult.didOverflowWidth: a text is laid out as a paragraph as wide as the room it is offered,
+        // then its box shrinks to the words, so the paragraph is wider than the box whenever there is room to spare
+        // (seen on CI on short words). For the same reason a centred line's left and right are measured in that
+        // wider paragraph: what must fit the box is each line's own width. Each way text is really cut is checked
+        // with a pixel of slack: lines dropped by a line limit, an ellipsis, a line wider than the box, or lines
+        // taller than it.
         val last = layout.lineCount - 1
-        val widest = (0..last).maxOf { layout.getLineRight(it) }
+        val widest = (0..last).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
         val cut = layout.multiParagraph.didExceedMaxLines ||
             layout.isLineEllipsized(last) ||
             layout.getLineEnd(last, visibleEnd = true) < layout.layoutInput.text.trimEnd().length ||
