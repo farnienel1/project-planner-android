@@ -40,6 +40,11 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimNotice
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import java.io.File
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
 
 /**
  * The Add price work form (iOS `AddPayeClaimSheet` in `PayeClaimsViews`) with a stand-in controller: the approvers, the
@@ -209,5 +214,41 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.notice.waitingForServer").assertExists()
         rule.onNodeWithTag("pay.claims.form.evidence.rulesUnavailable").assertExists()
         rule.onNodeWithTag("pay.claims.form.evidence.retry").assertDoesNotExist()
+    }
+
+    /**
+     * Launch checklist 6.7: the Add price work form at the largest text and in dark mode, alone and together: Back,
+     * the fields, the days, the approvers, the evidence buttons and Cancel / Add can be reached and pressed, with their
+     * words drawn whole. The form opens in a window of its own, the phone's full size, so the small phone does not
+     * apply to it (checked by hand, see the PR).
+     */
+    @Test fun staysUsableAtTheLargestTextAndInDarkMode() {
+        val fake = FakeForm(form())
+        var closes = 0
+        rule.showUnderEachCondition(
+            conditions = listOf(PhoneCondition.LargeText, PhoneCondition.Dark, PhoneCondition.LargeTextDarkSmallScreen),
+            content = {
+                ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = { closes++ }, onPickAudit = {}, onOpen = {})
+            },
+        ) { condition ->
+            rule.onNodeWithTag("pay.claims.form.back").assertUsable()
+            listOf("pay.claims.form.jobNumber", "pay.claims.form.from", "pay.claims.form.to", "pay.claims.form.approver.mia", "pay.claims.form.approver.ada").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.assertTextsNotCut("pay.claims.form.approver.ada")
+            if (condition.dark) rule.onNodeWithTag("pay.claims.form.approver.ada").assertStandsOutInDark()
+            listOf("pay.claims.form.takePhoto", "pay.claims.form.choosePhoto", "pay.claims.form.addSiteAudit", "pay.claims.form.addFile").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            scrollTo("pay.claims.form.save")
+            rule.onNodeWithTag("pay.claims.form.save").assertUsable()
+            rule.assertTextsNotCut("pay.claims.form.save")
+            rule.onNodeWithTag("pay.claims.form.cancel").assertUsable().performClick()
+            rule.assertTextsNotCut("pay.claims.form.cancel")
+        }
+        assertEquals(3, closes)
     }
 }

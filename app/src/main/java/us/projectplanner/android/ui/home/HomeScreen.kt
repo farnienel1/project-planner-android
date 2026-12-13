@@ -124,36 +124,16 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 44.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        // `homeHeaderDayLabel`: the organisation's day in the rulebook's words (never the phone's zone).
-                        dayLabel?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = PPColor.OnNavySecondary,
-                                modifier = Modifier.testTag("home.date"),
-                            )
-                        }
-                        Text(
-                            stringResource(R.string.home_greeting, greetingName(session)),
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("home.greeting"),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    HomeRefreshButton(refreshing, onClick = refresh)
-                    Spacer(Modifier.width(8.dp))
-                    // iOS: the bell opens the inbox; a red dot while anything is unread (`unreadNotificationBadgeCount`).
-                    HomeBellButton(unread = (unread ?: 0) > 0, onClick = { nav.open(Routes.NOTIFICATIONS) })
-                    Spacer(Modifier.width(8.dp))
-                    // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
-                    HomeAvatarButton(avatar, onClick = { nav.open(Routes.HOME_PROFILE) })
-                }
+                HomeGreetingRow(
+                    dayLabel = dayLabel,
+                    greeting = stringResource(R.string.home_greeting, greetingName(session)),
+                    refreshing = refreshing,
+                    unread = (unread ?: 0) > 0,
+                    avatar = avatar,
+                    onRefresh = refresh,
+                    onBell = { nav.open(Routes.NOTIFICATIONS) },
+                    onAvatar = { nav.open(Routes.HOME_PROFILE) },
+                )
                 Text(
                     session.organizationName,
                     style = MaterialTheme.typography.bodyMedium,
@@ -193,6 +173,53 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * Home's top row on the navy (iOS `homeGreetingHeader`): the date line (`homeHeaderDayLabel`) and the greeting, then
+ * the ↻ button, the bell and the avatar. Drawing only.
+ */
+@Composable
+internal fun HomeGreetingRow(
+    dayLabel: String?,
+    greeting: String,
+    refreshing: Boolean,
+    unread: Boolean,
+    avatar: HomeAvatar?,
+    onRefresh: () -> Unit,
+    onBell: () -> Unit,
+    onAvatar: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            // `homeHeaderDayLabel`: the organisation's day in the rulebook's words (never the phone's zone).
+            dayLabel?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = PPColor.OnNavySecondary,
+                    modifier = Modifier.testTag("home.date"),
+                )
+            }
+            Text(
+                greeting,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier.testTag("home.greeting"),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        HomeRefreshButton(refreshing, onClick = onRefresh)
+        Spacer(Modifier.width(8.dp))
+        // iOS: the bell opens the inbox; a red dot while anything is unread (`unreadNotificationBadgeCount`).
+        HomeBellButton(unread = unread, onClick = onBell)
+        Spacer(Modifier.width(8.dp))
+        // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
+        HomeAvatarButton(avatar, onClick = onAvatar)
     }
 }
 

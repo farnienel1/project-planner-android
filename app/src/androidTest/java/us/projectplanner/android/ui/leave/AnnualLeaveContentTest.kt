@@ -15,9 +15,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import us.projectplanner.android.data.LeaveBalance
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class AnnualLeaveContentTest {
@@ -215,5 +224,43 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("leave.day.2026-12-24.bankHoliday", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Bank holiday").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7: My leave at the largest text, in dark mode, on a small phone and all together: the title,
+     * the My leave / Team tabs, the month arrows, every legend entry and day of the month (drawn whole), and a leave
+     * record can be reached and pressed.
+     */
+    @Test fun myLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready(), onPage = { pages += it }, onMonth = { months += it }, onPerson = { opened += it })
+        }) { condition ->
+            rule.onNodeWithTag("leave.title").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("leave.title").assertStandsOutInDark()
+            rule.onNodeWithTag("leave.page.mine").assertUsable()
+            rule.textOf("leave.page.mine").assertTextNotCut()
+            rule.onNodeWithTag("leave.page.team").assertUsable().performClick()
+            rule.assertTextsNotCut("leave.page.team")
+            scrollTo("leave.month.next")
+            rule.onNodeWithTag("leave.month.previous").assertUsable().performClick()
+            rule.onNodeWithTag("leave.month.next").assertUsable().performClick()
+            rule.onNodeWithTag("leave.month.title").assertUsable().assertTextNotCut()
+            scrollTo("leave.legend")
+            listOf("Approved", "Pending", "Bank holiday", "Weekend").forEach { label ->
+                rule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("leave.legend"))).assertUsable().assertTextNotCut()
+            }
+            listOf("2026-12-01", "2026-12-11", "2026-12-28", "2026-12-31").forEach { day ->
+                scrollTo("leave.day.$day")
+                rule.onNodeWithTag("leave.day.$day").assertUsable()
+                rule.assertTextsNotCut("leave.day.$day")
+            }
+            if (condition.dark) rule.onNodeWithTag("leave.day.2026-12-01").assertStandsOutInDark()
+            scrollTo("leave.mine.h1")
+            rule.onNodeWithTag("leave.mine.h1").assertUsable()
+            rule.assertTextsNotCut("leave.mine.h1")
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { LeavePage.Team }, pages)
+        assertEquals(List(times) { listOf(-1, 1) }.flatten(), months)
     }
 }

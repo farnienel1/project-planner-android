@@ -14,6 +14,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextNotCut
 
 @RunWith(AndroidJUnit4::class)
 class DailyOverviewContentTest {
@@ -172,5 +178,36 @@ class DailyOverviewContentTest {
         show(OverviewUi.RulesUnavailable)
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.hours").assertDoesNotExist()
+    }
+
+    /**
+     * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, the top buttons
+     * (close, Today, previous and next day) can be seen and pressed, and the figures and a job's people can be
+     * scrolled to.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            DailyOverviewContent(
+                OverviewUi.Ready(view(isToday = false)),
+                onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ },
+            )
+        }) { condition ->
+            rule.onNodeWithTag("dailyOverview.close").assertUsable().performClick()
+            rule.onNodeWithTag("dailyOverview.today").assertUsable().performClick()
+            rule.textOf("dailyOverview.today").assertTextNotCut()
+            rule.onNodeWithTag("dailyOverview.viewByDate").assertUsable()
+            rule.textOf("dailyOverview.viewByDate").assertTextNotCut()
+            rule.onNodeWithTag("dailyOverview.back").assertUsable().performClick()
+            rule.onNodeWithTag("dailyOverview.chevronRight").assertUsable().performClick()
+            rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertUsable()
+            if (condition.dark) rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertStandsOutInDark()
+            rule.onNodeWithTag("dailyOverview.hours").assertUsable().assertTextNotCut()
+            rule.onNodeWithText("Standard hrs").assertUsable()
+            rule.onNodeWithTag("dailyOverview.job.job-1").assertUsable()
+            rule.onNodeWithText("Ollie Op").assertUsable()
+            if (condition.dark) rule.onNodeWithText("Ollie Op").assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(listOf(times, times, times, times), listOf(closes, todays, backs, nexts))
     }
 }

@@ -1,0 +1,198 @@
+@file:OptIn(ExperimentalTestApi::class)
+
+package us.projectplanner.android.ui
+
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import org.junit.Assert.assertTrue
+import us.projectplanner.android.ui.settings.ThemeChoice
+import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
+import kotlin.math.pow
+
+/**
+ * Launch checklist item 6.7: the main screens at the largest text, in dark mode and on a small phone, alone and
+ * together. Device only (RULEBOOK §15): nothing here is a business rule.
+ *
+ * - **Largest text**: font scale 2.0, the most Android's accessibility settings allow.
+ * - **Dark mode**: the app's own switch ([PPAppearance], Settings › Appearance), which is what every colour reads.
+ * - **Small phone**: 320 × 568 dp (the size of a first iPhone SE, about the smallest phone screen still in use).
+ */
+enum class PhoneCondition(val fontScale: Float, val dark: Boolean, val small: Boolean) {
+    LargeText(2f, dark = false, small = false),
+    Dark(1f, dark = true, small = false),
+    SmallScreen(1f, dark = false, small = true),
+    LargeTextSmallScreen(2f, dark = false, small = true),
+    LargeTextDarkSmallScreen(2f, dark = true, small = true),
+}
+
+/** The small phone of [PhoneCondition.small]. */
+val SmallPhoneSize = DpSize(320.dp, 568.dp)
+
+/**
+ * [content] under [condition]. The size comes from `DeviceConfigurationOverride.ForcedSize`. The font scale (and the
+ * night mode bit) are set on the context of a view of its own, so the page's dialogs and bottom sheets, which open in
+ * windows that read the opening view's context and not the page's density, get them too ([LargeFontWindows]).
+ * Dark mode is [PPAppearance], set by [showUnderEachCondition] before the page draws.
+ */
+@Composable
+fun OnPhone(condition: PhoneCondition, content: @Composable () -> Unit) {
+    val activity = LocalContext.current
+    val context = remember(activity, condition) {
+        ContextThemeWrapper(activity, activity.theme).apply {
+            applyOverrideConfiguration(
+                Configuration().apply {
+                    fontScale = condition.fontScale
+                    uiMode = (if (condition.dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO) or
+                        Configuration.UI_MODE_TYPE_NORMAL
+                },
+            )
+        }
+    }
+    val page = @Composable {
+        AndroidView(
+            factory = { ComposeView(context).apply { setContent { ProjectPlannerTheme(content) } } },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+    if (condition.small) DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(SmallPhoneSize), page) else page()
+}
+
+/**
+ * Shows [content] once and runs [check] under each [PhoneCondition] in turn (the page is composed afresh for each, so
+ * every condition starts scrolled to the top). A failure names the condition. The app's mode goes back to its default
+ * afterwards.
+ */
+fun ComposeContentTestRule.showUnderEachCondition(
+    conditions: List<PhoneCondition> = PhoneCondition.entries,
+    content: @Composable () -> Unit,
+    check: (PhoneCondition) -> Unit,
+) {
+    var current by mutableStateOf(conditions.first())
+    PPAppearance.systemDark = false
+    PPAppearance.choice = if (current.dark) ThemeChoice.Dark else ThemeChoice.Light
+    try {
+        setContent { key(current) { OnPhone(current, content) } }
+        conditions.forEach { condition ->
+            runOnIdle {
+                PPAppearance.choice = if (condition.dark) ThemeChoice.Dark else ThemeChoice.Light
+                current = condition
+            }
+            waitForIdle()
+            try {
+                check(condition)
+            } catch (failure: AssertionError) {
+                throw AssertionError("Under $condition: ${failure.message}", failure)
+            }
+        }
+    } finally {
+        PPAppearance.choice = ThemeChoice.DEFAULT
+        PPAppearance.systemDark = false
+    }
+}
+
+/**
+ * The node can be brought into view (scrolled to where its page scrolls), is on screen, and has a size: nothing that
+ * matters has been squeezed to nothing.
+ */
+fun SemanticsNodeInteraction.assertUsable(): SemanticsNodeInteraction {
+    scrollIntoReach().assertIsDisplayed()
+    val node = fetchSemanticsNode()
+    assertTrue("${node.config} has no size: ${node.size}", node.size.width > 0 && node.size.height > 0)
+    return this
+}
+
+/** The first text drawn in the node tagged [tag] (or the node itself, when it is the text), in the unmerged tree. */
+fun SemanticsNodeInteractionsProvider.textOf(tag: String): SemanticsNodeInteraction =
+    onAllNodes(
+        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+        useUnmergedTree = true,
+    ).onFirst()
+
+/** Every text drawn in the node tagged [tag] is drawn whole ([assertTextNotCut]). */
+fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
+    val texts = onAllNodes(
+        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+        useUnmergedTree = true,
+    )
+    val count = texts.fetchSemanticsNodes().size
+    assertTrue("no text in $tag", count > 0)
+    repeat(count) { texts[it].assertTextNotCut() }
+}
+
+/**
+ * The text of this node is drawn whole: not cut short by a line limit or a height too small for it. Use on the
+ * unmerged text node (`useUnmergedTree = true`), where the text's layout is.
+ */
+fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
+    val node = fetchSemanticsNode()
+    val layouts = mutableListOf<TextLayoutResult>()
+    val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+    assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
+    layouts.forEach { layout ->
+        assertTrue(
+            "\"${layout.layoutInput.text}\" is cut off: ${layout.lineCount} lines in ${layout.size}, " +
+                "overflows width ${layout.didOverflowWidth}, height ${layout.didOverflowHeight}",
+            !layout.hasVisualOverflow,
+        )
+    }
+    return this
+}
+
+/**
+ * In dark mode, this node is drawn on a dark backdrop and what is drawn on it (its text) stands out from it: the most
+ * common colour in the node's picture is dark, and some pixel differs from it by at least 3:1 (WCAG's ratio for large
+ * text; the glyphs' inner pixels carry the text colour).
+ */
+fun SemanticsNodeInteraction.assertStandsOutInDark(): SemanticsNodeInteraction {
+    assertTrue("the app is not in dark mode", PPAppearance.isDark)
+    val pixels = captureToImage().toPixelMap()
+    val counts = HashMap<Int, Int>()
+    for (x in 0 until pixels.width) for (y in 0 until pixels.height) counts.merge(pixels[x, y].toArgb(), 1, Int::plus)
+    val backdrop = Color(counts.maxBy { it.value }.key)
+    val best = counts.keys.maxOf { contrast(Color(it), backdrop) }
+    assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.2)
+    assertTrue("nothing stands out from the backdrop $backdrop (best ${"%.2f".format(best)}:1)", best >= 3.0)
+    return this
+}
+
+private fun luminance(color: Color): Double {
+    fun channel(c: Float): Double = if (c <= 0.03928f) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+    return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+}
+
+private fun contrast(a: Color, b: Color): Double {
+    val (light, dark) = listOf(luminance(a), luminance(b)).sortedDescending()
+    return (light + 0.05) / (dark + 0.05)
+}

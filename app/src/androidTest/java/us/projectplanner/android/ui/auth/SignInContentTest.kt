@@ -38,6 +38,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.scrollIntoReach
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextNotCut
 
 /**
  * The sign-in page (iOS `AuthenticationView`) for fixed states: no view model and no Firebase. The states are the
@@ -229,4 +235,28 @@ class SignInContentTest {
     }
 
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
+    /**
+     * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, the form, Forgot
+     * password and Sign In can be reached and pressed, and Sign In's words are drawn whole.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val calls = Calls()
+        rule.showUnderEachCondition(content = {
+            SignInContent(
+                SignInUi(email = "sam@example.com", password = "secret12"),
+                onEmail = {}, onPassword = {}, onSignIn = { calls.signIns++ }, onForgotPassword = { calls.forgots++ },
+            )
+        }) { condition ->
+            rule.onNodeWithText("PROJECT").assertUsable()
+            if (condition.dark) rule.onNodeWithText("PROJECT").assertStandsOutInDark()
+            rule.onNodeWithTag("signIn.email").assertUsable()
+            rule.onNodeWithTag("signIn.password").assertUsable()
+            rule.onNodeWithTag("signIn.forgotPassword").assertUsable().performClick()
+            rule.onNodeWithTag("signIn.signIn").assertUsable().performClick()
+            rule.textOf("signIn.signIn").assertTextNotCut()
+        }
+        assertEquals(PhoneCondition.entries.size, calls.signIns)
+        assertEquals(PhoneCondition.entries.size, calls.forgots)
+    }
 }

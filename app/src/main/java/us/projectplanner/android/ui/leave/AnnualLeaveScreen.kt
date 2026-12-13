@@ -542,7 +542,7 @@ internal fun MonthNavigation(title: String, onMonth: (Int) -> Unit, tag: String 
 
 @Composable
 internal fun Legend() {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("leave.legend"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))

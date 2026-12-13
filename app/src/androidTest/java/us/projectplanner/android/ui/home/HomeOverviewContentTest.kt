@@ -18,6 +18,19 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.HomeUpNextDay
 import us.projectplanner.android.data.HomeUpNextRow
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextNotCut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPColor
 
 /** Home's overview title, Up next, the Site map card and the Maintenance teaser, from plain state (iOS wording). */
 @RunWith(AndroidJUnit4::class)
@@ -117,5 +130,45 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.overview.rulesUnavailable").assertIsDisplayed()
         rule.onNodeWithTag("home.overview.retry").performClick()
         assertEquals(1, retries)
+    }
+
+    /**
+     * Launch checklist 6.7: Home's navy header (the greeting row, the ↻, bell and avatar, the overview title) and its
+     * sheet (Up next, the Site map card) at the largest text, in dark mode, on a small phone and all together: each
+     * button and row can be reached and pressed, and the greeting and the title are drawn whole.
+     */
+    @Test fun homeStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var refreshes = 0
+        var bells = 0
+        var avatars = 0
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().background(PPColor.Navy).padding(16.dp)) {
+                    HomeGreetingRow(
+                        dayLabel = "Tuesday 8 December", greeting = "Hi, Ada", refreshing = false, unread = true,
+                        avatar = HomeAvatar("Ada Admin", null),
+                        onRefresh = { refreshes++ }, onBell = { bells++ }, onAvatar = { avatars++ },
+                    )
+                    HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 16.dp))
+                }
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    HomeSheetSections(ready(), onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = { map++ })
+                }
+            }
+        }) { condition ->
+            rule.onNodeWithTag("home.greeting").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("home.greeting").assertStandsOutInDark()
+            rule.onNodeWithTag("home.refresh").assertUsable().performClick()
+            rule.onNodeWithTag("home.notifications").assertUsable().performClick()
+            rule.onNodeWithTag("home.profile").assertUsable().performClick()
+            rule.onNodeWithTag("home.overview.label").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("home.row.b1").assertUsable().performClick()
+            rule.textOf("home.row.b1.title").assertUsable()
+            if (condition.dark) rule.textOf("home.row.b1.title").assertStandsOutInDark()
+            rule.onNodeWithTag("home.seeAll").assertUsable()
+            rule.onNodeWithTag("home.siteMap.open").assertUsable().performClick()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(listOf(times, times, times, times, times), listOf(refreshes, bells, avatars, schedule, map))
     }
 }
