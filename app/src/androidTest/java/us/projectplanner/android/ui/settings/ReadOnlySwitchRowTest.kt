@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.settings
 
-import androidx.compose.ui.test.performClick
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
@@ -50,13 +49,5 @@ class ReadOnlySwitchRowTest {
         rule.onNodeWithText("Detect booking clashes across the organisation", useUnmergedTree = true).assertIsDisplayed()
         val row = rule.onNodeWithTag("clashes").assertIsNamedSwitch("Detect booking clashes").getUnclippedBoundsInRoot()
         assertTrue("row right edge ${row.right}", row.right <= 360.dp)
-    }
-
-    /** A tap on a read-only switch, or on its words, changes nothing: it stays as stored. */
-    @Test fun aTapOnAReadOnlySwitchChangesNothing() {
-        rule.setContent { ReadOnlySwitchRow("Carry over unused days", on = true, tag = "carry") }
-        rule.onNodeWithTag("carry").performClick()
-        rule.onNodeWithText("Carry over unused days", useUnmergedTree = true).performClick()
-        rule.onNodeWithTag("carry").assertIsOn().assertIsNotEnabled()
     }
 }

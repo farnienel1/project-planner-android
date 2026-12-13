@@ -21,11 +21,15 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.PendingClaimEvidence
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.assertIsNamedRadioButton
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.isRole
@@ -33,6 +37,7 @@ import us.projectplanner.android.ui.pay.claims.Approver
 import us.projectplanner.android.ui.pay.claims.ClaimFields
 import us.projectplanner.android.ui.pay.claims.ClaimFormActions
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
+import us.projectplanner.android.ui.pay.claims.ClaimNotice
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import java.io.File
 
@@ -57,8 +62,9 @@ class ClaimFormDialogTest {
         override fun addEvidence(piece: PendingClaimEvidence) = Unit
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit
-        override fun removeKept(entry: JsonObject) = Unit
-        override fun removePending(piece: PendingClaimEvidence) = Unit
+        val removed = mutableListOf<String>()
+        override fun removeKept(entry: JsonObject) { removed += "kept" }
+        override fun removePending(piece: PendingClaimEvidence) { removed += "pending" }
         override fun save() = Unit
     }
 
@@ -70,16 +76,22 @@ class ClaimFormDialogTest {
         evidenceLimit = "Up to 5.", notDrawnNote = "", unreadableNote = "", levelLabels = mapOf("manager" to "Line manager", "admin" to "Admin"),
     )
 
-    private fun form(saving: Pair<Int, Int>? = null) = ClaimFormUi(
+    private val keptReceipt = buildJsonObject { put("name", "receipt.jpg"); put("path", "claims/receipt.jpg") }
+
+    private fun pendingPhoto() =
+        PendingClaimEvidence(UploadSource(File(rule.activity.cacheDir, "photo.jpg"), "photo.jpg", "image/jpeg", photo = true), "photo.jpg", "photo")
+
+    private fun form(saving: Pair<Int, Int>? = null, notice: ClaimNotice? = null, withEvidence: Boolean = false) = ClaimFormUi(
         editing = null,
         fields = ClaimFields(from = "2026-12-01", to = "2026-12-01", approver = "mia"),
-        kept = emptyList(),
-        pending = emptyList(),
+        kept = if (withEvidence) listOf(keptReceipt) else emptyList(),
+        pending = if (withEvidence) listOf(pendingPhoto()) else emptyList(),
         approvers = listOf(Approver("mia", "Mia Manager", "manager"), Approver("ada", "Ada Admin", "admin")),
         evidenceMax = 5,
         fromText = "Tue 1 Dec",
         toText = "Tue 1 Dec",
         saving = saving,
+        notice = notice,
     )
 
     private fun show(fake: FakeForm) {
@@ -115,6 +127,43 @@ class ClaimFormDialogTest {
         assertEquals(emptyList<ClaimFields>(), fake.edits)
         rule.onNodeWithTag("pay.claims.form.approver.mia").assertIsSelected().assertIsNotEnabled()
         rule.onNodeWithTag("pay.claims.form.approver.ada").assertIsNotSelected()
+    }
+
+    /**
+     * Saved on this phone and waiting for the server (known issue #128): `saving` is back to null, but the approver
+     * rows and the evidence's Remove buttons stay locked, in both the amber and the red state. The late Saved closes
+     * the form with the draft that was sent, so a change made now would be dropped without a word.
+     */
+    @Test fun whileWaitingForTheServerTheApproversAndRemoveAreLocked() {
+        val fake = FakeForm(form(notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING), withEvidence = true))
+        show(fake)
+        for (state in listOf(ServerWaitState.WAITING, ServerWaitState.NOT_CONFIRMED)) {
+            fake.ui = fake.ui.copy(notice = ClaimNotice.WaitingForServer(state))
+            rule.waitForIdle()
+            scrollTo("pay.claims.form.approver.ada")
+            rule.onNodeWithTag("pay.claims.form.approver.ada").assertIsNamedRadioButton("Ada Admin (Admin)").assertIsNotEnabled().performClick()
+            rule.onNodeWithText("Ada Admin (Admin)", useUnmergedTree = true).performClick()
+            rule.waitForIdle()
+            assertEquals("$state", emptyList<ClaimFields>(), fake.edits)
+            rule.onNodeWithTag("pay.claims.form.approver.mia").assertIsSelected().assertIsNotEnabled()
+            scrollTo("pay.claims.form.pending.0")
+            rule.onNodeWithTag("pay.claims.form.kept.0").assertExists()
+            rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).assertDoesNotExist()
+            rule.onNodeWithTag("pay.claims.form.pending.0").assertExists()
+            rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals("$state", emptyList<String>(), fake.removed)
+        }
+    }
+
+    /** With no save under way and no wait, the same evidence can be removed: the lock above is the wait's, not the rows'. */
+    @Test fun withNoSaveOrWaitEvidenceCanBeRemoved() {
+        val fake = FakeForm(form(withEvidence = true))
+        show(fake)
+        scrollTo("pay.claims.form.pending.0")
+        rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("kept", "pending"), fake.removed)
     }
 
     /** Each day is one named button, the whole row, read with its label and day, that opens the calendar. */
