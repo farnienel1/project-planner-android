@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.site
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,6 +39,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -122,6 +126,16 @@ class PersonalAuditFormControllerTest {
 
     private class Rig(val form: PersonalAuditFormController, val engine: Engine, val sink: Sink, val store: Store)
 
+    /** The editors' `afterwards` scopes this test made, cancelled when it ends (see [cancelScopes]). */
+    private val scopes = java.util.concurrent.ConcurrentLinkedQueue<CoroutineScope>()
+
+    /** The editor's default scope, kept so its late clean-ups stop with the test instead of running on into the next. */
+    private fun afterwards() = afterwardsScope().also { scopes += it }
+
+    @After fun cancelScopes() {
+        scopes.forEach { it.cancel() }
+    }
+
     private fun TestScope.rig(
         extra: Map<String, (JsonArray) -> JsonElement> = emptyMap(),
         strip: LocationStrip = LocationStrip.Clean,
@@ -133,7 +147,7 @@ class PersonalAuditFormControllerTest {
         val store = Store()
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites()), StorageUploader(engine, store, io = Dispatchers.Unconfined),
-            OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" },
+            OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" }, afterwards = afterwards(),
         )
         var ids = 0
         val form = PersonalAuditFormController(engine, editor, session, this, stripLocation = { _, _ -> stripHold?.await(); strip }, locationRefused = LOCATION_REFUSED, nowMs = { 1_000L }, newId = { "p${++ids}" })
@@ -278,7 +292,7 @@ class PersonalAuditFormControllerTest {
     fun noRulebookAnswerShowsCouldntLoadTheRules() = runTest {
         val store = Store()
         val engineless = Engine(answers() - "SITE_AUDIT_FIELD_LABELS")
-        val editor = PersonalSiteAuditEditor(engineless, FirestoreWriter(engineless, Sink(), PendingWrites()), StorageUploader(engineless, store), OfflineGate(engineless), MutableStateFlow(true))
+        val editor = PersonalSiteAuditEditor(engineless, FirestoreWriter(engineless, Sink(), PendingWrites()), StorageUploader(engineless, store), OfflineGate(engineless), MutableStateFlow(true), afterwards = afterwards())
         val form = PersonalAuditFormController(engineless, editor, session, this, stripLocation = { _, _ -> LocationStrip.Clean }, locationRefused = LOCATION_REFUSED)
         form.open()
         advanceUntilIdle()

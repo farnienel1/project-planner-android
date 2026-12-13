@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -102,6 +103,16 @@ class PersonLeaveDataTest {
 
     private val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
 
+    /** The scopes this test hands to the data classes (their shared lists and timers run in them). */
+    private val scopes = ConcurrentLinkedQueue<CoroutineScope>()
+
+    /** A scope for one data class, cancelled when the test ends (see [cancelScopes]) so nothing of it outlives the test. */
+    private fun testScope() = CoroutineScope(Dispatchers.Default).also { scopes += it }
+
+    @After fun cancelScopes() {
+        scopes.forEach { it.cancel() }
+    }
+
     private suspend fun setUp(
         uid: String,
         docs: Map<String, List<StoredDocument>>,
@@ -115,7 +126,7 @@ class PersonLeaveDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
         val listener = Listener(docs, documents, refused)
-        val org = OrganizationData(engine, listener, session, MutableStateFlow<JsonObject?>(config), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
+        val org = OrganizationData(engine, listener, session, MutableStateFlow<JsonObject?>(config), flowOf(emptyList()), testScope(), nowMs = now)
         return Triple(session, org, listener)
     }
 
@@ -133,7 +144,7 @@ class PersonLeaveDataTest {
         val (session, org, listener) = setUp(uid, docs, config, refused = refused)
         val data = PersonLeaveData(
             rulebook, org, listener, session, BankHolidays(engine, nager), flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)),
-            CoroutineScope(Dispatchers.Default), nowMs = now,
+            testScope(), nowMs = now,
         )
         // Settled: the bank holidays of the month and the records, and the balance, have answered.
         return data.state(personId, monthOffset).first { settled(it) }.also { seen(listener) }
@@ -152,7 +163,7 @@ class PersonLeaveDataTest {
     ): LeaveReportState {
         val (session, org, listener) = setUp(uid, docs, config)
         val snapshot = PlatformConfigSnapshot(config, fromCache = false, failed = false)
-        val data = LeaveReportData(engine, org, listener, session, flowOf(snapshot), BankHolidays(engine, nager), CoroutineScope(Dispatchers.Default), nowMs = now)
+        val data = LeaveReportData(engine, org, listener, session, flowOf(snapshot), BankHolidays(engine, nager), testScope(), nowMs = now)
         return data.state(userId, year).first { it !is LeaveReportState.Loading }
     }
 
@@ -165,7 +176,7 @@ class PersonLeaveDataTest {
     ): Pair<LeaveReportState, Long> = withContext(Dispatchers.Default) {
         val (session, org, listener) = setUp("mia", docs, documents = payProfile?.let { mapOf(PAY_PATH to it) } ?: emptyMap())
         val data = LeaveReportData(
-            engine, org, listener, session, config, BankHolidays(engine, FakeNagerDate()), CoroutineScope(Dispatchers.Default), nowMs = now, switchWaitMs = waitMs,
+            engine, org, listener, session, config, BankHolidays(engine, FakeNagerDate()), testScope(), nowMs = now, switchWaitMs = waitMs,
         )
         val started = System.nanoTime()
         val state = data.state("ollie", null).first { it !is LeaveReportState.Loading }
@@ -645,7 +656,7 @@ class PersonLeaveDataTest {
         val (session, org, listener) = setUp("mia", christmas())
         val data = LeaveReportData(
             engine, org, listener, session, flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)),
-            BankHolidays(engine, FakeNagerDate(delayMs = 1_500)), CoroutineScope(Dispatchers.Default), nowMs = now,
+            BankHolidays(engine, FakeNagerDate(delayMs = 1_500)), testScope(), nowMs = now,
         )
         val states = withContext(Dispatchers.Default) {
             data.state("ollie", null).transformWhile { emit(it); it is LeaveReportState.Loading }.toList()
@@ -741,7 +752,7 @@ class PersonLeaveDataTest {
         val (session, org, listener) = setUp("mia", docs, privatePayOn)
         val data = LeaveReportData(
             rulebook, org, listener, session, flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)),
-            BankHolidays(engine, FakeNagerDate()), CoroutineScope(Dispatchers.Default), nowMs = now,
+            BankHolidays(engine, FakeNagerDate()), testScope(), nowMs = now,
         )
         return data.state("ollie", null).first { it !is LeaveReportState.Loading }
     }

@@ -15,6 +15,8 @@ import com.google.firebase.storage.StorageException
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import us.projectplanner.android.data.EmulatorSignIn.step
@@ -26,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -36,6 +39,7 @@ import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.personalSiteAuditWriteFields
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
@@ -184,8 +188,17 @@ class PersonalSiteAuditEmulatorTest {
 
     private fun session(who: Person) = Session(who.uid, "${who.uid}@example.test", org, "Audit rules", ZONE, "operative", who.document, who.document)
 
+    /** The editors' `afterwards` scopes this test made, cancelled when it ends (see [cancelScopes]). */
+    private val scopes = java.util.concurrent.ConcurrentLinkedQueue<CoroutineScope>()
+
+    /** Each editor's late clean-ups stop with the test, so none runs on into the next one. */
+    @After fun cancelScopes() {
+        scopes.forEach { it.cancel() }
+    }
+
     private fun editor(rig: Rig) = PersonalSiteAuditEditor(
         engine, writer(rig.db), StorageUploader(engine, EmulatorStore(rig.storage)), OfflineGate(engine), MutableStateFlow(true),
+        afterwards = afterwardsScope().also { scopes += it },
     )
 
     private val jpeg = byteArrayOf(-1, -40, -1, -32, 0, 16, 74, 70, 73, 70, 0, 1)
