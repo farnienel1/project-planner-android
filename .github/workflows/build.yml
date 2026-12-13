@@ -24,7 +24,11 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - name: No device time zone in app code
-        run: bash scripts/check-no-device-zone.sh
+        # The self-test first proves each direct and indirect read of the phone's zone is still caught (launch checklist
+        # 6.6: method references, DateUtils.isToday, Material's DatePicker) and the organisation's zone and UTC are not.
+        run: |
+          bash scripts/test-check-no-device-zone.sh
+          bash scripts/check-no-device-zone.sh
       - name: Firestore writes only in the write layer
         # The self-test first proves each kind of write is still caught (and File.delete(), store.set(…) aren't).
         run: |
