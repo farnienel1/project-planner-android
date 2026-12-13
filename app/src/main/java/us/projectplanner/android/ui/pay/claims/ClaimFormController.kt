@@ -61,6 +61,13 @@ data class ClaimFormUi(
     val draftUnavailable: Boolean = false,
     /** A photo or file that could not be added (the rulebook's words), shown on the Evidence card. */
     val evidenceError: String? = null,
+    /** Picks still being copied, checked or cleaned ([ClaimFormActions.whileAddingEvidence], [ClaimFormActions.addEvidence]): Save waits for them. */
+    val addingEvidence: Int = 0,
+    /**
+     * The evidence check had no answer: "Couldn't load the rules — try again" on the Evidence card (iOS shows its
+     * evidence message there too), never the form's [notice], so it can't replace a waiting-for-the-server note.
+     */
+    val evidenceRetry: (() -> Unit)? = null,
     /** Upload progress while saving: (done, total); (total, total) while the document is written. */
     val saving: Pair<Int, Int>? = null,
     val notice: ClaimNotice? = null,
@@ -78,7 +85,7 @@ data class ClaimFormUi(
      * Remove buttons are off (the late Saved closes the form with the draft sent); the text fields and days stay active.
      */
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
-    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer
+    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
     val evidenceCount: Int get() = kept.size + pending.size
     val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax && saving == null && !waitingForServer
 }
@@ -90,6 +97,11 @@ data class ClaimFormUi(
 interface ClaimFormActions {
     fun edit(change: (ClaimFields) -> ClaimFields)
     fun addEvidence(piece: PendingClaimEvidence)
+    /**
+     * Runs the screen's work between a picker or camera result and [addEvidence] (copying, moving, drawing an audit
+     * copy) with Save off, so Save never starts without a pick that is still on its way.
+     */
+    suspend fun <T> whileAddingEvidence(block: suspend () -> T): T
     suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean
     fun evidenceRefused(message: String)
     fun removeKept(entry: JsonObject)
@@ -131,6 +143,11 @@ class ClaimFormController(
     private var saving: Job? = null
     /** Counts closes, so a late server answer for a closed form is not shown on the next one. */
     private var opened = 0
+    /** Picks whose check had no rulebook answer, kept for the Evidence card's Try again ([ClaimFormUi.evidenceRetry]). */
+    private val held = mutableListOf<PendingClaimEvidence>()
+
+    /** Saving, or saved on this phone and waiting for the server: the draft sent is the one written. */
+    private val locked: Boolean get() = _ui.value?.let { it.saving != null || it.waitingForServer } == true
 
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
@@ -180,6 +197,8 @@ class ClaimFormController(
         saving?.cancel()
         saving = null
         _ui.value?.pending?.let(::deletePicks)
+        deletePicks(held.toList())
+        held.clear()
         _ui.value = null
     }
 
@@ -207,25 +226,71 @@ class ClaimFormController(
      * location and keeps it. A file whose location could not be removed is deleted and refused with [locationRefused].
      */
     override fun addEvidence(piece: PendingClaimEvidence) {
+        // Never into a save under way or waiting for the server (the late Saved would close the form without it): kept
+        // for Try again instead. The screen's buttons are off then; this is the controller's own guard.
+        if (locked) {
+            hold(piece)
+            return
+        }
+        val form = opened
+        countAdding(form, +1)
         scope.launch {
-            when (val checked = editor.checkEvidence(piece.source)) {
-                is UploadCheckResult.Allowed -> {
-                    val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
-                    if (strip == LocationStrip.Failed) {
-                        deletePicks(listOf(piece))
-                        _ui.update { it?.copy(evidenceError = locationRefused) }
-                    } else {
-                        _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
-                    }
-                }
-                is UploadCheckResult.Refused -> {
-                    deletePicks(listOf(piece))
-                    _ui.update { it?.copy(evidenceError = checked.message) }
-                }
-                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { addEvidence(piece) }) }
+            try {
+                checkPick(piece, form)
+            } finally {
+                countAdding(form, -1)
             }
             recheck()
         }
+    }
+
+    /** Checks one pick (`uploadAllowed` / `photoPrepareRefusal`), removes its location and keeps it, for the form [form]. */
+    private suspend fun checkPick(piece: PendingClaimEvidence, form: Int) {
+        val checked = editor.checkEvidence(piece.source)
+        // The form was closed meanwhile: its pick is not wanted.
+        if (form != opened) {
+            deletePicks(listOf(piece))
+            return
+        }
+        when (checked) {
+            is UploadCheckResult.Allowed -> {
+                val strip = if (piece.audit != null) LocationStrip.NotRewritable else stripLocation(piece.source.file, checked.contentType)
+                if (strip == LocationStrip.Failed || form != opened) {
+                    deletePicks(listOf(piece))
+                    if (form == opened) _ui.update { it?.copy(evidenceError = locationRefused) }
+                } else {
+                    _ui.update { it?.copy(pending = it.pending + piece, evidenceError = null) }
+                }
+            }
+            is UploadCheckResult.Refused -> {
+                deletePicks(listOf(piece))
+                _ui.update { it?.copy(evidenceError = checked.message) }
+            }
+            UploadCheckResult.RulesUnavailable -> hold(piece)
+        }
+    }
+
+    /** Picks on their way: Save waits while any is (#179 review: a photo taken just before Save). */
+    private fun countAdding(form: Int, by: Int) {
+        if (form == opened) _ui.update { it?.copy(addingEvidence = (it.addingEvidence + by).coerceAtLeast(0)) }
+    }
+
+    /**
+     * Keeps [piece] (if any) for the Evidence card's "Couldn't load the rules — try again". Never the form's notice, so
+     * a waiting-for-the-server note stays with its locks (#179 review).
+     */
+    private fun hold(piece: PendingClaimEvidence?) {
+        if (piece != null) held += piece
+        _ui.update { it?.copy(evidenceRetry = ::retryHeld) }
+    }
+
+    /** Try again: checks the held picks again. Not while saving or waiting (the card hides it then too). */
+    private fun retryHeld() {
+        if (locked) return
+        val pieces = held.toList()
+        held.clear()
+        _ui.update { it?.copy(evidenceRetry = null) }
+        pieces.forEach(::addEvidence)
     }
 
     /**
@@ -240,20 +305,32 @@ class ClaimFormController(
                 false
             }
             UploadCheckResult.RulesUnavailable -> {
-                _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { dismissNotice() }) }
+                hold(null)
                 false
             }
         }
+
+    override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T {
+        val form = opened
+        countAdding(form, +1)
+        try {
+            return block()
+        } finally {
+            countAdding(form, -1)
+        }
+    }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
     override fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
 
     override fun removeKept(entry: JsonObject) {
+        if (locked) return
         _ui.update { it?.copy(kept = it.kept - entry) }
         recheck()
     }
 
     override fun removePending(piece: PendingClaimEvidence) {
+        if (locked) return
         _ui.update { it?.copy(pending = it.pending - piece) }
         deletePicks(listOf(piece))
         recheck()

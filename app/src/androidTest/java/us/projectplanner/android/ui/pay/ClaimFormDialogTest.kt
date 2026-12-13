@@ -60,12 +60,14 @@ class ClaimFormDialogTest {
             ui = ui.copy(fields = fields)
         }
         override fun addEvidence(piece: PendingClaimEvidence) = Unit
+        override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T = block()
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit
         val removed = mutableListOf<String>()
         override fun removeKept(entry: JsonObject) { removed += "kept" }
         override fun removePending(piece: PendingClaimEvidence) { removed += "pending" }
-        override fun save() = Unit
+        var saves = 0
+        override fun save() { saves++ }
     }
 
     private val words = ClaimWords(
@@ -173,5 +175,39 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.from").assert(isRole(Role.Button)).assertTextEquals("From", "Tue 1 Dec").assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("pay.claims.form.to").assert(isRole(Role.Button)).assertTextEquals("To", "Tue 1 Dec").performClick()
         rule.onNodeWithTag("pay.claims.form.to.ok").assertExists()
+    }
+
+    /** While a pick is still on its way (copied, checked, cleaned), Save is off: a save now would go without it. */
+    @Test fun whileAPickIsBeingAddedSaveIsOff() {
+        val fake = FakeForm(form().copy(addingEvidence = 1))
+        show(fake)
+        scrollTo("pay.claims.form.save")
+        rule.onNodeWithTag("pay.claims.form.save").assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(0, fake.saves)
+        fake.ui = fake.ui.copy(addingEvidence = 0)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.form.save").assertIsEnabled()
+    }
+
+    /**
+     * An evidence check with no rulebook answer shows "Couldn't load the rules — try again" on the Evidence card. While
+     * the save waits for the server the wait note stays and Try again is gone, so no pick can join a save under way.
+     */
+    @Test fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardAndWaitsOutTheServer() {
+        var retries = 0
+        val fake = FakeForm(form().copy(evidenceRetry = { retries++ }))
+        show(fake)
+        scrollTo("pay.claims.form.evidence.retry")
+        rule.onNodeWithTag("pay.claims.form.evidence.rulesUnavailable").assertExists()
+        rule.onNodeWithTag("pay.claims.form.evidence.retry").performClick()
+        rule.waitForIdle()
+        assertEquals(1, retries)
+        fake.ui = fake.ui.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING))
+        rule.waitForIdle()
+        scrollTo("pay.claims.form.notice.waitingForServer")
+        rule.onNodeWithTag("pay.claims.form.notice.waitingForServer").assertExists()
+        rule.onNodeWithTag("pay.claims.form.evidence.rulesUnavailable").assertExists()
+        rule.onNodeWithTag("pay.claims.form.evidence.retry").assertDoesNotExist()
     }
 }
