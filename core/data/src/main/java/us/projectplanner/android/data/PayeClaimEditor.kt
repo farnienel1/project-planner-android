@@ -215,7 +215,10 @@ class PayeClaimEditor(
                 val written = after
                 return ClaimOutcome.WaitingForServer(
                     ServerConfirmation.following(afterwards) {
-                        result.confirmation.outcome().also { lateClaimFiles(session, kind, collection, editing, written, uploads, saved = it == ClaimOutcome.Saved) }
+                        // The answer reaches the page first; the files (a re-read may take seconds) are dealt with after.
+                        result.confirmation.outcome().also {
+                            afterwards.launch { lateClaimFiles(session, kind, collection, editing, written, uploads, saved = it == ClaimOutcome.Saved) }
+                        }
                     },
                 )
             }
@@ -514,6 +517,8 @@ class PayeClaimEditor(
     private suspend fun discard(session: Session, evidence: List<JsonObject>) {
         if (evidence.isEmpty()) return
         val paths = engine.payeClaimEvidenceToDelete(evidence, session.organizationId, session.uid, nowMs()) ?: return
+        // Checked again just before deleting: a late clean-up may have read the claim for seconds (known issue #128).
+        if (!stillSignedIn(session)) return
         uploader.deleteEach(paths)
     }
 

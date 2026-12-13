@@ -220,7 +220,7 @@ class FirestoreWriter(
      *   waiting for the server ([ServerConfirmation]).
      * @param onSettledAfterTimeout called once with the write's late outcome (null: confirmed) when, and only when,
      *   its wait ran out first, or the caller was cancelled while waiting (also when the server answered at that very
-     *   moment), so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s `onSettledAfterTimeout`). Otherwise
+     *   moment, or while its refusal was being read by the rulebook), so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s `onSettledAfterTimeout`). Otherwise
      *   never called when the result is not [WriteResult.PendingSync].
      */
     suspend fun update(
@@ -592,7 +592,14 @@ class FirestoreWriter(
             return WriteResult.PendingSync
         }
         val error = settled.error ?: return WriteResult.Saved
-        return refusal(error, isCreate)
+        return try {
+            refusal(error, isCreate)
+        } catch (e: CancellationException) {
+            // Cancelled while the rulebook reads the server's answer: the caller's late-answer hook still hears it, so a
+            // follower never waits for ever (known issue #128).
+            onSettledAfterTimeout?.invoke(error)
+            throw e
+        }
     }
 
     /**

@@ -255,14 +255,18 @@ class PersonalSiteAuditEditor(
         }
     }
 
-    /** The server's late answer to a held audit; a refusal deletes its photos where `fileDeletePermission` allows. */
+    /**
+     * The server's late answer to a held audit; a refusal deletes its photos where `fileDeletePermission` allows. The
+     * answer is returned first and the photos dealt with after it, app-wide.
+     */
     private suspend fun lateOutcome(late: LateServerAnswer, session: Session, auditId: String, photos: List<String>): PersonalAuditOutcome {
         val final = late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true), auditId) } ?: PersonalAuditOutcome.Saved(auditId)
-        // Skipped when someone else is signed in now: the delete would run under their account.
-        val sameUser = signedInUid?.let { it() == session.uid } ?: true
-        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty() && sameUser) discard(session, photos)
+        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty()) afterwards.launch { discard(session, photos) }
         return final
     }
+
+    /** The person who saved is still the one signed in (or the check is off): a delete would otherwise run as someone else. */
+    private fun stillSignedIn(session: Session): Boolean = signedInUid?.let { it() == session.uid } ?: true
 
     /** The writer's answer as the page reads it. */
     private fun outcome(result: WriteResult, auditId: String): PersonalAuditOutcome = when (result) {
@@ -278,6 +282,8 @@ class PersonalSiteAuditEditor(
         val role = engine.taskViewerRole(session.userDocument) ?: return
         val now = nowMs()
         val allowed = paths.filter { engine.fileDeletePermission(it, session.organizationId, session.uid, role, now, null) == true }
+        // Checked just before deleting (known issue #128): a late answer may come after someone else signed in.
+        if (!stillSignedIn(session)) return
         uploader.deleteEach(allowed)
     }
 

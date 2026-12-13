@@ -208,7 +208,7 @@ class PersonalSiteAuditEditorTest {
      */
     @Test
     fun aServerThatDoesNotAnswerKeepsThePhotosUntilItsLateAnswer() = runTest {
-        val r = rig(io = Dispatchers.Unconfined)
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope)
         r.sink.answerAtOnce = null
         val waiting = r.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
@@ -216,14 +216,16 @@ class PersonalSiteAuditEditorTest {
         assertTrue(r.store.deletes.isEmpty())
         r.sink.finish!!(null)
         assertEquals(PersonalAuditOutcome.Saved("audit1"), waiting.confirmation.outcome())
+        runCurrent()
         assertTrue(r.store.deletes.isEmpty())
 
-        val refused = rig(io = Dispatchers.Unconfined)
+        val refused = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope)
         refused.sink.answerAtOnce = null
         val held = refused.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
         assertTrue(refused.store.deletes.isEmpty())
         refused.sink.finish!!(Refusal("permission-denied"))
         assertTrue(held.confirmation.outcome() is PersonalAuditOutcome.Failed)
+        runCurrent()
         assertEquals(refused.store.puts, refused.store.deletes)
     }
 
@@ -258,6 +260,7 @@ class PersonalSiteAuditEditorTest {
         signedIn = "u2"
         r.sink.finish!!(Refusal("permission-denied"))
         assertTrue(waiting.confirmation.outcome() is PersonalAuditOutcome.Failed)
+        runCurrent()
         assertTrue(r.store.deletes.isEmpty())
     }
 

@@ -67,7 +67,9 @@ class PayeClaimEditorTest {
 
     private class FakeReader(var answer: DocumentRead) : DocumentReader {
         val asked = mutableListOf<String>()
-        override suspend fun serverThenCache(path: String): DocumentRead = answer
+        /** Runs as the claim is read again (a slow read, or someone signing in meanwhile). */
+        var onRead: (suspend () -> Unit)? = null
+        override suspend fun serverThenCache(path: String): DocumentRead { onRead?.invoke(); return answer }
         override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
     }
 
@@ -125,6 +127,7 @@ class PayeClaimEditorTest {
         availability: String = "onlineOnly",
         afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+        signedInUid: (() -> String?)? = null,
     ): Rig {
         val engine = CannedEngine(answers(availability))
         val sink = FakeSink()
@@ -133,7 +136,7 @@ class PayeClaimEditorTest {
         val editor = PayeClaimEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store, io),
             us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "new1" },
-            afterwards = afterwards,
+            afterwards = afterwards, signedInUid = signedInUid,
         )
         return Rig(editor, sink, store, reader)
     }
@@ -196,7 +199,7 @@ class PayeClaimEditorTest {
      */
     @Test
     fun aServerThatDoesNotAnswerKeepsTheEvidenceUntilItsLateAnswer() = runTest {
-        val r = rig()
+        val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined)
         r.sink.answerAtOnce = null
         val created = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
         val waiting = created as ClaimOutcome.WaitingForServer
@@ -204,9 +207,10 @@ class PayeClaimEditorTest {
         assertTrue(r.store.deletes.isEmpty())
         r.sink.finish!!(Refusal("permission-denied"))
         assertTrue(waiting.confirmation.outcome() is ClaimOutcome.Failed)
+        runCurrent()
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
 
-        val e = rig()
+        val e = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined)
         e.sink.answerAtOnce = null
         val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
         val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
@@ -214,6 +218,7 @@ class PayeClaimEditorTest {
         assertTrue(e.store.deletes.isEmpty())
         e.sink.finish!!(null)
         assertEquals(ClaimOutcome.Saved, (edited as ClaimOutcome.WaitingForServer).confirmation.outcome())
+        runCurrent()
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), e.store.deletes)
     }
 
@@ -247,7 +252,7 @@ class PayeClaimEditorTest {
         val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
         for (named in listOf(true, false)) {
             pathCounter = 0
-            val r = rig()
+            val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined)
             r.sink.answerAtOnce = null
             val upload = "organizations/org1/payeClaims/u1/u1_1.jpg"
             val stored = if (named) listOf(mapOf("path" to upload), mapOf("path" to "organizations/org1/payeClaims/u1/u1_9.jpg")) else listOf(mapOf("path" to "organizations/org1/payeClaims/u1/u1_9.jpg"))
@@ -256,8 +261,49 @@ class PayeClaimEditorTest {
             assertEquals(listOf(upload), r.store.puts)
             r.sink.finish!!(Refusal("permission-denied"))
             assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+            runCurrent()
             assertEquals("named=$named", if (named) emptyList() else listOf(upload), r.store.deletes)
         }
+    }
+
+    /**
+     * Known issue #128: the late refusal reaches the page before the re-read that decides the files (it can take
+     * seconds); the files are dealt with after it.
+     */
+    @Test
+    fun aLateRefusalReachesThePageBeforeTheFilesAreDealtWith() = runTest {
+        val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+        val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined)
+        r.sink.answerAtOnce = null
+        val slowRead = CompletableDeferred<Unit>()
+        r.reader.onRead = { slowRead.await() }
+        r.reader.answer = DocumentRead.Found(mapOf("userId" to "u1", "evidence" to listOf(mapOf("path" to "organizations/org1/payeClaims/u1/u1_9.jpg"))), fromCache = true)
+        val edited = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        r.sink.finish!!(Refusal("permission-denied"))
+        val late = withTimeout(60_000) { (edited as ClaimOutcome.WaitingForServer).confirmation.outcome() }
+        assertTrue(late is ClaimOutcome.Failed)
+        assertTrue("the re-read has not answered yet", r.store.deletes.isEmpty())
+        slowRead.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
+    }
+
+    /** Known issue #128: someone else signs in while the claim is read again: nothing is deleted (it would run as them). */
+    @Test
+    fun aLateCleanUpChecksWhoIsSignedInAgainJustBeforeDeleting() = runTest {
+        val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+        var signedIn: String? = "u1"
+        val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined, signedInUid = { signedIn })
+        r.sink.answerAtOnce = null
+        r.reader.onRead = { signedIn = "u2" }
+        r.reader.answer = DocumentRead.Found(mapOf("userId" to "u1", "evidence" to listOf(mapOf("path" to "organizations/org1/payeClaims/u1/u1_9.jpg"))), fromCache = true)
+        val edited = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        r.sink.finish!!(Refusal("permission-denied"))
+        assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+        runCurrent()
+        assertTrue(r.store.deletes.isEmpty())
     }
 
     @Test

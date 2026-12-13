@@ -24,6 +24,10 @@ import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -168,6 +172,36 @@ class CatalogueEditorControllerTest {
         late.complete(CatalogueSave.NotAllowed)
         runCurrent()
         assertTrue("a late NotAllowed is shown", c.alert.value != null)
+        advanceUntilIdle()
+    }
+
+    /** Known issue #128: a late save for a sheet closed meanwhile shows nothing and plays nothing (as before; iOS too). */
+    @Test fun aLateSaveForAClosedSheetPlaysNothing() = runTest {
+        val played = mutableListOf<Any>()
+        val before = Feedback.player
+        val editing = FakeEditing()
+        val late = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        c.cancel()
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { played += event }
+            override fun playHaptic(haptic: FeedbackHaptic) { played += haptic }
+            override fun soundsEnabled() = true
+        }
+        try {
+            late.complete(CatalogueSave.Saved)
+            runCurrent()
+        } finally {
+            Feedback.player = before
+        }
+        assertTrue("nothing played: $played", played.isEmpty())
+        assertNull(c.alert.value)
         advanceUntilIdle()
     }
 

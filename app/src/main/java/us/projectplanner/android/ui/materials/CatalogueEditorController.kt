@@ -183,9 +183,12 @@ class CatalogueEditorController(
 
     /**
      * A late answer for a sheet closed meanwhile (known issue #128): anything that is not saved still says so in an
-     * alert, as Organisation settings show a late refusal; a late save needs nothing. There is no sheet to retry from.
+     * alert (with its refusal feedback), as Organisation settings show a late refusal. A late save needs nothing, no
+     * feedback either: the person has left the sheet, and iOS, whose sheet closes on Save, plays nothing later. There is
+     * no sheet to retry from.
      */
     private suspend fun showClosedLate(late: CatalogueSave) {
+        if (late == CatalogueSave.Saved || late == CatalogueSave.NothingToSave || late == CatalogueSave.PendingSync) return
         Feedback.saved(FeedbackOutcomes.catalogue(late))
         when (late) {
             CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> Unit

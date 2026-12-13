@@ -1,6 +1,9 @@
 package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.launch
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RuleAnswer
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -101,6 +104,35 @@ class FirestoreWriterCreateTest {
         runCurrent()
         val refusal = Refusal("permission-denied")
         sink.finish!!(refusal)
+        save.cancel()
+        runCurrent()
+        assertTrue(save.isCancelled)
+        assertEquals(refusal, heard)
+    }
+
+    /**
+     * Known issue #128: the caller is cancelled while the rulebook reads the server's refusal
+     * (`editOfMissingDocumentIsRefused`). The late-answer hook still hears the refusal.
+     */
+    @Test fun aCallerCancelledWhileTheRefusalIsReadStillHearsIt() = runTest {
+        val refusal = Refusal("permission-denied")
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(refusal) }
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : RulebookEngine by engine {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                if (function == "editOfMissingDocumentIsRefused") gate.await()
+                return engine.call(function, args, memo)
+            }
+        }
+        var heard: Any? = "nothing"
+        val save = launch {
+            FirestoreWriter(slow, sink, PendingWrites()).create(
+                "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                wait = null, onSettledAfterTimeout = { heard = it },
+            )
+        }
+        runCurrent()
+        assertEquals("nothing", heard)
         save.cancel()
         runCurrent()
         assertTrue(save.isCancelled)
