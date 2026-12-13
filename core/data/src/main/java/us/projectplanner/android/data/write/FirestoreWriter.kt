@@ -163,12 +163,8 @@ sealed interface WriteResult {
     /**
      * The server refused it for another reason, or the write could not be sent; [message] is Firestore's and [code]
      * its error code text (`permission-denied`, `unavailable`, …), for the rulebook's replay rules.
-     *
-     * [stillHeld] is true only when a save that asked for the server's answer (`wait = null`) was not answered within
-     * [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS] (known issue #128): Firestore still holds the write and may send it
-     * later, so a caller keeps any files the document names rather than deleting them.
      */
-    data class Failed(val message: String, val code: String? = null, val stillHeld: Boolean = false) : WriteResult
+    data class Failed(val message: String, val code: String? = null) : WriteResult
 }
 
 /**
@@ -187,11 +183,12 @@ sealed interface WriteResult {
  * - it waits for the server for at most [waitMillis], then reports [WriteResult.PendingSync] and leaves the write to
  *   Firestore's own queue, as iOS does (15 s is iOS `FirestoreWriteAck.defaultTimeoutSeconds`, a Swift constant:
  *   proposal P37);
- * - a write that asks for the server's own answer (`wait = null`) waits at most [serverAnswerMillis] (known issue
- *   #128): Firestore answers a write only while the user it was queued under is still signed in, so without a limit
- *   a sign-out or account switch mid-save left the spinner for ever. When the limit runs out the save ends on its
- *   caller's existing failure path ([WriteResult.Failed] with [SERVER_ANSWER_TIMED_OUT_CODE] and "Please try
- *   again."); Firestore still holds the write, so its document shows Pending sync until it lands or is refused;
+ * - a write that asks for the server's own answer (`wait = null`) waits for it, but at most [serverAnswerMillis]
+ *   ([SERVER_ANSWER_LIMIT_MILLIS], 20 s, known issue #128). Firestore answers a write only while the user it was
+ *   queued under is still signed in, so before this a sign-out or account switch mid-save left "Saving…" for ever
+ *   (owner decision 17 Nov "A save never sticks on Saving…"). Past the limit it is [WriteResult.PendingSync] like any
+ *   bounded wait: Firestore holds the write and [onSettledAfterTimeout] hears its late outcome, so the caller can
+ *   show "saved on this phone, waiting for the server" ([ServerConfirmation]) and then the server's real answer;
  * - a refusal because the document is gone is the rulebook's (`editOfMissingDocumentIsRefused`) and shows
  *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`; the document is never re-created;
  * - [create] writes a new document whole (a plain `set`, never a merge: RULEBOOK §2 "A create always writes a new
@@ -218,12 +215,12 @@ class FirestoreWriter(
      * @param trigger a [us.projectplanner.android.rulebook.SyncWriteTrigger] name.
      * @param tokens token texts in the builder's answer and the values that replace them (for example a Timestamp).
      * @param wait how long to wait for the server before reporting [WriteResult.PendingSync]; null waits for the
-     *   server's own answer (iOS does this where it calls plain `updateData`, for example the legal pack), but at most
-     *   [serverAnswerMillis]: then the result is [WriteResult.Failed] with [SERVER_ANSWER_TIMED_OUT_CODE], never
-     *   Pending sync (known issue #128).
+     *   server's own answer (iOS awaits plain `updateData` there, for example the legal pack), but never longer than
+     *   [serverAnswerMillis] (known issue #128): then it is [WriteResult.PendingSync] too, and the caller shows it as
+     *   waiting for the server ([ServerConfirmation]).
      * @param onSettledAfterTimeout called once with the write's late outcome (null: confirmed) when, and only when,
      *   its wait ran out first, so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s
-     *   `onSettledAfterTimeout`). Never called when the write was answered in time.
+     *   `onSettledAfterTimeout`). Never called when the result is not [WriteResult.PendingSync].
      */
     suspend fun update(
         path: String,
@@ -381,7 +378,7 @@ class FirestoreWriter(
             @Suppress("UNCHECKED_CAST")
             return TransactionResult.Committed(answer.get() as T)
         }
-        return TransactionResult.Failed(error.localizedMessage?.ifBlank { null } ?: TRY_AGAIN_MESSAGE, sink.errorCode(error))
+        return TransactionResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", sink.errorCode(error))
     }
 
     /**
@@ -574,17 +571,16 @@ class FirestoreWriter(
         val settled = try {
             // `wait = null` asks for the server's own answer, but never waits for ever (known issue #128).
             withTimeoutOrNull(wait ?: serverAnswerMillis) { Settled(done.await()) }
+                // The answer may have come at the very moment the wait ran out: it is the answer, not a time-out.
+                ?: if (done.isCompleted) Settled(answerOf(done)) else null
         } catch (e: CancellationException) {
             // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync.
             if (!done.isCompleted) hold(paths, done, onSettledAfterTimeout)
             throw e
         }
         if (settled == null) {
-            // Firestore still holds the write: its documents show Pending sync until it lands or is refused.
             hold(paths, done, onSettledAfterTimeout)
-            // A caller that asked for the server's answer gets its own failure path, never Pending sync: these saves
-            // are online only (`offlineAvailability`) and no rulebook rule says what an unanswered one shows (#128).
-            return if (wait == null) WriteResult.Failed(TRY_AGAIN_MESSAGE, SERVER_ANSWER_TIMED_OUT_CODE, stillHeld = true) else WriteResult.PendingSync
+            return WriteResult.PendingSync
         }
         val error = settled.error ?: return WriteResult.Saved
         return refusal(error, isCreate)
@@ -618,28 +614,25 @@ class FirestoreWriter(
             val message = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return WriteResult.RulesUnavailable
             return WriteResult.Refused(message)
         }
-        return WriteResult.Failed(error.localizedMessage?.ifBlank { null } ?: TRY_AGAIN_MESSAGE, code)
+        return WriteResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", code)
     }
 
     private class Settled(val error: Throwable?)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun answerOf(done: CompletableDeferred<Throwable?>): Throwable? = done.getCompleted()
 
     companion object {
         /** iOS `FirestoreWriteAck.defaultTimeoutSeconds` (15 s). A Swift constant, not a rulebook one (proposal P37). */
         const val DEFAULT_WAIT_MILLIS = 15_000L
 
         /**
-         * The longest a save that asks for the server's own answer (`wait = null`) waits (known issue #128). iOS has no
-         * limit for these saves (plain `setData` / `updateData` / `commit`), so this is an Android constant, not a
-         * rulebook one; it belongs with proposal P37's write timings. Long enough that a slow but working connection
-         * still answers inside it.
+         * The longest a save that asks for the server's own answer (`wait = null`) waits before it is shown as waiting
+         * for the server (known issue #128): 20 s, as web's owner decision 23 Nov (`confirmQualificationWrite`) and iOS
+         * `OperativeQualificationsEditorView.writeWaitSeconds` / `FirebaseBackend.subcontractorDocumentLinkConfirmSeconds`.
+         * Not in the rulebook yet: proposed for `lib/canonical` beside P37's write timings.
          */
-        const val SERVER_ANSWER_LIMIT_MILLIS = 60_000L
-
-        /** [WriteResult.Failed]'s code when [SERVER_ANSWER_LIMIT_MILLIS] ran out: Firestore's own code text for it. */
-        const val SERVER_ANSWER_TIMED_OUT_CODE = "deadline-exceeded"
-
-        /** The writer's failure text when Firestore gave none (and when the server did not answer in time). */
-        const val TRY_AGAIN_MESSAGE = "Please try again."
+        const val SERVER_ANSWER_LIMIT_MILLIS = 20_000L
 
         /** Firestore's limit on the writes of one batch (`WriteBatch`: 500). Not a business rule. */
         const val MAX_BATCH_OPERATIONS = 500

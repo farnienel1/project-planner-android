@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
@@ -91,6 +93,12 @@ sealed interface SettingsSave {
 
     /** The server refused it or it could not be sent; [message] is Firestore's, [code] its error code text. */
     data class Failed(val message: String, val code: String? = null) : SettingsSave
+
+    /**
+     * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
+     * phone, waiting for the server. [confirmation] gives the final answer ([Saved] or the refusal) when it comes.
+     */
+    data class WaitingForServer(val confirmation: ServerConfirmation<SettingsSave>) : SettingsSave
 }
 
 /**
@@ -364,12 +372,21 @@ class OrganisationSettingsEditor(
         }
     }
 
-    private suspend fun write(session: Session, write: RulebookWrite): SettingsSave = when (
-        val r = writer.update(path(session), write, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
-    ) {
+    private suspend fun write(session: Session, write: RulebookWrite): SettingsSave {
+        val late = LateServerAnswer()
+        val r = writer.update(
+            path(session), write, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null,
+            onSettledAfterTimeout = late.onSettled,
+        )
+        if (r != WriteResult.PendingSync) return answer(r)
+        // No answer within the limit (known issue #128): the page waits for the server's late answer.
+        return SettingsSave.WaitingForServer(ServerConfirmation { late.await()?.let { answer(writer.outcomeOf(it)) } ?: SettingsSave.Saved })
+    }
+
+    private fun answer(r: WriteResult): SettingsSave = when (r) {
         WriteResult.Saved -> SettingsSave.Saved
         WriteResult.NothingToWrite -> SettingsSave.NothingToSave
-        // Not given with `wait = null`; kept so every writer answer has a page answer.
+        // Handled by [write] (WaitingForServer); kept so every writer answer has a page answer.
         WriteResult.PendingSync -> SettingsSave.Saved
         WriteResult.RulesUnavailable -> SettingsSave.RulesUnavailable
         WriteResult.NotAllowed -> SettingsSave.NotAllowed

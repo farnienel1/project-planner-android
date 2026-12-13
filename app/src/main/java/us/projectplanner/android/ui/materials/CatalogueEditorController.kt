@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +37,8 @@ data class CatalogueEditorUi(
     val contentError: String? = null,
     /** A save is on its way: Save is greyed out. */
     val busy: Boolean = false,
+    /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out, Cancel closes it. */
+    val serverWait: ServerWaitState? = null,
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == input.orderUnit }
 }
@@ -142,16 +146,38 @@ class CatalogueEditorController(
             val result = if (ui.editingId == null) editing.create(session, ui.input)
             else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
             _editor.update { it?.copy(busy = false) }
-            // iOS `EditMaterialView` / `MaterialsCatalogueFlow`: `Feedback.saved(true)` / `saved(false)`.
-            Feedback.saved(FeedbackOutcomes.catalogue(result))
-            when (result) {
-                CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _editor.value = null
-                is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
-                CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable(::save)
-                is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(result.message)
-                CatalogueSave.NotAllowed -> notAllowed(::save) { CatalogueAlert.SaveFailed(it) }
-                is CatalogueSave.Failed -> _alert.value = CatalogueAlert.SaveFailed(result.message)
+            showSave(result)
+        }
+    }
+
+    private suspend fun showSave(result: CatalogueSave) {
+        // iOS `EditMaterialView` / `MaterialsCatalogueFlow`: `Feedback.saved(true)` / `saved(false)`.
+        Feedback.saved(FeedbackOutcomes.catalogue(result))
+        when (result) {
+            is CatalogueSave.WaitingForServer -> {
+                // Owner decision 17 Nov: stay on the sheet with the amber note, red after about 90 s.
+                _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
+                val late = followServerAnswer(result.confirmation) {
+                    _editor.update { if (it?.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
+                }
+                // The waiting sheet is still open (a closed one, or a new sheet opened since, has no note).
+                val stillOpen = _editor.value?.serverWait != null
+                _editor.update { it?.copy(serverWait = null) }
+                when {
+                    stillOpen -> showSave(late)
+                    // Closed meanwhile: a late refusal still says so; a late save needs nothing.
+                    late is CatalogueSave.Failed -> {
+                        Feedback.saved(FeedbackOutcomes.catalogue(late))
+                        _alert.value = CatalogueAlert.SaveFailed(late.message)
+                    }
+                }
             }
+            CatalogueSave.Saved, CatalogueSave.NothingToSave, CatalogueSave.PendingSync -> _editor.value = null
+            is CatalogueSave.Invalid -> _editor.update { it?.copy(contentError = result.message) }
+            CatalogueSave.RulesUnavailable -> _alert.value = CatalogueAlert.RulesUnavailable(::save)
+            is CatalogueSave.OnlineOnly -> _alert.value = CatalogueAlert.SaveFailed(result.message)
+            CatalogueSave.NotAllowed -> notAllowed(::save) { CatalogueAlert.SaveFailed(it) }
+            is CatalogueSave.Failed -> _alert.value = CatalogueAlert.SaveFailed(result.message)
         }
     }
 
@@ -180,6 +206,8 @@ class CatalogueEditorController(
                 is CatalogueSave.Invalid -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
                 CatalogueSave.NotAllowed -> notAllowed({ remove(id) }) { CatalogueAlert.DeleteFailed(it) }
                 is CatalogueSave.Failed -> _alert.value = CatalogueAlert.DeleteFailed(result.message)
+                // A delete is a transaction, never waiting for the server; listed so every answer has one.
+                is CatalogueSave.WaitingForServer -> _removed.value = true
             }
         }
     }

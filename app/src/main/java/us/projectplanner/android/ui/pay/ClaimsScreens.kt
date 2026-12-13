@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import us.projectplanner.android.ui.components.ServerWaitNote
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -299,6 +300,7 @@ private fun NoticeRow(notice: ClaimNotice, tag: String) {
         ClaimNotice.Failed -> ClaimNote(stringResource(R.string.pay_claims_failed), tag, PPInk.Red)
         ClaimNotice.PdfFailed -> ClaimNote(stringResource(R.string.viewer_cannot_open), tag, PPInk.Red)
         is ClaimNotice.RulesUnavailable -> RulesUnavailableRow(tag, notice.retry)
+        is ClaimNotice.WaitingForServer -> ServerWaitNote(notice.state, tag, Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
     }
 }
 

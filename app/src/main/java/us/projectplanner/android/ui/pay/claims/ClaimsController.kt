@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -105,6 +108,9 @@ sealed interface ClaimNotice {
 
     /** The report is saved but its PDF could not be drawn: Android's generic line; the saved report stays listed (P94 interim). */
     data object PdfFailed : ClaimNotice
+
+    /** Saved on this phone, waiting for the server (known issue #128): amber, red after about 90 s. */
+    data class WaitingForServer(val state: ServerWaitState) : ClaimNotice
 }
 
 /** A file ready for the share sheet. */
@@ -225,7 +231,7 @@ class ClaimsController(
                 _ui.update { it.copy(busy = false) }
                 return@launch
             }
-            val outcome = editor.approve(session, plan)
+            val outcome = editor.approve(session, plan).let { if (it is ClaimOutcome.WaitingForServer) awaitServer(it.confirmation) else it }
             // Guide v1.1 §4 (owner decision 2): `claimsApproved` when the plan counts an approved item (its `approved`,
             // as iOS reads `preview.approved`), else `claimsDeclined`; not saved → `actionRefused`.
             val approvedCount = (plan["approved"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
@@ -263,12 +269,15 @@ class ClaimsController(
         _ui.update { it.copy(busy = true, notice = null) }
         scope.launch {
             val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)
+                .let { if (it is ClaimReportOutcome.WaitingForServer) awaitServer(it.confirmation) else it }
             // Guide §4 `timesheetSaved`: the report is saved (iOS plays it once the copy is stored).
             Feedback.play(if (saved is ClaimReportOutcome.NotSaved) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED)
             when (saved) {
                 is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words)
                 ClaimReportOutcome.SavedNotReadBack -> _ui.update { it.copy(busy = false, notice = ClaimNotice.PdfFailed) }
                 is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }
+                // [awaitServer] never gives another WaitingForServer; listed so every answer has one.
+                is ClaimReportOutcome.WaitingForServer -> _ui.update { it.copy(busy = false) }
             }
         }
     }
@@ -288,9 +297,23 @@ class ClaimsController(
         }
     }
 
+    /**
+     * A save waiting for the server (known issue #128; owner decision 17 Nov): the page stays busy with the amber note,
+     * red after about 90 s, until the server answers; then the note goes and the answer is shown as usual.
+     */
+    private suspend fun <T> awaitServer(confirmation: ServerConfirmation<T>): T {
+        _ui.update { it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
+        val late = followServerAnswer(confirmation) {
+            _ui.update { if (it.notice is ClaimNotice.WaitingForServer) it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED)) else it }
+        }
+        _ui.update { if (it.notice is ClaimNotice.WaitingForServer) it.copy(notice = null) else it }
+        return late
+    }
+
     fun shared() = _ui.update { it.copy(share = null) }
 
-    fun dismissNotice() = _ui.update { it.copy(notice = null) }
+    /** A waiting-for-the-server note stays until the server answers (known issue #128). */
+    fun dismissNotice() = _ui.update { if (it.notice is ClaimNotice.WaitingForServer) it else it.copy(notice = null) }
 
     /** The report's maker, as the roster names them: the signed-in person, who just made it. */
     private suspend fun nameOf(claims: PayeClaims, report: JsonObject): String? {
@@ -306,5 +329,6 @@ class ClaimsController(
         is ClaimOutcome.Failed -> outcome.message?.takeIf { it.isNotBlank() }?.let { ClaimNotice.Text(it) } ?: ClaimNotice.Failed
         ClaimOutcome.Saved -> ClaimNotice.Failed
         is ClaimOutcome.SavedWithMessage -> ClaimNotice.Text(outcome.message)
+        is ClaimOutcome.WaitingForServer -> ClaimNotice.WaitingForServer(ServerWaitState.WAITING)
     }
 }

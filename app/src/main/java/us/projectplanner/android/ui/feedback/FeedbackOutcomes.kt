@@ -18,7 +18,7 @@ import us.projectplanner.android.data.SettingsSave
  * `saved(refusal:)`, `saved(error:)`). Pure and JVM-tested. Nothing is decided here: "saved", "kept for sync",
  * "nothing to save" and "not saved" are the results' own answers. Mapping rules, the same for every type:
  * - went through → the success haptic ([SaveFeedback.SavedHaptic]), or the named event where iOS plays one;
- * - Pending sync / queued on this phone → `SAVED_OFFLINE`;
+ * - Pending sync / queued on this phone, or saved on this phone and waiting for the server (#128) → `SAVED_OFFLINE`;
  * - nothing to save → nothing (iOS owner decision 4);
  * - online only while offline, refused, invalid, failed, or no rulebook answer → `ACTION_REFUSED`.
  */
@@ -62,24 +62,27 @@ object FeedbackOutcomes {
 
     fun personalAudit(result: PersonalAuditOutcome): SaveFeedback = when (result) {
         is PersonalAuditOutcome.Saved -> saved
+        // Saved on this phone, waiting for the server (known issue #128); the late answer plays its own.
+        is PersonalAuditOutcome.WaitingForServer -> offline
         else -> refused
     }
 
     fun fileReport(result: FileReportOutcome): SaveFeedback = when (result) {
         FileReportOutcome.Sent -> saved
-        FileReportOutcome.PendingSync -> offline
+        FileReportOutcome.PendingSync, is FileReportOutcome.WaitingForServer -> offline
         else -> refused
     }
 
     fun orgSettings(result: SettingsSave): SaveFeedback? = when (result) {
         SettingsSave.Saved -> saved
         SettingsSave.NothingToSave -> null
+        is SettingsSave.WaitingForServer -> offline
         else -> refused
     }
 
     fun catalogue(result: CatalogueSave): SaveFeedback? = when (result) {
         CatalogueSave.Saved -> saved
-        CatalogueSave.PendingSync -> offline
+        CatalogueSave.PendingSync, is CatalogueSave.WaitingForServer -> offline
         CatalogueSave.NothingToSave -> null
         else -> refused
     }

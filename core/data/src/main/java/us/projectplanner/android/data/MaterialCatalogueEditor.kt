@@ -5,6 +5,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
@@ -91,6 +93,12 @@ sealed interface CatalogueSave {
 
     /** The server refused it or it could not be sent; [message] is Firestore's or the rulebook's (deleted elsewhere). */
     data class Failed(val message: String) : CatalogueSave
+
+    /**
+     * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
+     * phone, waiting for the server; the sheet stays. [confirmation] gives [Saved] or [Failed] when it answers.
+     */
+    data class WaitingForServer(val confirmation: ServerConfirmation<CatalogueSave>) : CatalogueSave
 }
 
 /** The catalogue screens' view of [MaterialCatalogueEditor], so their controllers are tested with a fake. */
@@ -165,6 +173,7 @@ class MaterialCatalogueEditor(
         val fields = engine.materialCatalogueItemFields(input.json(id, creator)) ?: return CatalogueSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(null, fields))
             ?: return CatalogueSave.RulesUnavailable
+        val late = LateServerAnswer()
         return outcome(
             writer.create(
                 path = path(session, id),
@@ -173,9 +182,12 @@ class MaterialCatalogueEditor(
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = true,
                 serverTimeFields = listOf(CREATED_AT),
-                // iOS awaits `setData`: the answer is the server's, never "Pending sync" (online only anyway).
+                // iOS awaits `setData`: the answer is the server's, never "Pending sync" (online only anyway); here for at
+                // most 20 s, then the sheet waits for the server's late answer (known issue #128).
                 wait = null,
+                onSettledAfterTimeout = late.onSettled,
             ),
+            late, isCreate = true,
         )
     }
 
@@ -202,9 +214,14 @@ class MaterialCatalogueEditor(
         val fields = engine.materialCatalogueItemFields(input.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(stored, fields))
             ?: return CatalogueSave.RulesUnavailable
+        val late = LateServerAnswer()
         return outcome(
-            // iOS awaits `updateData`: the answer is the server's, never "Pending sync".
-            writer.update(path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null),
+            // iOS awaits `updateData`: the answer is the server's, never "Pending sync"; at most 20 s here (#128).
+            writer.update(
+                path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null,
+                onSettledAfterTimeout = late.onSettled,
+            ),
+            late, isCreate = false,
         )
     }
 
@@ -236,6 +253,11 @@ class MaterialCatalogueEditor(
             ?: return CatalogueSave.RulesUnavailable
         return error.value?.let { CatalogueSave.Invalid(it) }
     }
+
+    /** A save that asked for the server's answer: Pending sync means the 20 s ran out, so it waits for the late answer. */
+    private fun outcome(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): CatalogueSave =
+        if (result != WriteResult.PendingSync) outcome(result)
+        else CatalogueSave.WaitingForServer(ServerConfirmation { late.await()?.let { outcome(writer.outcomeOf(it, isCreate)) } ?: CatalogueSave.Saved })
 
     private fun outcome(result: WriteResult): CatalogueSave = when (result) {
         WriteResult.Saved -> CatalogueSave.Saved

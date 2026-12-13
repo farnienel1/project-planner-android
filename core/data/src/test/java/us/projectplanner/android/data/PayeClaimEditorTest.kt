@@ -180,22 +180,30 @@ class PayeClaimEditorTest {
     }
 
     /**
-     * Known issue #128: a server that never answers ends the save on its failure path at the limit. Firestore still
-     * holds the claim and may send it, so the evidence it names is kept (new and removed alike).
+     * Known issue #128: no answer in 20 s is "waiting for the server" and the evidence the held claim names is kept; a
+     * late refusal deletes what this save uploaded, a late confirmation of an edit deletes what the edit removed.
      */
     @Test
-    fun aServerThatNeverAnswersFailsAtTheLimitAndKeepsTheEvidence() = runTest {
+    fun aServerThatDoesNotAnswerKeepsTheEvidenceUntilItsLateAnswer() = runTest {
         val r = rig()
         r.sink.answerAtOnce = null
         val created = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
-        assertEquals(ClaimOutcome.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE), created)
+        val waiting = created as ClaimOutcome.WaitingForServer
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
         assertTrue(r.store.deletes.isEmpty())
+        r.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(waiting.confirmation.outcome() is ClaimOutcome.Failed)
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
+
+        val e = rig()
+        e.sink.answerAtOnce = null
         val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
         val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
-        val edited = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
-        assertEquals(ClaimOutcome.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE), edited)
-        assertTrue(r.store.deletes.isEmpty())
+        val edited = e.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        assertTrue(e.store.deletes.isEmpty())
+        e.sink.finish!!(null)
+        assertEquals(ClaimOutcome.Saved, (edited as ClaimOutcome.WaitingForServer).confirmation.outcome())
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), e.store.deletes)
     }
 
     @Test

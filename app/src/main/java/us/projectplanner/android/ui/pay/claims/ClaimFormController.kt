@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
@@ -71,9 +73,11 @@ data class ClaimFormUi(
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (fields.title.isEmpty() && fields.amount.isEmpty()) null else draftError
-    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null
+    /** Saved on this phone, waiting for the server (known issue #128): the form is locked. */
+    val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
+    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer
     val evidenceCount: Int get() = kept.size + pending.size
-    val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax && saving == null
+    val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax && saving == null && !waitingForServer
 }
 
 /**
@@ -108,6 +112,8 @@ class ClaimFormController(
     val ui: StateFlow<ClaimFormUi?> = _ui
     private var checking: Job? = null
     private var saving: Job? = null
+    /** Counts closes, so a late server answer for a closed form is not shown on the next one. */
+    private var opened = 0
 
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
@@ -153,6 +159,7 @@ class ClaimFormController(
      * document write is sent it may still land, as Firestore keeps it.
      */
     fun close() {
+        opened++
         saving?.cancel()
         saving = null
         _ui.value?.pending?.let(::deletePicks)
@@ -235,7 +242,8 @@ class ClaimFormController(
         recheck()
     }
 
-    fun dismissNotice() = _ui.update { it?.copy(notice = null) }
+    /** A waiting-for-the-server note stays until the server answers (known issue #128). */
+    fun dismissNotice() = _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it else it?.copy(notice = null) }
 
     /** The draft as the rulebook reads it (iOS `AddPayeClaimSheet.submit`'s `draft`), without its evidence. */
     private fun draft(f: ClaimFields): JsonObject = JsonObject(
@@ -283,23 +291,41 @@ class ClaimFormController(
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(saving = null) }
             }
-            // Guide §4 `timesheetSaved`: a price work or expense line is saved (iOS `PayeClaimsViews` save).
-            Feedback.play(FeedbackOutcomes.claimLine(outcome))
-            if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
-            _ui.update {
-                it?.copy(
-                    saving = null,
-                    done = outcome == ClaimOutcome.Saved,
-                    notice = when (outcome) {
-                        ClaimOutcome.Saved -> null
-                        is ClaimOutcome.Offline -> ClaimNotice.Text(outcome.message)
-                        is ClaimOutcome.Refused -> ClaimNotice.Text(outcome.message)
-                        ClaimOutcome.RulesUnavailable -> ClaimNotice.RulesUnavailable { save() }
-                        is ClaimOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank)?.let { m -> ClaimNotice.Text(m) } ?: ClaimNotice.Failed
-                        is ClaimOutcome.SavedWithMessage -> ClaimNotice.Text(outcome.message)
-                    },
-                )
+            show(outcome, ui)
+        }
+    }
+
+    private fun show(outcome: ClaimOutcome, ui: ClaimFormUi) {
+        if (outcome is ClaimOutcome.WaitingForServer) {
+            // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
+            // the save job, so closing the form does not stop the editor dealing with a late refusal's evidence.
+            val form = opened
+            _ui.update { it?.copy(saving = null, notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
+            scope.launch {
+                val late = followServerAnswer(outcome.confirmation) {
+                    if (form == opened) _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED)) else it }
+                }
+                if (form == opened) show(late, ui)
             }
+            return
+        }
+        // Guide §4 `timesheetSaved`: a price work or expense line is saved (iOS `PayeClaimsViews` save).
+        Feedback.play(FeedbackOutcomes.claimLine(outcome))
+        if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
+        _ui.update {
+            it?.copy(
+                saving = null,
+                done = outcome == ClaimOutcome.Saved,
+                notice = when (outcome) {
+                    ClaimOutcome.Saved -> null
+                    is ClaimOutcome.Offline -> ClaimNotice.Text(outcome.message)
+                    is ClaimOutcome.Refused -> ClaimNotice.Text(outcome.message)
+                    ClaimOutcome.RulesUnavailable -> ClaimNotice.RulesUnavailable { save() }
+                    is ClaimOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank)?.let { m -> ClaimNotice.Text(m) } ?: ClaimNotice.Failed
+                    is ClaimOutcome.SavedWithMessage -> ClaimNotice.Text(outcome.message)
+                    is ClaimOutcome.WaitingForServer -> ClaimNotice.WaitingForServer(ServerWaitState.WAITING)
+                },
+            )
         }
     }
 }

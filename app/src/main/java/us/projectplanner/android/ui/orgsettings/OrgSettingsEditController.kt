@@ -25,6 +25,7 @@ import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.components.followServerAnswer
 
 /** The line under a page's editor after a save. */
 sealed interface OrgNote {
@@ -35,6 +36,8 @@ sealed interface OrgNote {
     data object ReadOnly : OrgNote
     /** The rulebook's sentence, the offline message, or the server's refusal. */
     data class Failed(val message: String) : OrgNote
+    /** Saved on this phone, waiting for the server (known issue #128): amber, [red] after about 90 s. */
+    data class WaitingForServer(val red: Boolean) : OrgNote
 }
 
 /**
@@ -332,20 +335,38 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
                 Feedback.saved(FeedbackOutcomes.orgSettings(result))
             } finally {
                 val r = result
-                mutable.update { now ->
-                    if (generation != discards) return@update now.copy(saving = null)
-                    val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
-                    var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
-                    if (kept && !keepDraft) next = next.cleared(page)
-                    next
-                }
-                if (generation == discards && (result == SettingsSave.Saved || result == SettingsSave.NothingToSave) && !keepDraft) {
-                    if (page == OrgSettingsSave.Hours) hoursBase = null
-                    refreshCompanyChoices()
-                    refreshHoursPreview()
-                    refreshReminder()
+                if (r is SettingsSave.WaitingForServer) {
+                    // Owner decision 17 Nov: stay on the page, locked, with the amber note until the server answers.
+                    mutable.update { it.copy(notes = it.notes + (page to OrgNote.WaitingForServer(red = false))) }
+                } else {
+                    settle(page, generation, keepDraft, r)
                 }
             }
+            val waiting = result as? SettingsSave.WaitingForServer ?: return@launch
+            val late = followServerAnswer(waiting.confirmation) {
+                mutable.update { now ->
+                    if (now.notes[page] is OrgNote.WaitingForServer) now.copy(notes = now.notes + (page to OrgNote.WaitingForServer(red = true))) else now
+                }
+            }
+            Feedback.saved(FeedbackOutcomes.orgSettings(late))
+            settle(page, generation, keepDraft, late)
+        }
+    }
+
+    /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
+    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave) {
+        mutable.update { now ->
+            if (generation != discards) return@update now.copy(saving = null)
+            val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
+            var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
+            if (kept && !keepDraft) next = next.cleared(page)
+            next
+        }
+        if (generation == discards && (r == SettingsSave.Saved || r == SettingsSave.NothingToSave) && !keepDraft) {
+            if (page == OrgSettingsSave.Hours) hoursBase = null
+            refreshCompanyChoices()
+            refreshHoursPreview()
+            refreshReminder()
         }
     }
 
@@ -366,6 +387,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         is SettingsSave.Offline -> OrgNote.Failed(result.message)
         is SettingsSave.Invalid -> OrgNote.Failed(result.message)
         is SettingsSave.Failed -> OrgNote.Failed(result.message)
+        is SettingsSave.WaitingForServer -> OrgNote.WaitingForServer(red = false)
     }
 }
 

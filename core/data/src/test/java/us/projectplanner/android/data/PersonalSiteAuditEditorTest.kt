@@ -194,18 +194,28 @@ class PersonalSiteAuditEditorTest {
     }
 
     /**
-     * Known issue #128: a server that never answers ends the save on its failure path at the limit. Firestore still
-     * holds the audit and may send it, so the photos it names are kept.
+     * Known issue #128: no answer in 20 s is "waiting for the server" and the photos the held audit names are kept; a late
+     * confirmation keeps them, a late refusal deletes them as a refusal in time does (`fileDeletePermission`).
      */
     @Test
-    fun aServerThatNeverAnswersFailsAtTheLimitAndKeepsThePhotos() = runTest {
+    fun aServerThatDoesNotAnswerKeepsThePhotosUntilItsLateAnswer() = runTest {
         val r = rig(io = Dispatchers.Unconfined)
         r.sink.answerAtOnce = null
-        assertEquals(PersonalAuditOutcome.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE), r.editor.save(session, draft))
+        val waiting = r.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
-        assertEquals(1, r.sink.sets.size)
         assertEquals(2, r.store.puts.size)
         assertTrue(r.store.deletes.isEmpty())
+        r.sink.finish!!(null)
+        assertEquals(PersonalAuditOutcome.Saved("audit1"), waiting.confirmation.outcome())
+        assertTrue(r.store.deletes.isEmpty())
+
+        val refused = rig(io = Dispatchers.Unconfined)
+        refused.sink.answerAtOnce = null
+        val held = refused.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
+        assertTrue(refused.store.deletes.isEmpty())
+        refused.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(held.confirmation.outcome() is PersonalAuditOutcome.Failed)
+        assertEquals(refused.store.puts, refused.store.deletes)
     }
 
     @Test

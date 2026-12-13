@@ -186,14 +186,18 @@ class FileReporterTest {
         assertEquals(FileReportOutcome.NotSent("permission-denied"), sending.await())
     }
 
-    /** Known issue #128: a server that never answers ends "Sending…" on the not-sent path, never a spinner for ever. */
-    @Test fun aServerThatNeverAnswersIsNotSentAtTheLimit() = runTest {
+    /** Known issue #128: no answer in 20 s is "waiting for the server", then sent or not sent as the server says. */
+    @Test fun aReportTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
-        val outcome = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ")
+        val waiting = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") as FileReportOutcome.WaitingForServer
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
-        assertEquals(FileReportOutcome.NotSent(FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE), outcome)
-        assertEquals(1, s.sink.sets.size)
+        s.sink.finish!!(null)
+        assertEquals(FileReportOutcome.Sent, waiting.confirmation.outcome())
+        val refused = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") as FileReportOutcome.WaitingForServer
+        s.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(refused.confirmation.outcome() is FileReportOutcome.NotSent)
+        assertEquals(2, s.sink.sets.size)
     }
 
     @Test fun aLateSaveIsSent() = runTest {

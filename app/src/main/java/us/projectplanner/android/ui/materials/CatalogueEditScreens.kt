@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.ui.components.ServerWaitNote
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -192,7 +193,7 @@ internal fun CatalogueEditorContent(
             TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("catalogueEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
             }
-            TextButton(onClick = onSave, enabled = !ui.busy && input.name.isNotBlank() && ui.units != null, modifier = Modifier.testTag("catalogueEditor.save")) {
+            TextButton(onClick = onSave, enabled = !ui.busy && ui.serverWait == null && input.name.isNotBlank() && ui.units != null, modifier = Modifier.testTag("catalogueEditor.save")) {
                 Text(stringResource(R.string.catalogue_save), color = if (!ui.busy && input.name.isNotBlank()) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
             }
         },
@@ -246,6 +247,7 @@ internal fun CatalogueEditorContent(
                 }
             }
         }
+        ui.serverWait?.let { item { ServerWaitNote(it, "catalogueEditor", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         ui.contentError?.let { error ->
             item { Text(error, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("catalogueEditor.contentError")) }
         }

@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
 import javax.inject.Inject
 
 data class LegalTermsUi(
@@ -20,6 +22,8 @@ data class LegalTermsUi(
     val authorisedToBind: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
+    /** The acceptance is saved on this phone and waiting for the server (known issue #128); the gate stays. */
+    val serverWait: ServerWaitState? = null,
 ) {
     /**
      * iOS `PolicyAcceptanceView.canWelcome`: every document of [pack] ticked, the authority switch on for a super admin,
@@ -27,7 +31,7 @@ data class LegalTermsUi(
      * accepted at all is the rulebook's `legalPackNeedsAcceptance`.
      */
     fun canWelcome(pack: LegalPack, isSuperAdmin: Boolean): Boolean =
-        pack.documents.all { it.id in accepted } && (!isSuperAdmin || authorisedToBind) && !saving
+        pack.documents.all { it.id in accepted } && (!isSuperAdmin || authorisedToBind) && !saving && serverWait == null
 }
 
 /** iOS `PolicyAcceptanceView` + `PolicyAcceptanceDraft`: the ticks survive a rebuild, and clear for another person. */
@@ -64,16 +68,29 @@ class LegalTermsViewModel @Inject constructor(
                 version = pack.version,
                 authorisedToBind = isSuperAdmin && _ui.value.authorisedToBind,
             )
-            // iOS `PolicyAcceptanceView`: `Feedback.saved(true)` / `saved(false)`.
-            Feedback.saved(result == LegalPackWriter.Result.Saved)
-            when (result) {
-                LegalPackWriter.Result.Saved -> {
-                    _ui.update { it.copy(saving = false) }
-                    onSaved()
+            show(result, onSaved)
+        }
+    }
+
+    private suspend fun show(result: LegalPackWriter.Result, onSaved: () -> Unit) {
+        // iOS `PolicyAcceptanceView`: `Feedback.saved(true)` / `saved(false)`.
+        if (result !is LegalPackWriter.Result.WaitingForServer) Feedback.saved(result == LegalPackWriter.Result.Saved)
+        when (result) {
+            LegalPackWriter.Result.Saved -> {
+                _ui.update { it.copy(saving = false) }
+                onSaved()
+            }
+            LegalPackWriter.Result.RulesUnavailable ->
+                _ui.update { it.copy(saving = false, serverWait = null, error = "Couldn't load the rules — try again") }
+            is LegalPackWriter.Result.Failed -> _ui.update { it.copy(saving = false, serverWait = null, error = result.message) }
+            is LegalPackWriter.Result.WaitingForServer -> {
+                // Owner decision 17 Nov: never "Saving…" for ever; the amber note, red after about 90 s.
+                _ui.update { it.copy(saving = false, serverWait = ServerWaitState.WAITING) }
+                val late = followServerAnswer(result.confirmation) {
+                    _ui.update { if (it.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
                 }
-                LegalPackWriter.Result.RulesUnavailable ->
-                    _ui.update { it.copy(saving = false, error = "Couldn't load the rules — try again") }
-                is LegalPackWriter.Result.Failed -> _ui.update { it.copy(saving = false, error = result.message) }
+                _ui.update { it.copy(serverWait = null) }
+                show(late, onSaved)
             }
         }
     }

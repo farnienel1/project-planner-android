@@ -70,7 +70,7 @@ class FirestoreWriterCreateTest {
     }
 
     /** Known issue #128: a create that asks for the server's answer (claims, audits, reports) never waits for ever. */
-    @Test fun aCreateThatWaitsForTheServerFailsAtTheLimitWhenItNeverAnswers() = runTest {
+    @Test fun aCreateThatWaitsForTheServerIsPendingSyncAtTheLimitWhenItNeverAnswers() = runTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         var sending = false
         val result = writer(sink).create(
@@ -79,10 +79,7 @@ class FirestoreWriterCreateTest {
         )
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
         assertTrue(sending)
-        assertEquals(
-            WriteResult.Failed(FirestoreWriter.TRY_AGAIN_MESSAGE, FirestoreWriter.SERVER_ANSWER_TIMED_OUT_CODE, stillHeld = true),
-            result,
-        )
+        assertEquals(WriteResult.PendingSync, result)
         assertEquals(1, sink.sets.size)
     }
 
