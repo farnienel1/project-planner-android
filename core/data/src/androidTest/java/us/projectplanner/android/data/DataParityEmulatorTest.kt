@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -12,8 +13,10 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,12 +27,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -42,6 +47,10 @@ import us.projectplanner.android.rulebook.valueOrNull
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -85,6 +94,8 @@ class DataParityEmulatorTest {
          * second look, the 3 s settle, each rule call's 10 s), so this only names a check that never ends.
          */
         const val CHECK_MS = 150_000L
+        /** Stopping this test's listeners, or closing its Firestore and signing its user out (see [closeApp]). */
+        const val CLEANUP_MS = 30_000L
 
         fun reachable(port: Int): Boolean = runCatching {
             Socket().use { it.connect(InetSocketAddress(HOST, port), 500) }
@@ -94,6 +105,62 @@ class DataParityEmulatorTest {
     private val org = "org-parity-" + UUID.randomUUID().toString().take(8)
     private val engine get() = TestEngine.engine
 
+    /** This test's own app (see [firebase]), closed after it (see [closeApp]); null when skipped. */
+    private var app: FirebaseApp? = null
+
+    /**
+     * This test's coroutine scopes (see [newScope]). Each test still cancels its own in `finally`; [closeApp] also waits
+     * until their coroutines (the listeners' collectors) have finished, so every listener is detached before the close.
+     */
+    private val scopes = ConcurrentLinkedQueue<CoroutineScope>()
+
+    private fun newScope() = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
+
+    /**
+     * Known issue #129: after each test, its scopes are stopped and waited for (each listener's teardown then removes its
+     * Firestore registrations), then its Firestore is closed (`terminate`, at most half of [CLEANUP_MS]: its connection
+     * to the emulator, its queue and its listener threads end) and its user signed out, so nothing of this test stays
+     * connected or signed in while the next tests run. A registration removed after the close is a no-op in Firestore.
+     *
+     * The [FirebaseApp] object itself is **not** deleted: `FirebaseApp.delete()` breaks every later test in the process.
+     * Firebase Auth 25.0.0 keeps a process-wide client tied to an app set up earlier [Likely, from the stack]; once that
+     * app is deleted, every other app's `useEmulator` throws "FirebaseApp was deleted" (`FirebaseApp.checkNotDeleted` ←
+     * `zzag.zzd` ← `FirebaseAuth.useEmulator`), in this class and in every class after it (PR #187's first CI run,
+     * job 150999875777: 4 of this class's 5 tests and every test of the 10 classes after it failed that way).
+     *
+     * JUnit's per-test limit does not cover `@After`, so the close runs on its own thread for at most [CLEANUP_MS]: past
+     * that the test fails naming the step and where that thread is stuck, and the run goes on (the thread is a daemon).
+     */
+    @After fun closeApp() {
+        val stopped = runBlocking { withTimeoutOrNull(CLEANUP_MS) { scopes.forEach { it.coroutineContext[Job]!!.cancelAndJoin() } } }
+        scopes.clear()
+        if (stopped == null) throw AssertionError("Stuck for $CLEANUP_MS ms stopping the test's listeners; its app is left open")
+        val app = app ?: return
+        this.app = null
+        val step = AtomicReference("starting")
+        val failure = AtomicReference<Throwable?>(null)
+        val done = CountDownLatch(1)
+        val worker = Thread({
+            try {
+                step.set("closing Firestore (terminate)")
+                Tasks.await(FirebaseFirestore.getInstance(app).terminate(), CLEANUP_MS / 2, TimeUnit.MILLISECONDS)
+                step.set("signing the test user out")
+                FirebaseAuth.getInstance(app).signOut()
+                step.set("done")
+            } catch (e: Throwable) {
+                failure.set(e)
+            } finally {
+                done.countDown()
+            }
+        }, "data-parity-cleanup").apply { isDaemon = true }
+        worker.start()
+        if (!done.await(CLEANUP_MS, TimeUnit.MILLISECONDS)) {
+            val at = worker.stackTrace.take(20).joinToString("\n  at ")
+            throw AssertionError("Stuck for $CLEANUP_MS ms cleaning up: ${step.get()}\n  at $at")
+        }
+        failure.get()?.let { throw AssertionError("Cleanup failed while ${step.get()}", it) }
+    }
+
     /** A new app for this test only (see the class comment): its Firestore first connects after [signInAdmin]. */
     private fun firebase(): Pair<FirebaseAuth, FirebaseFirestore> {
         assumeTrue("Firebase emulators not running on the Mac (see the class comment)", reachable(8080) && reachable(9099))
@@ -102,7 +169,7 @@ class DataParityEmulatorTest {
             context,
             FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("demo-api-key").build(),
             APP + "-" + UUID.randomUUID().toString().take(8),
-        )
+        ).also { this.app = it }
         val auth = FirebaseAuth.getInstance(app)
         val db = FirebaseFirestore.getInstance(app)
         auth.useEmulator(HOST, 9099)
@@ -173,7 +240,7 @@ class DataParityEmulatorTest {
         screenListens: Boolean = true,
         rows: (Flow<PlannedRows>) -> Flow<PlannedRows> = { it },
     ): Run {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = newScope()
         val ledger = DataParityLedger()
         val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
         val listener = FirestorePlannedListener(db)
@@ -237,7 +304,7 @@ class DataParityEmulatorTest {
         val (auth, db) = firebase()
         signInAdmin(auth)
         seed(db, listOf("a"))
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = newScope()
         val seen = mutableListOf<PlannedRows>()
         try {
             val queries = listOf<PlannedQuery>(PlannedQuery.All("clients"))

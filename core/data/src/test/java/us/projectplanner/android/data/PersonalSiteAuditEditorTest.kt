@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,6 +31,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.cannedWriteRules
 import java.io.File
 
@@ -110,10 +113,20 @@ class PersonalSiteAuditEditorTest {
 
     private class Rig(val editor: PersonalSiteAuditEditor, val sink: FakeSink, val store: FakeStore, val engine: CannedEngine)
 
+    /** The editors' `afterwards` scopes this test made (not `backgroundScope`, which `runTest` ends itself). */
+    private val scopes = java.util.concurrent.ConcurrentLinkedQueue<CoroutineScope>()
+
+    private fun <T : CoroutineScope> cancelledAtEnd(scope: T): T = scope.also { scopes += it }
+
+    /** Each editor's late clean-ups stop with the test, so none runs on into the next one. */
+    @After fun cancelScopes() {
+        scopes.forEach { it.cancel() }
+    }
+
     private fun rig(
         online: Boolean = true,
         io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
-        afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        afterwards: CoroutineScope = cancelledAtEnd(CoroutineScope(SupervisorJob() + Dispatchers.Default)),
         signedInUid: (() -> String?)? = null,
     ): Rig {
         val engine = CannedEngine(answers())
@@ -358,6 +371,7 @@ class PersonalSiteAuditEditorTest {
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "audit1" },
+            afterwards = cancelledAtEnd(afterwardsScope()),
         )
         val saving = backgroundScope.async(Dispatchers.Unconfined) { editor.save(session, draft) }
         engine.reached.await()
@@ -386,7 +400,7 @@ class PersonalSiteAuditEditorTest {
         val engine = CannedEngine(answers() - "personalSiteAuditValidationError")
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, FakeSink(), PendingWrites()), StorageUploader(engine, FakeStore()),
-            OfflineGate(engine), MutableStateFlow(true),
+            OfflineGate(engine), MutableStateFlow(true), afterwards = cancelledAtEnd(afterwardsScope()),
         )
         assertEquals(PersonalAuditOutcome.RulesUnavailable, editor.save(session, draft))
     }
