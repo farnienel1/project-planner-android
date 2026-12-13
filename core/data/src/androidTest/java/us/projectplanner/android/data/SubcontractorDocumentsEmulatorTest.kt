@@ -13,8 +13,10 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import us.projectplanner.android.data.EmulatorSignIn.step
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -37,7 +39,6 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.parseSubcontractorDocuments
 import us.projectplanner.android.rulebook.valueOrNull
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
@@ -126,14 +127,14 @@ class SubcontractorDocumentsEmulatorTest {
 
     private fun seed(collection: String, id: String, data: JsonObject) {
         val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/$collection?documentId=$id")
-        val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Authorization", "Bearer owner")
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
-        assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
-        connection.disconnect()
+        EmulatorSignIn.rest("seeding $collection/$id", url) { connection ->
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(obj("fields" to JsonObject(data.mapValues { restValue(it.value) })).toString().toByteArray()) }
+            assertTrue("seed $collection/$id: ${connection.responseCode}", connection.responseCode in 200..299)
+        }
     }
 
     private fun person(role: String, extra: Map<String, Any?> = emptyMap()): Person {
@@ -200,17 +201,19 @@ class SubcontractorDocumentsEmulatorTest {
             put("documents.$kind", JsonArray(list))
             other?.let { (k, l) -> put("documents.$k", JsonArray(l)) }
         }
-        return writer(rig.db).update("organizations/$org/subcontractors/$firm", RulebookWrite(JsonObject(set)), who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        return step("${who.uid} writing $firm's $kind list") {
+            writer(rig.db).update("organizations/$org/subcontractors/$firm", RulebookWrite(JsonObject(set)), who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        }
     }
 
     private fun session(who: Person) = Session(who.uid, null, org, "Sub docs", "Europe/London", "admin", obj("id" to who.uid), who.document)
 
     private class EmulatorStore(private val storage: FirebaseStorage) : ObjectStore {
         override suspend fun put(path: String, file: java.io.File, contentType: String) {
-            storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await()
+            step("uploading $path") { storage.reference.child(path).putFile(android.net.Uri.fromFile(file), StorageMetadata.Builder().setContentType(contentType).build()).await() }
         }
         override suspend fun delete(path: String) {
-            storage.reference.child(path).delete().await()
+            step("deleting $path") { storage.reference.child(path).delete().await() }
         }
     }
 
@@ -221,9 +224,11 @@ class SubcontractorDocumentsEmulatorTest {
         return java.io.File.createTempFile("subdoc", ".pdf", dir).apply { writeBytes(bytes) }
     }
 
-    private suspend fun putRaw(rig: Rig, path: String): Boolean = runCatching {
-        rig.storage.reference.child(path).putBytes(pdfBytes, StorageMetadata.Builder().setContentType("application/pdf").build()).await()
-    }.isSuccess
+    private suspend fun putRaw(rig: Rig, path: String): Boolean = step("uploading $path straight to Storage") {
+        // A time-out is not a refusal: it is rethrown, so the step fails rather than this answering false.
+        runCatching { rig.storage.reference.child(path).putBytes(pdfBytes, StorageMetadata.Builder().setContentType("application/pdf").build()).await() }
+            .onFailure { if (it is CancellationException) throw it }.isSuccess
+    }
 
     // MARK: - Through the app's editor
 
@@ -237,18 +242,19 @@ class SubcontractorDocumentsEmulatorTest {
             OfflineGate(engine), MutableStateFlow(true),
         )
         val me = session(admin)
-        assertEquals(DocumentOutcome.Saved, editor.upload(me, id, "insurance", UploadSource(file(pdfBytes), "Cover.pdf", "application/pdf", false), "Cover.pdf", "2027-01-01"))
+        assertEquals(DocumentOutcome.Saved, step("the admin uploading a document") { editor.upload(me, id, "insurance", UploadSource(file(pdfBytes), "Cover.pdf", "application/pdf", false), "Cover.pdf", "2027-01-01") })
         val path = "organizations/$org/subcontractors/$id"
-        var stored = FirestoreJson.document(rig.db.document(path).get().await().data)
+        suspend fun read() = step("reading firm $id") { rig.db.document(path).get().await() }
+        var stored = FirestoreJson.document(read().data)
         val doc = engine.parseSubcontractorDocuments(id, stored, org)!!["insurance"]!!.single()
         assertEquals("Cover.pdf", doc.name)
         assertEquals("2027-01-01", doc.expiresOn)
-        assertEquals(DocumentOutcome.Saved, editor.setExpiry(me, id, "insurance", doc.id, null))
-        stored = FirestoreJson.document(rig.db.document(path).get().await().data)
+        assertEquals(DocumentOutcome.Saved, step("the admin clearing the expiry") { editor.setExpiry(me, id, "insurance", doc.id, null) })
+        stored = FirestoreJson.document(read().data)
         assertEquals(null, engine.parseSubcontractorDocuments(id, stored, org)!!["insurance"]!!.single().expiresOn)
         // An admin may delete the file: removed from the list and from Storage.
-        assertEquals(DocumentOutcome.Saved, editor.remove(me, id, "insurance", doc))
-        stored = FirestoreJson.document(rig.db.document(path).get().await().data)
+        assertEquals(DocumentOutcome.Saved, step("the admin removing the document") { editor.remove(me, id, "insurance", doc) })
+        stored = FirestoreJson.document(read().data)
         assertTrue(engine.parseSubcontractorDocuments(id, stored, org)!!["insurance"]!!.isEmpty())
     }
 
@@ -297,7 +303,7 @@ class SubcontractorDocumentsEmulatorTest {
         val manager = person("manager", mapOf("subContractors" to true))
         val id = firm()
         signIn(rig.auth, manager)
-        val error = runCatching { rig.db.document("organizations/$org/subcontractors/$id").delete().await() }.exceptionOrNull()
+        val error = step("the manager deleting the firm") { runCatching { rig.db.document("organizations/$org/subcontractors/$id").delete().await() }.exceptionOrNull() }
         assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, (error as? FirebaseFirestoreException)?.code)
     }
 
