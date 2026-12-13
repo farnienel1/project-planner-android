@@ -153,8 +153,7 @@ class ClaimFormController(
     private val held = mutableListOf<PendingClaimEvidence>()
 
     /** Saving, or saved on this phone and waiting for the server: the draft sent is the one written. */
-    // DIAG PROOF ONLY: #185's lock turned off; reverted in the next commit.
-    private val locked: Boolean get() = false
+    private val locked: Boolean get() = _ui.value?.let { it.saving != null || it.waitingForServer } == true
 
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
@@ -280,8 +279,7 @@ class ClaimFormController(
                 deletePicks(listOf(piece))
                 _ui.update { it?.copy(evidenceError = checked.message) }
             }
-            // DIAG PROOF ONLY: #185's evidence card turned off (the pre-#185 notice); reverted in the next commit.
-            UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = ClaimNotice.RulesUnavailable { addEvidence(piece) }) }
+            UploadCheckResult.RulesUnavailable -> hold(piece)
         }
     }
 
