@@ -1,6 +1,8 @@
 package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -102,18 +104,79 @@ class FirestoreWriterTest {
         assertTrue(heard.isEmpty())
     }
 
-    @Test fun withNoWaitLimitItWaitsForTheServer() = runTest {
+    @Test fun withNoWaitLimitItWaitsForTheServerUpToTheServerAnswerLimit() = runTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val pending = PendingWrites()
         val job = async {
             writer(sink, pending = pending).update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
         }
-        testScheduler.advanceTimeBy(60_000)
+        testScheduler.advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         testScheduler.runCurrent()
         assertFalse(job.isCompleted)
         assertFalse(pending.isPending("users/u1"))
         sink.finish!!(null)
         assertEquals(WriteResult.Saved, job.await())
+    }
+
+    /**
+     * Known issue #128: a server that never answers (a sign-out or account switch mid-save) ends the wait at 20 s (owner
+     * decision 23 Nov; iOS `writeWaitSeconds`) as Pending sync: Firestore holds the write, sent once, and the caller
+     * hears its late outcome.
+     */
+    @Test fun withNoWaitLimitAServerThatNeverAnswersIsPendingSyncAtTheLimit() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val pending = PendingWrites()
+        val heard = mutableListOf<Throwable?>()
+        val result = writer(sink, pending = pending)
+            .update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null, onSettledAfterTimeout = { heard += it })
+        assertEquals(20_000L, FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertEquals(WriteResult.PendingSync, result)
+        assertTrue(pending.isPending("users/u1"))
+        sink.finish!!(null)
+        assertFalse(pending.isPending("users/u1"))
+        assertEquals(listOf<Throwable?>(null), heard)
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun aLateRefusalAfterTheServerAnswerLimitIsHeardAndReadByTheRulebook() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val late = LateServerAnswer()
+        val w = writer(sink)
+        assertEquals(
+            WriteResult.PendingSync,
+            w.update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null, onSettledAfterTimeout = late.onSettled),
+        )
+        sink.finish!!(Refusal("not-found"))
+        val refusal = late.await()!!
+        assertEquals(WriteResult.Refused("This was deleted on another device."), w.outcomeOf(refusal))
+    }
+
+    @Test fun theServerAnswerLimitIsTheWritersOwn() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val short = FirestoreWriter(CannedEngine(rules), sink, PendingWrites(), waitMillis = 1_000, serverAnswerMillis = 5_000)
+        val bounded = async { short.update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
+        testScheduler.advanceTimeBy(4_999)
+        testScheduler.runCurrent()
+        assertFalse(bounded.isCompleted)
+        testScheduler.advanceTimeBy(1)
+        testScheduler.runCurrent()
+        assertEquals(WriteResult.PendingSync, bounded.await())
+    }
+
+    /** An answer that comes at the very moment the wait runs out is the answer, not a time-out (review of #172). */
+    @Test fun anAnswerExactlyAtTheLimitIsTheServersAnswer() = runTest {
+        for (answer in listOf<Throwable?>(null, Refusal("permission-denied"))) {
+            val sink = FakeSink().apply { answerAtOnce = null }
+            val pending = PendingWrites()
+            val heard = mutableListOf<Throwable?>()
+            sink.onUpdate = { launch { delay(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS); sink.finish!!(answer) } }
+            val result = writer(sink, pending = pending)
+                .update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null, onSettledAfterTimeout = { heard += it })
+            if (answer == null) assertEquals(WriteResult.Saved, result) else assertEquals("permission-denied", (result as WriteResult.Failed).code)
+            assertFalse(pending.isPending("users/u1"))
+            assertTrue(heard.isEmpty())
+        }
     }
 
     @Test fun aMissingDocumentIsRefusedWithTheRulebooksMessage() = runTest {

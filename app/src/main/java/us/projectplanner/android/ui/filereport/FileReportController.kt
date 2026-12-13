@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.filereport
 
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.lifecycle.ViewModel
@@ -40,8 +42,13 @@ sealed interface FileReportPhase {
         val offlineMessage: String?,
         /** False until the rulebook has said whether Send report may be pressed now. */
         val gateKnown: Boolean,
+        /**
+         * The report is saved on this phone and waiting for the server (known issue #128): the form is locked, the
+         * sheet may be closed, and the server's late answer shows when it comes.
+         */
+        val serverWait: ServerWaitState? = null,
     ) : FileReportPhase {
-        val canSend: Boolean get() = reason != null && !sending && gateKnown && offlineMessage == null
+        val canSend: Boolean get() = reason != null && !sending && serverWait == null && gateKnown && offlineMessage == null
     }
 
     /** Sent (iOS: the green tick and `FILE_REPORT_SENT_COPY`); [pending] is "Pending sync" when Firestore still holds it. */
@@ -150,25 +157,40 @@ class FileReportController(
         sendJob = scope.launch {
             val outcome = reports.send(organizationId, uid, target, chosen, phase.details)
             Feedback.saved(FeedbackOutcomes.fileReport(outcome))
-            when (outcome) {
-                FileReportOutcome.Sent, FileReportOutcome.PendingSync -> {
-                    gateJob?.cancel()
-                    val pending = if (outcome == FileReportOutcome.PendingSync) phase.form.pendingLabel else null
-                    _phase.value = FileReportPhase.Sent(phase.form.sentCopy, pending)
-                    delay(closeDelayMillis)
-                    _closed.value = true
+            show(phase, outcome)
+        }
+    }
+
+    private suspend fun show(phase: FileReportPhase.Form, outcome: FileReportOutcome) {
+        when (outcome) {
+            FileReportOutcome.Sent, FileReportOutcome.PendingSync -> {
+                gateJob?.cancel()
+                val pending = if (outcome == FileReportOutcome.PendingSync) phase.form.pendingLabel else null
+                _phase.value = FileReportPhase.Sent(phase.form.sentCopy, pending)
+                delay(closeDelayMillis)
+                _closed.value = true
+            }
+            is FileReportOutcome.Offline -> _phase.update { current ->
+                (current as? FileReportPhase.Form)?.copy(sending = false, offlineMessage = outcome.message) ?: current
+            }
+            FileReportOutcome.RulesUnavailable -> {
+                // Nothing was written; Try again reloads the sheet and keeps the choice.
+                gateJob?.cancel()
+                _phase.value = FileReportPhase.RulesUnavailable
+            }
+            is FileReportOutcome.NotSent -> _phase.update { current ->
+                (current as? FileReportPhase.Form)?.copy(sending = false, failed = true, serverWait = null) ?: current
+            }
+            is FileReportOutcome.WaitingForServer -> {
+                // Owner decision 17 Nov: say it is saved on this phone and waiting; never "Sending…" for ever.
+                _phase.update { current -> (current as? FileReportPhase.Form)?.copy(sending = false, serverWait = ServerWaitState.WAITING) ?: current }
+                val late = followServerAnswer(outcome.confirmation) {
+                    _phase.update { current ->
+                        if (current is FileReportPhase.Form && current.serverWait != null) current.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else current
+                    }
                 }
-                is FileReportOutcome.Offline -> _phase.update { current ->
-                    (current as? FileReportPhase.Form)?.copy(sending = false, offlineMessage = outcome.message) ?: current
-                }
-                FileReportOutcome.RulesUnavailable -> {
-                    // Nothing was written; Try again reloads the sheet and keeps the choice.
-                    gateJob?.cancel()
-                    _phase.value = FileReportPhase.RulesUnavailable
-                }
-                is FileReportOutcome.NotSent -> _phase.update { current ->
-                    (current as? FileReportPhase.Form)?.copy(sending = false, failed = true) ?: current
-                }
+                Feedback.saved(FeedbackOutcomes.fileReport(late))
+                show(phase, late)
             }
         }
     }

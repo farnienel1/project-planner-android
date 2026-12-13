@@ -1,5 +1,10 @@
 package us.projectplanner.android.data.write
 
+import kotlinx.coroutines.launch
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RuleAnswer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,6 +72,94 @@ class FirestoreWriterCreateTest {
         // Outside the guarded collections, or with the guard lifted, nothing waits.
         assertFalse(w.editWaitsOnP51("organizations/o1/projects/p1", JsonObject(mapOf("date" to JsonPrimitive(1L)))))
         assertFalse(writer(FakeSink(), guard = { true }).editWaitsOnP51(path, JsonObject(mapOf("date" to JsonPrimitive(1L)))))
+    }
+
+    /** Known issue #128: a create that asks for the server's answer (claims, audits, reports) never waits for ever. */
+    @Test fun aCreateThatWaitsForTheServerIsPendingSyncAtTheLimitWhenItNeverAnswers() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        var sending = false
+        val result = writer(sink).create(
+            "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+            serverTimeFields = listOf("createdAt"), wait = null, onSending = { sending = true },
+        )
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertTrue(sending)
+        assertEquals(WriteResult.PendingSync, result)
+        assertEquals(1, sink.sets.size)
+    }
+
+    /**
+     * Known issue #128: the caller is cancelled at the very moment the server answers (the answer is in, the waiting
+     * coroutine not yet resumed). The late-answer hook still hears the answer, so a follower never waits for ever.
+     */
+    @Test fun aCallerCancelledAsTheServerAnswersStillHearsTheAnswer() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        var heard: Any? = "nothing"
+        val save = launch {
+            writer(sink).create(
+                "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                wait = null, onSettledAfterTimeout = { heard = it },
+            )
+        }
+        runCurrent()
+        val refusal = Refusal("permission-denied")
+        sink.finish!!(refusal)
+        save.cancel()
+        runCurrent()
+        assertTrue(save.isCancelled)
+        assertEquals(refusal, heard)
+    }
+
+    /**
+     * Known issue #128: the caller is cancelled while the rulebook reads the server's refusal
+     * (`editOfMissingDocumentIsRefused`). The late-answer hook still hears the refusal.
+     */
+    @Test fun aCallerCancelledWhileTheRefusalIsReadStillHearsIt() = runTest {
+        val refusal = Refusal("permission-denied")
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(refusal) }
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : RulebookEngine by engine {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                if (function == "editOfMissingDocumentIsRefused") gate.await()
+                return engine.call(function, args, memo)
+            }
+        }
+        var heard: Any? = "nothing"
+        val save = launch {
+            FirestoreWriter(slow, sink, PendingWrites()).create(
+                "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                wait = null, onSettledAfterTimeout = { heard = it },
+            )
+        }
+        runCurrent()
+        assertEquals("nothing", heard)
+        save.cancel()
+        runCurrent()
+        assertTrue(save.isCancelled)
+        assertEquals(refusal, heard)
+    }
+
+    /** A sink that throws never took the write: `onSending` is not called, so the caller still deletes its files. */
+    @Test fun aSinkThatThrowsIsNeverSending() = runTest {
+        for (update in listOf(false, true)) {
+            val sink = FakeSink().apply { throwing = IllegalArgumentException("bad path") }
+            var sending = false
+            val thrown = runCatching {
+                if (update) {
+                    writer(sink).update(
+                        "organizations/o1/expenseItems/e1", RulebookWrite(fields), "u1", SyncWriteTrigger.USER_ACTION,
+                        withMetadata = true, wait = null, onSending = { sending = true },
+                    )
+                } else {
+                    writer(sink).create(
+                        "organizations/o1/expenseItems/e1", fields, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true,
+                        wait = null, onSending = { sending = true },
+                    )
+                }
+            }.exceptionOrNull()
+            assertTrue(thrown is IllegalArgumentException)
+            assertFalse("update=$update", sending)
+        }
     }
 
     @Test fun aCreateIsAWholeSetNeverAMerge() = runTest {

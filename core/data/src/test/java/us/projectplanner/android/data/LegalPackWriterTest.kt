@@ -36,6 +36,18 @@ class LegalPackWriterTest {
 
     private suspend fun LegalPackWriter.acceptNow() = accept("u1", "a@b.test", "Acme", "2026-11", authorisedToBind = true)
 
+    /** Known issue #128: no answer in 20 s keeps the gate with "waiting for the server", then the late answer. */
+    @Test fun anAcceptanceTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val waiting = legal(sink).acceptNow() as LegalPackWriter.Result.WaitingForServer
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        sink.finish!!(null)
+        assertEquals(LegalPackWriter.Result.Saved, waiting.confirmation.outcome())
+        val refused = legal(sink).acceptNow() as LegalPackWriter.Result.WaitingForServer
+        sink.finish!!(Refusal("permission-denied"))
+        assertTrue(refused.confirmation.outcome() is LegalPackWriter.Result.Failed)
+    }
+
     @Test fun itWritesTheBuildersFieldsTheTicksAndTheServerTime() = runTest {
         val sink = FakeSink()
         assertEquals(LegalPackWriter.Result.Saved, legal(sink).acceptNow())

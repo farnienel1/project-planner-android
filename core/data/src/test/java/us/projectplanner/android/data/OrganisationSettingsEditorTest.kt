@@ -200,6 +200,19 @@ class OrganisationSettingsEditorTest {
         assertEquals("permission-denied", (result as SettingsSave.Failed).code)
     }
 
+    /** Known issue #128: no answer in 20 s is "waiting for the server", then the server's late answer. */
+    @Test fun aSaveTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
+        sink.answerAtOnce = null
+        val waiting = editor().saveCurrency(session(), "EUR") as SettingsSave.WaitingForServer
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        sink.finish!!(null)
+        assertEquals(SettingsSave.Saved, waiting.confirmation.outcome())
+        val refused = editor().saveCurrency(session(), "EUR") as SettingsSave.WaitingForServer
+        sink.finish!!(Refusal("permission-denied"))
+        assertEquals("permission-denied", (refused.confirmation.outcome() as SettingsSave.Failed).code)
+        assertEquals(2, sink.written.size)
+    }
+
     // MARK: currency
 
     @Test fun currencyWritesTheThreeFields() = runTest {

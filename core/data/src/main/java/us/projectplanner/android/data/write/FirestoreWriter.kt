@@ -183,6 +183,12 @@ sealed interface WriteResult {
  * - it waits for the server for at most [waitMillis], then reports [WriteResult.PendingSync] and leaves the write to
  *   Firestore's own queue, as iOS does (15 s is iOS `FirestoreWriteAck.defaultTimeoutSeconds`, a Swift constant:
  *   proposal P37);
+ * - a write that asks for the server's own answer (`wait = null`) waits for it, but at most [serverAnswerMillis]
+ *   ([SERVER_ANSWER_LIMIT_MILLIS], 20 s, known issue #128). Firestore answers a write only while the user it was
+ *   queued under is still signed in, so before this a sign-out or account switch mid-save left "Saving…" for ever
+ *   (owner decision 17 Nov "A save never sticks on Saving…"). Past the limit it is [WriteResult.PendingSync] like any
+ *   bounded wait: Firestore holds the write and [onSettledAfterTimeout] hears its late outcome, so the caller can
+ *   show "saved on this phone, waiting for the server" ([ServerConfirmation]) and then the server's real answer;
  * - a refusal because the document is gone is the rulebook's (`editOfMissingDocumentIsRefused`) and shows
  *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`; the document is never re-created;
  * - [create] writes a new document whole (a plain `set`, never a merge: RULEBOOK §2 "A create always writes a new
@@ -199,6 +205,7 @@ class FirestoreWriter(
     val pending: PendingWrites,
     private val waitMillis: Long = DEFAULT_WAIT_MILLIS,
     private val createGuard: CreateGuard = CreateGuard.UntilP51,
+    private val serverAnswerMillis: Long = SERVER_ANSWER_LIMIT_MILLIS,
 ) {
     /**
      * Updates the existing document at [path] with [write]. An update never creates a document: Firestore refuses it
@@ -207,11 +214,14 @@ class FirestoreWriter(
      * @param uid the signed-in user's id, for the write metadata.
      * @param trigger a [us.projectplanner.android.rulebook.SyncWriteTrigger] name.
      * @param tokens token texts in the builder's answer and the values that replace them (for example a Timestamp).
-     * @param wait how long to wait for the server before reporting [WriteResult.PendingSync]; null waits until the
-     *   server answers (iOS does this where it calls plain `updateData`, for example the legal pack).
+     * @param wait how long to wait for the server before reporting [WriteResult.PendingSync]; null waits for the
+     *   server's own answer (iOS awaits plain `updateData` there, for example the legal pack), but never longer than
+     *   [serverAnswerMillis] (known issue #128): then it is [WriteResult.PendingSync] too, and the caller shows it as
+     *   waiting for the server ([ServerConfirmation]).
      * @param onSettledAfterTimeout called once with the write's late outcome (null: confirmed) when, and only when,
-     *   its wait ran out first, so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s
-     *   `onSettledAfterTimeout`). Never called when the result is not [WriteResult.PendingSync].
+     *   its wait ran out first, or the caller was cancelled while waiting (also when the server answered at that very
+     *   moment, or while its refusal was being read by the rulebook), so the caller hears a late refusal (iOS `FirestoreWriteAck.run`'s `onSettledAfterTimeout`). Otherwise
+     *   never called when the result is not [WriteResult.PendingSync].
      */
     suspend fun update(
         path: String,
@@ -223,6 +233,11 @@ class FirestoreWriter(
         serverTimeFields: List<String> = emptyList(),
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+        /**
+         * Called just after the sink took the write (no suspension point between them): from here on the write is sent.
+         * Not called when the sink throws (the write never reached Firestore).
+         */
+        onSending: (() -> Unit)? = null,
     ): WriteResult {
         val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
         if (!allowed) return WriteResult.NotAllowed
@@ -233,6 +248,7 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(fields, uid)) return WriteResult.RulesUnavailable
         return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
             sink.update(path, fields, done)
+            onSending?.invoke()
         }
     }
 
@@ -291,8 +307,9 @@ class FirestoreWriter(
      * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
      * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
-     * The parameters are [setMerge]'s. [onSending] is called just before the sink gets the write (no suspension point
-     * after it), so a caller knows from then on that the write is sent even if it is cancelled while waiting.
+     * The parameters are [setMerge]'s. [onSending] is called just after the sink took the write (no suspension point
+     * between them), so a caller knows from then on that the write is sent even if it is cancelled while waiting; it is
+     * not called when the sink throws.
      */
     suspend fun create(
         path: String,
@@ -517,7 +534,7 @@ class FirestoreWriter(
         tokens: Map<String, Any?>,
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
-        /** Called with no suspension point before the sink gets the write: from here on the write is sent. */
+        /** Called just after the sink took the write (no suspension point between them); not when the sink throws. */
         onSending: (() -> Unit)? = null,
     ): WriteResult {
         // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
@@ -535,8 +552,8 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            onSending?.invoke()
             sink.set(path, out, merge, done)
+            onSending?.invoke()
         }
     }
 
@@ -560,10 +577,14 @@ class FirestoreWriter(
         start { error -> done.complete(error) }
 
         val settled = try {
-            if (wait == null) Settled(done.await()) else withTimeoutOrNull(wait) { Settled(done.await()) }
+            // `wait = null` asks for the server's own answer, but never waits for ever (known issue #128).
+            withTimeoutOrNull(wait ?: serverAnswerMillis) { Settled(done.await()) }
+                // The answer may have come at the very moment the wait ran out: it is the answer, not a time-out.
+                ?: if (done.isCompleted) Settled(answerOf(done)) else null
         } catch (e: CancellationException) {
-            // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync.
-            if (!done.isCompleted) hold(paths, done, onSettledAfterTimeout)
+            // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync. If
+            // the server answered at that very moment, the caller's late-answer hook still hears it (known issue #128).
+            if (done.isCompleted) onSettledAfterTimeout?.invoke(answerOf(done)) else hold(paths, done, onSettledAfterTimeout)
             throw e
         }
         if (settled == null) {
@@ -571,7 +592,14 @@ class FirestoreWriter(
             return WriteResult.PendingSync
         }
         val error = settled.error ?: return WriteResult.Saved
-        return refusal(error, isCreate)
+        return try {
+            refusal(error, isCreate)
+        } catch (e: CancellationException) {
+            // Cancelled while the rulebook reads the server's answer: the caller's late-answer hook still hears it, so a
+            // follower never waits for ever (known issue #128).
+            onSettledAfterTimeout?.invoke(error)
+            throw e
+        }
     }
 
     /**
@@ -607,9 +635,20 @@ class FirestoreWriter(
 
     private class Settled(val error: Throwable?)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun answerOf(done: CompletableDeferred<Throwable?>): Throwable? = done.getCompleted()
+
     companion object {
         /** iOS `FirestoreWriteAck.defaultTimeoutSeconds` (15 s). A Swift constant, not a rulebook one (proposal P37). */
         const val DEFAULT_WAIT_MILLIS = 15_000L
+
+        /**
+         * The longest a save that asks for the server's own answer (`wait = null`) waits before it is shown as waiting
+         * for the server (known issue #128): 20 s, as web's owner decision 23 Nov (`confirmQualificationWrite`) and iOS
+         * `OperativeQualificationsEditorView.writeWaitSeconds` / `FirebaseBackend.subcontractorDocumentLinkConfirmSeconds`.
+         * Not in the rulebook yet: proposed for `lib/canonical` beside P37's write timings.
+         */
+        const val SERVER_ANSWER_LIMIT_MILLIS = 20_000L
 
         /** Firestore's limit on the writes of one batch (`WriteBatch`: 500). Not a business rule. */
         const val MAX_BATCH_OPERATIONS = 500

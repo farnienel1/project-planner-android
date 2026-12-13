@@ -27,6 +27,7 @@ import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.write.ServerConfirmation
 
 /** The Organisation settings editors' screen state over a fake [OrgSettingsSaves] (the routing is tested in core/data). */
 class OrgSettingsEditControllerTest {
@@ -134,6 +135,27 @@ class OrgSettingsEditControllerTest {
         assertEquals(listOf("currency:EUR"), saves.calls)
         assertNull(c.state.value.currency)
         assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Currency])
+    }
+
+    /**
+     * Known issue #128: leaving the page ("Unsaved changes" → discard) while a save waits for the server keeps the lock
+     * and the waiting note, so the server's late refusal is shown, not only felt as a haptic.
+     */
+    @Test fun aSaveWaitingForTheServerKeepsItsNoteThroughDiscardAndShowsTheLateRefusal() = scope {
+        val (c, saves) = controller()
+        val late = CompletableDeferred<SettingsSave>()
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Currency])
+        assertEquals(OrgSettingsSave.Currency, c.state.value.saving)
+        c.discard()
+        assertNull("the draft is thrown away", c.state.value.currency)
+        assertEquals(OrgSettingsSave.Currency, c.state.value.saving)
+        assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Currency])
+        late.complete(SettingsSave.Failed("Missing or insufficient permissions.", "permission-denied"))
+        assertNull(c.state.value.saving)
+        assertEquals(OrgNote.Failed("Missing or insufficient permissions."), c.state.value.notes[OrgSettingsSave.Currency])
     }
 
     @Test fun aRefusedSaveKeepsTheDraftAndShowsTheRulebooksSentence() = scope {

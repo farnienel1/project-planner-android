@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
@@ -71,9 +73,11 @@ data class PersonalAuditFormUi(
     val offlineMessage: String? = null,
     /** The saved audit's id, once saved: the form closes. */
     val savedId: String? = null,
+    /** Saved on this phone, waiting for the server (known issue #128): the form is locked and says so. */
+    val serverWait: ServerWaitState? = null,
 ) {
-    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null
-    val canEdit: Boolean get() = progress == null && savedId == null
+    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && serverWait == null
+    val canEdit: Boolean get() = progress == null && savedId == null && serverWait == null
 
     companion object {
         /** The counter key of a top-level field, or of a photo's field ([photoId] given). */
@@ -282,22 +286,42 @@ class PersonalAuditFormController(
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(progress = null) }
             }
-            Feedback.saved(FeedbackOutcomes.personalAudit(outcome))
-            if (outcome is PersonalAuditOutcome.Saved) deletePicks(draft.photos)
-            _ui.update {
-                it?.copy(
-                    progress = null,
-                    savedId = (outcome as? PersonalAuditOutcome.Saved)?.id,
-                    notice = when (outcome) {
-                        is PersonalAuditOutcome.Saved -> null
-                        is PersonalAuditOutcome.Offline -> PersonalAuditNotice.Text(outcome.message)
-                        is PersonalAuditOutcome.Refused -> PersonalAuditNotice.Text(outcome.message)
-                        PersonalAuditOutcome.RulesUnavailable -> PersonalAuditNotice.RulesUnavailable { save() }
-                        PersonalAuditOutcome.NotSaveable -> PersonalAuditNotice.NotSaveable
-                        is PersonalAuditOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank)?.let(PersonalAuditNotice::Text) ?: PersonalAuditNotice.Failed
-                    },
-                )
+            show(outcome, draft)
+        }
+    }
+
+    private fun show(outcome: PersonalAuditOutcome, draft: PersonalAuditDraft) {
+        Feedback.saved(FeedbackOutcomes.personalAudit(outcome))
+        if (outcome is PersonalAuditOutcome.WaitingForServer) {
+            // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
+            // the save job; the editor deals with the photos after a late answer itself, app-wide, even once the form is closed.
+            val shown = generation
+            _ui.update { it?.copy(progress = null, serverWait = ServerWaitState.WAITING) }
+            scope.launch {
+                val late = followServerAnswer(outcome.confirmation) {
+                    if (generation == shown) _ui.update { if (it?.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
+                }
+                if (generation != shown) return@launch
+                _ui.update { it?.copy(serverWait = null) }
+                show(late, draft)
             }
+            return
+        }
+        if (outcome is PersonalAuditOutcome.Saved) deletePicks(draft.photos)
+        _ui.update {
+            it?.copy(
+                progress = null,
+                savedId = (outcome as? PersonalAuditOutcome.Saved)?.id,
+                notice = when (outcome) {
+                    is PersonalAuditOutcome.Saved -> null
+                    is PersonalAuditOutcome.Offline -> PersonalAuditNotice.Text(outcome.message)
+                    is PersonalAuditOutcome.Refused -> PersonalAuditNotice.Text(outcome.message)
+                    PersonalAuditOutcome.RulesUnavailable -> PersonalAuditNotice.RulesUnavailable { save() }
+                    PersonalAuditOutcome.NotSaveable -> PersonalAuditNotice.NotSaveable
+                    is PersonalAuditOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank)?.let(PersonalAuditNotice::Text) ?: PersonalAuditNotice.Failed
+                    is PersonalAuditOutcome.WaitingForServer -> null
+                },
+            )
         }
     }
 

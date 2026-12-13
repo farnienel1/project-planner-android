@@ -19,6 +19,9 @@ import us.projectplanner.android.data.FileReportReason
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.ui.components.ServerWaitState
 
 /**
  * The report sheet's state (iOS `FileReportSheet`): choosing a reason, the details limit, one send at a time, the sent
@@ -124,6 +127,56 @@ class FileReportControllerTest {
         runCurrent()
         c.editDetails("abcdefgh")
         assertEquals("abcde", c.form().details)
+    }
+
+    /**
+     * Known issue #128 (owner decisions 17 and 23 Nov): a report the server has not answered in 20 s stays on the sheet,
+     * locked, with the amber note; red at 90 s after Send; a late answer clears the note and shows as usual.
+     */
+    @Test fun aReportWaitingForTheServerSaysSoGoesRedThenShowsTheLateAnswer() = runTest {
+        val reports = FakeReports(form)
+        val closer = Closer()
+        val c = controller(reports, closer)
+        c.load()
+        runCurrent()
+        c.choose("wrong_file")
+        val late = CompletableDeferred<FileReportOutcome>()
+        reports.outcome = FileReportOutcome.WaitingForServer(ServerConfirmation { late.await() })
+        c.send()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.form().serverWait)
+        assertFalse(c.form().sending)
+        assertFalse("Send stays off while the server has not answered", c.form().canSend)
+        advanceTimeBy(ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS - FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.form().serverWait)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(ServerWaitState.NOT_CONFIRMED, c.form().serverWait)
+        late.complete(FileReportOutcome.Sent)
+        runCurrent()
+        assertEquals(FileReportPhase.Sent("Thanks — an admin will review this.", null), c.phase.value)
+        advanceTimeBy(1_501)
+        runCurrent()
+        assertEquals(1, closer.closed)
+    }
+
+    @Test fun aLateRefusalClearsTheNoteAndLetsThePersonSendAgain() = runTest {
+        val reports = FakeReports(form)
+        val c = controller(reports)
+        c.load()
+        runCurrent()
+        c.choose("wrong_file")
+        val late = CompletableDeferred<FileReportOutcome>()
+        reports.outcome = FileReportOutcome.WaitingForServer(ServerConfirmation { late.await() })
+        c.send()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.form().serverWait)
+        late.complete(FileReportOutcome.NotSent("permission-denied"))
+        runCurrent()
+        assertNull(c.form().serverWait)
+        assertTrue(c.form().failed)
+        assertTrue(c.form().canSend)
     }
 
     @Test fun aSentReportShowsTheSentCopyAndClosesAfterOneAndAHalfSeconds() = runTest {

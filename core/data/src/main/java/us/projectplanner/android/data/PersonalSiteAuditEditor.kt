@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -9,6 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -97,6 +103,13 @@ sealed interface PersonalAuditOutcome {
 
     /** Storage or Firestore refused or failed it; [message] is the platform's, if any. */
     data class Failed(val message: String?) : PersonalAuditOutcome
+
+    /**
+     * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
+     * phone, waiting for the server. The photos stay until it answers; [confirmation] gives the final answer, and a late
+     * refusal deletes the photos where the rulebook allows (`fileDeletePermission`), as a refusal in time does.
+     */
+    data class WaitingForServer(val confirmation: ServerConfirmation<PersonalAuditOutcome>) : PersonalAuditOutcome
 }
 
 /**
@@ -126,6 +139,16 @@ class PersonalSiteAuditEditor(
     val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * App-wide: follows a held audit's late answer (known issue #128) even when the form is closed, or its view model
+     * cleared, before the server answers, so a late refusal still deletes the photos.
+     */
+    private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * Who is signed in now (Firebase Auth's uid), read before a late answer's photo clean-up: it runs only for the
+     * person who saved (known issue #128). Null: not checked (JVM tests).
+     */
+    private val signedInUid: (() -> String?)? = null,
 ) {
     /** Whether Save may be pressed now. */
     suspend fun gate(): ActionGate = gate.gate(PersonalSiteAuditActions.SAVE, online.value)
@@ -174,6 +197,9 @@ class PersonalSiteAuditEditor(
         // finishes as Cancel lands can lose its success answer).
         val stored = mutableListOf<String>()
         var sent = false
+        // The writer answered (in time, or "waiting for the server"); a sent write without an answer was cancelled.
+        var answered = false
+        val late = LateServerAnswer()
         try {
             val items = mutableListOf<JsonObject>()
             for ((index, photo) in draft.photos.withIndex()) {
@@ -203,26 +229,52 @@ class PersonalSiteAuditEditor(
             val fields = answer.value ?: return PersonalAuditOutcome.NotSaveable
             // iOS awaits `setData`: the answer is the server's (online only anyway). The photos are kept from the
             // moment the sink has the write (`onSending`): a cancel before that still discards them.
+            // Here for at most 20 s (known issue #128); then the page waits for the server's late answer.
             val result = writer.create(
                 "organizations/$org/$collection/$auditId", fields, uid, SyncWriteTrigger.USER_ACTION,
                 withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
-                onSending = { sent = true },
+                onSettledAfterTimeout = late.onSettled, onSending = { sent = true },
             )
-            return when (result) {
-                WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> PersonalAuditOutcome.Saved(auditId)
-                else -> {
-                    sent = false
-                    when (result) {
-                        is WriteResult.Refused -> PersonalAuditOutcome.Refused(result.message)
-                        WriteResult.RulesUnavailable -> PersonalAuditOutcome.RulesUnavailable
-                        is WriteResult.Failed -> PersonalAuditOutcome.Failed(result.message)
-                        else -> PersonalAuditOutcome.Failed(null)
-                    }
-                }
+            answered = true
+            if (result == WriteResult.PendingSync) {
+                // Firestore holds the audit that names the photos: they are kept (`sent` stays true) until it answers.
+                val photos = stored.toList()
+                return PersonalAuditOutcome.WaitingForServer(ServerConfirmation.following(afterwards) { lateOutcome(late, session, auditId, photos) })
             }
+            val settled = outcome(result, auditId)
+            if (settled !is PersonalAuditOutcome.Saved) sent = false
+            return settled
         } finally {
             if (!sent && stored.isNotEmpty()) withContext(NonCancellable) { discard(session, stored) }
+            // Cancelled (form closed) after the audit was sent: Firestore still holds it, so its late answer is followed
+            // app-wide and a late refusal deletes the photos.
+            if (sent && !answered && stored.isNotEmpty()) {
+                val photos = stored.toList()
+                afterwards.launch { lateOutcome(late, session, auditId, photos) }
+            }
         }
+    }
+
+    /**
+     * The server's late answer to a held audit; a refusal deletes its photos where `fileDeletePermission` allows. The
+     * answer is returned first and the photos dealt with after it, app-wide.
+     */
+    private suspend fun lateOutcome(late: LateServerAnswer, session: Session, auditId: String, photos: List<String>): PersonalAuditOutcome {
+        val final = late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true), auditId) } ?: PersonalAuditOutcome.Saved(auditId)
+        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty()) afterwards.launch { discard(session, photos) }
+        return final
+    }
+
+    /** The person who saved is still the one signed in (or the check is off): a delete would otherwise run as someone else. */
+    private fun stillSignedIn(session: Session): Boolean = signedInUid?.let { it() == session.uid } ?: true
+
+    /** The writer's answer as the page reads it. */
+    private fun outcome(result: WriteResult, auditId: String): PersonalAuditOutcome = when (result) {
+        WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> PersonalAuditOutcome.Saved(auditId)
+        is WriteResult.Refused -> PersonalAuditOutcome.Refused(result.message)
+        WriteResult.RulesUnavailable -> PersonalAuditOutcome.RulesUnavailable
+        is WriteResult.Failed -> PersonalAuditOutcome.Failed(result.message)
+        WriteResult.NotAllowed -> PersonalAuditOutcome.Failed(null)
     }
 
     /** Best effort, as iOS `discardPersonalSiteAuditPhotos`: only the paths `fileDeletePermission` allows. */
@@ -230,6 +282,8 @@ class PersonalSiteAuditEditor(
         val role = engine.taskViewerRole(session.userDocument) ?: return
         val now = nowMs()
         val allowed = paths.filter { engine.fileDeletePermission(it, session.organizationId, session.uid, role, now, null) == true }
+        // Checked just before deleting (known issue #128): a late answer may come after someone else signed in.
+        if (!stillSignedIn(session)) return
         uploader.deleteEach(allowed)
     }
 

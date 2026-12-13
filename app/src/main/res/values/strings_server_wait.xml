@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+    A save the server has not answered within 20 s (known issue #128; owner decisions 17 Nov "A save never sticks on
+    Saving…" and 23 Nov issue 16). The amber words are iOS OperativeQualificationsEditorView.waitingForServerMessage
+    (its last sentence, about a certificate, is left out: no certificate here). The red words, after about 90 s, are
+    web's owner decision 17 Nov ("Not confirmed — reload and check this person"), without "this person". Not in the
+    rulebook yet: proposed for lib/canonical.
+    -->
+    <string name="server_wait_saved_on_phone">Saved on this phone, waiting for the server to confirm. Check your connection; it is sent when you are back online.</string>
+    <string name="server_wait_not_confirmed">Not confirmed — reload and check.</string>
+</resources>

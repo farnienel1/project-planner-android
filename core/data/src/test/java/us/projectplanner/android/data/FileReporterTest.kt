@@ -178,7 +178,7 @@ class FileReporterTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
         val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
-        advanceTimeBy(60_000)
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         assertFalse(sending.isCompleted)
         assertEquals(1, s.sink.sets.size)
@@ -186,11 +186,25 @@ class FileReporterTest {
         assertEquals(FileReportOutcome.NotSent("permission-denied"), sending.await())
     }
 
+    /** Known issue #128: no answer in 20 s is "waiting for the server", then sent or not sent as the server says. */
+    @Test fun aReportTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
+        val s = setup(waitMillis = 50)
+        s.sink.answerAtOnce = null
+        val waiting = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") as FileReportOutcome.WaitingForServer
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        s.sink.finish!!(null)
+        assertEquals(FileReportOutcome.Sent, waiting.confirmation.outcome())
+        val refused = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") as FileReportOutcome.WaitingForServer
+        s.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(refused.confirmation.outcome() is FileReportOutcome.NotSent)
+        assertEquals(2, s.sink.sets.size)
+    }
+
     @Test fun aLateSaveIsSent() = runTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
         val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
-        advanceTimeBy(60_000)
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         s.sink.finish!!(null)
         assertEquals(FileReportOutcome.Sent, sending.await())

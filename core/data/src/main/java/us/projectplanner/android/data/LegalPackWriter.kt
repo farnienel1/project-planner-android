@@ -4,6 +4,8 @@ import com.google.firebase.Timestamp
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.LEGAL_PACK_ACCEPTED_AT_TOKEN
@@ -22,6 +24,12 @@ class LegalPackWriter(private val engine: RulebookEngine, private val writer: Fi
         data object Saved : Result
         data object RulesUnavailable : Result
         data class Failed(val message: String) : Result
+
+        /**
+         * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on
+         * this phone, waiting for the server; the gate stays. [confirmation] gives [Saved] or [Failed] when it answers.
+         */
+        data class WaitingForServer(val confirmation: ServerConfirmation<Result>) : Result
     }
 
     suspend fun accept(
@@ -42,6 +50,7 @@ class LegalPackWriter(private val engine: RulebookEngine, private val writer: Fi
             "email" to JsonPrimitive(email ?: ""),
             "userId" to JsonPrimitive(userId),
         ))))
+        val late = LateServerAnswer()
         val result = writer.update(
             path = "users/$userId",
             write = RulebookWrite(set),
@@ -49,12 +58,21 @@ class LegalPackWriter(private val engine: RulebookEngine, private val writer: Fi
             trigger = SyncWriteTrigger.USER_ACTION,
             withMetadata = true,
             tokens = mapOf(LEGAL_PACK_ACCEPTED_AT_TOKEN to Timestamp.now()),
-            // As iOS (plain `updateData`): the gate stays until the server confirms or refuses.
+            // As iOS (plain `updateData`): the gate stays until the server confirms or refuses; after 20 s it says it is
+            // waiting for the server (known issue #128).
             wait = null,
+            onSettledAfterTimeout = late.onSettled,
         )
+        if (result == WriteResult.PendingSync) {
+            return Result.WaitingForServer(ServerConfirmation { late.await()?.let { result(writer.outcomeOf(it)) } ?: Result.Saved })
+        }
+        return result(result)
+    }
+
+    private fun result(result: WriteResult): Result {
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite -> Result.Saved
-            // Never with `wait = null`; listed so every result has an answer.
+            // Handled by [accept] (WaitingForServer); listed so every result has an answer.
             WriteResult.PendingSync -> Result.Saved
             WriteResult.RulesUnavailable -> Result.RulesUnavailable
             is WriteResult.Refused -> Result.Failed(result.message)

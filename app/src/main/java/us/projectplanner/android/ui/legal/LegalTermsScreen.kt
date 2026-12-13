@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.legal
 
+import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -220,6 +221,7 @@ fun LegalTermsContent(
                     ) {
                         Text(stringResource(if (ui.saving) R.string.legal_saving else R.string.legal_welcome), style = TermsText.Headline, color = Color.White)
                     }
+                    ui.serverWait?.let { ServerWaitNote(it, "policyAcceptance", Modifier.padding(top = 8.dp)) }
                 }
                 item {
                     // A way out without accepting (iOS `GateAccountActions(idPrefix: "policyAcceptance")` with its defaults):

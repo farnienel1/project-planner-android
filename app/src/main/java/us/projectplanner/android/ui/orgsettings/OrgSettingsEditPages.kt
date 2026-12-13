@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.ServerWaitState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -130,9 +132,11 @@ internal fun OrgSettingsEditContent(
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         WithSaveBar(
             bar = {
+                // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
+                val waiting = edit.notes[page] is OrgNote.WaitingForServer
                 StickySaveBar(
-                    dirty = dirty,
-                    saving = edit.saving == page,
+                    dirty = dirty && !waiting,
+                    saving = edit.saving == page && !waiting,
                     onSave = { if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page) },
                     tag = "$tag.save",
                     blockedMessage = blocked,
@@ -226,6 +230,7 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
         OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
+        is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 }
 

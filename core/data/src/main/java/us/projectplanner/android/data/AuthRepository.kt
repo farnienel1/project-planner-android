@@ -48,6 +48,9 @@ sealed interface PasswordChangeResult {
  * `SignInAuthError`. No business rule lives here.
  */
 class AuthRepository(private val auth: FirebaseAuth) {
+    /** The uid signed in right now, or null. For checks made outside any page (known issue #128's late clean-up). */
+    val currentUid: String? get() = auth.currentUser?.uid
+
     /** The signed-in person, or null. Emits on every sign-in and sign-out. */
     val user: Flow<SignedInUser?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.toSignedIn()) }

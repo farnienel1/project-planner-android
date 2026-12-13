@@ -238,10 +238,26 @@ class MaterialCatalogueEditorTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val e = editor(engine(), sink)
         val result = async { e.create(session(), cable) }
-        advanceTimeBy(60_000)
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         assertFalse(result.isCompleted)
         sink.finish!!.invoke(null)
         assertEquals(CatalogueSave.Saved, result.await())
+    }
+
+    /** Known issue #128: no answer in 20 s is "waiting for the server" (never a spinner for ever), then the late answer. */
+    @Test fun aSaveTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val e = editor(engine(), sink)
+        val waiting = e.create(session(), cable) as CatalogueSave.WaitingForServer
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        sink.finish!!.invoke(null)
+        assertEquals(CatalogueSave.Saved, waiting.confirmation.outcome())
+        val refused = e.create(session(), cable) as CatalogueSave.WaitingForServer
+        sink.finish!!.invoke(us.projectplanner.android.data.write.Refusal("permission-denied"))
+        // The canned rulebook has no `editOfMissingDocumentIsRefused` answer: whatever it is, a late refusal is never saved.
+        val late = refused.confirmation.outcome()
+        assertTrue(late != CatalogueSave.Saved && late !is CatalogueSave.WaitingForServer)
+        assertEquals(2, sink.sets.size)
     }
 }

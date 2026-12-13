@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.materials
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +22,12 @@ import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -109,6 +117,92 @@ class CatalogueEditorControllerTest {
         // Metre offers no measure, so nothing is in one.
         assertEquals("", c.editor.value!!.input.contentAmount)
         assertNull(c.editor.value!!.input.contentMeasure)
+    }
+
+    /**
+     * Known issue #128: a sheet whose save waits for the server can be cancelled and another opened and saved. The first
+     * save's late answer must not clear or close the second sheet; a late refusal of the first still says so.
+     */
+    @Test fun aLateAnswerForAClosedSheetLeavesTheNewSheetAlone() = runTest {
+        val editing = FakeEditing()
+        val first = CompletableDeferred<CatalogueSave>()
+        val second = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { first.await() })
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { second.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.editor.value!!.serverWait)
+        c.cancel()
+        assertNull(c.editor.value)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Conduit"))
+        c.save()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.editor.value!!.serverWait)
+
+        first.complete(CatalogueSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals("Conduit", c.editor.value!!.input.name)
+        assertEquals("the second sheet still waits", ServerWaitState.WAITING, c.editor.value!!.serverWait)
+        assertEquals(CatalogueAlert.SaveFailed("permission-denied"), c.alert.value)
+
+        second.complete(CatalogueSave.Saved)
+        runCurrent()
+        assertNull("the second sheet closes on its own answer", c.editor.value)
+        advanceUntilIdle()
+    }
+
+    /** Known issue #128: a sheet closed while waiting still says when the late answer is not a save, not only a haptic. */
+    @Test fun aLateAnswerThatIsNotSavedForAClosedSheetShowsAnAlert() = runTest {
+        val editing = FakeEditing()
+        val late = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        c.cancel()
+        late.complete(CatalogueSave.NotAllowed)
+        runCurrent()
+        assertTrue("a late NotAllowed is shown", c.alert.value != null)
+        advanceUntilIdle()
+    }
+
+    /** Known issue #128: a late save for a sheet closed meanwhile shows nothing and plays nothing (as before; iOS too). */
+    @Test fun aLateSaveForAClosedSheetPlaysNothing() = runTest {
+        val played = mutableListOf<Any>()
+        val before = Feedback.player
+        val editing = FakeEditing()
+        val late = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        c.cancel()
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { played += event }
+            override fun playHaptic(haptic: FeedbackHaptic) { played += haptic }
+            override fun soundsEnabled() = true
+        }
+        try {
+            late.complete(CatalogueSave.Saved)
+            runCurrent()
+        } finally {
+            Feedback.player = before
+        }
+        assertTrue("nothing played: $played", played.isEmpty())
+        assertNull(c.alert.value)
+        advanceUntilIdle()
     }
 
     @Test fun saveClosesTheSheetOnlyOnceTheSaveAnswers() = runTest {

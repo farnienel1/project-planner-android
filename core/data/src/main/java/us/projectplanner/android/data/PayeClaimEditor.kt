@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -10,6 +14,8 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
@@ -23,6 +29,7 @@ import us.projectplanner.android.rulebook.expenseUpdateWriteFields
 import us.projectplanner.android.rulebook.expenseValidationError
 import us.projectplanner.android.rulebook.expenseWriteFields
 import us.projectplanner.android.rulebook.parsePayeClaimReports
+import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.payeClaimEvidencePath
 import us.projectplanner.android.rulebook.payeClaimEvidenceToDelete
 import us.projectplanner.android.rulebook.payeClaimEvidenceWriteFields
@@ -77,6 +84,12 @@ sealed interface ClaimOutcome {
 
     /** The server refused it or it could not be sent; [message] is the platform's, if any. */
     data class Failed(val message: String?) : ClaimOutcome
+
+    /**
+     * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
+     * phone, waiting for the server. [confirmation] gives the final answer when it comes (never another WaitingForServer).
+     */
+    data class WaitingForServer(val confirmation: ServerConfirmation<ClaimOutcome>) : ClaimOutcome
 }
 
 /** What Generate report came to: the saved report as read back ([report], parsed), or why not. */
@@ -87,6 +100,9 @@ sealed interface ClaimReportOutcome {
     data object SavedNotReadBack : ClaimReportOutcome
 
     data class NotSaved(val outcome: ClaimOutcome) : ClaimReportOutcome
+
+    /** The report's save is waiting for the server (known issue #128); [confirmation] reads it back once it lands. */
+    data class WaitingForServer(val confirmation: ServerConfirmation<ClaimReportOutcome>) : ClaimReportOutcome
 }
 
 /**
@@ -112,6 +128,16 @@ class PayeClaimEditor(
     val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * App-wide: follows a held claim's late answer (known issue #128) even when the form is closed, or its view model
+     * cleared, before the server answers, so a late refusal still deletes the uploads.
+     */
+    private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * Who is signed in now (Firebase Auth's uid), read before a late answer's file clean-up: it runs only for the person
+     * who saved (known issue #128). Null: not checked (JVM tests).
+     */
+    private val signedInUid: (() -> String?)? = null,
 ) {
     /** Whether [action] (a [PayeClaimActions] id) may be pressed now. */
     suspend fun gate(action: String): ActionGate = gate.gate(action, online.value)
@@ -161,9 +187,14 @@ class PayeClaimEditor(
         // Every object this save may have put in Storage, recorded before its upload starts (an upload that finishes
         // as Cancel lands can lose its success answer, so recording on success could leave a file behind).
         val stored = mutableListOf<String>()
-        // Once the document write is sent it may land even if this coroutine is cancelled: then the files are kept.
+        // Once the document write is sent (`onSending`) it may land even if this coroutine is cancelled: then the files
+        // are kept until the server answers.
         var sent = false
         var keep = false
+        // The writer answered (in time, or "waiting for the server"); a sent write without an answer was cancelled.
+        var answered = false
+        val late = LateServerAnswer()
+        var after: List<JsonObject> = kept
         try {
             val uploaded = mutableListOf<JsonObject>()
             for ((i, piece) in pending.withIndex()) {
@@ -173,19 +204,30 @@ class PayeClaimEditor(
                     is Step.Stop -> return step.outcome
                 }
             }
-            val after = kept + uploaded
+            after = kept + uploaded
             val full = JsonObject(draft + ("evidence" to JsonArray(after)))
-            sent = true
-            val result = write(session, kind, collection, editing, full, person, roster, currency)
+            val result = write(session, kind, collection, editing, full, person, roster, currency, late) { sent = true }
+            answered = true
+            if (result is ClaimOutcome.WaitingForServer) {
+                // Firestore holds the document that names the uploads (known issue #128): they stay until it answers.
+                keep = true
+                val uploads = stored.toList()
+                val written = after
+                return ClaimOutcome.WaitingForServer(
+                    ServerConfirmation.following(afterwards) {
+                        // The answer reaches the page first; the files (a re-read may take seconds) are dealt with after.
+                        result.confirmation.outcome().also {
+                            afterwards.launch { lateClaimFiles(session, kind, collection, editing, written, uploads, saved = it == ClaimOutcome.Saved) }
+                        }
+                    },
+                )
+            }
             if (result !is ClaimOutcome.Saved) {
                 sent = false
                 return result
             }
             keep = true
-            if (editing != null) {
-                val before = (editing["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-                engine.claimEvidenceRemoved(before, after)?.let { discard(session, it) }
-            }
+            afterSaved(session, editing, after)
             return ClaimOutcome.Saved
         } finally {
             // A refused, failed or cancelled save deletes what it uploaded (best effort, `payeClaimEvidenceToDelete`),
@@ -195,7 +237,73 @@ class PayeClaimEditor(
                     discard(session, stored.map { JsonObject(mapOf("path" to JsonPrimitive(it))) })
                 }
             }
+            // Cancelled (form closed) after the claim was sent: Firestore still holds it, so its late answer is followed
+            // app-wide (known issue #128).
+            if (sent && !answered) {
+                val uploads = stored.toList()
+                val written = after
+                afterwards.launch { lateClaimFiles(session, kind, collection, editing, written, uploads, saved = late.await() == null) }
+            }
         }
+    }
+
+    /**
+     * The files after a held claim's late answer (known issue #128): a saved edit deletes the evidence it removed; a
+     * refusal deletes what this save uploaded, as a refusal in time does. Skipped when someone else is signed in now.
+     * A refused EDIT first reads the claim again ([stillUnreferenced]): a later edit made from this phone's copy, which
+     * showed these uploads, may name them.
+     */
+    private suspend fun lateClaimFiles(
+        session: Session,
+        kind: String,
+        collection: String,
+        editing: JsonObject?,
+        after: List<JsonObject>,
+        uploads: List<String>,
+        saved: Boolean,
+    ) {
+        if (!stillSignedIn(session)) return
+        if (saved) return afterSaved(session, editing, after)
+        if (uploads.isEmpty()) return
+        val entries = uploads.map { JsonObject(mapOf("path" to JsonPrimitive(it))) }
+        val gone = if (editing == null) entries else stillUnreferenced(session, kind, collection, editing, entries) ?: return
+        discard(session, gone)
+    }
+
+    /**
+     * Of [uploads], those the claim as read now does not name (`parsePriceWorkDocument` / `parseExpenseDocument`, then
+     * `claimEvidenceRemoved(uploads, currentEvidence)`): every upload when the claim is gone; null (keep them all) when
+     * it cannot be read or the rules did not answer.
+     */
+    private suspend fun stillUnreferenced(
+        session: Session,
+        kind: String,
+        collection: String,
+        editing: JsonObject,
+        uploads: List<JsonObject>,
+    ): List<JsonObject>? {
+        val id = editing.text("id") ?: return null
+        val org = session.organizationId
+        return when (val read = reader.serverThenCache("organizations/$org/$collection/$id")) {
+            DocumentRead.Missing -> uploads
+            is DocumentRead.Failed -> null
+            is DocumentRead.Found -> {
+                val claim = engine.parsePayeClaims(kind, listOf(StoredDocument(id, FirestoreJson.document(read.data))), session.timeZone, org)
+                    ?.firstOrNull() ?: return null
+                val current = (claim["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                engine.claimEvidenceRemoved(uploads, current)
+            }
+        }
+    }
+
+    /** The person who saved is still the one signed in (or the check is off). */
+    private fun stillSignedIn(session: Session): Boolean = signedInUid?.let { it() == session.uid } ?: true
+
+    /** After a saved edit: the evidence the edit removed goes (best effort, `claimEvidenceRemoved`). */
+    private suspend fun afterSaved(session: Session, editing: JsonObject?, after: List<JsonObject>) {
+        if (editing == null) return
+        val before = (editing["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        engine.claimEvidenceRemoved(before, after)?.let { discard(session, it) }
     }
 
     /** Delete: the person's own item (`canWritePayeClaim`); its evidence goes too while Storage allows it (best effort). */
@@ -235,9 +343,12 @@ class PayeClaimEditor(
             )
         }
         if (ops.isEmpty()) return ClaimOutcome.SavedWithMessage(message)
-        return when (val outcome = outcomeOf(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null))) {
-            ClaimOutcome.Saved -> ClaimOutcome.SavedWithMessage(message)
-            else -> outcome
+        val late = LateServerAnswer()
+        val written = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null, onSettledAfterTimeout = late.onSettled)
+        fun withMessage(outcome: ClaimOutcome) = if (outcome == ClaimOutcome.Saved) ClaimOutcome.SavedWithMessage(message) else outcome
+        return when (val outcome = outcomeOf(written, late, isCreate = true)) {
+            is ClaimOutcome.WaitingForServer -> ClaimOutcome.WaitingForServer(ServerConfirmation { withMessage(outcome.confirmation.outcome()) })
+            else -> withMessage(outcome)
         }
     }
 
@@ -275,11 +386,28 @@ class PayeClaimEditor(
         val snapshot = engine.payeClaimReportSnapshot(input) ?: return unavailable
         val id = newId()
         val path = "organizations/${session.organizationId}/$collection/$id"
+        val late = LateServerAnswer()
         val written = writer.create(
             path, snapshot, session.uid, SyncWriteTrigger.USER_ACTION,
-            withMetadata = true, serverTimeFields = listOf("generatedAt"), wait = null,
+            withMetadata = true, serverTimeFields = listOf("generatedAt"), wait = null, onSettledAfterTimeout = late.onSettled,
         )
-        outcomeOf(written).let { if (it != ClaimOutcome.Saved) return ClaimReportOutcome.NotSaved(it) }
+        return when (val outcome = outcomeOf(written, late, isCreate = true)) {
+            ClaimOutcome.Saved -> readBack(path, id)
+            // Known issue #128: read back once the server has it.
+            is ClaimOutcome.WaitingForServer -> ClaimReportOutcome.WaitingForServer(
+                ServerConfirmation {
+                    when (val final = outcome.confirmation.outcome()) {
+                        ClaimOutcome.Saved -> readBack(path, id)
+                        else -> ClaimReportOutcome.NotSaved(final)
+                    }
+                },
+            )
+            else -> ClaimReportOutcome.NotSaved(outcome)
+        }
+    }
+
+    /** The saved report as the server has it, so the PDF is drawn from the saved copy. */
+    private suspend fun readBack(path: String, id: String): ClaimReportOutcome {
         val read = reader.serverOnly(path) as? DocumentRead.Found ?: return ClaimReportOutcome.SavedNotReadBack
         val parsed = engine.parsePayeClaimReports(listOf(StoredDocument(id, FirestoreJson.document(read.data))))?.firstOrNull()
             ?: return ClaimReportOutcome.SavedNotReadBack
@@ -336,6 +464,8 @@ class PayeClaimEditor(
         person: JsonObject,
         roster: List<JsonObject>,
         currency: String,
+        late: LateServerAnswer,
+        onSending: () -> Unit,
     ): ClaimOutcome {
         val org = session.organizationId
         val uid = session.uid
@@ -349,12 +479,14 @@ class PayeClaimEditor(
                 else engine.expenseWriteFields(uid, draft, currency, org)
                 ) ?: return ClaimOutcome.RulesUnavailable
             val doc = fields.value ?: return ClaimOutcome.Failed(null)
-            // iOS awaits `setData`: the answer is the server's (online only anyway).
+            // iOS awaits `setData`: the answer is the server's (online only anyway), here for at most 20 s (#128).
             return outcomeOf(
                 writer.create(
                     "organizations/$org/$collection/${newId()}", doc, uid, SyncWriteTrigger.USER_ACTION,
-                    withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
+                    withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null, onSettledAfterTimeout = late.onSettled,
+                    onSending = onSending,
                 ),
+                late, isCreate = true,
             )
         }
         val answer = (
@@ -364,13 +496,29 @@ class PayeClaimEditor(
         val change = answer.value ?: return ClaimOutcome.Failed(null)
         val write = RulebookWrite.fromAnswer(change) ?: return ClaimOutcome.RulesUnavailable
         val id = editing.text("id") ?: return ClaimOutcome.Failed(null)
-        return outcomeOf(writer.update("organizations/$org/$collection/$id", write, uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null))
+        return outcomeOf(
+            writer.update(
+                "organizations/$org/$collection/$id", write, uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null,
+                onSettledAfterTimeout = late.onSettled, onSending = onSending,
+            ),
+            late, isCreate = false,
+        )
     }
+
+    /**
+     * A write that asked for the server's answer: [WriteResult.PendingSync] means the 20 s ran out (known issue #128),
+     * so the outcome waits for the server's late answer, read as an answer in time is ([FirestoreWriter.outcomeOf]).
+     */
+    private fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
+        if (result != WriteResult.PendingSync) outcomeOf(result)
+        else ClaimOutcome.WaitingForServer(ServerConfirmation { late.await()?.let { outcomeOf(writer.outcomeOf(it, isCreate)) } ?: ClaimOutcome.Saved })
 
     /** Best effort, as iOS `discardPayeClaimEvidence`: only the paths `payeClaimEvidenceToDelete` gives. */
     private suspend fun discard(session: Session, evidence: List<JsonObject>) {
         if (evidence.isEmpty()) return
         val paths = engine.payeClaimEvidenceToDelete(evidence, session.organizationId, session.uid, nowMs()) ?: return
+        // Checked again just before deleting: a late clean-up may have read the claim for seconds (known issue #128).
+        if (!stillSignedIn(session)) return
         uploader.deleteEach(paths)
     }
 

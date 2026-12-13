@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.components.ServerWaitNote
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
@@ -316,6 +317,7 @@ internal fun PersonalSiteAuditCreateContent(
         ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
         ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
         ui.notice?.let { item { AuditNotice(it) } }
+        ui.serverWait?.let { item { ServerWaitNote(it, "personalAuditCreate", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("personalAuditCreate.cancel")) {

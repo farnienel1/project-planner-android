@@ -413,7 +413,14 @@ object DataModule {
         uploader: StorageUploader,
         gate: OfflineGate,
         connectivity: Connectivity,
-    ): PayeClaimEditor = PayeClaimEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+        auth: AuthRepository,
+    ): PayeClaimEditor = PayeClaimEditor(
+        engine, writer, reader, uploader, gate, connectivity.isOnline,
+        // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128),
+        // but only while the person who saved is still signed in.
+        afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedInUid = { auth.currentUid },
+    )
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
@@ -426,7 +433,14 @@ object DataModule {
         uploader: StorageUploader,
         gate: OfflineGate,
         connectivity: Connectivity,
-    ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(engine, writer, uploader, gate, connectivity.isOnline)
+        auth: AuthRepository,
+    ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(
+        engine, writer, uploader, gate, connectivity.isOnline,
+        // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
+        // but only while the person who saved is still signed in.
+        afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedInUid = { auth.currentUid },
+    )
 
     /**
      * Insurance & accreditations writes (wave 6 slice 3, A47; iOS `FirebaseBackend+OrgCompliance.swift`): the shared

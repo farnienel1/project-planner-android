@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.FileReportInput
 import us.projectplanner.android.rulebook.FileReportWrite
@@ -50,6 +52,12 @@ sealed interface FileReportOutcome {
      * report could not be sent. Try again." for every one of these.
      */
     data class NotSent(val code: String?) : FileReportOutcome
+
+    /**
+     * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
+     * phone, waiting for the server. [confirmation] gives [Sent] or [NotSent] when it answers.
+     */
+    data class WaitingForServer(val confirmation: ServerConfirmation<FileReportOutcome>) : FileReportOutcome
 }
 
 /** One reason the sheet offers: its code (`FILE_REPORT_REASONS`) and its words (`fileReportReasonCopy`). */
@@ -162,6 +170,7 @@ class FileReporter(
         val collection = engine.fileReportCollectionPath(organizationId) ?: return FileReportOutcome.RulesUnavailable
         // No write metadata and the server's createdAt: web firestore.rules `fileReports` (line 2324) lists the only keys
         // and requires `createdAt == request.time` (see the class comment). Owner decision Q13; proposal P62.
+        val late = LateServerAnswer()
         val result = writer.create(
             path = "$collection/${newId()}",
             fields = fields,
@@ -171,8 +180,19 @@ class FileReporter(
             serverTimeFields = listOf(CREATED_AT),
             // Wait for the server, as iOS awaits `setData`: a refusal after any bounded wait would otherwise show as sent.
             // Send is online only, so the wait is normally short; while it lasts the sheet shows "Sending…" (as iOS).
+            // At most 20 s (known issue #128): then the sheet says it is waiting and shows the server's late answer.
             wait = null,
+            onSettledAfterTimeout = late.onSettled,
         )
+        if (result == WriteResult.PendingSync) {
+            return FileReportOutcome.WaitingForServer(
+                ServerConfirmation { late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true)) } ?: FileReportOutcome.Sent },
+            )
+        }
+        return outcome(result)
+    }
+
+    private fun outcome(result: WriteResult): FileReportOutcome {
         return when (result) {
             WriteResult.Saved -> FileReportOutcome.Sent
             WriteResult.PendingSync -> FileReportOutcome.PendingSync

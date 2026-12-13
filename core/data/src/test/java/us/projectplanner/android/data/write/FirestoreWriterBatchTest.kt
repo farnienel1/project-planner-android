@@ -118,6 +118,21 @@ class FirestoreWriterBatchTest {
         assertFalse(pending.isPending(delete.path))
     }
 
+    /** Known issue #128: a batch that asks for the server's answer (the PAYE claim review) never waits for ever. */
+    @Test fun aBatchThatWaitsForTheServerIsPendingSyncAtTheLimitWhenItNeverAnswers() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        var late: Throwable? = Refusal("unset")
+        val result = writer(sink).batch(listOf(set, delete), "u1", SyncWriteTrigger.USER_ACTION, wait = null) { late = it }
+        assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
+        assertEquals(WriteResult.PendingSync, result)
+        assertTrue(pending.isPending(set.path))
+        assertTrue(pending.isPending(delete.path))
+        sink.finish!!(null)
+        assertEquals(null, late)
+        assertFalse(pending.isPending(set.path))
+        assertEquals(1, sink.batches.size)
+    }
+
     @Test fun aBatchWithAnUpdateOfAMissingDocumentIsTheRulebooksRefusal() = runTest {
         val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("not-found")) }
         val result = writer(sink).batch(listOf(set, update), "u1", SyncWriteTrigger.USER_ACTION)
