@@ -276,6 +276,9 @@ class PersonalSiteAuditEditorTest {
     /**
      * Known issue #128 (#172 review L3): someone else signs in after the clean-up asked the rulebook
      * (`taskViewerRole`, `fileDeletePermission`) but before it deletes: nothing is deleted.
+     *
+     * A regression guard, not a fail-without-fix test: the code before #181 also checked the session once, after
+     * these rulebook calls, so it already passed this. It keeps the check from moving before the rulebook calls.
      */
     @Test
     fun someoneSigningInWhileTheCleanUpAsksTheRulebookStopsTheDelete() = runTest {
