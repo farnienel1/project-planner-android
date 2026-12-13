@@ -19,13 +19,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.nav.MenuState
+import us.projectplanner.android.ui.pressBack
 
 @RunWith(AndroidJUnit4::class)
 class MainTabsTest {
@@ -159,7 +159,7 @@ class MainTabsTest {
         rule.onNodeWithTag("tab.more").performClick()
         rule.onNodeWithTag("more.sheet").assertDoesNotExist()
         // Back leaves edit mode.
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithTag("tab.reorderHint").assertDoesNotExist()
     }
 
@@ -248,7 +248,7 @@ class MainTabsTest {
         rule.onNodeWithTag("tab.more").performClick()
         rule.onNodeWithTag("menu.clients").performClick()
         rule.onNodeWithText("page clients").assertIsDisplayed()
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithText("showing Home").assertIsDisplayed()
     }
 
@@ -297,7 +297,7 @@ class MainTabsTest {
     @Test fun backReturnsHome() {
         show()
         rule.onNodeWithTag("tab.projects").performClick()
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithText("showing Home").assertIsDisplayed()
     }
 }

@@ -57,10 +57,14 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           # The phone's log is kept (cleared first, a larger buffer) so a failure can be read beside the test report.
           # The runner runs each line on its own and stops at the first that fails, hence the marker file.
+          # Which window has the focus is printed before and after the tests (known issue #134): some runs' test
+          # windows never get it, so this log shows what holds it instead.
           script: |
             adb logcat -G 16M
             adb logcat -c
+            adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             ./gradlew --console=plain :app:connectedDebugAndroidTest || touch app/build/app-tests-failed
+            adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             adb logcat -d -v time > app/build/app-logcat.txt
             test ! -f app/build/app-tests-failed
       - name: Show the failed tests
