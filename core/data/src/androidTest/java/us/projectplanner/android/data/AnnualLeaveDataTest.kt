@@ -12,12 +12,14 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +40,14 @@ import kotlin.time.Duration.Companion.seconds
 class AnnualLeaveDataTest {
     private val engine get() = TestEngine.engine
     private val zone = "Europe/London"
+    /** Every scope [data] makes, cancelled after each test so no listener or timer outlives it. */
+    private val scopes = ConcurrentLinkedQueue<CoroutineScope>()
+
+    @After fun cancelScopes() {
+        scopes.forEach { it.cancel() }
+        scopes.clear()
+    }
+
     private fun day(key: String) = Timestamp(Instant.parse("${key}T12:00:00Z").epochSecond, 0)
     private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
     private fun leave(id: String, user: String, start: String, end: String, status: String, slot: String = "FULL DAY") =
@@ -122,7 +132,7 @@ class AnnualLeaveDataTest {
             JsonPrimitive(uid), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
-        val scope = CoroutineScope(Dispatchers.Default)
+        val scope = CoroutineScope(Dispatchers.Default).also { scopes += it }
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         // The leave switch on for this organisation, so an operative's own leave is read (`operativeOwnLeaveEnabled`).
         val orgConfig = MutableStateFlow<JsonObject?>(FirestoreJson.document(leaveSwitch))

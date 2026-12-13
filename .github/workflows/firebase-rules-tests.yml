@@ -122,13 +122,15 @@ jobs:
           # minutes (SIGINT, so Gradle stops the run itself) with 5 minutes per test (AndroidJUnitRunner's
           # timeout_msec: a stuck test fails and the others still run; the two 15½-minute undo-window tests are never
           # asked for here). The runner runs each line on its own and stops at the first that fails, hence the marker
-          # file, so the phone's log is kept even when the tests fail or are stopped.
+          # file, so the phone's log is kept even when the boot check or the tests fail or are stopped. Each adb call
+          # has a time limit, so a phone that stops answering can't hang the step; after a failed boot check the log
+          # is not cleared, so it still shows why.
           script: |
-            scripts/ci-phone-ready.sh boot
-            adb logcat -G 16M
-            adb logcat -c
-            firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && scripts/ci-phone-ready.sh reach 10.0.2.2 8080 9099 9199 && timeout --signal=INT --kill-after=120 25m ./gradlew --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$CLASSES -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000" || touch core/data/build/rules-tests-failed
-            adb logcat -d -v time > core/data/build/rules-logcat.txt
+            scripts/ci-phone-ready.sh boot || touch core/data/build/rules-tests-failed
+            test -f core/data/build/rules-tests-failed || timeout 30 adb logcat -G 16M || true
+            test -f core/data/build/rules-tests-failed || timeout 30 adb logcat -c || true
+            test -f core/data/build/rules-tests-failed || firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && scripts/ci-phone-ready.sh reach 10.0.2.2 8080 9099 9199 && timeout --signal=INT --kill-after=120 25m ./gradlew --console=plain :core:data:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$CLASSES -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000" || touch core/data/build/rules-tests-failed
+            timeout 60 adb logcat -d -v time > core/data/build/rules-logcat.txt || true
             test ! -f core/data/build/rules-tests-failed
       - name: Show the failed tests
         # The reports are only in the artifact; print each failure's name and message in the log too.
@@ -185,11 +187,12 @@ jobs:
                   continue
               for case in cases:
                   name, test = case.get("classname"), case.get("name")
-                  if case.find("skipped") is not None:
+                  skip = case.find("skipped")
+                  if skip is not None:
                       skipped[name] += 1
                       if (name, test) not in MAY_SKIP:
                           bad_skips.append(f"{name}.{test}")
-                          reason = case.find("skipped").get("message") or (case.find("skipped").text or "")
+                          reason = skip.get("message") or (skip.text or "")
                           skip_reasons.setdefault(name, reason.strip().splitlines()[0][:300] if reason.strip() else "")
                   else:
                       ran[name] += 1

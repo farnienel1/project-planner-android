@@ -12,6 +12,7 @@ import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import us.projectplanner.android.data.EmulatorSignIn.step
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -157,14 +158,14 @@ class OrganisationSettingsEmulatorTest {
     private suspend fun setUp(auth: FirebaseAuth, db: FirebaseFirestore): Triple<Session, String, String> {
         val admin = signIn(auth, person("admin"))
         val doc = created(admin.uid)
-        db.document(path).set(doc.mapValues { FirestoreValues.convert(it.value) }).await()
+        step("the admin creating the organisation") { db.document(path).set(doc.mapValues { FirestoreValues.convert(it.value) }).await() }
         val manager = "orgset-m-" + UUID.randomUUID().toString().take(6)
         val operative = "orgset-o-" + UUID.randomUUID().toString().take(6)
-        db.document(path).update(mapOf("members.$manager" to "manager", "members.$operative" to "operative")).await()
+        step("the admin adding a manager and an operative") { db.document(path).update(mapOf("members.$manager" to "manager", "members.$operative" to "operative")).await() }
         return Triple(admin, manager, operative)
     }
 
-    private suspend fun stored(db: FirebaseFirestore) = db.document(path).get(Source.SERVER).await()
+    private suspend fun stored(db: FirebaseFirestore) = step("reading the organisation") { db.document(path).get(Source.SERVER).await() }
 
     private suspend fun policy(org: JsonObject): JsonObject =
         TestEngine.engine.payrollTimePolicyTimeline(org, "2026-12-11", ZONE)!!["current"]!!.jsonObject
@@ -176,16 +177,16 @@ class OrganisationSettingsEmulatorTest {
         val saved = Json.parseToJsonElement("""{"countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS"}""").jsonObject
 
         val company = CompanyDraft(name = "Settings rules Ltd", abbreviation = "srl", hasOfficeAddress = true, line1 = "1 High St", city = "Leeds", postcode = "ls1 1aa", countryCode = "GB", regionId = "GB-ENG-WLS")
-        assertEquals(SettingsSave.Saved, e.saveCompany(admin, saved, company))
-        assertEquals(SettingsSave.Saved, e.saveCurrency(admin, "EUR"))
-        assertEquals(SettingsSave.Saved, e.saveScheduleOptions(admin, ScheduleOptionsDraft(customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true))))
+        assertEquals(SettingsSave.Saved, step("saving the company page") { e.saveCompany(admin, saved, company) })
+        assertEquals(SettingsSave.Saved, step("saving the currency") { e.saveCurrency(admin, "EUR") })
+        assertEquals(SettingsSave.Saved, step("saving the schedule options") { e.saveScheduleOptions(admin, ScheduleOptionsDraft(customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true))) })
         val clock = Json.parseToJsonElement("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""").jsonObject
-        assertEquals(SettingsSave.Saved, e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false)))
+        assertEquals(SettingsSave.Saved, step("saving the cut-off") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false)) })
         val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("22", "5"), note = "Hello", reminderDays = 3, payePayday = "28")
-        assertEquals(SettingsSave.Saved, e.savePayRuns(admin, runs, reminderChanged = true, payeChanged = true))
+        assertEquals(SettingsSave.Saved, step("saving the pay runs") { e.savePayRuns(admin, runs, reminderChanged = true, payeChanged = true) })
         val base = created(admin.uid)
         val now = policy(base)
-        assertEquals(SettingsSave.Saved, e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30")))))
+        assertEquals(SettingsSave.Saved, step("saving the working hours") { e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30")))) })
 
         val doc = stored(db)
         assertEquals("Settings rules Ltd", doc.getString("name"))
@@ -214,7 +215,7 @@ class OrganisationSettingsEmulatorTest {
         val e = editor(db)
         // A week after today in the organisation's zone (never the phone's).
         val later = LocalDate.now(ZoneId.of(ZONE)).plusDays(7).toString()
-        assertEquals(SettingsSave.Saved, e.scheduleHours(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30"))), later))
+        assertEquals(SettingsSave.Saved, step("scheduling a working hours change") { e.scheduleHours(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30"))), later) })
         val scheduled = stored(db)
         assertNotNull(scheduled.get("payrollTimePolicyScheduled"))
         assertEquals("android", scheduled.getString("updatedFrom"))
@@ -222,7 +223,7 @@ class OrganisationSettingsEmulatorTest {
         assertNull(scheduled.get("payrollTimePolicy.standardDayEnd"))
 
         val live = FirestoreJson.of(scheduled.data) as JsonObject
-        assertEquals(SettingsSave.Saved, e.cancelScheduledHours(admin, live))
+        assertEquals(SettingsSave.Saved, step("cancelling the scheduled change") { e.cancelScheduledHours(admin, live) })
         assertNull(stored(db).get("payrollTimePolicyScheduled"))
     }
 
@@ -232,10 +233,10 @@ class OrganisationSettingsEmulatorTest {
         for ((uid, role) in listOf(managerUid to "manager", operativeUid to "operative")) {
             val s = signIn(auth, person(role), uid)
             // The app asks the rulebook first (`permissionLevelOf`) and writes nothing.
-            assertEquals(role, SettingsSave.NotAllowed, editor(db).saveCurrency(s, "EUR"))
+            assertEquals(role, SettingsSave.NotAllowed, step("the $role saving the currency") { editor(db).saveCurrency(s, "EUR") })
             // Past the app, the server refuses the same write.
             val fields = Json.parseToJsonElement("""{"currencyCode":"EUR","currency":"EUR","settings.currencyCode":"EUR"}""").jsonObject
-            val update = writer(db).update(path, RulebookWrite(fields), s.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+            val update = step("the $role's update past the app") { writer(db).update(path, RulebookWrite(fields), s.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
             assertEquals("$role: $update", DENIED, (update as? WriteResult.Failed)?.code)
         }
     }
@@ -244,7 +245,7 @@ class OrganisationSettingsEmulatorTest {
         val (auth, db) = firebase()
         val (admin, _, _) = setUp(auth, db)
         val fields = Json.parseToJsonElement("""{"billing.status":"active"}""").jsonObject
-        val update = writer(db).update(path, RulebookWrite(fields), admin.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null)
+        val update = step("the admin's billing update") { writer(db).update(path, RulebookWrite(fields), admin.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null) }
         assertEquals("billing: $update", DENIED, (update as? WriteResult.Failed)?.code)
         assertEquals("pending", stored(db).getString("billing.status"))
     }
@@ -255,9 +256,9 @@ class OrganisationSettingsEmulatorTest {
         val base = created(admin.uid)
         val now = policy(base)
         val e = editor(db)
-        assertEquals(SettingsSave.Saved, e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30")))))
+        assertEquals(SettingsSave.Saved, step("the first working hours save") { e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30")))) })
         // A second admin page opened before the first save: same base, so the rulebook calls it stale.
-        val second = e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("17:00"))))
+        val second = step("the second working hours save") { e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("17:00")))) }
         assertEquals(
             SettingsSave.Invalid("Someone else changed the working hours while you were editing. Your change was not saved — check the latest working hours and try again."),
             second,

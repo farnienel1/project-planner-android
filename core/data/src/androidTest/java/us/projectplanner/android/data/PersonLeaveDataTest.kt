@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -596,13 +597,20 @@ class PersonLeaveDataTest {
 
     /** As iOS, the calendar never waits for Nager.Date: it shows at once and is counted again when they arrive. */
     @Test fun theCalendarShowsWhileTheBankHolidaysLoad() = runTest(timeout = 120.seconds) {
+        // Nager.Date answers only once the calendar has shown, however long the phone takes to build it (a fixed
+        // 1.5 s delay raced the first build on a slow emulator).
+        val held = CompletableDeferred<Unit>()
         val (session, org, listener) = setUp("mia", christmas())
         val data = PersonLeaveData(
-            engine, org, listener, session, BankHolidays(engine, FakeNagerDate(delayMs = 1_500)),
+            engine, org, listener, session, BankHolidays(engine, FakeNagerDate(held = held)),
             flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)), CoroutineScope(Dispatchers.Default), nowMs = now,
         )
         val states = withContext(Dispatchers.Default) {
-            data.state("ollie", 0).transformWhile { emit(it); (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded }.toList()
+            data.state("ollie", 0).transformWhile {
+                emit(it)
+                if (it is PersonLeaveState.Ready) held.complete(Unit)
+                (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded
+            }.toList()
         }.filterIsInstance<PersonLeaveState.Ready>()
         assertEquals(HolidayStatus.Loading, states.first().bankHolidayStatus)
         assertEquals(2.0, states.last().records.first { it.record.text("id") == "h-xmas" }.days, 0.0)

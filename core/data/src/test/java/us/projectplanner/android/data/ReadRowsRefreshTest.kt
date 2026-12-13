@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import us.projectplanner.android.rulebook.StoredDocument
  * the listener holds, and the listener is kept (a restarted one would start with nothing held, known issue #85).
  * The reader here is a stand-in; the real one is the rulebook's `parseMaterialLineDocument`.
  */
+@OptIn(ExperimentalCoroutinesApi::class) // TestCoroutineScheduler.advanceTimeBy / runCurrent
 class ReadRowsRefreshTest {
     private class CountingListener : PlannedListener {
         val rows = MutableStateFlow<PlannedRows?>(null)
