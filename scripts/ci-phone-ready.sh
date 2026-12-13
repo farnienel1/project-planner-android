@@ -9,10 +9,12 @@
 #       Waits until the phone itself can open a TCP connection to HOST:PORT for each PORT (the Firebase emulators on
 #       the runner, which the phone reaches as 10.0.2.2). Checked from the phone, as the tests connect from there.
 #
-# Each waits at most READY_WAIT_SECONDS (default 180).
+# Each waits at most READY_WAIT_SECONDS (default 180). Every adb shell call has its own limit (ADB_CALL_SECONDS,
+# default 30), so a phone that stops answering counts as a failed try instead of hanging the wait.
 set -euo pipefail
 
 wait_seconds="${READY_WAIT_SECONDS:-180}"
+call_seconds="${ADB_CALL_SECONDS:-30}"
 deadline=$((SECONDS + wait_seconds))
 
 fail() {
@@ -30,7 +32,7 @@ mode="${1:-}"
 case "$mode" in
   boot)
     timeout "$wait_seconds" adb wait-for-device || fail "adb did not see the phone emulator within ${wait_seconds}s"
-    until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && adb shell pm path android >/dev/null 2>&1; do
+    until [ "$(timeout "$call_seconds" adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && timeout "$call_seconds" adb shell pm path android >/dev/null 2>&1; do
       out_of_time && fail "The phone emulator did not finish booting within ${wait_seconds}s (sys.boot_completed, package manager)"
       sleep 2
     done
@@ -40,11 +42,11 @@ case "$mode" in
     [ "$#" -ge 2 ] || fail "usage: $0 reach HOST PORT [PORT ...]"
     host="$1"
     shift
-    adb shell 'command -v nc' >/dev/null 2>&1 || fail "The phone has no nc, so it cannot check it reaches the Firebase emulators"
+    timeout "$call_seconds" adb shell 'command -v nc' >/dev/null 2>&1 || fail "The phone has no nc, so it cannot check it reaches the Firebase emulators"
     for port in "$@"; do
       tries=0
       # nc: -w 3 seconds to connect, -q 1 quits a second after sending the empty line. adb shell gives nc's exit code.
-      until adb shell "echo | nc -w 3 -q 1 $host $port >/dev/null 2>&1"; do
+      until timeout "$call_seconds" adb shell "echo | nc -w 3 -q 1 $host $port >/dev/null 2>&1"; do
         tries=$((tries + 1))
         out_of_time && fail "The phone could not reach $host:$port within ${wait_seconds}s ($tries tries): the Firebase emulators were not reachable from the phone, so the writer tests would have been skipped"
         sleep 2
