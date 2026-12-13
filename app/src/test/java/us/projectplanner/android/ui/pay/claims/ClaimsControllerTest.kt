@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.pay.claims
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
@@ -307,5 +309,92 @@ class ClaimsControllerTest {
         advanceUntilIdle()
         assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))
         assertEquals("Use a photo or a PDF.", form.ui.value!!.evidenceError)
+    }
+
+    /** A price work form with a name typed: the canned draft check then passes and Save is on. */
+    private suspend fun TestScope.readyPriceWork(form: ClaimFormController) {
+        form.open(null)
+        advanceUntilIdle()
+        form.edit { it.copy(title = "Tiling") }
+        advanceUntilIdle()
+        assertTrue("ready to save", form.ui.value!!.canSave)
+    }
+
+    /**
+     * #179 review (A): a photo taken just before Save. While it is still being checked and cleaned, Save is off and a
+     * Save tap does nothing, so the save can't go with the evidence from before the photo; once it is in, Save is on.
+     */
+    @Test
+    fun saveStaysOffWhileAPickIsStillBeingChecked() = runTest {
+        val engine = Engine(allowedAs("image/jpeg"))
+        val cleaned = CompletableDeferred<Unit>()
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED)
+        readyPriceWork(form)
+        form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
+        advanceUntilIdle()
+        assertTrue("Save is off while the photo is checked", !form.ui.value!!.canSave)
+        form.save()
+        advanceUntilIdle()
+        assertNull("a Save tap now starts nothing", form.ui.value!!.saving)
+        assertNull(form.ui.value!!.notice)
+        cleaned.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, form.ui.value!!.pending.size)
+        assertTrue("Save is back once the photo is in", form.ui.value!!.canSave)
+    }
+
+    /** The screen's part (moving the camera's file, copying a picked one, drawing an audit copy) keeps Save off too. */
+    @Test
+    fun saveStaysOffWhileTheScreenPreparesAPick() = runTest {
+        val engine = Engine(answers())
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED)
+        readyPriceWork(form)
+        val copied = CompletableDeferred<Unit>()
+        val preparing = launch { form.whileAddingEvidence { copied.await() } }
+        advanceUntilIdle()
+        assertTrue("Save is off while the pick is copied", !form.ui.value!!.canSave)
+        copied.complete(Unit)
+        preparing.join()
+        advanceUntilIdle()
+        assertTrue(form.ui.value!!.canSave)
+    }
+
+    /**
+     * #179 review (B): an evidence check with no rulebook answer shows on the Evidence card ([ClaimFormUi.evidenceRetry]),
+     * never as the form's notice, so it can't replace a waiting-for-the-server note and lift its locks. Try again
+     * checks the same pick again.
+     */
+    @Test
+    fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardNotAsTheFormsNotice() = runTest {
+        val canned = HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") }
+        val engine = Engine(canned)
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
+        form.open(null)
+        advanceUntilIdle()
+        val file = pick(".pdf")
+        form.addEvidence(PendingClaimEvidence(UploadSource(file, "receipt.pdf", "application/pdf", false), "receipt.pdf", "file"))
+        advanceUntilIdle()
+        assertNull("the form's notice is left alone", form.ui.value!!.notice)
+        val retry = form.ui.value!!.evidenceRetry
+        assertTrue("Try again on the Evidence card", retry != null)
+        assertTrue(form.ui.value!!.pending.isEmpty())
+        assertTrue("the pick is kept for Try again", file.exists())
+        canned["uploadAllowed"] = allowedAs("application/pdf").getValue("uploadAllowed")
+        retry!!()
+        advanceUntilIdle()
+        assertNull(form.ui.value!!.evidenceRetry)
+        assertEquals(1, form.ui.value!!.pending.size)
+    }
+
+    /** The same for the check before a picked file is copied. */
+    @Test
+    fun aCheckBeforeCopyWithNoAnswerShowsOnTheEvidenceCardNotAsTheFormsNotice() = runTest {
+        val engine = Engine(answers() - "uploadAllowed")
+        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "expense", claims, noStrip, LOCATION_REFUSED)
+        form.open(null)
+        advanceUntilIdle()
+        assertTrue(!form.mayCopy("receipt.pdf", "application/pdf", 2_000))
+        assertNull(form.ui.value!!.notice)
+        assertTrue(form.ui.value!!.evidenceRetry != null)
     }
 }
