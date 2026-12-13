@@ -294,7 +294,7 @@ class PersonalAuditFormController(
         Feedback.saved(FeedbackOutcomes.personalAudit(outcome))
         if (outcome is PersonalAuditOutcome.WaitingForServer) {
             // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
-            // the save job, so closing the form does not stop the editor dealing with a late refusal's photos.
+            // the save job; the editor deals with the photos after a late answer itself, app-wide, even once the form is closed.
             val shown = generation
             _ui.update { it?.copy(progress = null, serverWait = ServerWaitState.WAITING) }
             scope.launch {

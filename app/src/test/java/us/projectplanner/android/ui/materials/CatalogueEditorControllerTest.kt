@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.materials
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +22,8 @@ import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -109,6 +113,44 @@ class CatalogueEditorControllerTest {
         // Metre offers no measure, so nothing is in one.
         assertEquals("", c.editor.value!!.input.contentAmount)
         assertNull(c.editor.value!!.input.contentMeasure)
+    }
+
+    /**
+     * Known issue #128: a sheet whose save waits for the server can be cancelled and another opened and saved. The first
+     * save's late answer must not clear or close the second sheet; a late refusal of the first still says so.
+     */
+    @Test fun aLateAnswerForAClosedSheetLeavesTheNewSheetAlone() = runTest {
+        val editing = FakeEditing()
+        val first = CompletableDeferred<CatalogueSave>()
+        val second = CompletableDeferred<CatalogueSave>()
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { first.await() })
+        editing.answers += CatalogueSave.WaitingForServer(ServerConfirmation { second.await() })
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Cable"))
+        c.save()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.editor.value!!.serverWait)
+        c.cancel()
+        assertNull(c.editor.value)
+        c.openNew()
+        advanceUntilIdle()
+        c.change(c.editor.value!!.input.copy(name = "Conduit"))
+        c.save()
+        runCurrent()
+        assertEquals(ServerWaitState.WAITING, c.editor.value!!.serverWait)
+
+        first.complete(CatalogueSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals("Conduit", c.editor.value!!.input.name)
+        assertEquals("the second sheet still waits", ServerWaitState.WAITING, c.editor.value!!.serverWait)
+        assertEquals(CatalogueAlert.SaveFailed("permission-denied"), c.alert.value)
+
+        second.complete(CatalogueSave.Saved)
+        runCurrent()
+        assertNull("the second sheet closes on its own answer", c.editor.value)
+        advanceUntilIdle()
     }
 
     @Test fun saveClosesTheSheetOnlyOnceTheSaveAnswers() = runTest {

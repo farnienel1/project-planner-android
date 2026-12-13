@@ -74,6 +74,9 @@ class CatalogueEditorController(
     /** Non-null while the editor sheet is open. */
     val editor: StateFlow<CatalogueEditorUi?> = _editor
 
+    /** Counts sheets opened and closed, so a late server answer is shown only on the sheet that saved (known issue #128). */
+    private var sheet = 0
+
     private val _alert = MutableStateFlow<CatalogueAlert?>(null)
     val alert: StateFlow<CatalogueAlert?> = _alert
 
@@ -106,6 +109,7 @@ class CatalogueEditorController(
     fun openEdit(id: String, input: CatalogueItemInput) = open(id, input, fitNew = false)
 
     private fun open(id: String?, input: CatalogueItemInput, fitNew: Boolean) {
+        sheet++
         _editor.value = CatalogueEditorUi(id, input, opened = null, units = emptyList(), busy = true)
         scope.launch {
             val units = units()
@@ -134,6 +138,7 @@ class CatalogueEditorController(
     /** Cancel: closes the sheet, nothing saved. */
     fun cancel() {
         if (_editor.value?.busy == true) return
+        sheet++
         _editor.value = null
     }
 
@@ -142,15 +147,17 @@ class CatalogueEditorController(
         val ui = _editor.value ?: return
         if (ui.busy || ui.input.name.isBlank()) return
         _editor.value = ui.copy(busy = true, contentError = null)
+        val mine = sheet
         scope.launch {
             val result = if (ui.editingId == null) editing.create(session, ui.input)
             else editing.update(session, ui.editingId, ui.input, ui.opened ?: ui.input)
             _editor.update { it?.copy(busy = false) }
-            showSave(result)
+            showSave(result, mine)
         }
     }
 
-    private suspend fun showSave(result: CatalogueSave) {
+    /** [mine] is the sheet that saved: a late answer changes only that sheet, never one opened since. */
+    private suspend fun showSave(result: CatalogueSave, mine: Int) {
         // iOS `EditMaterialView` / `MaterialsCatalogueFlow`: `Feedback.saved(true)` / `saved(false)`.
         Feedback.saved(FeedbackOutcomes.catalogue(result))
         when (result) {
@@ -158,13 +165,13 @@ class CatalogueEditorController(
                 // Owner decision 17 Nov: stay on the sheet with the amber note, red after about 90 s.
                 _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
                 val late = followServerAnswer(result.confirmation) {
-                    _editor.update { if (it?.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
+                    if (sheet == mine) _editor.update { it?.copy(serverWait = ServerWaitState.NOT_CONFIRMED) }
                 }
-                // The waiting sheet is still open (a closed one, or a new sheet opened since, has no note).
-                val stillOpen = _editor.value?.serverWait != null
-                _editor.update { it?.copy(serverWait = null) }
+                // The waiting sheet is still open: not cancelled, and no other sheet opened since.
+                val stillOpen = sheet == mine && _editor.value != null
+                if (stillOpen) _editor.update { it?.copy(serverWait = null) }
                 when {
-                    stillOpen -> showSave(late)
+                    stillOpen -> showSave(late, mine)
                     // Closed meanwhile: a late refusal still says so; a late save needs nothing.
                     late is CatalogueSave.Failed -> {
                         Feedback.saved(FeedbackOutcomes.catalogue(late))

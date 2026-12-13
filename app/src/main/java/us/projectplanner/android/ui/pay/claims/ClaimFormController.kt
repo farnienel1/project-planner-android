@@ -298,7 +298,7 @@ class ClaimFormController(
     private fun show(outcome: ClaimOutcome, ui: ClaimFormUi) {
         if (outcome is ClaimOutcome.WaitingForServer) {
             // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
-            // the save job, so closing the form does not stop the editor dealing with a late refusal's evidence.
+            // the save job; the editor deals with the evidence after a late answer itself, app-wide, even once the form is closed.
             val form = opened
             _ui.update { it?.copy(saving = null, notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
             scope.launch {

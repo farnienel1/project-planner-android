@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -135,6 +139,11 @@ class PersonalSiteAuditEditor(
     val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * App-wide: follows a held audit's late answer (known issue #128) even when the form is closed, or its view model
+     * cleared, before the server answers, so a late refusal still deletes the photos.
+     */
+    private val afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     /** Whether Save may be pressed now. */
     suspend fun gate(): ActionGate = gate.gate(PersonalSiteAuditActions.SAVE, online.value)
@@ -183,6 +192,9 @@ class PersonalSiteAuditEditor(
         // finishes as Cancel lands can lose its success answer).
         val stored = mutableListOf<String>()
         var sent = false
+        // The writer answered (in time, or "waiting for the server"); a sent write without an answer was cancelled.
+        var answered = false
+        val late = LateServerAnswer()
         try {
             val items = mutableListOf<JsonObject>()
             for ((index, photo) in draft.photos.withIndex()) {
@@ -213,29 +225,36 @@ class PersonalSiteAuditEditor(
             // iOS awaits `setData`: the answer is the server's (online only anyway). The photos are kept from the
             // moment the sink has the write (`onSending`): a cancel before that still discards them.
             // Here for at most 20 s (known issue #128); then the page waits for the server's late answer.
-            val late = LateServerAnswer()
             val result = writer.create(
                 "organizations/$org/$collection/$auditId", fields, uid, SyncWriteTrigger.USER_ACTION,
                 withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
                 onSettledAfterTimeout = late.onSettled, onSending = { sent = true },
             )
+            answered = true
             if (result == WriteResult.PendingSync) {
                 // Firestore holds the audit that names the photos: they are kept (`sent` stays true) until it answers.
                 val photos = stored.toList()
-                return PersonalAuditOutcome.WaitingForServer(
-                    ServerConfirmation {
-                        val final = late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true), auditId) } ?: PersonalAuditOutcome.Saved(auditId)
-                        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty()) withContext(NonCancellable) { discard(session, photos) }
-                        final
-                    },
-                )
+                return PersonalAuditOutcome.WaitingForServer(ServerConfirmation.following(afterwards) { lateOutcome(late, session, auditId, photos) })
             }
             val settled = outcome(result, auditId)
             if (settled !is PersonalAuditOutcome.Saved) sent = false
             return settled
         } finally {
             if (!sent && stored.isNotEmpty()) withContext(NonCancellable) { discard(session, stored) }
+            // Cancelled (form closed) after the audit was sent: Firestore still holds it, so its late answer is followed
+            // app-wide and a late refusal deletes the photos.
+            if (sent && !answered && stored.isNotEmpty()) {
+                val photos = stored.toList()
+                afterwards.launch { lateOutcome(late, session, auditId, photos) }
+            }
         }
+    }
+
+    /** The server's late answer to a held audit; a refusal deletes its photos where `fileDeletePermission` allows. */
+    private suspend fun lateOutcome(late: LateServerAnswer, session: Session, auditId: String, photos: List<String>): PersonalAuditOutcome {
+        val final = late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true), auditId) } ?: PersonalAuditOutcome.Saved(auditId)
+        if (final !is PersonalAuditOutcome.Saved && photos.isNotEmpty()) discard(session, photos)
+        return final
     }
 
     /** The writer's answer as the page reads it. */

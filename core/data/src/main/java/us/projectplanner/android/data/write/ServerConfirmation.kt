@@ -1,6 +1,10 @@
 package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A save the server did not answer within [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS] (known issue #128). Firestore
@@ -14,15 +18,34 @@ import kotlinx.coroutines.CompletableDeferred
  * an account switch the note stays red until the page is closed.
  */
 class ServerConfirmation<out T>(private val answer: suspend () -> T) {
-    /** Waits for the server's late answer and returns the save's final outcome (files are already dealt with). */
-    suspend fun outcome(): T = answer()
+    private val lock = Mutex()
+    private var known: Result<@UnsafeVariance T>? = null
+
+    /**
+     * Waits for the server's late answer and returns the save's final outcome (files are already dealt with). The
+     * answer is worked out once and kept: a second call returns the same outcome without running it again.
+     */
+    suspend fun outcome(): T = lock.withLock {
+        known?.let { return@withLock it.getOrThrow() }
+        answer().also { known = Result.success(it) }
+    }
 
     companion object {
         /**
-         * When the amber note turns red, counted from Save (owner decision 17 Nov: "turned red … after about 90 s").
+         * When the amber note turns red, counted from when the write was sent (owner decision 17 Nov: "turned red … after
+         * about 90 s"): the [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS] wait, then the rest.
          * A web decision, not in the rulebook yet: proposed for `lib/canonical` with [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS].
          */
         const val NOT_CONFIRMED_AFTER_MILLIS = 90_000L
+
+        /**
+         * Runs [answer] at once in [scope] (an app-wide scope), so what it does with files happens even when the page
+         * that saved is closed or cleared before the server answers; [outcome] then waits for its result.
+         */
+        fun <T> following(scope: CoroutineScope, answer: suspend () -> T): ServerConfirmation<T> {
+            val running = scope.async { answer() }
+            return ServerConfirmation { running.await() }
+        }
     }
 }
 

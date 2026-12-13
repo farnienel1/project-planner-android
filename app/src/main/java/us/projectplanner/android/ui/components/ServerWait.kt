@@ -16,7 +16,7 @@ import us.projectplanner.android.data.write.ServerConfirmation
 
 /**
  * Follows a save that is waiting for the server (known issue #128): calls [onRed] once
- * [ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS] has passed since Save with no answer (the save already waited
+ * [ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS] has passed since the write was sent with no answer (the save already waited
  * [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS]), and returns the save's final outcome when the server answers. Screen
  * timing only; the outcome is the editor's.
  */

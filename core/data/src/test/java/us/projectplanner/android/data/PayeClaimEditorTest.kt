@@ -2,10 +2,13 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -115,14 +118,20 @@ class PayeClaimEditorTest {
 
     private class Rig(val editor: PayeClaimEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
 
-    private fun rig(online: Boolean = true, availability: String = "onlineOnly"): Rig {
+    private fun rig(
+        online: Boolean = true,
+        availability: String = "onlineOnly",
+        afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    ): Rig {
         val engine = CannedEngine(answers(availability))
         val sink = FakeSink()
         val store = FakeStore()
         val reader = FakeReader(DocumentRead.Found(mapOf("userName" to "Pat"), fromCache = false))
         val editor = PayeClaimEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store, io),
             us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "new1" },
+            afterwards = afterwards,
         )
         return Rig(editor, sink, store, reader)
     }
@@ -204,6 +213,26 @@ class PayeClaimEditorTest {
         e.sink.finish!!(null)
         assertEquals(ClaimOutcome.Saved, (edited as ClaimOutcome.WaitingForServer).confirmation.outcome())
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), e.store.deletes)
+    }
+
+    /**
+     * Known issue #128: the form closed (the save cancelled) after the claim was sent but before the server answered.
+     * The upload is kept while Firestore holds the claim; the late refusal, followed app-wide, deletes it.
+     */
+    @Test
+    fun aFormClosedBeforeTheServerAnswersStillDeletesTheUploadOnALateRefusal() = runTest {
+        val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined)
+        r.sink.answerAtOnce = null
+        val save = async { r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP") }
+        runCurrent()
+        assertEquals(1, r.sink.sets.size)
+        save.cancel()
+        runCurrent()
+        assertTrue("cancelled within the 20 s", save.isCancelled)
+        assertTrue("kept while Firestore holds the claim", r.store.deletes.isEmpty())
+        r.sink.finish!!(Refusal("permission-denied"))
+        runCurrent()
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
     }
 
     @Test

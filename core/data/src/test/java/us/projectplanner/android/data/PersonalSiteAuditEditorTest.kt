@@ -3,6 +3,9 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -100,13 +103,17 @@ class PersonalSiteAuditEditorTest {
 
     private class Rig(val editor: PersonalSiteAuditEditor, val sink: FakeSink, val store: FakeStore, val engine: CannedEngine)
 
-    private fun rig(online: Boolean = true, io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO): Rig {
+    private fun rig(
+        online: Boolean = true,
+        io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+        afterwards: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    ): Rig {
         val engine = CannedEngine(answers())
         val sink = FakeSink()
         val store = FakeStore()
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, io),
-            OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "audit1" },
+            OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "audit1" }, afterwards = afterwards,
         )
         return Rig(editor, sink, store, engine)
     }
@@ -216,6 +223,27 @@ class PersonalSiteAuditEditorTest {
         refused.sink.finish!!(Refusal("permission-denied"))
         assertTrue(held.confirmation.outcome() is PersonalAuditOutcome.Failed)
         assertEquals(refused.store.puts, refused.store.deletes)
+    }
+
+    /**
+     * Known issue #128: the form closed (the save cancelled) after the audit was sent but before the server answered.
+     * The photos are kept while Firestore holds it; the late refusal, followed app-wide, deletes them.
+     */
+    @Test
+    fun aFormClosedBeforeTheServerAnswersStillDeletesThePhotosOnALateRefusal() = runTest {
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope)
+        r.sink.answerAtOnce = null
+        val save = async { r.editor.save(session, draft) }
+        runCurrent()
+        assertEquals(2, r.store.puts.size)
+        assertEquals(1, r.sink.sets.size)
+        save.cancel()
+        runCurrent()
+        assertTrue("cancelled within the 20 s", save.isCancelled)
+        assertTrue("kept while Firestore holds the audit", r.store.deletes.isEmpty())
+        r.sink.finish!!(Refusal("permission-denied"))
+        runCurrent()
+        assertEquals(r.store.puts, r.store.deletes)
     }
 
     @Test

@@ -129,12 +129,19 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         refreshReminder()
     }
 
-    /** iOS "Unsaved changes" → Continue: every draft and note is thrown away. */
+    /**
+     * iOS "Unsaved changes" → Continue: every draft and note is thrown away, except a save still waiting for the server
+     * (known issue #128): Firestore holds that write, so its note and the lock stay until the server's late answer shows.
+     */
     fun discard() {
         discards++
         hoursBase = null
         mutable.update {
-            OrgEditState(mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices)
+            val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
+            OrgEditState(
+                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices,
+                saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
+            )
         }
         refreshCompanyChoices()
         refreshHoursPreview()
@@ -349,14 +356,18 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
                 }
             }
             Feedback.saved(FeedbackOutcomes.orgSettings(late))
-            settle(page, generation, keepDraft, late)
+            settle(page, generation, keepDraft, late, lateAnswer = true)
         }
     }
 
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
-    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave) {
+    private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false) {
         mutable.update { now ->
-            if (generation != discards) return@update now.copy(saving = null)
+            // Discarded since Save: no draft comes back. A late answer still replaces its waiting note (a late refusal
+            // is shown, never only a haptic).
+            if (generation != discards) {
+                return@update if (lateAnswer) now.copy(saving = null, notes = now.notes + (page to note(r))) else now.copy(saving = null)
+            }
             val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
             var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
             if (kept && !keepDraft) next = next.cleared(page)

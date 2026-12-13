@@ -232,6 +232,8 @@ class FirestoreWriter(
         serverTimeFields: List<String> = emptyList(),
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+        /** Called with no suspension point before the sink gets the write: from here on the write is sent. */
+        onSending: (() -> Unit)? = null,
     ): WriteResult {
         val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
         if (!allowed) return WriteResult.NotAllowed
@@ -241,6 +243,7 @@ class FirestoreWriter(
         serverTimeFields.forEach { fields[it] = sink.serverTimestamp }
         if (withMetadata && !addMetadata(fields, uid)) return WriteResult.RulesUnavailable
         return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+            onSending?.invoke()
             sink.update(path, fields, done)
         }
     }
