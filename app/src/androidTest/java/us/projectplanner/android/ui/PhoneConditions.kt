@@ -162,10 +162,20 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
     val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
     assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
     layouts.forEach { layout ->
+        // TextLayoutResult.didOverflowWidth also reports a fraction of a pixel of rounding (seen on CI at font scale
+        // 2.0 on words with room to spare), so each way text is really cut is checked with a pixel of slack: lines
+        // dropped by a line limit, an ellipsis, a line wider than the text's box, or lines taller than it.
+        val last = layout.lineCount - 1
+        val widest = (0..last).maxOf { layout.getLineRight(it) }
+        val cut = layout.multiParagraph.didExceedMaxLines ||
+            layout.isLineEllipsized(last) ||
+            layout.getLineEnd(last, visibleEnd = true) < layout.layoutInput.text.trimEnd().length ||
+            widest > layout.size.width + 1f ||
+            layout.multiParagraph.height > layout.size.height + 1f
         assertTrue(
-            "\"${layout.layoutInput.text}\" is cut off: ${layout.lineCount} lines in ${layout.size}, " +
-                "overflows width ${layout.didOverflowWidth}, height ${layout.didOverflowHeight}",
-            !layout.hasVisualOverflow,
+            "\"${layout.layoutInput.text}\" is cut off: ${layout.lineCount} lines in ${layout.size}, widest line " +
+                "$widest, text height ${layout.multiParagraph.height}, past the line limit ${layout.multiParagraph.didExceedMaxLines}",
+            !cut,
         )
     }
     return this
