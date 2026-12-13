@@ -337,8 +337,9 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.Ink,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                // iOS `PPQuickActionTile`: two lines kept for every name, so the icons stay in line. At large text the
+                // name wraps on rather than being cut ("Sche…" at font scale 2.0; launch checklist 6.7).
+                minLines = 2,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
