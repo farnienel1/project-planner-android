@@ -62,7 +62,12 @@ class PayeClaimEditorTest {
             }
             puts += path
         }
-        override suspend fun delete(path: String) { deletes += path }
+        /** Runs after each delete (someone signing in between two files). */
+        var onDelete: (() -> Unit)? = null
+        override suspend fun delete(path: String) {
+            deletes += path
+            onDelete?.invoke()
+        }
     }
 
     private class FakeReader(var answer: DocumentRead) : DocumentReader {
@@ -303,7 +308,68 @@ class PayeClaimEditorTest {
         r.sink.finish!!(Refusal("permission-denied"))
         assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
         runCurrent()
+        // The clean-up ran (it read the claim again, which is when the other person signed in), so "nothing deleted" is
+        // the check's doing, not a clean-up that never started.
+        assertEquals("the clean-up read the claim again", "u2", signedIn)
         assertTrue(r.store.deletes.isEmpty())
+    }
+
+    /** Known issue #128 (#172 review L2): who is signed in is checked before each file, not once for them all. */
+    @Test
+    fun someoneSigningInBetweenTwoFilesKeepsTheSecond() = runTest {
+        var signedIn: String? = "u1"
+        val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined, signedInUid = { signedIn })
+        r.store.onDelete = { signedIn = "u2" }
+        r.sink.answerAtOnce = null
+        val created = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo()), obj(), emptyList(), "GBP")
+        assertEquals(2, r.store.puts.size)
+        r.sink.finish!!(Refusal("permission-denied"))
+        assertTrue((created as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+        runCurrent()
+        assertEquals(listOf(r.store.puts.first()), r.store.deletes)
+    }
+
+    /**
+     * #172 review L1: a late clean-up that throws after its form has gone is caught by the app-wide scope the editor
+     * uses by default ([us.projectplanner.android.data.write.afterwardsScope]); it never reaches a thread's
+     * uncaught-exception handler, which would end the app.
+     */
+    @Test
+    fun aLateCleanUpThatThrowsNeverReachesTheUncaughtExceptionHandler() = runTest {
+        val uncaught = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            val engine = CannedEngine(answers())
+            val sink = FakeSink().apply { answerAtOnce = null }
+            val reached = CompletableDeferred<Unit>()
+            val reader = FakeReader(DocumentRead.Found(mapOf("userId" to "u1"), fromCache = false))
+            reader.onRead = {
+                reached.complete(Unit)
+                throw IllegalStateException("a surprise in the clean-up")
+            }
+            // No `afterwards`: the editor's own default scope, as the app's (DataModule passes the same, with a log).
+            val editor = PayeClaimEditor(
+                engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader,
+                StorageUploader(engine, FakeStore(), Dispatchers.Unconfined),
+                us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "new1" },
+            )
+            val old = obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg", "name" to "Photo 1", "kind" to "photo")
+            val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(old))
+            val edited = editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+            sink.finish!!(Refusal("permission-denied"))
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) {
+                    assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+                    reached.await()
+                }
+            }
+            // The throw happens just after `reached`; give it time to reach a handler.
+            Thread.sleep(500)
+            assertTrue("uncaught: $uncaught", uncaught.isEmpty())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
     }
 
     @Test
