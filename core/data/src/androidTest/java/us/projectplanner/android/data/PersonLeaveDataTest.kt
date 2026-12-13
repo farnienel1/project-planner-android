@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -491,7 +492,7 @@ class PersonLeaveDataTest {
         assertEquals("2026-01-01", s.selected?.text("startDayKey"))
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertEquals(listOf("h-approved"), rows.map { it.text("id") })
-        assertEquals("3", s.report?.get("totalDays")?.let { (it as JsonPrimitive).content.removeSuffix(".0") })
+        assertEquals("3", s.report.get("totalDays")?.let { (it as JsonPrimitive).content.removeSuffix(".0") })
     }
 
     /**
@@ -601,17 +602,23 @@ class PersonLeaveDataTest {
         // 1.5 s delay raced the first build on a slow emulator).
         val held = CompletableDeferred<Unit>()
         val (session, org, listener) = setUp("mia", christmas())
+        // Cancelled when the test ends, so its listeners and timers don't outlive it.
+        val scope = CoroutineScope(Dispatchers.Default)
         val data = PersonLeaveData(
             engine, org, listener, session, BankHolidays(engine, FakeNagerDate(held = held)),
-            flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)), CoroutineScope(Dispatchers.Default), nowMs = now,
+            flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)), scope, nowMs = now,
         )
-        val states = withContext(Dispatchers.Default) {
-            data.state("ollie", 0).transformWhile {
-                emit(it)
-                if (it is PersonLeaveState.Ready) held.complete(Unit)
-                (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded
-            }.toList()
-        }.filterIsInstance<PersonLeaveState.Ready>()
+        val states = try {
+            withContext(Dispatchers.Default) {
+                data.state("ollie", 0).transformWhile {
+                    emit(it)
+                    if (it is PersonLeaveState.Ready) held.complete(Unit)
+                    (it as? PersonLeaveState.Ready)?.bankHolidayStatus != HolidayStatus.Loaded
+                }.toList()
+            }.filterIsInstance<PersonLeaveState.Ready>()
+        } finally {
+            scope.cancel()
+        }
         assertEquals(HolidayStatus.Loading, states.first().bankHolidayStatus)
         assertEquals(2.0, states.last().records.first { it.record.text("id") == "h-xmas" }.days, 0.0)
     }
@@ -622,7 +629,7 @@ class PersonLeaveDataTest {
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertEquals(setOf("h-approved", "h-xmas"), rows.map { it.text("id") }.toSet())
         // 3 (11–15 Dec) + 2 (24–29 Dec without Christmas and Boxing Day).
-        assertEquals(5.0, (s.report?.get("totalDays") as JsonPrimitive).content.toDouble(), 0.0)
+        assertEquals(5.0, (s.report.get("totalDays") as JsonPrimitive).content.toDouble(), 0.0)
         assertEquals(false, s.holidaysMissing)
         assertTrue(nager.asked.all { it.second == "GB" && it.first == 2026 })
     }
