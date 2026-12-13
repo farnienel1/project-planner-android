@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -607,7 +608,13 @@ private fun WheelItem(text: String, selected: Boolean, tag: String, onClick: () 
 @Composable
 private fun BreakCardView(card: BreakCard, actions: BookingEditorActions) {
     EditorCard(Modifier.testTag("bookingEditor.breakCard")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // One switch named by "Unpaid break" and its caption (iOS `Toggle(isOn:) { … }`); the whole row is the tap target.
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = card.on, role = Role.Switch, onValueChange = actions.onBreak)
+                .testTag("bookingEditor.breakSwitch"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(if (card.on) PPFamily.Trade.gradient else PPFamily.System.gradient),
                 contentAlignment = Alignment.Center,
@@ -624,7 +631,7 @@ private fun BreakCardView(card: BreakCard, actions: BookingEditorActions) {
                     modifier = Modifier.testTag("bookingEditor.breakCaption"),
                 )
             }
-            Switch(checked = card.on, onCheckedChange = actions.onBreak, modifier = Modifier.testTag("bookingEditor.breakSwitch"))
+            Switch(checked = card.on, onCheckedChange = null)
         }
     }
 }

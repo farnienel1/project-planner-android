@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.applock
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
+import us.projectplanner.android.ui.assertNoUnnamedToggles
+import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -183,5 +187,20 @@ class AppLockContentTest {
         rule.onNodeWithTag("settings.appLockSubtitle", useUnmergedTree = true).assertTextEquals("Asks for fingerprint after 30 minutes away")
         assertEquals(true, saved["appLock.enabled.alice"])
         assertEquals(true, saved["appLock.offered.alice"])
+    }
+
+    /**
+     * The row is one switch named by its title and subtitle (iOS `Toggle("Lock with …", isOn:)`): TalkBack never reads a
+     * bare "Switch, off", and a tap anywhere on the row, the words included, flips it.
+     */
+    @Test fun theSettingsRowIsOneNamedSwitch() {
+        val changes = mutableListOf<Boolean>()
+        showSettings(AppLockState(uid = "alice", biometry = Biometry.Fingerprint)) { changes += it }
+        scrollToRow()
+        rule.onNodeWithTag("settings.appLockToggle").assertIsNamedSwitch("Lock with fingerprint")
+            .assert(hasText("Ask for fingerprint when opening the app", substring = true))
+        rule.onNodeWithTag("settings.appLockTitle", useUnmergedTree = true).performClick()
+        assertEquals(listOf(true), changes)
+        rule.assertNoUnnamedToggles()
     }
 }

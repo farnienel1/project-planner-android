@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
+import us.projectplanner.android.ui.assertNoUnnamedToggles
+import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -263,5 +267,18 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.payFullDay").performClick()
         rule.onNodeWithTag("bookingEditor.goBack").performClick()
         assertEquals(listOf("keepBreak", "payFullDay", "goBack"), presses)
+    }
+
+    /**
+     * "Unpaid break" is one switch named by its title and caption (iOS `Toggle("Unpaid break", isOn:)` in
+     * `BookingHoursEditSheet`): TalkBack never reads a bare "Switch, on", and a tap on the words turns it off.
+     */
+    @Test fun theBreakSwitchIsNamedAndItsWordsFlipIt() {
+        show(ready)
+        rule.onNodeWithTag("bookingEditor.breakSwitch").performScrollTo().assertIsNamedSwitch("Unpaid break")
+            .assert(hasText("30 min deducted", substring = true))
+        rule.onNodeWithTag("bookingEditor.breakCaption", useUnmergedTree = true).performClick()
+        assertEquals(listOf("break:false"), presses)
+        rule.assertNoUnnamedToggles()
     }
 }

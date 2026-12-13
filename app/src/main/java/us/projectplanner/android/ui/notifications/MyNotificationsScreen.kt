@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.notifications
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -295,7 +298,13 @@ internal fun MyNotificationsContent(
 /** A title, an optional subtitle, and a switch the person can flip (iOS `Toggle` in `SettingsNotificationsHubView`). */
 @Composable
 private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, enabled: Boolean, tag: String, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    // One switch named by its title and subtitle (iOS `Toggle { … }`); the whole row is the tap target, 48 dp at least.
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             subtitle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
@@ -303,10 +312,9 @@ private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, ena
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = on,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(checkedTrackColor = PPColor.Brand, checkedThumbColor = Color.White),
-            modifier = Modifier.testTag(tag),
         )
     }
 }

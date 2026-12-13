@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -56,6 +60,8 @@ class OvertimeLinesContentTest {
     /** Stands in for [OvertimeController]: records each tap; ⚙'s before / after is [previewAnswer]. */
     private class Recorder(val previewAnswer: JsonObject? = null) : OvertimePageActions {
         val calls = mutableListOf<String>()
+        /** The rate each ⚙ preview was asked with (null: the organisation's). */
+        val previewRates = mutableListOf<Double?>()
         override fun retry() { calls += "retry" }
         override fun tick(item: OvertimeLineItem) { calls += "tick:${item.bookingId}" }
         override fun cross(item: OvertimeLineItem) { calls += "cross:${item.bookingId}" }
@@ -65,6 +71,7 @@ class OvertimeLinesContentTest {
         override fun openDeciderCog(booking: JsonObject, bookingId: String) { calls += "deciderCog:$bookingId" }
         override suspend fun preview(target: OvertimeCogTarget, start: String, end: String, multiplier: Double?): JsonObject? {
             calls += "preview:$start-$end"
+            previewRates += multiplier
             return previewAnswer
         }
         override fun saveCog(start: String, end: String, multiplier: Double?) { calls += "saveCog:$start-$end-$multiplier" }
@@ -309,10 +316,10 @@ class OvertimeLinesContentTest {
     @Test fun theCogSheetShowsBeforeAndAfterAndSavesTheChosenTimes() {
         val calls = show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h 15m at ×1.5", "changed" to true)))
         rule.onNodeWithText("Change hours or overtime rate").assertIsDisplayed()
-        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("17:00").performClick()
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "17:00").performClick()
         rule.onNodeWithText("19:15").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("19:15")
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "19:15")
         rule.onNodeWithTag("overtime.cog.before").performScrollTo().assertTextEquals("2h at ×1.5")
         rule.onNodeWithTag("overtime.cog.after").performScrollTo().assertTextEquals("2h 15m at ×1.5")
         rule.onNodeWithTag("overtime.cog.save").assertIsEnabled().performClick()
@@ -344,5 +351,43 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.line.b1.cog").assertIsDisplayed().performClick()
         rule.onNodeWithTag("overtime.sendForApproval").scrollIntoReach().assertIsDisplayed().performClick()
         assertEquals(listOf("tick:b1", "cog:b1", "send"), calls.calls)
+    }
+
+    // MARK: - The ⚙ sheet's rate menu
+
+    /**
+     * The rate is one control, the whole row, read with its title and value (iOS `Picker("Overtime rate", selection:)`):
+     * "Overtime rate, Organisation rate, Drop down list". Before, only the value was a button with no role or title.
+     */
+    @Test fun theRateIsOneNamedDropDownWithItsValue() {
+        show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h at ×1.5", "changed" to false)))
+        rule.onNodeWithTag("overtime.cog.rate").performScrollTo()
+            .assert(hasRole(Role.DropdownList)).assertTextEquals("Overtime rate", "Organisation rate").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("overtime.cog.start").assert(hasRole(Role.DropdownList)).assertTextEquals("Start", "17:00")
+        rule.onNodeWithTag("overtime.cog.finish").assert(hasRole(Role.DropdownList)).assertTextEquals("Finish", "19:00")
+    }
+
+    /** The menu lists the organisation's rate then each step, ticks the current one, and a pick is previewed and saved. */
+    @Test fun theRateMenuListsTheStepsTicksTheCurrentOneAndSavesThePick() {
+        val calls = show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h at ×2", "changed" to true)))
+        rule.onNodeWithTag("overtime.cog.rate").performScrollTo().performClick()
+        rule.onNodeWithTag("overtime.cog.rate.option.0").assertTextEquals("Organisation rate").assertIsSelected()
+        rule.onNodeWithTag("overtime.cog.rate.option.1").assertTextEquals("Custom ×1.5").assertIsNotSelected()
+        rule.onNodeWithTag("overtime.cog.rate.option.2").assertTextEquals("Custom ×2").assertIsNotSelected().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("overtime.cog.rate.menu").assertDoesNotExist()
+        rule.onNodeWithTag("overtime.cog.rate").assertTextEquals("Overtime rate", "Custom ×2")
+        assertEquals(2.0, calls.previewRates.last())
+        rule.onNodeWithTag("overtime.cog.save").assertIsEnabled().performClick()
+        assertEquals("saveCog:17:00-19:00-2.0", calls.calls.last())
+    }
+
+    /** A stored rate that is not one of the steps is still offered, and shown as the current one (iOS `rateChoices`). */
+    @Test fun aStoredRateThatIsNotAStepIsOfferedAndTicked() {
+        val stored = cogTarget.copy(start = OvertimeCogStart("17:00", "19:00", 1.75, "Organisation rate", listOf(1.5, 2.0)))
+        show(mine().copy(cog = stored), Recorder(json("beforeText" to "2h at ×1.75", "changed" to false)))
+        rule.onNodeWithTag("overtime.cog.rate").performScrollTo().assertTextEquals("Overtime rate", "Custom ×1.75").performClick()
+        rule.onNodeWithTag("overtime.cog.rate.option.3").assertTextEquals("Custom ×1.75").assertIsSelected()
+        rule.onNodeWithTag("overtime.cog.rate.option.0").assertIsNotSelected()
     }
 }

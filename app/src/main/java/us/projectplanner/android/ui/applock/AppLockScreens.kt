@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.applock
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -345,22 +347,23 @@ fun AppLockSettingsRow(state: AppLockState, onChange: (Boolean) -> Unit) {
         AppLockSubtitle.AsksAfterAway -> stringResource(R.string.app_lock_settings_on, name)
         AppLockSubtitle.AsksWhenOpening -> stringResource(R.string.app_lock_settings_off, name)
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("settings.appLock"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FamilyTile(biometryIcon(state.biometry), PPFamily.System)
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(stringResource(R.string.app_lock_settings_title, name), style = SettingsText.Body, color = PPInk.Ink, modifier = Modifier.testTag("settings.appLockTitle"))
-            Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("settings.appLockSubtitle"))
+    // One switch named by its title and subtitle (iOS `Toggle(isOn:) { … }`): TalkBack reads "Lock with fingerprint, …,
+    // Switch, off", and the whole row is the tap target. The box keeps the row's own tag for scrolling to it.
+    Box(Modifier.fillMaxWidth().testTag("settings.appLock")) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .toggleable(value = state.enabled, enabled = AppLockPolicy.settingsToggleEnabled(state), role = Role.Switch, onValueChange = onChange)
+                .padding(horizontal = 14.dp, vertical = 10.dp).testTag("settings.appLockToggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FamilyTile(biometryIcon(state.biometry), PPFamily.System)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(stringResource(R.string.app_lock_settings_title, name), style = SettingsText.Body, color = PPInk.Ink, modifier = Modifier.testTag("settings.appLockTitle"))
+                Text(subtitle, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("settings.appLockSubtitle"))
+            }
+            Spacer(Modifier.width(8.dp))
+            Switch(checked = state.enabled, onCheckedChange = null, enabled = AppLockPolicy.settingsToggleEnabled(state))
         }
-        Spacer(Modifier.width(8.dp))
-        Switch(
-            checked = state.enabled,
-            onCheckedChange = onChange,
-            enabled = AppLockPolicy.settingsToggleEnabled(state),
-            modifier = Modifier.testTag("settings.appLockToggle"),
-        )
     }
 }

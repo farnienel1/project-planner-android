@@ -1,5 +1,12 @@
 package us.projectplanner.android.ui.compliance
 
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import us.projectplanner.android.ui.assertNoUnnamedToggles
+import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.test.assertIsDisplayed
@@ -156,5 +163,36 @@ class InsuranceAccreditationsContentTest {
         rule.setContent { InsuranceAccreditationsContent(PageState.RulesUnavailable, message = null, onBack = {}, onView = {}) }
         rule.onNodeWithTag("orgCompliance.rulesUnavailable").assertIsDisplayed()
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    /**
+     * "Has an expiry date" is one switch named by its label (iOS `Toggle(orgComplianceLabel("expiryToggle"), isOn:)`):
+     * TalkBack never reads a bare "Switch, off", and a tap on the words turns it on and shows the date.
+     */
+    @Test fun theExpirySwitchIsNamedAndItsWordsTurnItOn() {
+        val section = ComplianceSectionView(
+            "insurance", "PI & PL insurance", "", "", "", emptyList(),
+            issuerLabel = "Insurer", referenceLabel = "Policy number", coverLabel = "Cover amount",
+            documentTypes = listOf(ComplianceDocumentType("public_liability", "Public liability")),
+        )
+        var form by mutableStateOf(
+            ComplianceForm(
+                mode = ComplianceFormMode.Add(section), docType = "public_liability", docTypeLabel = "Public liability",
+                title = "Public liability", titleTouched = false, issuer = "", reference = "", cover = "", hasExpiry = false, expiresOn = "",
+            ),
+        )
+        rule.setContent {
+            ComplianceFormDialog(
+                form, labels = mapOf("save" to "Save", "cancel" to "Cancel", "docType" to "Type", "expiryToggle" to "Has an expiry date"),
+                saveOffline = null, onEdit = { change -> form = change(form) }, onChooseFile = {}, onSave = {}, onClose = {},
+            )
+        }
+        rule.onNodeWithTag("orgCompliance.form.page").performScrollToNode(hasTestTag("orgCompliance.form.hasExpiry"))
+        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsNamedSwitch("Has an expiry date").assertIsOff()
+        rule.onNodeWithText("Has an expiry date", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals(true, form.hasExpiry)
+        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsOn()
+        rule.assertNoUnnamedToggles()
     }
 }
