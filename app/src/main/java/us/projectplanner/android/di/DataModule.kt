@@ -86,7 +86,9 @@ import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
 import java.io.File
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import us.projectplanner.android.data.write.afterwardsScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.ui.legal.LegalPack
@@ -96,6 +98,9 @@ import us.projectplanner.android.data.SessionStore
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
+
+/** Logcat tag for a held save's clean-up that failed after its page had gone (known issue #128). */
+private const val AFTERWARDS_LOG_TAG = "ProjectPlanner"
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -417,8 +422,8 @@ object DataModule {
     ): PayeClaimEditor = PayeClaimEditor(
         engine, writer, reader, uploader, gate, connectivity.isOnline,
         // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128),
-        // but only while the person who saved is still signed in.
-        afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
+        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
@@ -437,8 +442,8 @@ object DataModule {
     ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(
         engine, writer, uploader, gate, connectivity.isOnline,
         // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
-        // but only while the person who saved is still signed in.
-        afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
+        afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
 
