@@ -183,16 +183,22 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
 
 /**
  * In dark mode, this node is drawn on a dark backdrop and what is drawn on it (its text) stands out from it: the most
- * common colour in the node's picture is dark, and some pixel differs from it by at least 3:1 (WCAG's ratio for large
- * text; the glyphs' inner pixels carry the text colour).
+ * common colour on the picture's edge (the backdrop: heavy large letters can fill most of their box, but seldom its
+ * edge) is dark, and some pixel differs from it by at least 3:1 (WCAG's ratio for large text; the glyphs' inner pixels
+ * carry the text colour).
  */
 fun SemanticsNodeInteraction.assertStandsOutInDark(): SemanticsNodeInteraction {
     assertTrue("the app is not in dark mode", PPAppearance.isDark)
     val pixels = captureToImage().toPixelMap()
-    val counts = HashMap<Int, Int>()
-    for (x in 0 until pixels.width) for (y in 0 until pixels.height) counts.merge(pixels[x, y].toArgb(), 1, Int::plus)
-    val backdrop = Color(counts.maxBy { it.value }.key)
-    val best = counts.keys.maxOf { contrast(Color(it), backdrop) }
+    val edge = HashMap<Int, Int>()
+    val all = HashSet<Int>()
+    for (x in 0 until pixels.width) for (y in 0 until pixels.height) {
+        val argb = pixels[x, y].toArgb()
+        all += argb
+        if (x == 0 || y == 0 || x == pixels.width - 1 || y == pixels.height - 1) edge.merge(argb, 1, Int::plus)
+    }
+    val backdrop = Color(edge.maxBy { it.value }.key)
+    val best = all.maxOf { contrast(Color(it), backdrop) }
     assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.2)
     assertTrue("nothing stands out from the backdrop $backdrop (best ${"%.2f".format(best)}:1)", best >= 3.0)
     return this
