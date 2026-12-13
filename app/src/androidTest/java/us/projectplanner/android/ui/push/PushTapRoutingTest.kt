@@ -13,7 +13,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
@@ -29,6 +28,7 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.notifications.InboxTarget
 import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
+import us.projectplanner.android.ui.pressBack
 
 /**
  * A tapped push as the person sees it (iOS `ContentView.routeNotificationTap`): Home first, then the notice's page; a
@@ -86,7 +86,7 @@ class PushTapRoutingTest {
         rule.onNodeWithTag("page.${Routes.WARNINGS}").assertIsDisplayed()
         rule.onNodeWithText("Page ${Routes.WARNINGS} {id=w1}").assertIsDisplayed()
         // Back returns to Home's tabs, not to a page the tap closed.
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithTag("tabs.open").assertIsDisplayed()
     }
 
@@ -95,7 +95,7 @@ class PushTapRoutingTest {
         openMyProfile()
         tap(InboxTarget.Open(Routes.NOTIFICATIONS))
         rule.onNodeWithTag("page.${Routes.NOTIFICATIONS}").assertIsDisplayed()
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithTag("tabs.open").assertIsDisplayed()
         rule.onNodeWithTag("page.${Routes.MY_PROFILE}").assertDoesNotExist()
     }
@@ -124,7 +124,7 @@ class PushTapRoutingTest {
         rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
         rule.onNodeWithTag("page.${Routes.WARNINGS}").assertIsDisplayed()
         assertEquals(emptyList<String>(), tabs)
-        Espresso.pressBack()
+        rule.pressBack()
         rule.onNodeWithTag("page.${Routes.MY_PROFILE}").assertIsDisplayed()
     }
 

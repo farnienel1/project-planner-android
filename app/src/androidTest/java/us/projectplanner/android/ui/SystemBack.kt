@@ -1,0 +1,40 @@
+package us.projectplanner.android.ui
+
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import org.junit.Assert.assertTrue
+
+/**
+ * The phone's Back, handed to the activity's `OnBackPressedDispatcher`: where every `BackHandler` in the app
+ * (`PageHost`, `MainTabs`, `UnsavedLeaveGuard`, …) is registered, and where the system's Back ends up too (targetSdk 37
+ * on API 36: the back callback `ComponentActivity` registers forwards to this dispatcher).
+ *
+ * Not `Espresso.pressBack()`: that first waits up to 10 s for the activity's window to have window focus, and on the
+ * CI emulator some runs never give it focus (known issue #134), so it failed with `RootViewWithoutFocusException`
+ * while every Compose step around it passed. This needs no focus. It checks that an app handler is listening, so
+ * Back can't quietly fall through to closing the activity.
+ */
+fun AndroidComposeTestRule<*, *>.pressBack() {
+    // As Espresso did: let the screen settle first, so a BackHandler a tap just enabled is registered.
+    waitForIdle()
+    runOnUiThread {
+        val back = activity.onBackPressedDispatcher
+        assertTrue("No BackHandler is listening, so Back would close the activity", back.hasEnabledCallbacks())
+        back.onBackPressed()
+    }
+    waitForIdle()
+}
+
+/**
+ * Hides the on-screen keyboard through the window's insets controller (what `Espresso.closeSoftKeyboard()` did, but
+ * without waiting for window focus; known issue #134). Nothing happens when no keyboard is up.
+ */
+fun AndroidComposeTestRule<*, *>.hideKeyboard() {
+    waitForIdle()
+    runOnUiThread {
+        val window = activity.window
+        WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+    }
+    waitForIdle()
+}
