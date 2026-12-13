@@ -49,7 +49,12 @@ class PersonalSiteAuditEditorTest {
             if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
             puts += path
         }
-        override suspend fun delete(path: String) { deletes += path }
+        /** Runs after each delete (someone signing in between two photos). */
+        var onDelete: (() -> Unit)? = null
+        override suspend fun delete(path: String) {
+            deletes += path
+            onDelete?.invoke()
+        }
     }
 
     private fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to element(v) })
@@ -68,6 +73,8 @@ class PersonalSiteAuditEditorTest {
     private var limitError: String? = null
     private var builds = true
     private var deletable = true
+    /** Runs as `fileDeletePermission` is asked (someone signing in while the clean-up asks the rulebook). */
+    private var onPermission: () -> Unit = {}
     private val validations = mutableListOf<JsonArray>()
     private val built = mutableListOf<JsonObject>()
 
@@ -98,7 +105,7 @@ class PersonalSiteAuditEditorTest {
             else obj("ownerUserId" to a[0].jsonObject["ownerUserId"], "jobName" to "Shop", "type" to "General", "items" to a[0].jsonObject["draft"]!!.jsonObject["items"])
         },
         "taskViewerRole" to { _ -> obj("isAdmin" to false) },
-        "fileDeletePermission" to { _ -> obj("allowed" to deletable) },
+        "fileDeletePermission" to { _ -> onPermission(); obj("allowed" to deletable) },
     )
 
     private class Rig(val editor: PersonalSiteAuditEditor, val sink: FakeSink, val store: FakeStore, val engine: CannedEngine)
@@ -261,7 +268,43 @@ class PersonalSiteAuditEditorTest {
         r.sink.finish!!(Refusal("permission-denied"))
         assertTrue(waiting.confirmation.outcome() is PersonalAuditOutcome.Failed)
         runCurrent()
+        // The clean-up ran (it asked the rulebook which photos may go), so "nothing deleted" is the check's doing.
+        assertTrue("the clean-up ran", "fileDeletePermission" in r.engine.calls)
         assertTrue(r.store.deletes.isEmpty())
+    }
+
+    /**
+     * Known issue #128 (#172 review L3): someone else signs in after the clean-up asked the rulebook
+     * (`taskViewerRole`, `fileDeletePermission`) but before it deletes: nothing is deleted.
+     */
+    @Test
+    fun someoneSigningInWhileTheCleanUpAsksTheRulebookStopsTheDelete() = runTest {
+        var signedIn: String? = "u1"
+        onPermission = { signedIn = "u2" }
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope, signedInUid = { signedIn })
+        r.sink.answerAtOnce = null
+        val waiting = r.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
+        assertEquals("u1", signedIn)
+        r.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(waiting.confirmation.outcome() is PersonalAuditOutcome.Failed)
+        runCurrent()
+        assertTrue("the clean-up asked the rulebook", "taskViewerRole" in r.engine.calls && "fileDeletePermission" in r.engine.calls)
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    /** Known issue #128 (#172 review L2): who is signed in is checked before each photo, not once for them all. */
+    @Test
+    fun someoneSigningInBetweenTwoPhotosKeepsTheSecond() = runTest {
+        var signedIn: String? = "u1"
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope, signedInUid = { signedIn })
+        r.store.onDelete = { signedIn = "u2" }
+        r.sink.answerAtOnce = null
+        val waiting = r.editor.save(session, draft) as PersonalAuditOutcome.WaitingForServer
+        assertEquals(2, r.store.puts.size)
+        r.sink.finish!!(Refusal("permission-denied"))
+        assertTrue(waiting.confirmation.outcome() is PersonalAuditOutcome.Failed)
+        runCurrent()
+        assertEquals(listOf(r.store.puts.first()), r.store.deletes)
     }
 
     @Test
