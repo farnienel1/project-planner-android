@@ -186,7 +186,7 @@ class FileReporterTest {
         assertEquals(FileReportOutcome.NotSent("permission-denied"), sending.await())
     }
 
-    /** Known issue #128: no answer in 20 s is "waiting for the server", then sent or not sent as the server says. */
+    /** Known issue #128: no answer in 15 s is "waiting for the server", then sent or not sent as the server says. */
     @Test fun aReportTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null

@@ -58,7 +58,7 @@ class LegalPackWriter(private val engine: RulebookEngine, private val writer: Fi
             trigger = SyncWriteTrigger.USER_ACTION,
             withMetadata = true,
             tokens = mapOf(LEGAL_PACK_ACCEPTED_AT_TOKEN to Timestamp.now()),
-            // As iOS (plain `updateData`): the gate stays until the server confirms or refuses; after 20 s it says it is
+            // As iOS (plain `updateData`): the gate stays until the server confirms or refuses; after 15 s it says it is
             // waiting for the server (known issue #128).
             wait = null,
             onSettledAfterTimeout = late.onSettled,
