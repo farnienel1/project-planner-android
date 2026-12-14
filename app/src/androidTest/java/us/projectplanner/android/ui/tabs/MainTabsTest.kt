@@ -21,7 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.unit.DpSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextsDrawnAtLeast
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -333,5 +339,60 @@ class MainTabsTest {
             rule.onNodeWithTag("menu.settings").assertUsable().performClick()
             rule.onNodeWithText("showing Settings").assertIsDisplayed()
         }
+    }
+
+    /** One look at the bar: a phone size, a text size, a saved order and whether edit mode is on. */
+    private data class BarCase(val size: DpSize, val fontScale: Float, val name: String, val order: List<String>, val editing: Boolean, val tags: List<String>) {
+        override fun toString() = "$name at ${size.width.value.toInt()} dp, text ×$fontScale"
+    }
+
+    /**
+     * Review finding F1 on #189: every name in the bar is drawn whole (no word split) and at 10 dp or more (iOS's fixed
+     * 10 pt, `ContentView.swift:946–950`), and every tab is at least 48 dp wide, on a 320, 360 and 412 dp phone at
+     * normal and the largest text. A 360 dp phone gives each tab less room than a 320 dp one did (53.6 dp against
+     * 58.4 dp). Three bars: the default one; the three widest names a person can move into it (Wholesalers, Sub
+     * Contractors, Manage Operatives: every movable tab can be put in the bar, `TabBarOrder`); and edit mode's second
+     * row with the four widest names under More and Done. Every case is checked before the test fails, so the message
+     * lists each one that broke.
+     */
+    @Test fun barNamesStayWholeAtTenDpOnA320A360AndA412DpPhone() {
+        val sizes = listOf(DpSize(320.dp, 568.dp), DpSize(360.dp, 640.dp), DpSize(412.dp, 915.dp))
+        val bar = listOf("tab.home", "tab.more")
+        val looks = listOf(
+            Triple("the default bar", emptyList<String>(), false) to bar + listOf("tab.projects", "tab.smallWorks", "tab.operatives"),
+            Triple(
+                "the widest names in the bar",
+                listOf("wholesalers", "subContractors", "operatives", "projects", "smallWorks", "annualLeave", "managers", "settings", "help"),
+                false,
+            ) to bar + listOf("tab.wholesalers", "tab.subcontractors", "tab.operatives"),
+            Triple(
+                "edit mode with the widest names under More",
+                listOf("projects", "smallWorks", "annualLeave", "settings", "help", "wholesalers", "subContractors", "operatives", "managers"),
+                true,
+            ) to bar + listOf("tab.projects", "tab.smallWorks", "tab.leave", "tab.settings", "tab.help", "tab.wholesalers", "tab.subcontractors", "tab.operatives", "tab.managers", "tab.edit"),
+        )
+        val cases = sizes.flatMap { size ->
+            listOf(1f, 2f).flatMap { scale ->
+                looks.map { (look, tags) -> BarCase(size, scale, look.first, look.second, look.third, tags) }
+            }
+        }
+        var case by mutableStateOf(cases.first())
+        rule.setContent { key(case) { OnPhone(case.fontScale, dark = false, size = case.size) { Shell(initialOrder = case.order) } } }
+        val failures = mutableListOf<String>()
+        cases.forEach { next ->
+            rule.runOnIdle { case = next }
+            rule.waitForIdle()
+            if (next.editing) startEditing()
+            next.tags.forEach { tag ->
+                try {
+                    rule.onNodeWithTag(tag).assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+                    rule.assertTextsNotCut(tag)
+                    rule.assertTextsDrawnAtLeast(tag, 10.dp)
+                } catch (failure: AssertionError) {
+                    failures += "$next, $tag: ${failure.message?.lineSequence()?.firstOrNull()}"
+                }
+            }
+        }
+        assertTrue("${failures.size} bar names broke:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 }
