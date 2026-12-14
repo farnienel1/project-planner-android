@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.job
 
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
@@ -313,8 +314,9 @@ private fun StatDivider() {
 private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         job.tiles.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { tile -> Tile(tile, job.operativeMode, Modifier.weight(1f)) { onOpenTile(tile.tile) } }
+            // The tiles in a row share one height (iOS: every label reserves its two lines), whatever their names take.
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { tile -> Tile(tile, job.operativeMode, Modifier.weight(1f).fillMaxHeight()) { onOpenTile(tile.tile) } }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
@@ -337,9 +339,9 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.Ink,
                 textAlign = TextAlign.Center,
-                // iOS `PPQuickActionTile`: two lines kept for every name, so the icons stay in line. At large text the
-                // name wraps on rather than being cut ("Sche…" at font scale 2.0; launch checklist 6.7).
-                minLines = 2,
+                // iOS `PPQuickActionTile` (`PPHomeComponents.swift:357–361`): up to two lines, shrinking to 85 % to keep
+                // words whole; never split mid-word (launch checklist 6.7, owner 11 Nov).
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.85f, lines = 2),
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
