@@ -3,6 +3,7 @@ package us.projectplanner.android.data.offline
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
@@ -25,10 +26,14 @@ internal class MemoryOutboxFile(var text: String? = null) : OutboxFile {
 }
 
 internal val cannedOfflineRules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    // The answers of the 1.124.0 pack (node run of canonical-business.js, 14 Dec) for the ids used here: works.my_list
+    // and notifications.mark_read allowed offline (P59, P39); annual_leave.cancel_request and annual_leave.change_slot
+    // online only (P57). "view.dashboard" is this fake's own read-only id (the pack answers onlineOnly for it).
     "offlineAvailability" to { a ->
         JsonPrimitive(
             when (a[0].jsonPrimitive.content) {
-                "profile.own_fields", "notifications.own_toggles" -> "allowedOffline"
+                "profile.own_fields", "notifications.own_toggles", "works.my_list", "notifications.mark_read" -> "allowedOffline"
+                "annual_leave.cancel_request", "annual_leave.change_slot" -> "onlineOnly"
                 "view.dashboard" -> "readOnlyOffline"
                 else -> "onlineOnly"
             },
@@ -86,6 +91,30 @@ internal fun wholeDocumentEntry(
         PartialUpdatePayload(
             path, JsonObject(fields.mapValues { JsonPrimitive(it.value) }), withMetadata = false,
             replacesDocument = true, serverTimeFields = listOf("updatedAt"),
+        ),
+    ) as JsonObject,
+    createdAtMs = 1L,
+)
+
+/** A queued ⚙ My list save (`works.my_list`): set-merged, server-time `updatedAt`, no metadata (`myWorksPicksWriteFields`). */
+internal fun myListEntry(
+    kind: String = "projects",
+    ids: List<String> = listOf("j1"),
+    path: String = "organizations/o1/worksListPicks/u1",
+    userId: String = "u1",
+    organizationId: String = "o1",
+    id: String = "m${nextId++}",
+) = OutboxEntry(
+    id = id,
+    actionId = "works.my_list",
+    operation = OutboxOperation.PARTIAL_UPDATE,
+    organizationId = organizationId,
+    userId = userId,
+    entityId = path,
+    payload = Json.encodeToJsonElement(
+        PartialUpdatePayload(
+            path, JsonObject(mapOf(kind to JsonArray(ids.map(::JsonPrimitive)), "updatedAt" to JsonNull)), withMetadata = false,
+            serverTimeFields = listOf("updatedAt"), mergesDocument = true,
         ),
     ) as JsonObject,
     createdAtMs = 1L,

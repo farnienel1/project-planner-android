@@ -53,11 +53,13 @@ internal const val REPLACE_REFUSED =
     "Not replaced — you can no longer remove the existing booking, so both bookings are as they were"
 
 internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + mapOf(
+    // The 1.124.0 pack's answers (node run, 14 Dec) for these ids.
     "offlineAvailability" to { a ->
         JsonPrimitive(
             when (a[0].jsonPrimitive.content) {
                 "profile.own_fields", "notifications.own_toggles", "booking.create", "booking.edit", "booking.delete",
-                "booking.replace", "annual_leave.request" -> "allowedOffline"
+                "booking.replace", "annual_leave.request", "works.my_list", "notifications.mark_read" -> "allowedOffline"
+                "annual_leave.cancel_request", "annual_leave.change_slot" -> "onlineOnly"
                 else -> "onlineOnly"
             },
         )

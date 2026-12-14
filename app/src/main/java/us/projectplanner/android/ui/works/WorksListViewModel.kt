@@ -168,20 +168,25 @@ class WorksListViewModel @Inject constructor(
     private var blocked: String? = null
     private var shownJob: Job? = null
     private val pickLock = Mutex()
+    /** The note on the list is a queued save's Pending sync (cleared once the queue has sent it). */
+    private var noteIsQueued = false
 
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
         this.session = session
         this.kind = kind
-        val opened = WorksListData(shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope)
+        val opened = WorksListData(
+            shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope,
+            queuedPicks = writer.queuedMyWorksPicks(session),
+        )
         data.value = shared.engine to opened
         val engine = shared.engine
         viewModelScope.launch {
             opened.list.collect { state -> pickerChanged(engine, (state as? WorksListState.Ready)?.picker) }
         }
         viewModelScope.launch {
-            // My list is online only until web proposal P59 gives it an offline action id (`works.my_list` is unknown,
-            // so `offlineAvailability` answers online only).
+            // Whether Save works offline is the rulebook's `offlineAvailability("works.my_list")` (allowed offline from
+            // 1.124.0, P59); the save then queues it ([OwnAccountWriter.saveMyWorksPicks]).
             connectivity.isOnline.collect { online ->
                 blocked = when (val g = gate.gate(OwnAccountWriter.MY_LIST_ACTION, online)) {
                     ActionGate.Enabled -> null
@@ -191,12 +196,23 @@ class WorksListViewModel @Inject constructor(
                 sheetState.update { it?.copy(blocked = blocked) }
             }
         }
+        viewModelScope.launch {
+            // A save queued offline shows Pending sync until the phone's queue has sent it (or the sync list dropped
+            // it), as iOS clears its note when the save settles (`MyWorksPicksModel.show`).
+            writer.queuedMyWorksPicks(session).collect { queued ->
+                if (queued == null && noteIsQueued) {
+                    noteIsQueued = false
+                    note.update { if (it is PickerNote.PendingSync) null else it }
+                }
+            }
+        }
     }
 
     /** The ⚙ next to My list: opens the picker on the rows as they are now (a snapshot, as iOS takes them). */
     fun openPicker() {
         val engine = data.value?.first ?: return
         note.value = null
+        noteIsQueued = false
         val start = PickerSheet(kind = kind, blocked = blocked)
         sheetState.value = latestPicker?.let { start.startedFrom(it) } ?: start
         refreshShown(engine)
@@ -252,11 +268,12 @@ class WorksListViewModel @Inject constructor(
         viewModelScope.launch {
             val result = writer.saveMyWorksPicks(s, open.kind, open.ids)
             // iOS `MyWorksPickerSheet`: saved → `saved(true)`, Pending sync → `saved(true, pendingSync: true)`, refused → `saved(false)`.
+            // Queued offline is iOS's Pending sync too (Firestore holds the save on the phone; `ProjectsView.myListSaveNote`).
             Feedback.saved(FeedbackOutcomes.own(result))
+            noteIsQueued = result == OwnSave.Queued
             note.value = when (result) {
                 OwnSave.Saved, OwnSave.NothingToSave -> null
-                OwnSave.PendingSync -> engine.offlinePendingSyncLabel()?.let { PickerNote.PendingSync(it) }
-                OwnSave.Queued -> null
+                OwnSave.PendingSync, OwnSave.Queued -> engine.offlinePendingSyncLabel()?.let { PickerNote.PendingSync(it) }
                 OwnSave.RulesUnavailable -> PickerNote.RulesUnavailable
                 is OwnSave.OnlineOnly -> PickerNote.Failed(result.message)
                 is OwnSave.Failed -> PickerNote.Failed(result.message)
@@ -366,7 +383,7 @@ class WorksListViewModel @Inject constructor(
 
 /** What the last ⚙ My list save said on the list. */
 sealed interface PickerNote {
-    /** The rulebook's "Pending sync": Firestore holds the list until the server answers. */
+    /** The rulebook's "Pending sync": Firestore or the phone's queue holds the list until the server answers. */
     data class PendingSync(val label: String) : PickerNote
 
     data object RulesUnavailable : PickerNote

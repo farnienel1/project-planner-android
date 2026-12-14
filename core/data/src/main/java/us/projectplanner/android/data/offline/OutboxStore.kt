@@ -548,7 +548,7 @@ class OutboxStore(
         val b = partial(later) ?: return false
         if (queued.userId != later.userId || queued.organizationId != later.organizationId) return false
         if (queued.actionId != later.actionId || a.documentPath != b.documentPath || a.withMetadata != b.withMetadata) return false
-        if (a.replacesDocument != b.replacesDocument) return false
+        if (a.replacesDocument != b.replacesDocument || a.mergesDocument != b.mergesDocument) return false
         // A later whole document replaces the queued one.
         if (b.replacesDocument) return true
         val first = a.set.keys + a.remove
@@ -564,7 +564,9 @@ class OutboxStore(
         val set = LinkedHashMap(a.set).apply { b.remove.forEach { remove(it) }; putAll(b.set) }
         val remove = (a.remove.filterNot { it in b.set } + b.remove).distinct()
         val serverTime = (a.serverTimeFields.filterNot { it in b.set || it in b.remove } + b.serverTimeFields).distinct()
-        val merged = PartialUpdatePayload(a.documentPath, JsonObject(set), remove, a.withMetadata, serverTimeFields = serverTime)
+        val merged = PartialUpdatePayload(
+            a.documentPath, JsonObject(set), remove, a.withMetadata, serverTimeFields = serverTime, mergesDocument = a.mergesDocument,
+        )
         return queued.copy(payload = json.encodeToJsonElement(merged) as JsonObject)
     }
 

@@ -86,7 +86,10 @@ data class PickerSheet(
     val tabIds: Map<String, Set<String>> = emptyMap(),
     /** The rows the chip and `worksListSearch` keep; null when the rules gave no answer. */
     val shown: List<PickerRow>? = emptyList(),
-    /** The rulebook's online-only message while offline (My list is online only until web proposal P59). */
+    /**
+     * The rulebook's online-only message while offline, when `offlineAvailability("works.my_list")` says online only
+     * (from 1.124.0 it is allowed offline, P59).
+     */
     val blocked: String? = null,
 ) {
     /** iOS: a row is ticked when its id is in [ids], compared lower-cased as `MyWorksPickerSheet` does. */

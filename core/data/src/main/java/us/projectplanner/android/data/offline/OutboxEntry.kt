@@ -33,8 +33,8 @@ data class OutboxEntry(
 object OutboxOperation {
     /**
      * A partial update of one existing document, from a rulebook write builder (iOS `OfflinePartialUpdatePayload`
-     * for `saveOwnProfileFields`, `saveOwnNotificationToggles`), or the whole of one document when its payload says
-     * [PartialUpdatePayload.replacesDocument].
+     * for `saveOwnProfileFields`, `saveOwnNotificationToggles`), the whole of one document when its payload says
+     * [PartialUpdatePayload.replacesDocument], or a set-merge when it says [PartialUpdatePayload.mergesDocument].
      */
     const val PARTIAL_UPDATE = "partialUpdate"
 
@@ -67,6 +67,11 @@ object OutboxOperation {
  *   a create's (`replayRefusedIsFinal({ code, isCreate: true })`).
  * @property serverTimeFields fields written as the server time when the change is sent (iOS `.serverTimestamp`), for
  *   example the tax ids' `updatedAt`.
+ * @property mergesDocument true when [set] is replayed as a `set` with merge ([FirestoreWriter.setMerge]): the document
+ *   may not exist yet and the fields not named are kept. Only the ⚙ My list (`worksListPicks/{uid}`,
+ *   `myWorksPicksWriteFields`, action `works.my_list`), which iOS and web write with `setData(merge: true)`. A set-merge
+ *   never edits a missing document, so a refused replay is read as a create's (`replayRefusedIsFinal({ code,
+ *   isCreate: true })`).
  */
 @Serializable
 data class PartialUpdatePayload(
@@ -76,4 +81,5 @@ data class PartialUpdatePayload(
     val withMetadata: Boolean = true,
     val replacesDocument: Boolean = false,
     val serverTimeFields: List<String> = emptyList(),
+    val mergesDocument: Boolean = false,
 )

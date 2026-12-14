@@ -30,9 +30,11 @@ class OfflineGateTest {
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "offlineAvailability" to { a ->
             JsonPrimitive(
+                // The 1.124.0 pack's answers (node run, 14 Dec) for these ids.
                 when (a[0].jsonPrimitive.content) {
-                    "booking.create" -> "allowedOffline"
+                    "booking.create", "works.my_list", "notifications.mark_read" -> "allowedOffline"
                     "view.warnings" -> "readOnlyOffline"
+                    "annual_leave.cancel_request", "annual_leave.change_slot" -> "onlineOnly"
                     else -> "onlineOnly"
                 },
             )
@@ -46,6 +48,17 @@ class OfflineGateTest {
 
     @Test fun offlineAnAllowedActionWorks() = runTest {
         assertEquals(ActionGate.Enabled, OfflineGate(Canned(rules)).gate("booking.create", online = false))
+    }
+
+    @Test fun offlineMyListAndMarkReadWork() = runTest {
+        assertEquals(ActionGate.Enabled, OfflineGate(Canned(rules)).gate("works.my_list", online = false))
+        assertEquals(ActionGate.Enabled, OfflineGate(Canned(rules)).gate("notifications.mark_read", online = false))
+    }
+
+    @Test fun offlineALeaveCancelOrSlotChangeIsGreyed() = runTest {
+        for (id in listOf("annual_leave.cancel_request", "annual_leave.change_slot")) {
+            assertEquals(ActionGate.Disabled("Connect to the internet to change this"), OfflineGate(Canned(rules)).gate(id, online = false))
+        }
     }
 
     @Test fun offlineAReadOnlyViewIsNotGreyed() = runTest {

@@ -7,9 +7,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
@@ -120,6 +122,11 @@ class WorksListData(
     picksWaitMs: Long = 5_000,
     /** The organisation's tasks as `parseTaskDocument` read them: the session's one listener (known issue #18). */
     taskSource: Flow<Live?> = org.tasks,
+    /**
+     * The My list fields queued on this phone offline and not yet sent ([OwnAccountWriter.queuedMyWorksPicks]); shown
+     * over the stored document until they are sent, as iOS shows a save Firestore holds on the phone.
+     */
+    queuedPicks: Flow<JsonObject?> = flowOf(null),
 ) {
     internal val tasks: Flow<Live?> = taskSource
 
@@ -152,10 +159,11 @@ class WorksListData(
                         return@flow
                     }
                     var served = false
-                    listener.listenDocument(path).collect { rows ->
+                    val stored = listener.listenDocument(path).map { rows ->
                         if (!rows.fromCache) served = true
-                        emit(Live.Rows(rows.documents.map { it.data }, fromCache = !served, failedSources = rows.failedSources))
+                        Live.Rows(rows.documents.map { it.data }, fromCache = !served, failedSources = rows.failedSources)
                     }
+                    emitAll(combine(stored, queuedPicks) { live, queued -> live.withQueuedPicks(queued) })
                 }
             }
         }
@@ -286,6 +294,17 @@ class WorksListData(
             picker = picker,
         )
     }
+}
+
+/**
+ * The stored My list document with the fields queued offline set over it, as Firestore's own set-merge puts them on
+ * the phone's copy (a field the queue names replaces the stored one; the rest are kept). No queued fields: unchanged.
+ * Plumbing only: which jobs the list holds is still `parseMyWorksPicks` and `myWorksList`'s answer.
+ */
+internal fun Live.Rows.withQueuedPicks(queued: JsonObject?): Live.Rows {
+    if (queued.isNullOrEmpty()) return this
+    val stored = items.firstOrNull() ?: JsonObject(emptyMap())
+    return copy(items = listOf(JsonObject(stored + queued)))
 }
 
 private sealed interface PicksNeed {

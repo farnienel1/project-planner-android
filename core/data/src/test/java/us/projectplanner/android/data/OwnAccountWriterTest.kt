@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.MemoryOutboxFile
@@ -168,14 +170,58 @@ class OwnAccountWriterTest {
         assertEquals("SERVER_TIME", fields["updatedAt"])
     }
 
-    @Test fun myListIsNeverQueued() = runTest {
+    /**
+     * 1.124.0 (P59): `offlineAvailability("works.my_list")` is `allowedOffline`, so offline the Save is queued as a
+     * set-merge of the builder's fields, server-time `updatedAt`, no metadata, and nothing reaches Firestore yet.
+     */
+    @Test fun offlineMyListIsQueuedAsASetMerge() = runTest {
         online.value = false
-        assertEquals(
-            OwnSave.OnlineOnly("You're offline. This needs the internet."),
-            writer().saveMyWorksPicks(session, "projects", listOf("j1")),
-        )
-        assertTrue(store.entries.value.isEmpty())
+        assertEquals(OwnSave.Queued, writer().saveMyWorksPicks(session, "projects", listOf("j1")))
         assertTrue(sink.sets.isEmpty())
+        assertTrue(sink.written.isEmpty())
+        val entry = store.entries.value.single()
+        assertEquals(OwnAccountWriter.MY_LIST_ACTION, entry.actionId)
+        assertEquals("o1", entry.organizationId)
+        assertEquals("u1", entry.userId)
+        val p = entry.partial()
+        assertEquals("organizations/o1/worksListPicks/u1", p.documentPath)
+        assertEquals(setOf("projects", "updatedAt"), p.set.keys)
+        assertEquals(JsonArray(listOf(JsonPrimitive("j1"))), p.set["projects"])
+        assertTrue(p.mergesDocument)
+        assertFalse(p.replacesDocument)
+        assertFalse(p.withMetadata)
+        assertEquals(listOf("updatedAt"), p.serverTimeFields)
+    }
+
+    /** The rulebook decides: with `works.my_list` online only, nothing is queued or written. */
+    @Test fun offlineMyListIsRefusedWhenTheRulebookSaysOnlineOnly() = runTest {
+        online.value = false
+        val onlineOnly = CannedEngine(cannedOfflineRules + builders + ("offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") }))
+        val s = OutboxStore(onlineOnly, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val w = OwnAccountWriter(onlineOnly, FirestoreWriter(onlineOnly, sink, PendingWrites(), waitMillis = 1_000), s, online)
+        assertEquals(OwnSave.OnlineOnly("You're offline. This needs the internet."), w.saveMyWorksPicks(session, "projects", listOf("j1")))
+        assertTrue(s.entries.value.isEmpty())
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    /** Two offline saves (one per kind) join into one queued set-merge; the list shows both until they are sent. */
+    @Test fun queuedMyListsJoinAndAreShownUntilSent() = runTest {
+        online.value = false
+        val w = writer()
+        assertNull(w.queuedMyWorksPicks(session).first())
+        w.saveMyWorksPicks(session, "projects", listOf("j1"))
+        w.saveMyWorksPicks(session, "smallWorks", listOf("s1"))
+        w.saveMyWorksPicks(session, "projects", listOf("j2"))
+        assertTrue(store.entries.value.single().partial().mergesDocument)
+        assertEquals(
+            JsonObject(mapOf("projects" to JsonArray(listOf(JsonPrimitive("j2"))), "smallWorks" to JsonArray(listOf(JsonPrimitive("s1"))))),
+            w.queuedMyWorksPicks(session).first(),
+        )
+        // Another account's or another organisation's queued list is never shown here.
+        val other = session.copy(organizationId = "o2")
+        assertNull(w.queuedMyWorksPicks(other).first())
+        store.remove(store.entries.value.single().id)
+        assertNull(w.queuedMyWorksPicks(session).first())
     }
 
     @Test fun withoutABuilderAnswerNothingIsWritten() = runTest {
