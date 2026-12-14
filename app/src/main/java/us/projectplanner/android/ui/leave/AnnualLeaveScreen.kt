@@ -473,7 +473,8 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
     Row(Modifier.fillMaxWidth()) {
-        weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
+        // iOS team weekday names (HolidayView.swift:907–910): no line limit, no scale.
+        weekdays.forEach { Text(it, Modifier.weight(1f).testTag("leave.teamWeekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
     }
     cells.chunked(7).forEach { week ->
         // iOS `AnnualLeaveDayFace` (AnnualLeaveDashboardUI.swift:282): at least 44 tall (`frame(minHeight: 44)`), growing

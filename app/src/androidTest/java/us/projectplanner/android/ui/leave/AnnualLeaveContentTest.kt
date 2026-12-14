@@ -312,7 +312,12 @@ class AnnualLeaveContentTest {
             rule.onNodeWithTag("leave.teamDaySummary").assertUsable()
             // iOS `teamDaySummary`: the day, names, slots and pills with no line limit and no scale (HolidayView.swift:937–960).
             rule.assertTextsMatchIosLimit("leave.teamDaySummary", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
-            rule.assertTextsNotCut("leave.teamCalendar", except = hasTestTag("leave.teamDay.initials") or hasAnyAncestor(hasTestTag("leave.teamDaySummary")))
+            // iOS team weekday names: no line limit, no scale (HolidayView.swift:907–910).
+            rule.assertTextsMatchIosLimit("leave.teamWeekday", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.assertTextsNotCut(
+                "leave.teamCalendar",
+                except = hasTestTag("leave.teamDay.initials") or hasTestTag("leave.teamWeekday") or hasAnyAncestor(hasTestTag("leave.teamDaySummary")),
+            )
             scrollTo("leave.person.ollie")
             rule.onNodeWithTag("leave.person.ollie").assertUsable().performClick()
             // iOS `teamPersonRow` (HolidayView.swift:1096–1104): the initials in a fixed 38 pt circle and the name, neither
