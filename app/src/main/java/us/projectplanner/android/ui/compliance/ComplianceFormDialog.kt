@@ -11,18 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,9 +37,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /**
  * Upload / Edit details / Replace file (iOS `OrgComplianceDocumentForm`): the file (Add and Replace, with the
@@ -182,7 +176,6 @@ private fun TypePicker(form: ComplianceForm, label: String, onEdit: ((Compliance
 }
 
 /** The expiry day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as the claims form). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExpiryField(label: String, form: ComplianceForm, onPicked: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -194,17 +187,19 @@ private fun ExpiryField(label: String, form: ComplianceForm, onPicked: (String) 
         Text(form.expiryText.ifBlank { form.expiresOn }, color = PPInk.Ink, fontWeight = FontWeight.SemiBold)
     }
     if (open) {
-        val initial = runCatching { LocalDate.parse(form.expiresOn).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-        val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    picker.selectedDateMillis?.let { ms -> onPicked(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
-                    open = false
-                }, modifier = Modifier.testTag("orgCompliance.form.expiry.ok")) { Text(stringResource(android.R.string.ok)) }
+        // The organisation's calendar (known issue #135; iOS sets `OrganizationRulebookContext.timeZone` on this picker,
+        // `InsuranceAccreditationsView.swift` :557). No expiry stored yet: it opens on the organisation's current month.
+        OrganizationDayPickerDialog(
+            initialKey = form.expiresOn,
+            okText = stringResource(android.R.string.ok),
+            cancelText = stringResource(android.R.string.cancel),
+            onDismiss = { open = false },
+            onPicked = { key ->
+                onPicked(key)
+                open = false
             },
-            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(android.R.string.cancel)) } },
-        ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
+            okTag = "orgCompliance.form.expiry.ok",
+            tag = "orgCompliance.form.expiry.calendar",
+        )
     }
 }

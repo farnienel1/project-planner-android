@@ -4,7 +4,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -61,6 +64,17 @@ abstract class PhoneZoneScreens(private val phoneZone: String) {
 
     private val london = "Europe/London"
 
+    /** London at 23:30 on Friday 11 December: still the 11th there, already the 12th on a phone in Kiritimati. */
+    private val calendar = OrgCalendarForTests.calendar(nowIso = "2026-12-11T23:30:00Z", zone = london)
+
+    /** London at 00:30 on Saturday 12 December: already the 12th there, still the 11th on a phone in Pago Pago. */
+    private val earlyCalendar = OrgCalendarForTests.calendar(nowIso = "2026-12-12T00:30:00Z", zone = london)
+
+    /** A day cell TalkBack reads as "Today, …". */
+    private val saysToday = SemanticsMatcher("says Today") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("Today") } == true
+    }
+
     private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
 
     /** A calendar day cell for [day] of December (English, either "December 11, 2026" or "11 December 2026"). */
@@ -103,8 +117,11 @@ abstract class PhoneZoneScreens(private val phoneZone: String) {
             days = week.map { ScheduleDayUi(it, it == "2026-12-11", null, false, emptyList(), emptyList()) }, offline = false,
         )
         val picked = mutableListOf<Long>()
-        compose.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onPickDay = { picked += it }) }
+        compose.setContent {
+            WithOrgCalendar(calendar) { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onPickDay = { picked += it }) }
+        }
         compose.onNodeWithTag("schedule.pickDay").performClick()
+        compose.waitForDayGrid("December 2026")
         // The picker holds the day as its UTC midnight: the 11th stays selected whatever the phone's zone.
         compose.onNode(decemberDay(11) and isSelected()).assertIsDisplayed()
         compose.onNode(decemberDay(14)).performClick()
@@ -116,11 +133,40 @@ abstract class PhoneZoneScreens(private val phoneZone: String) {
         // `PickedDay.dateOverviewBounds`: the rulebook's today for London and a year either side.
         val bounds = DayPickerBounds("2026-12-11", "2025-12-11", "2027-12-11")
         val picked = mutableListOf<Long>()
-        compose.setContent { DateOverviewCalendar(bounds, onPicked = { picked += it }) }
+        compose.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { picked += it }) } }
+        compose.waitForDayGrid("December 2026")
         compose.onNode(decemberDay(11) and isSelected()).assertIsDisplayed()
         compose.onNode(decemberDay(12)).performClick()
         compose.waitForIdle()
         assertEquals(listOf("2026-12-12"), picked.map(PickedDay::dayKey))
+    }
+
+    // Known issue #135: the calendars mark the organisation's today, not the phone's (iOS sets
+    // `OrganizationRulebookContext.timeZone` on its pickers; My Schedule's Choose a day follows iOS proposal P179).
+
+    @Test fun chooseADayMarksTheOrganisationsTodayLateInItsDay() {
+        compose.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = {}, onDismiss = {}) } }
+        compose.waitForDayGrid("December 2026")
+        compose.onNodeWithTag("schedule.chooseDay.calendar.day.2026-12-11").assert(saysToday)
+        compose.onAllNodes(saysToday).assertCountEquals(1)
+    }
+
+    @Test fun dateOverviewMarksTheOrganisationsTodayEarlyInItsDay() {
+        val bounds = DayPickerBounds("2026-12-12", "2025-12-12", "2027-12-12")
+        compose.setContent { WithOrgCalendar(earlyCalendar) { DateOverviewCalendar(bounds, onPicked = {}) } }
+        compose.waitForDayGrid("December 2026")
+        compose.onNodeWithTag("dateOverview.calendar.day.2026-12-12").assert(saysToday).assertIsSelected()
+        compose.onAllNodes(saysToday).assertCountEquals(1)
+    }
+
+    @Test fun anExpiryWithNoDayOpensOnTheOrganisationsMonth() {
+        // 23:30 UTC on 30 November is already 1 December in Auckland; a phone in Pago Pago is still on 30 November.
+        val auckland = OrgCalendarForTests.calendar(nowIso = "2026-11-30T23:30:00Z", zone = "Pacific/Auckland")
+        compose.setContent {
+            WithOrgCalendar(auckland) { OrganizationDayPickerDialog(null, "OK", "Cancel", onDismiss = {}, onPicked = {}, tag = "expiry") }
+        }
+        compose.waitForDayGrid("December 2026")
+        compose.onNodeWithTag("expiry.day.2026-12-01").assert(saysToday)
     }
 }
 
