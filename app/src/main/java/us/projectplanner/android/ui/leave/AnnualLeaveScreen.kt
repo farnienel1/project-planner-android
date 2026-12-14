@@ -519,6 +519,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
 }
 
 /** iOS `teamDaySummary`: who is off on the tapped day. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeamDaySummary(cell: TeamDayCell) {
     Column(
@@ -530,14 +531,24 @@ private fun TeamDaySummary(cell: TeamDayCell) {
             Text(stringResource(R.string.leave_team_day_none), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
         }
         cell.off.forEach { off ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(off.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
-                Text(off.slot, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2, modifier = Modifier.padding(end = 8.dp))
-                Text(
-                    stringResource(if (off.pending) R.string.leave_legend_pending else R.string.leave_legend_approved),
-                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
-                    modifier = Modifier.clip(CircleShape).background(if (off.pending) LeavePalette.AmberTint else LeavePalette.ApprovedTint).padding(horizontal = 8.dp, vertical = 2.dp),
-                )
+            // iOS `teamDaySummary` (HolidayView.swift:934–972): the name, then the slot and status on the right. Launch
+            // checklist 6.7: when they don't fit on one line (the largest text on a small phone), the slot and status go
+            // to the next line whole instead of squeezing the name until it splits.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(off.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = LeavePalette.Ink, modifier = Modifier.padding(end = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(off.slot, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2, modifier = Modifier.padding(end = 8.dp))
+                    Text(
+                        stringResource(if (off.pending) R.string.leave_legend_pending else R.string.leave_legend_approved),
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
+                        modifier = Modifier.clip(CircleShape).background(if (off.pending) LeavePalette.AmberTint else LeavePalette.ApprovedTint).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
     }
