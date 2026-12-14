@@ -1,6 +1,6 @@
 package us.projectplanner.android.ui.job
 
-import androidx.compose.foundation.text.TextAutoSize
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import android.content.Context
@@ -347,10 +347,7 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = MaterialTheme.typography.labelLarge.fontSize * 0.85f,
-                    maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
-                ),
+                autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.85f),
                 modifier = Modifier.padding(top = 8.dp).widthIn(max = 82.dp),
             )
         }

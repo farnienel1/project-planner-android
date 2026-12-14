@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.works
 
 import androidx.compose.foundation.text.TextAutoSize
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.feedback.AndroidHaptics
 import androidx.annotation.StringRes
@@ -374,10 +375,9 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
                 stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = MaterialTheme.typography.bodyMedium.fontSize * 0.8f,
-                    maxFontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                ),
+                // Shrinks before a word is broken, as iOS's `minimumScaleFactor` (a split "Complete / d" on a 320 dp
+                // phone was CI's finding on #196).
+                autoSize = IosLineLimitShrink(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.8f),
             )
         }
     }
