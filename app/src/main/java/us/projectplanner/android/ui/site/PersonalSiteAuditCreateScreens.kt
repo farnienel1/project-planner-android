@@ -23,15 +23,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,11 +75,9 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import java.io.File
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /**
  * Create Personal Site Audit's form ([PersonalAuditFormController]), kept here so the form and a save in progress
@@ -408,7 +403,6 @@ private fun LabelledValue(label: String, value: String, tag: String) {
 }
 
 /** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as the claim form). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuditDayField(label: String, dayKey: String, shown: String, tag: String, enabled: Boolean, onPicked: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -419,18 +413,19 @@ private fun AuditDayField(label: String, dayKey: String, shown: String, tag: Str
         Text(shown.ifBlank { dayKey }, color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("$tag.value"))
     }
     if (open) {
-        val initial = runCatching { LocalDate.parse(dayKey).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-        val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    picker.selectedDateMillis?.let { ms -> onPicked(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
-                    open = false
-                }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.pay_claims_ok)) }
+        // The organisation's calendar (known issue #135; iOS `PersonalSiteAuditViews.swift` :292 sets its zone).
+        OrganizationDayPickerDialog(
+            initialKey = dayKey,
+            okText = stringResource(R.string.pay_claims_ok),
+            cancelText = stringResource(R.string.personal_audit_cancel),
+            onDismiss = { open = false },
+            onPicked = { key ->
+                onPicked(key)
+                open = false
             },
-            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.personal_audit_cancel)) } },
-        ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
+            okTag = "$tag.ok",
+            tag = "$tag.calendar",
+        )
     }
 }
 

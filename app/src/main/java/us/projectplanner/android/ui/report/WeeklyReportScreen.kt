@@ -17,15 +17,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,9 +51,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 @Composable
 fun WeeklyReportScreen(session: Session, shared: SessionDataViewModel, viewModel: WeeklyReportViewModel, onClose: () -> Unit, onPayrun: () -> Unit = {}) {
@@ -186,29 +179,22 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
 }
 
 /**
- * The Material date picker works in UTC midnights; the day key goes in and comes out as that calendar date, so no
- * zone (the phone's or the organisation's) moves it.
+ * The day picker of the weekly report and the pay run (known issue #135): the organisation's calendar
+ * ([OrganizationDayPickerDialog]; iOS sets `OrganizationRulebookContext.timeZone` on these pickers,
+ * `WeeklyReportView.swift` :743/:752). Day keys go in and come out as they are, so no zone moves them. The end picker
+ * offers only days on or after [earliestKey] (iOS `in: startDate...`).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DayPicker(initialKey: String, earliestKey: String?, onDismiss: () -> Unit, onPicked: (String) -> Unit, tag: String = "report.picker") {
-    fun millis(key: String?) = key?.let { runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() }
-    val initial = millis(initialKey)
-    val earliest = millis(earliestKey)
-    val picker = rememberDatePickerState(
-        initialSelectedDateMillis = initial,
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = earliest == null || utcTimeMillis >= earliest
-            override fun isSelectableYear(year: Int) = earliest == null || year >= Instant.ofEpochMilli(earliest).atZone(ZoneOffset.UTC).year
-        },
+    OrganizationDayPickerDialog(
+        initialKey = initialKey,
+        okText = stringResource(R.string.report_ok),
+        cancelText = stringResource(R.string.report_cancel),
+        onDismiss = onDismiss,
+        onPicked = onPicked,
+        firstKey = earliestKey,
+        okTag = "$tag.ok",
+        cancelTag = "$tag.cancel",
+        tag = "$tag.calendar",
     )
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = {
-                picker.selectedDateMillis?.let { ms -> onPicked(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) } ?: onDismiss()
-            }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.report_ok)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.report_cancel)) } },
-    ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
 }
