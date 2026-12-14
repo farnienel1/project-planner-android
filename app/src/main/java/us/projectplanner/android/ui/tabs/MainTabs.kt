@@ -86,6 +86,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
@@ -354,18 +356,23 @@ private fun TabRow(content: @Composable RowScope.() -> Unit) {
 
 /**
  * iOS's bar names, More and Done: `.font(.system(size: 10, weight: .medium))` (`ContentView.swift:948`, :914, :893), a
- * fixed size that does not grow with the phone's text size. In Compose a size in sp grows with the font scale, so the
- * size is 10 dp turned into sp under the phone's own density (`Dp.toSp`, which also undoes Android's non-linear
- * scaling): always drawn at 10 dp. The line height (iOS's for a 10 pt system font, about 12) is fixed the same way.
+ * fixed size that does not grow with the phone's text size. The name is laid out with the phone's own density at a
+ * font scale of 1, so 10 sp is exactly 10 dp at every text size (turning 10 dp into sp under Android's non-linear font
+ * scaling does not come back to exactly 10 dp: about 2 % over at ×1.5 and above). The line height (iOS's for a 10 pt
+ * system font, about 12) is fixed the same way. [lines]: iOS's line limit, with "…" past it; null, no limit.
  */
 @Composable
-private fun barNameStyle(): TextStyle {
+private fun BarName(text: String, color: Color, lines: Int?) {
     val density = LocalDensity.current
-    val base = LocalTextStyle.current
-    return remember(density, base) {
-        base.merge(with(density) { TextStyle(fontSize = 10.dp.toSp(), lineHeight = 12.dp.toSp(), fontWeight = FontWeight.Medium, textAlign = TextAlign.Center) })
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+        Text(
+            text, color = color, style = LocalTextStyle.current.merge(BarNameStyle),
+            maxLines = lines ?: Int.MAX_VALUE, overflow = if (lines != null) TextOverflow.Ellipsis else TextOverflow.Clip,
+        )
     }
 }
+
+private val BarNameStyle = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
 
 /**
  * iOS `jiggleTabs`: ±1.4° every 120 ms while editing (0 otherwise). Read only where the tab is drawn
@@ -423,7 +430,7 @@ private fun TabButton(
 
 /**
  * iOS `tabButton(for:)` (`ContentView.swift:936–984`) and More (:904–925): the icon, 2 below it the name
- * ([barNameStyle]), with iOS's line limit [lines] and "…" past it (null: no limit, as iOS's More), 8 above and below.
+ * ([BarName]), with iOS's line limit [lines] and "…" past it (null: no limit, as iOS's More), 8 above and below.
  */
 @Composable
 private fun BarButton(
@@ -447,10 +454,7 @@ private fun BarButton(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))  // iOS `.font(.system(size: 20))` (`ContentView.swift:946`, More :911)
-        Text(
-            label, color = tint, style = barNameStyle(),
-            maxLines = lines ?: Int.MAX_VALUE, overflow = if (lines != null) TextOverflow.Ellipsis else TextOverflow.Clip,
-        )
+        BarName(label, tint, lines)
     }
 }
 
@@ -468,7 +472,7 @@ private fun EditDoneButton(onDone: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(20.dp))  // iOS size 20 (:891)
         // iOS's "Done" has no line limit (:892–893).
-        Text(stringResource(R.string.done), color = PPColor.Brand, style = barNameStyle())
+        BarName(stringResource(R.string.done), PPColor.Brand, lines = null)
     }
 }
 
