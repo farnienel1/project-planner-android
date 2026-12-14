@@ -25,6 +25,7 @@ import us.projectplanner.android.data.offline.ReplayReport
 import us.projectplanner.android.data.offline.cannedOfflineRules
 import us.projectplanner.android.data.offline.myListEntry
 import us.projectplanner.android.data.offline.partial
+import us.projectplanner.android.data.offline.partialEntry
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
