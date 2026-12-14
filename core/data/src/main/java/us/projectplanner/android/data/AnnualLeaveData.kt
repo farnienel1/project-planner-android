@@ -29,6 +29,7 @@ import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.englishDayKeyTexts
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseHolidayDecisionNote
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -170,8 +171,13 @@ sealed interface AnnualLeaveState {
          * [mine]'s with the requests still queued on this phone.
          */
         val request: LeaveRequestBasis? = null,
+        /** The month's days in words for TalkBack (`englishDayKeyText` `dayMonthYear`, "14 December 2026"); empty without an answer. */
+        val spokenDays: Map<String, String> = emptyMap(),
     ) : AnnualLeaveState
 }
+
+/** `englishDayKeyText`'s style for a calendar day read aloud: "14 December 2026". */
+private const val SPOKEN_DAY_STYLE = "dayMonthYear"
 
 /**
  * Annual leave (RULEBOOK §9), read only: the person's own leave, a month of the leave calendar, and the Team list.
@@ -344,6 +350,9 @@ class AnnualLeaveData(
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
+        // Each day as TalkBack says it ("14 December 2026", iOS `date.formatted(date: .long)`); without an answer the
+        // cells keep their plain label.
+        val spokenDays = engine.englishDayKeyTexts(dayKeys, SPOKEN_DAY_STYLE)?.let { dayKeys.zip(it).toMap() }.orEmpty()
 
         val role = read.viewer["role"] ?: return unavailable
         val teamVisible = team.visible
@@ -416,7 +425,6 @@ class AnnualLeaveData(
             nonWorkingDayKeys = nonWorking,
             balanceBase = balanceBase,
             adjustments = shownAdjustments,
-            holidaysLoaded = rangeStatus == HolidayStatus.Loaded,
         ) // Null: only Book time off says the rules had no answer; the balance and the lists still show.
 
         val rows = listOf(orgDoc, users, operatives, leave)
@@ -443,6 +451,7 @@ class AnnualLeaveData(
             waitingDays = waitingDays,
             weekendDayKeys = weekend,
             request = request,
+            spokenDays = spokenDays,
         )
     }
 

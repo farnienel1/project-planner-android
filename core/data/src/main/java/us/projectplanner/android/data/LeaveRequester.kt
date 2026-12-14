@@ -108,7 +108,8 @@ data class LeaveRequestBasis(
         /**
          * The basis from the rulebook's answers; null when the engine had no answer. [balanceBase] is
          * [LeaveBalanceInputs.base] (null while the pay record is unknown), [adjustments] the person's adjustment rows
-         * (null while loading), [holidaysLoaded] whether the bank holidays of the balance's years have loaded.
+         * (null while loading). As iOS, the bank holidays that did load are enough: "Remaining after" and the allowance
+         * warning still show when some could not be had.
          */
         suspend fun of(
             engine: RulebookEngine,
@@ -120,12 +121,11 @@ data class LeaveRequestBasis(
             nonWorkingDayKeys: List<String>,
             balanceBase: Map<String, JsonElement>?,
             adjustments: List<JsonObject>?,
-            holidaysLoaded: Boolean,
         ): LeaveRequestBasis? {
             val selfBooks = engine.canSelfBookAnnualLeave(person, roster) ?: return null
             val label = engine.leaveSubmitLabel(person, roster) ?: return null
             val lineManager = engine.lineManagerRequiredError(person, roster) ?: return null
-            val balance = if (balanceBase != null && adjustments != null && holidaysLoaded) {
+            val balance = if (balanceBase != null && adjustments != null) {
                 JsonObject(balanceBase - "onDayKey" + mapOf(
                     "nonWorkingDayKeys" to JsonArray(nonWorkingDayKeys.map(::JsonPrimitive)),
                     "adjustments" to JsonArray(adjustments.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }),

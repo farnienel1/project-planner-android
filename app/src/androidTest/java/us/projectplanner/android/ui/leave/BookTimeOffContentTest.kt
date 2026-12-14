@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -37,10 +38,11 @@ class BookTimeOffContentTest {
         LeaveDayCell(
             key, d, if (d == 11) "approvedFull" else "none", isToday = d == 8, isWeekend = d in setOf(5, 6, 12, 13, 19, 20, 26, 27),
             bankHoliday = if (d == 25) "Christmas Day" else null, isLocked = d == 11, isSelected = d == 14 || d == 15,
+            spokenDate = "$d December 2026", selectedSlot = when (d) { 14 -> "FULL DAY"; 15 -> "AM"; else -> null },
         )
     }
 
-    private val shown = BookPreviewUi.Shown(total = "1.5", oneDay = false, remainingAfter = "-0.5", over = true, warning = null, refusal = null)
+    private val shown = BookPreviewUi.Shown(total = "1.5", oneDay = false, remainingAfter = "-0.5", over = true, warning = null)
 
     private fun book(
         selfBooks: Boolean = false,
@@ -100,18 +102,20 @@ class BookTimeOffContentTest {
         rule.onNodeWithText("Submit").assertIsDisplayed()
     }
 
-    @Test fun theAllowanceWarningAndTheRefusalAreTheRulebooksWords() {
+    @Test fun theAllowanceWarningIsTheRulebooksWords() {
         val warning = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left (after booked and pending), but this selection needs 2 days. You can still send it, and your line manager can allow it."
         show(ready(book(preview = shown.copy(warning = warning))))
         scrollTo("leave.book.warning")
         rule.onNodeWithText(warning).assertIsDisplayed()
     }
 
-    @Test fun aRefusalIsShown() {
+    /** iOS: a day already taken is said only by the "Error" alert after Submit, never in the summary before it. */
+    @Test fun aRefusalIsOnlyTheAlertAfterSubmit() {
         val refusal = "One or more selected days already have an annual leave booking or request."
-        show(ready(book(preview = shown.copy(refusal = refusal))))
-        scrollTo("leave.book.refusal")
+        show(ready(book()), message = BookMessage.Error(refusal))
+        rule.onNodeWithTag("leave.book.error").assertIsDisplayed()
         rule.onNodeWithText(refusal).assertIsDisplayed()
+        rule.onNodeWithTag("leave.book.refusal").assertDoesNotExist()
     }
 
     @Test fun withoutTheRulesTheSummarySaysSo() {
@@ -196,8 +200,15 @@ class BookTimeOffContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
 
+    /** TalkBack reads a picked day as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day". */
+    @Test fun aPickedDayIsReadAsTheIPhoneReadsIt() {
+        show(ready())
+        rule.onNodeWithTag("leave.day.2026-12-14").assertContentDescriptionEquals("14 December 2026, selected, Full day")
+        rule.onNodeWithTag("leave.day.2026-12-15").assertContentDescriptionEquals("15 December 2026, selected, AM")
+    }
+
     @Test fun aRequestStillQueuedSaysPendingSync() {
-        show(ready().copy(mine = listOf(LeaveRow("h9", null, "17 Dec 2026", "AM", "pending", 0.5, pendingSync = true))))
+        show(ready().copy(mine = listOf(LeaveRow("h9", null, "17 Dec 2026", "AM", "pending", 0.5, pendingSync = "Pending sync"))))
         scrollTo("leave.mine.h9")
         rule.onNodeWithTag("leave.mine.h9.pendingSync").assertIsDisplayed()
         rule.onNodeWithText("Pending sync").assertIsDisplayed()

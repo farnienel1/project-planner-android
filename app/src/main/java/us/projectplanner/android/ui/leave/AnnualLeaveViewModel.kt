@@ -30,7 +30,10 @@ import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.ui.feedback.Feedback
@@ -60,6 +63,10 @@ data class LeaveDayCell(
     val isLocked: Boolean = false,
     /** Picked for Book time off (iOS: filled blue, white number). */
     val isSelected: Boolean = false,
+    /** The day in words for TalkBack ("14 December 2026", `englishDayKeyText`), or null without an answer. */
+    val spokenDate: String? = null,
+    /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected]. */
+    val selectedSlot: String? = null,
 )
 
 /** One picked day under the calendar (iOS `FlowDayChips`): "Mon 14 Dec" and its slot (`FULL DAY`, `AM`, `PM`). */
@@ -75,7 +82,8 @@ sealed interface BookPreviewUi {
 
     /**
      * [total] `leaveAllowanceDaysText` of the days picked, [oneDay] for "day" / "days"; [remainingAfter] null without an
-     * allowance; [warning] `leaveRequestCheck`'s allowance warning (P56), [refusal] its "already has leave" refusal.
+     * allowance; [warning] `leaveRequestCheck`'s allowance warning (P56). Its refusal is not shown here: as iOS, only the
+     * "Error" alert after Submit says a day is already taken.
      */
     data class Shown(
         val total: String,
@@ -83,7 +91,6 @@ sealed interface BookPreviewUi {
         val remainingAfter: String?,
         val over: Boolean,
         val warning: String?,
-        val refusal: String?,
     ) : BookPreviewUi
 }
 
@@ -132,8 +139,11 @@ data class LeaveRow(
      * Null when there is none.
      */
     val note: String? = null,
-    /** Queued on this phone and not yet sent (iOS "Pending sync"). */
-    val pendingSync: Boolean = false,
+    /**
+     * The rulebook's `OFFLINE_PENDING_SYNC_LABEL` when the record is queued on this phone or Firestore still holds its
+     * write after the wait (iOS `PendingSyncIndicator(leave:)`); null otherwise.
+     */
+    val pendingSync: String? = null,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -249,6 +259,7 @@ sealed interface LeaveUi {
 class AnnualLeaveViewModel @Inject constructor(
     private val requester: LeaveRequester,
     private val outbox: OutboxStore,
+    pendingWrites: PendingWrites,
 ) : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
@@ -281,12 +292,21 @@ class AnnualLeaveViewModel @Inject constructor(
             }
         }
 
-    val ui: StateFlow<LeaveUi> = combine(state, page, picks, preview, saving) { s, p, chosen, summary, busy ->
-        present(s, p, chosen, summary, busy)
+    /** `OFFLINE_PENDING_SYNC_LABEL`, read once the page opens; null until then or without an answer (no badge). */
+    private val pendingLabel = MutableStateFlow<String?>(null)
+    private val organizationId = MutableStateFlow<String?>(null)
+
+    /** The queue's and Firestore's unconfirmed writes (iOS `PendingSyncIndicator(leave:)`: outbox or `SDKPendingWrites`). */
+    private val marking: Flow<PendingMarks> = combine(BookingPendingSync.snapshots(outbox, pendingWrites), pendingLabel, organizationId, ::PendingMarks)
+
+    val ui: StateFlow<LeaveUi> = combine(combine(state, marking, ::Pair), page, picks, preview, saving) { (s, marks), p, chosen, summary, busy ->
+        present(s, p, chosen, summary, busy, marks)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveUi.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        organizationId.value = session.organizationId
+        viewModelScope.launch { pendingLabel.value = shared.engine.offlinePendingSyncLabel() }
         val org = shared.organization(session)
         data.value = AnnualLeaveData(
             shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
@@ -294,19 +314,11 @@ class AnnualLeaveViewModel @Inject constructor(
         )
     }
 
-    /**
-     * A day tapped on My leave (iOS `dayCell`'s button): a weekend or bank holiday says why it can't be booked, a full
-     * day of leave says it is already booked, a free day is picked as a full day (or un-picked). A half day opens iOS's
-     * slot editor, which is not on Android yet: nothing happens.
-     */
+    /** A day tapped on My leave ([tap]). */
     fun tapDay(cell: LeaveDayCell) {
-        when {
-            cell.isWeekend -> tooltipState.value = DayTooltip.Weekend
-            cell.bankHoliday != null -> tooltipState.value = DayTooltip.BankHoliday(cell.bankHoliday)
-            cell.isLocked -> tooltipState.value = DayTooltip.AlreadyBooked
-            cell.kind != KIND_NONE -> Unit
-            else -> picks.update { if (cell.dayKey in it) it - cell.dayKey else it + (cell.dayKey to HolidayTimeSlot.FULL_DAY) }
-        }
+        val tooltip = tap(cell)
+        if (tooltip != null) tooltipState.value = tooltip
+        else if (picksTheDay(cell)) picks.update { if (cell.dayKey in it) it - cell.dayKey else it + (cell.dayKey to HolidayTimeSlot.FULL_DAY) }
     }
 
     /** A chip's Full / AM / PM. */
@@ -343,17 +355,10 @@ class AnnualLeaveViewModel @Inject constructor(
                 saving.value = false
             }
             Feedback.play(FeedbackDecision.leave(result))
+            picks.update { picksAfter(result, it) }
             messageState.value = when (result) {
-                is LeaveRequestResult.Sent -> {
-                    // Only the picks sent: a day tapped while it was saving stays picked.
-                    picks.update { it - chosen.keys }
-                    BookMessage.Done(result.selfBooked, chosen.size)
-                }
-                is LeaveRequestResult.PartlySent -> {
-                    // The saved part is on the calendar now; the rest stays picked to send again.
-                    picks.update { it - result.savedDayKeys }
-                    errorFor(result.problem)
-                }
+                is LeaveRequestResult.Sent -> BookMessage.Done(result.selfBooked, chosen.size)
+                is LeaveRequestResult.PartlySent -> errorFor(result.problem)
                 else -> errorFor(result)
             }
         }
@@ -384,12 +389,14 @@ class AnnualLeaveViewModel @Inject constructor(
         teamMonthOffset.value += by
     }
 
-    private fun present(state: AnnualLeaveState, chosen: LeavePage, picked: Map<String, String>, summary: BookPreviewUi, busy: Boolean): LeaveUi =
+    private fun present(state: AnnualLeaveState, chosen: LeavePage, picked: Map<String, String>, summary: BookPreviewUi, busy: Boolean, marks: PendingMarks): LeaveUi =
         when (val ui = present(state, chosen)) {
             is LeaveUi.Ready -> {
-                val request = (state as AnnualLeaveState.Ready).request
+                val ready = state as AnnualLeaveState.Ready
+                val request = ready.request
                 ui.copy(
-                    days = ui.days.map { it.copy(isSelected = it.dayKey in picked) },
+                    mine = ui.mine.zip(ready.mine) { row, record -> row.copy(pendingSync = marks.labelFor(row.id, queued = record.pendingSync)) },
+                    days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },
                     book = request?.let { basis ->
                         BookTimeOffUi(
                             selfBooks = basis.selfBooks,
@@ -418,9 +425,9 @@ class AnnualLeaveViewModel @Inject constructor(
                 waitingCount = state.waiting.size,
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys),
+                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
-                mine = state.mine.map { row(it.record, null, it.days, it.note).copy(pendingSync = it.pendingSync) },
+                mine = state.mine.map { row(it.record, null, it.days, it.note) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
@@ -435,8 +442,44 @@ class AnnualLeaveViewModel @Inject constructor(
         }
     }
 
+    /** What marks a leave row "Pending sync": the queue and Firestore's held writes, the rulebook's word, the organisation. */
+    internal data class PendingMarks(val sync: BookingPendingSync, val label: String?, val organizationId: String?) {
+        /** [label] when the record is queued ([queued], or in the queue by id) or Firestore still holds its write. */
+        fun labelFor(id: String, queued: Boolean): String? {
+            val held = organizationId?.let { sync.isPending(it, HOLIDAY_BOOKINGS, id) } == true
+            return label?.takeIf { queued || held }
+        }
+    }
+
     companion object {
         private const val KIND_NONE = "none"
+        private const val HOLIDAY_BOOKINGS = "holidayBookings"
+
+        /**
+         * What a day tap shows instead of picking it, in iOS `dayCell`'s order: first `AnnualLeaveCalendarRules.blockReason`
+         * (a bank holiday, by its name, before a weekend, so a bank holiday on a weekend shows its name), then a full day
+         * of leave ("Already booked"). Null: the tap picks or un-picks the day ([picksTheDay]), or does nothing.
+         */
+        internal fun tap(cell: LeaveDayCell): DayTooltip? = when {
+            cell.bankHoliday != null -> DayTooltip.BankHoliday(cell.bankHoliday)
+            cell.isWeekend -> DayTooltip.Weekend
+            cell.isLocked -> DayTooltip.AlreadyBooked
+            else -> null
+        }
+
+        /** A free day ([tap] null and no leave) toggles its pick. A half day opens iOS's slot editor, not on Android yet. */
+        internal fun picksTheDay(cell: LeaveDayCell): Boolean = tap(cell) == null && cell.kind == KIND_NONE
+
+        /**
+         * The picks after a save (iOS `clearSelection()` on success): every pick clears once it is saved; when only part
+         * was saved ([LeaveRequestResult.PartlySent]) the saved days clear and the rest stay to send again; otherwise all
+         * stay.
+         */
+        internal fun picksAfter(result: LeaveRequestResult, picks: Map<String, String>): Map<String, String> = when (result) {
+            is LeaveRequestResult.Sent -> emptyMap()
+            is LeaveRequestResult.PartlySent -> picks - result.savedDayKeys
+            else -> picks
+        }
         private val chipFormat = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
         /** The chips in day order, each "Mon 14 Dec" (iOS `AnnualLeaveDateFormat.singleDay`). Display only. */
@@ -451,7 +494,6 @@ class AnnualLeaveViewModel @Inject constructor(
             remainingAfter = preview.remainingAfter,
             over = preview.over,
             warning = preview.warning,
-            refusal = preview.refusal,
         )
 
         internal val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)

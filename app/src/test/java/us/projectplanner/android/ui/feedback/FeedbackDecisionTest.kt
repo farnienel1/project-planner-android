@@ -11,6 +11,7 @@ import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
@@ -185,5 +186,20 @@ class FeedbackDecisionTest {
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.clashApproval(ClashApprovalResult.OnlineOnly, 0))
         assertEquals(savedHaptic, FeedbackOutcomes.clashUnapproval(ClashApprovalResult.Saved))
         assertEquals(refused, FeedbackOutcomes.clashUnapproval(ClashApprovalResult.Failed("x", null)))
+    }
+
+    /** Book time off (iOS `leaveEvent(pendingSync:success:)`): booked, requested, waiting for the server, or not saved. */
+    @Test fun leaveRequestResultsPickTheIPhonesEvents() {
+        assertEquals(FeedbackEvent.LEAVE_BOOKED, FeedbackDecision.leave(LeaveRequestResult.Sent(selfBooked = true, pendingSync = false)))
+        assertEquals(FeedbackEvent.LEAVE_REQUESTED, FeedbackDecision.leave(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false)))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.leave(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true)))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.leave(LeaveRequestResult.Sent(selfBooked = true, pendingSync = true)))
+        listOf(
+            LeaveRequestResult.Refused("taken"),
+            LeaveRequestResult.OnlineOnly("Connect to the internet to change this"),
+            LeaveRequestResult.RulesUnavailable,
+            LeaveRequestResult.Failed("x"),
+            LeaveRequestResult.PartlySent(selfBooked = false, pendingSync = false, savedDayKeys = setOf("2026-12-14"), problem = LeaveRequestResult.Failed("x")),
+        ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.leave(it)) }
     }
 }

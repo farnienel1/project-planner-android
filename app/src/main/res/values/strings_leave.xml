@@ -55,6 +55,9 @@
     <string name="leave_book_already_title">Already booked</string>
     <string name="leave_book_already_text">This day already has annual leave on it.</string>
     <string name="leave_book_selected">selected</string>
+    <!-- TalkBack for a picked day, as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day". -->
+    <string name="leave_book_selected_day">%1$s, selected, %2$s</string>
+    <string name="leave_book_slot_full_day">Full day</string>
     <plurals name="leave_book_done_request">
         <item quantity="one">Annual leave request submitted for %1$d day.</item>
         <item quantity="other">Annual leave request submitted for %1$d days.</item>
@@ -64,5 +67,4 @@
         <item quantity="other">Annual leave booked for %1$d days.</item>
     </plurals>
     <string name="leave_book_error_title">Error</string>
-    <string name="leave_pending_sync">Pending sync</string>
 </resources>

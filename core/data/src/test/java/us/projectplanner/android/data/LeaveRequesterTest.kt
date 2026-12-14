@@ -196,8 +196,7 @@ class LeaveRequesterTest {
 
     @Test fun aServerRefusalIsShownAndTellsNobody() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        val result = requester().submit(basis(), picks)
-        assertTrue(result.toString(), result is LeaveRequestResult.Failed || result is LeaveRequestResult.Refused)
+        assertEquals(LeaveRequestResult.Failed("refused: permission-denied"), requester().submit(basis(), picks))
         assertEquals(1, sink.sets.size)
         assertTrue(told.isEmpty())
     }
@@ -208,7 +207,7 @@ class LeaveRequesterTest {
         assertTrue(result.toString(), result is LeaveRequestResult.PartlySent)
         result as LeaveRequestResult.PartlySent
         assertEquals(setOf("2026-12-14", "2026-12-15"), result.savedDayKeys)
-        assertTrue(result.problem.toString(), result.problem is LeaveRequestResult.Failed || result.problem is LeaveRequestResult.Refused)
+        assertEquals(LeaveRequestResult.Failed("refused: unavailable"), result.problem)
         assertEquals(listOf("requested:ID-1:2026-12-14-2026-12-15:false"), told)
     }
 

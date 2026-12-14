@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.ui.booking.PendingSyncBadge
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -713,11 +714,20 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
     }
     val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
     val selectedLabel = if (cell.isSelected) stringResource(R.string.leave_book_selected) else null
+    // A picked day reads as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day".
+    val selectedSpoken = cell.spokenDate?.takeIf { cell.isSelected }?.let { spoken ->
+        val slot = when (cell.selectedSlot) {
+            HolidayTimeSlot.AM -> stringResource(R.string.leave_book_slot_am)
+            HolidayTimeSlot.PM -> stringResource(R.string.leave_book_slot_pm)
+            else -> stringResource(R.string.leave_book_slot_full_day)
+        }
+        stringResource(R.string.leave_book_selected_day, spoken, slot)
+    }
     Box(
         Modifier.fillMaxSize().clip(shape).background(fill)
             .then(if (onDay != null) Modifier.clickable(role = Role.Button) { onDay(cell) } else Modifier)
             .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, LeavePalette.Ring, shape) else Modifier)
-            .semantics { contentDescription = listOfNotNull(cell.dayKey, cell.kind, holidayLabel, selectedLabel).joinToString(" ") }
+            .semantics { contentDescription = selectedSpoken ?: listOfNotNull(cell.dayKey, cell.kind, holidayLabel, selectedLabel).joinToString(" ") }
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
@@ -792,9 +802,8 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                 style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
             )
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
-            if (row.pendingSync) {
-                Text(stringResource(R.string.leave_pending_sync), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2, modifier = Modifier.padding(top = 2.dp).testTag("$tag.pendingSync"))
-            }
+            // iOS `PendingSyncIndicator(leave:)`: the shared badge with the rulebook's word.
+            row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
             // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.
             row.note?.let {
                 Text(
@@ -827,7 +836,7 @@ private fun BookTimeOffHeader(book: BookTimeOffUi) {
 
 /**
  * iOS `HolidayView.submitButton`: the picked days (`FlowDayChips`), the total and "Remaining after", the allowance warning
- * (P56) or the refusal, and Submit. Every figure and sentence is the rulebook's; this only lays them out.
+ * (P56), and Submit. Every figure and sentence is the rulebook's; this only lays them out.
  */
 @Composable
 private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
@@ -858,11 +867,12 @@ private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
                             }
                         }
                     }
-                    (preview.refusal ?: preview.warning)?.let { words ->
+                    // The allowance warning only (P56); a day already taken is said by the alert after Submit, as iOS.
+                    preview.warning?.let { words ->
                         Text(
                             words, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LeavePalette.RedTint).padding(12.dp)
-                                .testTag(if (preview.refusal != null) "leave.book.refusal" else "leave.book.warning"),
+                                .testTag("leave.book.warning"),
                         )
                     }
                 }
@@ -876,24 +886,33 @@ private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
 
 /** One `FlowDayChips` row: the day in blue, Full / AM / PM, and ×. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun PickChip(chip: LeavePickChip, actions: BookActions) {
     val removeLabel = stringResource(R.string.leave_book_remove, chip.label)
-    Row(
+    // iOS `FlowDayChips` row: the day at its own width, then the slot buttons and ×. At large text or on a small phone
+    // the buttons go under the day and the day wraps only between words (SwiftUI's `Text` in an `HStack`), never mid-word.
+    FlowRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Blue.copy(alpha = 0.12f)).padding(8.dp).testTag("leave.book.chip.${chip.dayKey}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(chip.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(LeavePalette.Blue), modifier = Modifier.weight(1f))
-        Row(Modifier.clip(RoundedCornerShape(9.dp)).background(LeavePalette.Card).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            SlotButton(chip, HolidayTimeSlot.FULL_DAY, stringResource(R.string.leave_book_slot_full), actions)
-            SlotButton(chip, HolidayTimeSlot.AM, stringResource(R.string.leave_book_slot_am), actions)
-            SlotButton(chip, HolidayTimeSlot.PM, stringResource(R.string.leave_book_slot_pm), actions)
-        }
-        Icon(
-            Icons.Rounded.Close, contentDescription = removeLabel, tint = LeavePalette.Ink,
-            modifier = Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button) { actions.onRemove(chip.dayKey) }.padding(6.dp)
-                .testTag("leave.book.chip.${chip.dayKey}.remove"),
+        Text(
+            chip.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(LeavePalette.Blue),
+            modifier = Modifier.padding(end = 8.dp).testTag("leave.book.chip.${chip.dayKey}.label"),
         )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(9.dp)).background(LeavePalette.Card).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                SlotButton(chip, HolidayTimeSlot.FULL_DAY, stringResource(R.string.leave_book_slot_full), actions)
+                SlotButton(chip, HolidayTimeSlot.AM, stringResource(R.string.leave_book_slot_am), actions)
+                SlotButton(chip, HolidayTimeSlot.PM, stringResource(R.string.leave_book_slot_pm), actions)
+            }
+            Icon(
+                Icons.Rounded.Close, contentDescription = removeLabel, tint = LeavePalette.Ink,
+                modifier = Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button) { actions.onRemove(chip.dayKey) }.padding(6.dp)
+                    .testTag("leave.book.chip.${chip.dayKey}.remove"),
+            )
+        }
     }
 }
 
