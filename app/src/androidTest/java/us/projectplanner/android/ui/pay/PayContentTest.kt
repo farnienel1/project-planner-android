@@ -336,20 +336,25 @@ class PayContentTest {
             listOf(withRev, signed, notSigned).forEach { row ->
                 val tag = "pay.users.row.${row.key}"
                 rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag(tag))
-                logRowWidths(size, tag)
-                rule.assertTextsNotCut("$tag.status")
-                if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
-                val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
-                assertEquals("$size: \"Ollie Op\" fits, so one line", 1, name.lineCount())
+                // A failure carries the row's widths, so the CI log shows them (the phone's log is only in the artifact).
+                val widths = rowWidths(size, tag)
+                try {
+                    rule.assertTextsNotCut("$tag.status")
+                    if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
+                    val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                    assertEquals("$size: \"Ollie Op\" fits, so one line", 1, name.lineCount())
+                } catch (failure: AssertionError) {
+                    throw AssertionError("${failure.message} [$widths]", failure)
+                }
             }
         }
     }
 
     /**
-     * Writes the row's widths to the phone's log (tag "PayRowWidths", in the app-ui-tests logcat artifact): the row,
-     * the "REV N" and status boxes, and each text's box and natural one-line width, in dp. A record only: no check.
+     * The row's widths, also written to the phone's log (tag "PayRowWidths"): the row, the "REV N" and status boxes,
+     * and each text's box and natural one-line width, in dp. A record only: no check.
      */
-    private fun logRowWidths(size: DpSize, tag: String) {
+    private fun rowWidths(size: DpSize, tag: String): String {
         val density = rule.density.density
         fun dp(px: Float) = "%.1f".format(px / density)
         val boxes = listOf(tag, "$tag.rev", "$tag.status").mapNotNull { t ->
@@ -362,7 +367,9 @@ class PayContentTest {
                 val layout = layouts.first()
                 "\"${layout.layoutInput.text}\" box ${dp(node.boundsInRoot.width)} natural ${dp(layout.multiParagraph.intrinsics.maxIntrinsicWidth)} lines ${layout.lineCount}"
             }
-        Log.i("PayRowWidths", "${size.width.value.toInt()} dp phone at normal text: ${(boxes + texts).joinToString("; ")}")
+        val line = "${size.width.value.toInt()} dp phone at normal text: ${(boxes + texts).joinToString("; ")}"
+        Log.i("PayRowWidths", line)
+        return line
     }
 
     private fun SemanticsNodeInteraction.lineCount(): Int {
