@@ -93,7 +93,7 @@ private suspend fun <T> onMainThread(block: suspend () -> T): T = withContext(Di
  * The app's one calendar for picking a day (known issue #135, option (c)): a month drawn from the rulebook's days
  * ([OrganizationCalendar]) in the organisation's zone, styled as iOS's graphical `DatePicker` in the same sheets: the
  * month and year as the title with a chevron (tap it for a month and year chooser), previous and next month arrows, the
- * weekday header (Monday first, as the rulebook's weeks), the day grid, the picked day in a filled circle (solid in
+ * weekday header (Monday first, as the rulebook's weeks), the day grid, the picked day in a circle of [accentTint] (solid in
  * [accent] when it is today, as iOS) and today's number in [accent]. TalkBack says "Today" only for the organisation's
  * today, never the phone's.
  *
@@ -110,6 +110,7 @@ fun OrganizationDayPicker(
     firstKey: String? = null,
     lastKey: String? = null,
     accent: Color = PPInk.Blue,
+    accentTint: Color = PPInk.BlueTint,
     tag: String = "dayPicker",
 ) {
     val calendar = LocalOrganizationCalendar.current
@@ -157,6 +158,7 @@ fun OrganizationDayPicker(
                             firstKey = firstKey,
                             lastKey = lastKey,
                             accent = accent,
+                            accentTint = accentTint,
                             tag = tag,
                             onChoose = { chosen ->
                                 shownKey = chosen
@@ -164,7 +166,7 @@ fun OrganizationDayPicker(
                             },
                         )
                     } else {
-                        MonthGrid(month, state.todayKey, selectedKey, firstKey, lastKey, accent, tag, onPick)
+                        MonthGrid(month, state.todayKey, selectedKey, firstKey, lastKey, accent, accentTint, tag, onPick)
                     }
                 }
             }
@@ -243,6 +245,7 @@ private fun MonthGrid(
     firstKey: String?,
     lastKey: String?,
     accent: Color,
+    accentTint: Color,
     tag: String,
     onPick: (String) -> Unit,
 ) {
@@ -275,6 +278,7 @@ private fun MonthGrid(
                             isSelected = day.key == selectedKey,
                             enabled = (firstKey == null || day.key >= firstKey) && (lastKey == null || day.key <= lastKey),
                             accent = accent,
+                            accentTint = accentTint,
                             todayWords = todayWords,
                             tag = tag,
                             onPick = onPick,
@@ -294,16 +298,19 @@ private fun DayCell(
     isSelected: Boolean,
     enabled: Boolean,
     accent: Color,
+    accentTint: Color,
     todayWords: String,
     tag: String,
     onPick: (String) -> Unit,
     modifier: Modifier,
 ) {
     // iOS's graphical picker: the picked day in a light circle of the tint with its number in the tint, or a solid tint
-    // circle with a white number when the picked day is today; today otherwise has its number in the tint.
+    // circle with a white number when the picked day is today; today otherwise has its number in the tint. The light
+    // circle is [accentTint], opaque, so the number stands out the same on any card in dark mode (a see-through tint of
+    // the accent over Date Overview's dark grey card left the number under 3:1).
     val fill = when {
         isSelected && isToday -> accent
-        isSelected -> accent.copy(alpha = 0.16f)
+        isSelected -> accentTint
         else -> Color.Transparent
     }
     val ink = when {
@@ -351,6 +358,7 @@ private fun MonthChooser(
     firstKey: String?,
     lastKey: String?,
     accent: Color,
+    accentTint: Color,
     tag: String,
     onChoose: (String) -> Unit,
 ) {
@@ -382,7 +390,7 @@ private fun MonthChooser(
                                 .heightIn(min = 48.dp)
                                 .padding(4.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (shown) accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .background(if (shown) accentTint else Color.Transparent)
                                 .selectable(selected = shown, enabled = enabled, role = Role.Button) { onChoose(choice.firstKey) }
                                 .semantics { contentDescription = choice.spoken }
                                 .testTag("$tag.months.${choice.firstKey}"),

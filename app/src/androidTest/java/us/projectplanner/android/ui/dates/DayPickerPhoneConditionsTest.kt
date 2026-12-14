@@ -2,8 +2,10 @@ package us.projectplanner.android.ui.dates
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -133,8 +136,12 @@ class DayPickerPhoneConditionsTest {
     @Test fun theCalendarOnAPageFitsEachPhone() = rule.showUnderEachCondition(
         content = {
             WithOrgCalendar(calendar) {
+                // As Date Overview hosts it (DailyOverviewScreen.kt: a Material `Card` in a scrolling column), so dark mode
+                // is checked on the card the app draws behind it.
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OrganizationDayPicker(selectedKey = "2026-12-08", onPick = {}, tag = "page")
+                    Card(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
+                        OrganizationDayPicker(selectedKey = "2026-12-08", onPick = {}, tag = "page")
+                    }
                 }
             }
         },
