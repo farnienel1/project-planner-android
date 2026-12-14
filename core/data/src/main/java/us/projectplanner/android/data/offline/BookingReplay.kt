@@ -48,9 +48,10 @@ import us.projectplanner.android.rulebook.textConstant
  * - an edit is a partial update; a refusal is final only when `bookingReplayRefusedIsFinal` says so, and then the
  *   person reads `BOOKING_REPLAY_REFUSED_MESSAGE` and a "Not synced" row (`edit`, reason from
  *   `offlineDeleteRefusalDecision`: not-found → `missing`, permission-denied → `permission`);
- * - a create (and a leave request) goes through [FirestoreWriter.create], which refuses it until web P51: it stays
- *   queued, not counted as a try (known issue #49). An edit whose fields carry a date-like field as an instant
- *   ([FirestoreWriter.editWaitsOnP51]) waits the same way;
+ * - a create (and a leave request) goes through [FirestoreWriter.createDocument] with the create builder's answer as
+ *   it was queued (its `timestampFields` as Timestamps, RULEBOOK §1 "Create documents"). A manager schedule booking's
+ *   create waits for web P52: it stays queued, not counted as a try. An edit whose fields carry a date-like field as
+ *   an instant ([FirestoreWriter.editWaitsOnP51]) still waits the same way (known issue #49, open for edits);
  * - a delete reads the live booking and its tombstone in one transaction and asks `offlineDeleteReplayDecision`; only
  *   `apply` writes (the delete and its tombstone, `bookingTombstoneWriteFields` + server `deletedAt`). A server
  *   refusal is `offlineDeleteRefusalDecision`'s;
@@ -63,7 +64,7 @@ import us.projectplanner.android.rulebook.textConstant
  * #50), as iOS `FirebaseBackend.offlineDeleteAllowed` (`JobAccessContext.bookingRemoveAction == "delete"`, the same
  * rulebook answer): null, so the security rules decide, when this phone cannot judge it (another organisation's or
  * account's item, no viewer yet, the job not loaded, or no rulebook answer). A Replace's `mayDelete` / `mayCreate` are
- * not passed yet (they wait with the Replace's create for web P51). The zone a fingerprint is compared in is the one it
+ * not passed yet. The zone a fingerprint is compared in is the one it
  * was taken in, kept with the queued item.
  *
  * @param context the session open now ([ReplaySessionContext]); null judges nothing (the security rules decide).
@@ -84,13 +85,11 @@ internal class BookingReplay(
             return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
         }
         val result = if (payload.isCreate) {
-            writer.create(
+            writer.createDocument(
                 path = path,
-                fields = payload.set,
+                document = payload.createDocument(),
                 uid = entry.userId,
                 trigger = SyncWriteTrigger.OFFLINE_REPLAY,
-                withMetadata = true,
-                serverTimeFields = payload.serverTimeFields,
                 onSettledAfterTimeout = late,
             )
         } else {
@@ -118,9 +117,9 @@ internal class BookingReplay(
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
             WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
-            // A create before web P51 (or a trigger the rulebook no longer allows): kept, not a try.
+            // A create waiting for web P52 (or a trigger the rulebook no longer allows): kept, not a try.
             WriteResult.NotAllowed -> ReplayOutcome.Retry(
-                if (payload.isCreate && !writer.createAllowed(path)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                if (payload.isCreate && !writer.createDocumentAllowed(path)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
                 countsAsAttempt = false,
             )
             // The writer read a not-found on an edit as gone (`editOfMissingDocumentIsRefused`).
@@ -292,8 +291,9 @@ internal class BookingReplay(
                     timeZone = newBooking.timeZone,
                 ) ?: noAnswer()
                 if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
-                    // A plain create (never a merge, RULEBOOK 1.20.2); refused until web P51 (CreateGuard).
-                    create(newPath, newBooking.set, withMetadata = true, serverTimeFields = newBooking.serverTimeFields)
+                    // A whole new document (never a merge, RULEBOOK 1.20.2) as the create builder gave it (RULEBOOK §1
+                    // "Create documents"); a manager schedule booking waits for web P52 (CreateGuard).
+                    createDocument(newPath, newBooking.createDocument())
                     val deleting = decision.deletes
                     plan?.deletes.orEmpty().filter { d -> deleting.any { it.collection == d.collection && it.bookingId.equals(d.bookingId, ignoreCase = true) } }
                         .forEach { d ->
@@ -306,10 +306,10 @@ internal class BookingReplay(
             when (result) {
                 is TransactionResult.Committed -> return replaceDecided(entry, payload, result.value, reads)
                 TransactionResult.RulesUnavailable -> return ReplayOutcome.NoRules
-                // A create before web P51: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed` false)
-                // is not "waits for an update": it reads as every other such refusal does.
+                // A create waiting for web P52: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed`
+                // false) is not "waits for an update": it reads as every other such refusal does.
                 TransactionResult.NotAllowed -> return ReplayOutcome.Retry(
-                    if (!writer.createAllowed(newPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                    if (!writer.createDocumentAllowed(newPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
                     countsAsAttempt = false,
                 )
                 is TransactionResult.Failed -> {
@@ -356,21 +356,19 @@ internal class BookingReplay(
         else -> ReplayOutcome.Retry(OutboxReplayer.UNKNOWN_OPERATION, countsAsAttempt = false)
     }
 
-    /** A queued new document (a leave request): a plain create, refused until web P51. */
+    /** A queued new document (a leave request): written whole as its create builder gave it ([FirestoreWriter.createDocument]). */
     suspend fun create(entry: OutboxEntry, payload: DocumentCreatePayload, late: (Throwable?) -> Unit): ReplayOutcome =
-        when (val result = writer.create(
+        when (val result = writer.createDocument(
             path = payload.documentPath,
-            fields = payload.set,
+            document = payload.createDocument(),
             uid = entry.userId,
             trigger = SyncWriteTrigger.OFFLINE_REPLAY,
-            withMetadata = payload.withMetadata,
-            serverTimeFields = payload.serverTimeFields,
             onSettledAfterTimeout = late,
         )) {
             WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
             WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
             WriteResult.NotAllowed -> ReplayOutcome.Retry(
-                if (!writer.createAllowed(payload.documentPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
+                if (!writer.createDocumentAllowed(payload.documentPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
                 countsAsAttempt = false,
             )
             is WriteResult.Refused -> ReplayOutcome.Refused(result.message)
@@ -450,7 +448,7 @@ internal class BookingReplay(
         /** The tombstone's server-time field (RULEBOOK §2: "the app adds the server `deletedAt`"; `BOOKING_TOMBSTONE_FIELDS`). */
         const val TOMBSTONE_DELETED_AT = "deletedAt"
 
-        /** Kotlin-side text (proposal P38): a create kept until web P51 is synced and the app is updated. */
+        /** Kotlin-side text (proposal P38): a change kept until the app can write it (an edit carrying an instant, a manager schedule booking's create until web P52). */
         const val WAITS_FOR_UPDATE = "This change will be sent after an app update."
     }
 }

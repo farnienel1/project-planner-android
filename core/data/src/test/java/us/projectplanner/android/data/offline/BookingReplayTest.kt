@@ -31,8 +31,8 @@ class BookingReplayTest {
     private val notified = mutableListOf<Pair<String, String>>()
     private var notificationsOn = true
 
-    /** [guard]: the app's [CreateGuard.UntilP51] unless a test lets creates through to see the write itself. */
-    private fun TestScope.replayer(guard: CreateGuard = CreateGuard.UntilP51) = OutboxReplayer(
+    /** [guard]: the app's [CreateGuard.App] unless a test lets creates through to see the write itself. */
+    private fun TestScope.replayer(guard: CreateGuard = CreateGuard.App) = OutboxReplayer(
         store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, createGuard = guard), engine, backgroundScope,
         results = results,
         notifier = SyncResultNotifier { title, body -> notified += title to body; notificationsOn },
@@ -187,9 +187,12 @@ class BookingReplayTest {
         assertEquals("missing", record.reason)
     }
 
-    /** Until web P51 a new booking is never written (CreateGuard): it stays queued and is not counted as a try. */
-    @Test fun aQueuedCreateWaitsForP51AndIsNotCounted() = runTest {
-        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true)))
+    /**
+     * Until web P52 a new manager schedule booking is never written (CreateGuard): it stays queued and is not counted as
+     * a try.
+     */
+    @Test fun aQueuedManagerScheduleCreateWaitsForP52AndIsNotCounted() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, collection = "managerSiteBookings")))
         assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
         assertTrue(sink.written.isEmpty())
         val kept = store.entries.value.single()
@@ -197,11 +200,61 @@ class BookingReplayTest {
         assertEquals(BookingReplay.WAITS_FOR_UPDATE, kept.lastError)
     }
 
-    /** An edit of a create held for P51 never overtakes it: it waits in the same pass, not sent, not counted. */
+    /**
+     * Rulebook 1.123.0 (web P51, known issue #49): a queued labour booking create goes out under the app's own guard,
+     * written whole through `createDocument` with its `timestampFields` as Timestamps and the server `updatedAt`.
+     */
+    @Test fun aQueuedBookingCreateIsWrittenWholeWithTimestamps() = runTest {
+        val payload = savePayload(
+            documentId = "n1", isCreate = true,
+            timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L),
+        )
+        store.enqueueBookingSave(saveEntry(payload))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("organizations/o1/bookings/n1", path)
+        assertFalse(merge)
+        assertEquals("TIMESTAMP(1797206400000)", fields["date"])
+        assertEquals("TIMESTAMP(1765700000000)", fields["createdAt"])
+        assertEquals("SERVER_TIME", fields["updatedAt"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("u1", fields["updatedBy"])
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** A queued leave request goes out the same way, its Timestamp fields as Timestamps and its nulls kept. */
+    @Test fun aQueuedLeaveRequestIsWrittenWholeWithTimestamps() = runTest {
+        val set = JsonObject(mapOf(
+            "id" to JsonPrimitive("H-1"), "startDate" to JsonPrimitive(1_797_811_200_000L),
+            "endDate" to JsonPrimitive(1_797_984_000_000L), "approvedAt" to kotlinx.serialization.json.JsonNull,
+        ))
+        val payload = DocumentCreatePayload(
+            "organizations/o1/holidayBookings/H-1", set, withMetadata = true,
+            serverTimeFields = listOf("createdAt", "updatedAt"), timestampFields = listOf("startDate", "endDate"),
+        )
+        store.enqueue(
+            bookingEntry(
+                OutboxOperation.LEAVE_CREATE, "annual_leave.request",
+                kotlinx.serialization.json.Json.encodeToJsonElement(DocumentCreatePayload.serializer(), payload) as JsonObject,
+                "l1", 10L,
+            ),
+        )
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("organizations/o1/holidayBookings/H-1", path)
+        assertFalse(merge)
+        assertEquals("TIMESTAMP(1797811200000)", fields["startDate"])
+        assertEquals("TIMESTAMP(1797984000000)", fields["endDate"])
+        assertTrue(fields.containsKey("approvedAt"))
+        assertNull(fields["approvedAt"])
+        assertEquals("SERVER_TIME", fields["createdAt"])
+    }
+
+    /** An edit of a create held for an app update never overtakes it: it waits in the same pass, not sent, not counted. */
     @Test fun anEditOfAHeldCreateWaitsBehindIt() = runTest {
-        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true), id = "c1", createdAtMs = 1L))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, collection = "managerSiteBookings"), id = "c1", createdAtMs = 1L))
         // A dotted field never joins a create, so the edit is its own entry.
-        store.enqueueBookingSave(saveEntry(savePayload(documentId = "N1", set = mapOf("notes.x" to "b")), id = "e1", createdAtMs = 2L))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "N1", set = mapOf("notes.x" to "b"), collection = "managerSiteBookings"), id = "e1", createdAtMs = 2L))
         assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer().replay("u1"))
         assertTrue(sink.written.isEmpty())
         assertEquals(listOf("c1", "e1"), store.entries.value.map { it.id })
@@ -212,8 +265,9 @@ class BookingReplayTest {
 
     @Test fun anEditOfAHeldReplacesNewBookingWaitsBehindIt() = runTest {
         sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
-        store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1", createdAtMs = 1L))
-        store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("notes.x" to "b")), id = "e1", createdAtMs = 2L))
+        // A Replace whose new booking is a manager schedule booking is held until web P52.
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1", createdAtMs = 1L, collection = "managerSiteBookings"))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("notes.x" to "b"), collection = "managerSiteBookings"), id = "e1", createdAtMs = 2L))
         assertEquals(listOf("r1", "e1"), store.entries.value.map { it.id })
         assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer().replay("u1"))
         assertTrue(sink.written.isEmpty())
@@ -269,9 +323,9 @@ class BookingReplayTest {
 
     // MARK: - Replace
 
-    @Test fun aReplaceWaitsForP51BecauseItCreatesTheNewBooking() = runTest {
+    @Test fun aReplaceWaitsForP52WhenItCreatesAManagerScheduleBooking() = runTest {
         sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
-        store.enqueueBookingReplace(replaceEntry())
+        store.enqueueBookingReplace(replaceEntry(collection = "managerSiteBookings"))
         assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
         assertTrue(sink.committed.isEmpty())
         assertTrue("organizations/o1/bookings/old1" in sink.docs)
@@ -303,7 +357,12 @@ class BookingReplayTest {
     @Test fun anAppliedReplaceCreatesAndDeletesWithTombstonesTogether() = runTest {
         sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
         store.enqueueBookingReplace(replaceEntry())
-        assertEquals(ReplayReport(1, 0, 0), replayer(allowAll).replay("u1"))
+        // The app's own guard: the new labour booking is created through `createDocument` (rulebook 1.123.0).
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val created = sink.committed.single().first().second!!
+        assertEquals("TIMESTAMP(1797206400000)", created["date"])
+        assertEquals("TIMESTAMP(1765700000000)", created["createdAt"])
+        assertEquals("android", created["updatedFrom"])
         val writes = sink.committed.single().map { it.first to (it.second != null) }
         assertEquals(
             listOf(

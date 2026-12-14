@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.atomic.AtomicReference
+import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.syncWriteAllowed
@@ -21,6 +22,13 @@ interface WriteSink {
 
     /** Firestore's delete-this-field value (`FieldValue.delete()`). */
     val deleteField: Any
+
+    /**
+     * The SDK Timestamp of the instant [epochMs] (epoch milliseconds): `com.google.firebase.Timestamp` in the app, a
+     * marker in tests. For the fields a create builder names in `timestampFields` (RULEBOOK §1 "Create documents"): a
+     * number there would sort below every Timestamp and drop out of every `date >=` listener.
+     */
+    fun timestamp(epochMs: Long): Any
 
     /**
      * Starts one partial `update` of the document at [path] and calls [onComplete] once when the server confirms
@@ -109,6 +117,12 @@ sealed interface BatchWrite {
 
     /** Deletes the document (a missing one is not an error: Firestore allows it). */
     data class DeleteDocument(override val path: String) : BatchWrite
+
+    /**
+     * A new document from a rulebook create builder ([FirestoreWriter.createDocument]'s rules: [CreateDocumentFields],
+     * [CreateGuard.allowsCreateDocument]). Written whole, never merged.
+     */
+    data class CreateDocument(override val path: String, val document: us.projectplanner.android.rulebook.CreateDocument) : BatchWrite
 }
 
 /** The reads and writes of one transaction ([WriteSink.runTransaction]). */
@@ -194,8 +208,12 @@ sealed interface WriteResult {
  * - [create] writes a new document whole (a plain `set`, never a merge: RULEBOOK §2 "A create always writes a new
  *   document id … never a merge onto an existing document"), and [transaction] runs reads, a rulebook decision and
  *   the writes it allows as one (a booking delete with its tombstone, a Replace: RULEBOOK §2 "Offline delete",
- *   "Offline Replace"). Both pass [createGuard] first: until web P51, no new booking or leave document is written
- *   ([CreateGuard.UntilP51], known issue #49);
+ *   "Offline Replace"). Both pass [createGuard] first: a new labour or subcontractor booking or leave request is
+ *   never a plain create ([CreateGuard.App]);
+ * - [createDocument] writes a new document a rulebook create builder gave whole (RULEBOOK §1 "Create documents",
+ *   1.123.0): its `timestampFields` as Timestamps, its `serverTimeFields` as the server time, the write metadata when
+ *   it says so ([CreateDocumentFields]). The only way a labour or subcontractor booking or a leave request is created
+ *   (known issue #49 closed for those three; manager schedule bookings wait on web P52);
  * - [batch] writes several documents all or nothing (sets, updates and deletes), with the same wait, Pending sync and
  *   refusal reading as a single write (wave 4: clash approvals, un-approve, dismissals, the catalogue).
  */
@@ -204,7 +222,7 @@ class FirestoreWriter(
     private val sink: WriteSink,
     val pending: PendingWrites,
     private val waitMillis: Long = DEFAULT_WAIT_MILLIS,
-    private val createGuard: CreateGuard = CreateGuard.UntilP51,
+    private val createGuard: CreateGuard = CreateGuard.App,
     private val serverAnswerMillis: Long = SERVER_ANSWER_LIMIT_MILLIS,
 ) {
     /**
@@ -304,8 +322,9 @@ class FirestoreWriter(
     /**
      * Writes a NEW document at [path] whole: a plain `set`, never a merge (RULEBOOK §2: a create always writes a new
      * document id). [path] holds the new id the caller made. Refused with [WriteResult.NotAllowed], nothing written,
-     * when [createGuard] does not allow the path: until web P51 that is every new booking and leave request
-     * ([CreateGuard.UntilP51]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
+     * when [createGuard] does not allow the path: every new booking and leave request, which are created only through
+     * [createDocument] (manager schedule bookings not at all until web P52)
+     * ([CreateGuard.App]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
      * The parameters are [setMerge]'s. [onSending] is called just after the sink took the write (no suspension point
      * between them), so a caller knows from then on that the write is sent even if it is cancelled while waiting; it is
@@ -331,8 +350,53 @@ class FirestoreWriter(
     }
 
     /**
+     * Writes the NEW document a rulebook create builder gave ([CreateDocument]: `bookingCreateDocument`,
+     * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, RULEBOOK §1 "Create documents") at [path]
+     * whole: a plain `set`, never a merge. [CreateDocumentFields] turns it into Firestore values: each
+     * `timestampFields` number as [WriteSink.timestamp], each `serverTimeFields` key as the server time, and
+     * `writeMetadataFields(uid, 'android')` with the server `updatedAt` only when `withWriteMetadata`.
+     *
+     * [WriteResult.NotAllowed], nothing written: [CreateGuard.allowsCreateDocument] refuses [path] (manager schedule
+     * bookings until web P52), the trigger may not write, or the document is a caller's mistake (its id is not [path]'s
+     * last part or its `id` field, a server-time field is also in `set`, a dotted key). [WriteResult.RulesUnavailable],
+     * nothing written: no rulebook answer, or a Timestamp field that is neither a number nor null.
+     *
+     * The other parameters are [create]'s.
+     */
+    suspend fun createDocument(
+        path: String,
+        document: CreateDocument,
+        uid: String,
+        trigger: String,
+        wait: Long? = waitMillis,
+        onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+        onSending: (() -> Unit)? = null,
+    ): WriteResult {
+        if (!createGuard.allowsCreateDocument(path)) return WriteResult.NotAllowed
+        val allowed = engine.syncWriteAllowed(trigger) ?: return WriteResult.RulesUnavailable
+        if (!allowed) return WriteResult.NotAllowed
+        val metadata = if (document.withWriteMetadata) engine.writeMetadataFields(uid) ?: return WriteResult.RulesUnavailable else null
+        val out = when (val fields = CreateDocumentFields.toFirestore(document, sink, path, metadata)) {
+            is CreateFields.Ready -> fields.fields
+            CreateFields.NoAnswer -> return WriteResult.RulesUnavailable
+            CreateFields.NotAllowed -> return WriteResult.NotAllowed
+        }
+        return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
+            sink.set(path, out, false, done)
+            onSending?.invoke()
+        }
+    }
+
+    /**
+     * True when a create builder's document may be written at [path] ([CreateGuard.allowsCreateDocument]). A caller
+     * that got [WriteResult.NotAllowed] from [createDocument] asks this to tell "waits for an app update" (web P52) from
+     * a refused trigger or a caller's mistake.
+     */
+    fun createDocumentAllowed(path: String): Boolean = createGuard.allowsCreateDocument(path)
+
+    /**
      * True when a new document may be written at [path] ([CreateGuard]). A caller that got [WriteResult.NotAllowed] or
-     * [TransactionResult.NotAllowed] asks this to tell "waits for P51" from a trigger the rulebook refused.
+     * [TransactionResult.NotAllowed] asks this to tell a guarded path from a trigger the rulebook refused.
      */
     fun createAllowed(path: String): Boolean = createGuard.allows(path)
 
@@ -422,6 +486,7 @@ class FirestoreWriter(
             // A booking or leave request is deleted with its tombstone (RULEBOOK §2, [us.projectplanner.android.data.BookingEditor.delete]),
             // never as a bare delete in a batch, which would let another phone's queue bring it back.
             if (op is BatchWrite.DeleteDocument && CreateGuard.organizationCollection(op.path) in DELETED_WITH_TOMBSTONE) return WriteResult.NotAllowed
+            if (op is BatchWrite.CreateDocument && !createGuard.allowsCreateDocument(op.path)) return WriteResult.NotAllowed
             if (op !is BatchWrite.SetDocument) continue
             if (!createGuard.allows(op.path)) return WriteResult.NotAllowed
             // RULEBOOK §1: a dotted key is only used with a partial update, never with a set. A programming mistake.
@@ -434,11 +499,15 @@ class FirestoreWriter(
                 is BatchWrite.SetDocument -> op.fields.isNotEmpty() || op.serverTimeFields.isNotEmpty()
                 is BatchWrite.UpdateDocument -> !op.write.isEmpty
                 is BatchWrite.DeleteDocument -> true
+                is BatchWrite.CreateDocument -> true
             }
         }
         if (kept.isEmpty()) return WriteResult.NothingToWrite
 
-        val needsMetadata = kept.any { (it as? BatchWrite.SetDocument)?.withMetadata == true || (it as? BatchWrite.UpdateDocument)?.withMetadata == true }
+        val needsMetadata = kept.any {
+            (it as? BatchWrite.SetDocument)?.withMetadata == true || (it as? BatchWrite.UpdateDocument)?.withMetadata == true ||
+                (it as? BatchWrite.CreateDocument)?.document?.withWriteMetadata == true
+        }
         val metadata = if (needsMetadata) engine.writeMetadataFields(uid) ?: return WriteResult.RulesUnavailable else null
         fun stamp(out: MutableMap<String, Any?>, withMetadata: Boolean) {
             if (!withMetadata || metadata == null) return
@@ -461,6 +530,11 @@ class FirestoreWriter(
                     SinkOp.UpdateDoc(op.path, out)
                 }
                 is BatchWrite.DeleteDocument -> SinkOp.DeleteDoc(op.path)
+                is BatchWrite.CreateDocument -> when (val fields = CreateDocumentFields.toFirestore(op.document, sink, op.path, metadata)) {
+                    is CreateFields.Ready -> SinkOp.SetDoc(op.path, fields.fields, merge = false)
+                    CreateFields.NoAnswer -> return WriteResult.RulesUnavailable
+                    CreateFields.NotAllowed -> return WriteResult.NotAllowed
+                }
             }
         }
         val isCreate = kept.none { it is BatchWrite.UpdateDocument }
@@ -521,6 +595,7 @@ class FirestoreWriter(
         is BatchWrite.SetDocument -> op.path.length + op.fields.toString().length + 64L * (op.serverTimeFields.size + 3)
         is BatchWrite.UpdateDocument -> op.path.length + op.write.toString().length + 64L * (op.serverTimeFields.size + 3)
         is BatchWrite.DeleteDocument -> op.path.length.toLong()
+        is BatchWrite.CreateDocument -> op.path.length + op.document.set.toString().length + 64L * (op.document.serverTimeFields.size + 3)
     } * 2
 
     private suspend fun writeSet(
@@ -723,6 +798,22 @@ class TransactionWriter internal constructor(
             out["updatedAt"] = sink.serverTimestamp
         }
         scope.set(path, out)
+    }
+
+    /**
+     * A new document from a rulebook create builder at [path], written whole (never a merge), as
+     * [FirestoreWriter.createDocument] writes it ([CreateDocumentFields]: Timestamps, server times, metadata only when
+     * `withWriteMetadata`). A path [CreateGuard.allowsCreateDocument] refuses, or a caller's mistake (id mismatch, a
+     * server-time field also set, a dotted key), ends the transaction with nothing written; an unusable Timestamp field
+     * ends it as no rulebook answer.
+     */
+    fun createDocument(path: String, document: CreateDocument) {
+        if (!guard.allowsCreateDocument(path)) stop(Stop.NOT_ALLOWED)
+        when (val fields = CreateDocumentFields.toFirestore(document, sink, path, metadata)) {
+            is CreateFields.Ready -> scope.set(path, fields.fields)
+            CreateFields.NoAnswer -> stop(Stop.NO_ANSWER)
+            CreateFields.NotAllowed -> stop(Stop.NOT_ALLOWED)
+        }
     }
 
     /**

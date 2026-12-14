@@ -43,6 +43,8 @@ import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.CreateDocumentAnswer
+import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingTombstonePath
@@ -222,7 +224,7 @@ class BookingWriteRulesEmulatorTest {
         assertTrue(stone.get("deletedAt") is Timestamp)
         assertNull("a tombstone carries no write metadata (RULEBOOK §2)", stone.get("updatedBy"))
         // A tombstoned booking id is closed: creating it again is refused, even for the job's manager, whose create of
-        // a fresh id is accepted (theJobsManagersReplaceIsAccepted). The create guard is lifted here only (web P51).
+        // a fresh id is accepted (theJobsManagersReplaceIsAccepted). A hand-built plain create, the guard lifted for this commit only.
         val (fields, tokens) = createFields(manager, id)
         val again = r.writer(manager.db, guard = CreateGuard { true }).transaction(manager.uid, SyncWriteTrigger.USER_ACTION) {
             read(path(id))
@@ -341,18 +343,59 @@ class BookingWriteRulesEmulatorTest {
     }
 
     /**
-     * The app as shipped: a queued Replace (the new booking and the delete of the one it replaces) is decided, but its
-     * create waits for web P51 ([CreateGuard.UntilP51], known issue #49), so nothing reaches the server and the item
-     * stays queued, not counted as a try.
+     * A new labour booking of [operative] on [job] on the test day, as the rulebook's `bookingCreateDocument` builds it
+     * (rulebook 1.123.0; iOS twin not yet, iOS hand-off v1.123.0). Its id has the new-document form.
      */
-    @Test fun aQueuedReplaceWaitsForP51AndWritesNothing() = runBlocking<Unit> {
+    private suspend fun createDocumentFor(who: WriterRulesRig.Person, newId: String) = (engine.bookingCreateDocument(rigObj(
+        "id" to newId, "operativeId" to operative.uid, "projectId" to job, "bookedBy" to who.uid,
+        "status" to "Confirmed", "timeSlot" to "FULL DAY", "dateMs" to daySeconds * 1000,
+        "createdAtMs" to System.currentTimeMillis(),
+    )) as CreateDocumentAnswer.Ok).document
+
+    /**
+     * Known issue #49, closed for creates (rulebook 1.123.0): the app's own writer creates a booking from
+     * `bookingCreateDocument` through `createDocument`; the rules accept it, `date` and `createdAt` are stored as
+     * Timestamps, and a `date >=` query (what every schedule listener runs) finds it.
+     */
+    @Test fun aCreatedBookingStoresATimestampDateAndIsFoundByADateQuery() = runBlocking<Unit> {
+        val r = rig()
+        val newId = UUID.randomUUID().toString().uppercase()
+        val doc = createDocumentFor(manager, newId)
+        assertEquals(WriteResult.Saved, r.writer(manager.db).createDocument(path(newId), doc, manager.uid, SyncWriteTrigger.USER_ACTION))
+        val stored = admin.db.document(path(newId)).get().await()
+        assertEquals(Timestamp(daySeconds, 0), stored.get("date"))
+        assertTrue(stored.get("createdAt") is Timestamp)
+        assertTrue(stored.get("updatedAt") is Timestamp)
+        assertEquals("android", stored.getString("updatedFrom"))
+        assertEquals(manager.uid, stored.getString("updatedBy"))
+        val found = admin.db.collection("organizations/${r.org}/bookings")
+            .whereGreaterThanOrEqualTo("date", Timestamp(daySeconds, 0))
+            .get().await()
+        assertTrue(found.documents.any { it.id == newId })
+    }
+
+    /** The operative may not create a booking: the same rulebook document is refused by the rules. */
+    @Test fun theOperativeCannotCreateABooking() = runBlocking<Unit> {
+        val r = rig()
+        val newId = UUID.randomUUID().toString().uppercase()
+        val sent = r.writer(operative.db).createDocument(path(newId), createDocumentFor(operative, newId), operative.uid, SyncWriteTrigger.USER_ACTION)
+        assertEquals("permission-denied", (sent as WriteResult.Failed).code)
+        assertFalse(admin.db.document(path(newId)).get().await().exists())
+    }
+
+    /**
+     * The app as shipped: a queued Replace (the new booking from `bookingCreateDocument` and the delete of the one it
+     * replaces) is replayed by [OutboxReplayer] with the app's own guard ([CreateGuard.App]): the rules accept the one
+     * transaction, the new booking's `date` is a Timestamp, and the old one is gone with its tombstone.
+     */
+    @Test fun aQueuedReplaceIsReplayedWithATimestampDate() = runBlocking<Unit> {
         val r = rig()
         val old = booking()
-        val newId = "n-" + UUID.randomUUID().toString().take(8)
+        val newId = UUID.randomUUID().toString().uppercase()
         val outbox = store()
         val fingerprint = engine.bookingDeleteFingerprint(JsonObject(editable(manager, old).stored + ("collection" to JsonPrimitive("bookings"))), zone)!!
         val payload = BookingReplacePayload(
-            BookingSavePayload(BookingCollection.LABOUR, newId, isCreate = true, set = newBookingFields(newId, manager.uid), timeZone = zone),
+            BookingSavePayload.create(BookingCollection.LABOUR, createDocumentFor(manager, newId), zone),
             listOf(ReplacedBookingPayload(BookingCollection.LABOUR, old, fingerprint)),
         )
         val entry = OutboxEntry(
@@ -361,18 +404,19 @@ class BookingWriteRulesEmulatorTest {
         )
         assertEquals(BookingEnqueueResult.Queued, outbox.enqueueBookingReplace(entry))
         val report = replayer(manager, outbox, null).replay(manager.uid)
-        assertEquals("$report", 0, report.synced)
-        assertEquals("$report", 0, report.refused)
-        assertEquals(0, outbox.entries.value.single().attemptCount)
-        assertTrue(admin.db.document(path(old)).get().await().exists())
-        assertFalse(admin.db.document(path(newId)).get().await().exists())
-        assertFalse(admin.db.document(tombstone(old)).get().await().exists())
+        assertEquals("$report", 1, report.synced)
+        assertTrue(outbox.entries.value.isEmpty())
+        val created = admin.db.document(path(newId)).get().await()
+        assertEquals(Timestamp(daySeconds, 0), created.get("date"))
+        assertEquals("android", created.getString("updatedFrom"))
+        assertFalse(admin.db.document(path(old)).get().await().exists())
+        assertEquals(manager.uid, admin.db.document(tombstone(old)).get().await().getString("deletedBy"))
     }
 
     /**
      * The new booking's create fields from `bookingWriteFields`, with its `date` and `createdAt` (millisecond numbers)
-     * written as Timestamps, the Firestore-ready shape P51 asks web to give. That conversion is the test's: Android
-     * never guesses it in the app (known issue #49).
+     * written as Timestamps by hand, for the rules cases below that send a hand-built commit. The app itself writes
+     * `bookingCreateDocument` through `createDocument` (see [aQueuedReplaceIsReplayedWithATimestampDate]).
      */
     private suspend fun createFields(who: WriterRulesRig.Person, newId: String): Pair<JsonObject, Map<String, Any>> {
         val dateToken = "__replaceTestDate__"
@@ -388,14 +432,14 @@ class BookingWriteRulesEmulatorTest {
      * metadata) and, from `bookingReplaceWrites`' plan, the replaced booking's delete and its tombstone (no metadata,
      * server `deletedAt`), as one transaction.
      *
-     * This is a hand-built copy of `BookingReplay.replace`, not the app's code path, because the app's create waits
-     * for P51. It differs from `BookingReplay.replace` in these ways:
-     * - the create guard is lifted (the app keeps it until P51);
+     * This is a hand-built copy of `BookingReplay.replace`, not the app's code path (that one is
+     * [aQueuedReplaceIsReplayedWithATimestampDate]), kept so the same commit can be sent by people the rules refuse.
+     * It differs from `BookingReplay.replace` in these ways:
+     * - it uses the plain create with the guard lifted, not `createDocument`;
      * - it does not read the new booking's tombstone (`newTombstoneAt`);
      * - it does not ask `offlineReplaceReplayDecision`, so it always applies the whole plan;
      * - the builder's `updatedAt` is dropped (the writer's metadata adds the server one) and `date` / `createdAt` are
      *   Timestamps from [createFields], where the app passes the payload's `serverTimeFields`.
-     * Once P51 lands, these tests should drive `OutboxReplayer` itself (known issue #91 follow-up).
      */
     private suspend fun sendReplace(who: WriterRulesRig.Person, old: String, newId: String): TransactionResult<Unit> {
         val r = rig()

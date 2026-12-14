@@ -40,7 +40,8 @@ object OutboxOperation {
 
     /**
      * A labour or manager schedule booking's create or edit ([BookingSavePayload]; iOS `saveBooking`,
-     * `saveManagerSiteBooking`). A create waits for web P51 ([us.projectplanner.android.data.write.CreateGuard]).
+     * `saveManagerSiteBooking`). A create is replayed through `FirestoreWriter.createDocument`; a manager schedule booking's
+     * create waits for web P52 ([us.projectplanner.android.data.write.CreateGuard]).
      */
     const val BOOKING_SAVE = "bookingSave"
 
@@ -51,8 +52,8 @@ object OutboxOperation {
     const val BOOKING_REPLACE = "bookingReplace"
 
     /**
-     * A new leave request document ([DocumentCreatePayload]; iOS `saveAnnualLeaveRequest` create). Waits for web P51
-     * like a booking create.
+     * A new leave request document ([DocumentCreatePayload], a `holidayRequestCreateDocument` answer; iOS
+     * `saveAnnualLeaveRequest` create), replayed through `FirestoreWriter.createDocument`.
      */
     const val LEAVE_CREATE = "leaveCreate"
 }

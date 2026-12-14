@@ -43,6 +43,8 @@ internal class FakeSink : WriteSink {
     var answerAtOnce: Result<Unit>? = Result.success(Unit)
     override val serverTimestamp: Any = "SERVER_TIME"
     override val deleteField: Any = "DELETE"
+    /** A marker for a Timestamp of [epochMs] (the app writes `com.google.firebase.Timestamp`). */
+    override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
     /** Thrown by [update] itself, as Firestore throws for a bad path. */
     var throwing: RuntimeException? = null
     /** Runs as a write is handed over, before any answer. */

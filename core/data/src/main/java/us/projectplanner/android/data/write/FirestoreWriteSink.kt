@@ -1,5 +1,6 @@
 package us.projectplanner.android.data.write
 
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -14,6 +15,12 @@ import us.projectplanner.android.data.FirestoreJson
 class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
     override val serverTimestamp: Any get() = FieldValue.serverTimestamp()
     override val deleteField: Any get() = FieldValue.delete()
+
+    /** Epoch milliseconds → `Timestamp(seconds, nanoseconds)`, floored so an instant before 1970 keeps its milliseconds. */
+    override fun timestamp(epochMs: Long): Any {
+        val seconds = Math.floorDiv(epochMs, 1000L)
+        return Timestamp(seconds, ((epochMs - seconds * 1000L) * 1_000_000L).toInt())
+    }
 
     override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) {
         db.document(path).update(fields).addOnCompleteListener { task -> onComplete(task.exception) }
