@@ -200,7 +200,7 @@ class OrganisationSettingsEditorTest {
         assertEquals("permission-denied", (result as SettingsSave.Failed).code)
     }
 
-    /** Known issue #128: no answer in 20 s is "waiting for the server", then the server's late answer. */
+    /** Known issue #128: no answer in 15 s is "waiting for the server", then the server's late answer. */
     @Test fun aSaveTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
         sink.answerAtOnce = null
         val waiting = editor().saveCurrency(session(), "EUR") as SettingsSave.WaitingForServer

@@ -130,7 +130,7 @@ class FileReportControllerTest {
     }
 
     /**
-     * Known issue #128 (owner decisions 17 and 23 Nov): a report the server has not answered in 20 s stays on the sheet,
+     * Known issue #128 (owner decisions 17 and 23 Nov): a report the server has not answered in 15 s stays on the sheet,
      * locked, with the amber note; red at 90 s after Send; a late answer clears the note and shows as usual.
      */
     @Test fun aReportWaitingForTheServerSaysSoGoesRedThenShowsTheLateAnswer() = runTest {

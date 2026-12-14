@@ -180,7 +180,7 @@ class FileReporter(
             serverTimeFields = listOf(CREATED_AT),
             // Wait for the server, as iOS awaits `setData`: a refusal after any bounded wait would otherwise show as sent.
             // Send is online only, so the wait is normally short; while it lasts the sheet shows "Sending…" (as iOS).
-            // At most 20 s (known issue #128): then the sheet says it is waiting and shows the server's late answer.
+            // At most 15 s (known issue #128): then the sheet says it is waiting and shows the server's late answer.
             wait = null,
             onSettledAfterTimeout = late.onSettled,
         )

@@ -183,7 +183,7 @@ class MaterialCatalogueEditor(
                 withMetadata = true,
                 serverTimeFields = listOf(CREATED_AT),
                 // iOS awaits `setData`: the answer is the server's, never "Pending sync" (online only anyway); here for at
-                // most 20 s, then the sheet waits for the server's late answer (known issue #128).
+                // most 15 s, then the sheet waits for the server's late answer (known issue #128).
                 wait = null,
                 onSettledAfterTimeout = late.onSettled,
             ),
@@ -216,7 +216,7 @@ class MaterialCatalogueEditor(
             ?: return CatalogueSave.RulesUnavailable
         val late = LateServerAnswer()
         return outcome(
-            // iOS awaits `updateData`: the answer is the server's, never "Pending sync"; at most 20 s here (#128).
+            // iOS awaits `updateData`: the answer is the server's, never "Pending sync"; at most 15 s here (#128).
             writer.update(
                 path = path, write = write, uid = session.uid, trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null,
                 onSettledAfterTimeout = late.onSettled,
@@ -254,7 +254,7 @@ class MaterialCatalogueEditor(
         return error.value?.let { CatalogueSave.Invalid(it) }
     }
 
-    /** A save that asked for the server's answer: Pending sync means the 20 s ran out, so it waits for the late answer. */
+    /** A save that asked for the server's answer: Pending sync means the 15 s ran out, so it waits for the late answer. */
     private fun outcome(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): CatalogueSave =
         if (result != WriteResult.PendingSync) outcome(result)
         else CatalogueSave.WaitingForServer(ServerConfirmation { late.await()?.let { outcome(writer.outcomeOf(it, isCreate)) } ?: CatalogueSave.Saved })
