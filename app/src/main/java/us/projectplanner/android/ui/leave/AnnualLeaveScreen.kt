@@ -473,8 +473,15 @@ private fun TeamMonthNavigation(title: String, onMonth: (Int) -> Unit) {
 private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String) -> Unit) {
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
+    // iOS (HolidayView.swift:904–912): seven equal columns of caption2 names. Launch checklist 6.7: at the largest text on
+    // a small phone "Mon" shrinks as a whole word (to 60 %, as the day initials below) instead of splitting.
     Row(Modifier.fillMaxWidth()) {
-        weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
+        weekdays.forEach {
+            Text(
+                it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2, maxLines = 1,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelSmall.fontSize, minScale = 0.6f, lines = 1),
+            )
+        }
     }
     // iOS `AnnualLeaveDayFace`: at least 44 tall (`frame(minHeight: 44)`), growing with its text. Launch checklist 6.7:
     // at the largest text a day with initials is taller than 48 dp; the days of a week keep one height.
