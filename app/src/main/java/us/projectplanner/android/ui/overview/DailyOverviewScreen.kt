@@ -350,7 +350,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
         Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.holidaysMissing"))
     }
     if (view.unbookedNames.isNotEmpty()) {
-        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.Danger.copy(alpha = 0.35f)) {
+        OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.Danger.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size))
             view.unbookedNames.forEach { name ->
                 HorizontalDivider()
@@ -359,7 +359,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
         }
     }
     if (view.leaveCover.isNotEmpty()) {
-        Card(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = PPSystem.Orange.copy(alpha = 0.35f)) {
+        OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = PPSystem.Orange.copy(alpha = 0.35f)) {
             CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size))
             view.leaveCover.forEach { row ->
                 HorizontalDivider()
@@ -368,7 +368,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
         }
     }
     SectionHeader(stringResource(R.string.overview_annual_leave))
-    Card(Modifier.testTag("dailyOverview.annualLeave")) {
+    OverviewCard(Modifier.testTag("dailyOverview.annualLeave")) {
         val leave = view.leave
         when {
             leave == null -> Text(stringResource(R.string.overview_leave_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(14.dp).testTag("dailyOverview.leaveUnavailable"))
@@ -382,7 +382,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     if (view.otherGroups.isNotEmpty()) {
         SectionHeader(stringResource(R.string.overview_other))
         view.otherGroups.forEach { group ->
-            Card(Modifier.padding(bottom = 12.dp)) {
+            OverviewCard(Modifier.padding(bottom = 12.dp)) {
                 CardHeader(placeIcon(group.kind), PPFamily.Plan, group.name, pluralStringResource(R.plurals.overview_people_caption, group.rows.size))
                 group.rows.forEach { row ->
                     HorizontalDivider()
@@ -393,7 +393,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     }
     if (view.siteSurvey.isNotEmpty()) {
         SectionHeader(stringResource(R.string.overview_site_survey))
-        Card {
+        OverviewCard {
             view.siteSurvey.forEachIndexed { index, row ->
                 if (index > 0) HorizontalDivider()
                 PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
@@ -403,7 +403,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     if (view.jobs.isNotEmpty()) {
         SectionHeader(stringResource(R.string.overview_by_project))
         view.jobs.forEach { job ->
-            Card(Modifier.padding(bottom = 12.dp).testTag("dailyOverview.job.${job.key}")) {
+            OverviewCard(Modifier.padding(bottom = 12.dp).testTag("dailyOverview.job.${job.key}")) {
                 Column(Modifier.padding(14.dp)) {
                     Text("${job.jobNumber} · ${job.siteName}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(job.bookedText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -441,8 +441,12 @@ private fun SectionHeader(title: String) {
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
 }
 
+/**
+ * Daily Overview's card (and Date Overview's, around its calendar): the page's surface colour with 22 dp corners and an
+ * optional border. Internal so the day picker's screen tests can host the calendar on the card the app draws.
+ */
 @Composable
-private fun Card(modifier: Modifier = Modifier, border: Color? = null, content: @Composable () -> Unit) {
+internal fun OverviewCard(modifier: Modifier = Modifier, border: Color? = null, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
@@ -610,7 +614,7 @@ internal fun DateOverviewContent(
                 }
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Card(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
+                OverviewCard(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
                     Column(Modifier.padding(vertical = 16.dp)) {
                         Text(
                             stringResource(R.string.overview_select_date),

@@ -41,8 +41,12 @@ class DayPickerDialogsTest {
 
     private val events = mutableListOf<String>()
 
+    /** The organisation's calendar on the app's engine (London, 12 December 2026). */
+    private val calendar = OrgCalendarForTests.calendar()
+
     @Test fun chooseADayOpensOnTheDayShownWithANamedDoneButton() {
-        rule.setContent { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) }
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithTag("schedule.chooseDay").assertIsDisplayed()
         rule.onNodeWithText("Choose a day").assertIsDisplayed()
         rule.onNode(decemberDay(8) and isSelected()).assertExists()
@@ -54,7 +58,8 @@ class DayPickerDialogsTest {
     }
 
     @Test fun aPickReachesTheViewModelBeforeTheDialogCloses() {
-        rule.setContent { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }, tag = "other.chooseDay") }
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }, tag = "other.chooseDay") } }
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithTag("other.chooseDay").assertIsDisplayed()
         rule.onNode(decemberDay(15)).performClick()
         rule.waitForIdle()
@@ -62,14 +67,84 @@ class DayPickerDialogsTest {
     }
 
     @Test fun theDayAlreadyShownIsNotAPick() {
-        rule.setContent { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) }
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
+        rule.waitForIdle()
+        assertTrue(events.isEmpty())
+        // Tapping the day already shown is not a pick either (iOS `onDayPicked`: the selected day changed).
+        rule.onNode(decemberDay(8) and isSelected()).performClick()
         rule.waitForIdle()
         assertTrue(events.isEmpty())
     }
 
+    // MARK: - Closing as Material's dialogs do: a tap beside the card, and Back
+
+    private fun showChooseADay() {
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
+    }
+
+    private fun showCalendarWithOk() {
+        rule.setContent {
+            WithOrgCalendar(calendar) {
+                OrganizationDayPickerDialog(
+                    initialKey = "2026-12-08",
+                    okText = "OK",
+                    cancelText = "Cancel",
+                    onDismiss = { events += "dismiss" },
+                    onPicked = { events += "picked:$it" },
+                    okTag = "dialog.ok",
+                    cancelTag = "dialog.cancel",
+                    tag = "dialog",
+                )
+            }
+        }
+        rule.waitForDayGrid("December 2026")
+    }
+
+    @Test fun chooseADayClosesOnATapBesideItsCardButNotOnTheCard() {
+        showChooseADay()
+        rule.tapOnDialogCard("schedule.chooseDay.calendar.dayGrid")
+        assertTrue("a tap on the card closed it: $events", events.isEmpty())
+        rule.tapBesideDialogCard("schedule.chooseDay.calendar")
+        assertEquals(listOf("dismiss"), events)
+    }
+
+    @Test fun chooseADayClosesOnBack() {
+        showChooseADay()
+        rule.pressBackInDialog()
+        assertEquals(listOf("dismiss"), events)
+    }
+
+    @Test fun theCalendarWithOkClosesOnATapBesideItsCardButNotOnTheCard() {
+        showCalendarWithOk()
+        rule.tapOnDialogCard("dialog.dayGrid")
+        assertTrue("a tap on the card closed it: $events", events.isEmpty())
+        rule.tapBesideDialogCard("dialog")
+        assertEquals(listOf("dismiss"), events)
+    }
+
+    @Test fun theCalendarWithOkClosesOnBack() {
+        showCalendarWithOk()
+        rule.pressBackInDialog()
+        assertEquals(listOf("dismiss"), events)
+    }
+
+    /** TalkBack names each dialog as a pane, as Material's dialogs do: Choose a day by its title, the other "Calendar". */
+    @Test fun chooseADayIsAPaneCalledChooseADay() {
+        showChooseADay()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Choose a day")).assertExists()
+    }
+
+    @Test fun theCalendarWithOkIsAPaneCalledCalendar() {
+        showCalendarWithOk()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Calendar")).assertExists()
+    }
+
     @Test fun dateOverviewsCalendarOpensOnTodayAndOffersOnlyTheRulebooksDays() {
         val bounds = DayPickerBounds("2026-12-12", "2026-12-10", "2026-12-14")
-        rule.setContent { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) }
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } }
+        rule.waitForDayGrid("December 2026")
         rule.onNode(decemberDay(12) and isSelected()).assertExists()
         rule.onNode(decemberDay(9)).assertIsNotEnabled()
         rule.onNode(decemberDay(15)).assertIsNotEnabled()
@@ -80,7 +155,8 @@ class DayPickerDialogsTest {
 
     @Test fun atTwiceTheFontSizeTheCalendarsDaysCanStillBeReachedAndPicked() {
         val bounds = DayPickerBounds("2026-12-12", "2026-12-10", "2026-12-14")
-        rule.setContent { SmallPhoneLargeFont { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } }
+        rule.setContent { SmallPhoneLargeFont { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } } }
+        rule.waitForDayGrid("December 2026")
         rule.onNode(decemberDay(10)).assertIsDisplayed()
         rule.onNode(decemberDay(14)).assertIsDisplayed().performClick()
         rule.waitForIdle()

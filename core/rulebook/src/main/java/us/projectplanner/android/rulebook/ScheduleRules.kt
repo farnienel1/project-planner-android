@@ -65,6 +65,19 @@ fun organizationWeekDayKeysOf(week: JsonObject): List<String>? =
  */
 fun organizationWeekStartDayKeyOf(week: JsonObject): String? = week["startDayKey"].asText()?.takeIf { it.isNotEmpty() }
 
+/**
+ * `clampMonthDayInZone(year, month, day, timeZone)`: the day key of [day] in [month] (1–12) of [year] in the
+ * organisation's zone, pulled back to the month's last day when the month is shorter (memoised). Day 1 is the month's
+ * first day, day 31 its last. The day pickers' month grid asks it for the month's two ends (known issue #135). iOS: no
+ * wrapper; iOS's graphical `DatePicker` lays its month out itself in `OrganizationRulebookContext.timeZone`.
+ */
+suspend fun RulebookEngine.clampMonthDayInZone(year: Int, month: Int, day: Int, timeZone: String): String? =
+    call(
+        "clampMonthDayInZone",
+        args(JsonPrimitive(year), JsonPrimitive(month), JsonPrimitive(day), JsonPrimitive(timeZone)),
+        memo = true,
+    ).valueOrNull().asText()?.takeIf { it.isNotEmpty() }
+
 /** `formatClockMinutes(minutes)`: "07:30". */
 suspend fun RulebookEngine.formatClockMinutes(minutes: Int): String? =
     call("formatClockMinutes", args(JsonPrimitive(minutes)), memo = true).valueOrNull().asText()

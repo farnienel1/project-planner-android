@@ -32,6 +32,9 @@ import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.dates.ChooseDayDialog
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.offline.OfflineSyncUi
 import us.projectplanner.android.ui.offline.QueuedChange
 import us.projectplanner.android.ui.offline.SyncQueueSheet
@@ -61,6 +64,9 @@ class LargeFontDialogsTest {
 
     private val calls = mutableListOf<String>()
 
+    /** The organisation's calendar for the day pickers (known issue #135), on the app's engine. */
+    private val calendar = OrgCalendarForTests.calendar()
+
     private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot().let {
         Rect(it.left.value, it.top.value, it.right.value, it.bottom.value)
     }
@@ -84,7 +90,8 @@ class LargeFontDialogsTest {
     }
 
     @Test fun chooseADaysDaysAndDoneCanStillBeReachedAndPressed() {
-        compose.setContent { LargeFontWindows { ChooseDayDialog("2026-12-08", onPicked = { calls += "picked" }, onDismiss = { calls += "dismiss" }) } }
+        compose.setContent { LargeFontWindows { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { calls += "picked" }, onDismiss = { calls += "dismiss" }) } } }
+        compose.waitForDayGrid("December 2026")
         assertDrawnAtTwice("Choose a day")
         compose.onNodeWithTag("schedule.chooseDay.done").assertIsDisplayed()
         compose.onNode(decemberDay(31)).scrollIntoReach().assertIsDisplayed()

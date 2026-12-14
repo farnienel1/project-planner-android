@@ -9,6 +9,15 @@
     <!-- "Choose a day" (iOS MyScheduleView `.sheet(isPresented: $showingDayPicker)`) -->
     <string name="schedule_choose_day">Choose a day</string>
     <string name="day_picker_done">Done</string>
+    <!-- The day pickers' own calendar (known issue #135): arrows, the month and year chooser and TalkBack's "Today". -->
+    <string name="day_picker_previous_month">Previous month</string>
+    <string name="day_picker_next_month">Next month</string>
+    <string name="day_picker_choose_month">Choose month and year</string>
+    <string name="day_picker_previous_year">Previous year</string>
+    <string name="day_picker_next_year">Next year</string>
+    <string name="day_picker_today">Today</string>
+    <!-- TalkBack's name for the calendar dialog with OK and Cancel (Material's dialogs say "Dialog"). -->
+    <string name="day_picker_pane">Calendar</string>
     <!-- Daily Overview: "View by date", Date Overview and the job card footer (iOS DailyOverviewView) -->
     <string name="overview_view_by_date">View by date</string>
     <string name="overview_date_overview_title">Date Overview</string>

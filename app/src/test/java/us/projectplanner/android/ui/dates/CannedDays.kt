@@ -14,13 +14,17 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
- * The rulebook's own day answers for the day pickers' tests: `day-picker-canned.json`, produced by running the packed
- * `canonical-business.js` with node (`dayKeyInOrganizationZone`, `addCalendarDayKeys`). Anything not canned, a thrown
+ * The rulebook's own day answers for the day pickers' tests: `day-picker-canned.json` (or [resource], such as
+ * `org-calendar-canned.json` for the month grid), produced by running the packed `canonical-business.js` with node
+ * (`dayKeyInOrganizationZone`, `addCalendarDayKeys`, …). Anything not canned, a thrown
  * call (JSON null in the file) or [silent] gives no answer, as the engine does. Nothing here works a date out.
  */
-class CannedDays(private val silent: Boolean = false) : RulebookEngine {
+class CannedDays(private val silent: Boolean = false, resource: String = "/day-picker-canned.json") : RulebookEngine {
     private val canned: JsonObject =
-        Json.parseToJsonElement(javaClass.getResource("/day-picker-canned.json")!!.readText()).jsonObject
+        Json.parseToJsonElement(javaClass.getResource(resource)!!.readText()).jsonObject
+
+    /** Functions that answer nothing (the engine had no answer), to check the caller then gives up. */
+    val missing = mutableSetOf<String>()
 
     /** Each call, as "function(arg|arg)". */
     val asked = mutableListOf<String>()
@@ -30,7 +34,7 @@ class CannedDays(private val silent: Boolean = false) : RulebookEngine {
     override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
         val key = args.joinToString("|") { (it as? JsonPrimitive)?.content ?: "null" }
         asked += "$function($key)"
-        if (silent) return RuleAnswer.NoAnswer("silent")
+        if (silent || function in missing) return RuleAnswer.NoAnswer("silent")
         val value = (canned[function] as? JsonObject)?.get(key)
         return if (value == null || value is JsonNull) RuleAnswer.NoAnswer("not canned: $function($key)") else RuleAnswer.Value(value)
     }

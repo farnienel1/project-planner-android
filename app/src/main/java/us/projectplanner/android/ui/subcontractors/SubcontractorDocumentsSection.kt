@@ -22,18 +22,14 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,9 +58,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.theme.PPColor
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /** What the firm page's documents section shows and does (iOS `SubcontractorDocumentsSection`). */
 class DocumentsSectionUi(
@@ -223,7 +217,6 @@ interface ExpiryDays {
 }
 
 /** An optional expiry: the rulebook's label as a switch, and the day when on ("3 Mar 2027", `subcontractorDocumentExpiryDateText`). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel: ExpiryDays, tag: String, onChange: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -267,19 +260,20 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
         }
     }
     if (picking && day != null) {
-        // A day on the calendar: UTC midnights only, never the phone's zone (as `WeeklyReportScreen`).
-        val initial = runCatching { LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-        val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    picker.selectedDateMillis?.let { ms -> onChange(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
-                    picking = false
-                }, modifier = Modifier.testTag("$tag.day.ok")) { Text(stringResource(R.string.subdocs_ok)) }
+        // The organisation's calendar (known issue #135; iOS `SubcontractorDocumentsSection.swift` :276/:345 sets its
+        // zone). Day keys go in and come out as they are, never through the phone's zone.
+        OrganizationDayPickerDialog(
+            initialKey = day,
+            okText = stringResource(R.string.subdocs_ok),
+            cancelText = stringResource(R.string.subdocs_cancel),
+            onDismiss = { picking = false },
+            onPicked = { key ->
+                onChange(key)
+                picking = false
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.subdocs_cancel)) } },
-        ) { DatePicker(picker) } // device-zone-ok: Material rings the phone's today (known issue #135); the pick is read back as its UTC midnight
+            okTag = "$tag.day.ok",
+            tag = "$tag.day.calendar",
+        )
     }
 }
 

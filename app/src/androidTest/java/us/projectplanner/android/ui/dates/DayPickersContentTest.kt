@@ -44,6 +44,9 @@ class DayPickersContentTest {
 
     // MARK: My Schedule
 
+    /** The organisation's calendar on the app's engine (London, 12 December 2026). */
+    private val calendar = OrgCalendarForTests.calendar()
+
     private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
 
     private fun schedule(operative: Boolean = false) = MyScheduleUi.Ready(
@@ -54,10 +57,13 @@ class DayPickersContentTest {
     @Test fun theCaptionOpensChooseADayAndAPickClosesIt() {
         val picked = mutableListOf<Long>()
         rule.setContent {
-            MyScheduleContent(schedule(), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onPickDay = { picked += it })
+            WithOrgCalendar(calendar) {
+                MyScheduleContent(schedule(), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onPickDay = { picked += it })
+            }
         }
         rule.onNodeWithText("Today · Tap to pick a day", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("schedule.pickDay").performClick()
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithText("Choose a day", useUnmergedTree = true).assertIsDisplayed()
         rule.onNode(decemberDay(15)).performClick()
         rule.waitForIdle()
@@ -142,8 +148,11 @@ class DayPickersContentTest {
         // Narrow ends, so days outside them are in the month shown.
         val bounds = DayPickerBounds("2026-12-12", "2026-12-10", "2026-12-14")
         rule.setContent {
-            DateOverviewContent(bounds, OverviewUi.Ready(overview(isToday = false)), onPick = { picked += it }, onDone = { done++ })
+            WithOrgCalendar(calendar) {
+                DateOverviewContent(bounds, OverviewUi.Ready(overview(isToday = false)), onPick = { picked += it }, onDone = { done++ })
+            }
         }
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithText("Date Overview").assertIsDisplayed()
         rule.onNodeWithText("Select date").assertIsDisplayed()
         rule.onNode(decemberDay(20)).assertIsNotEnabled()

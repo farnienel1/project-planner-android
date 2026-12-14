@@ -7,8 +7,9 @@
 # Besides the direct reads (ZoneId.systemDefault, TimeZone.getDefault, LocalDate.now() …) it catches the indirect ones
 # (launch checklist 6.6): method references (ZoneId::systemDefault, LocalDate::now), android.text.format.DateUtils's
 # day helpers (isToday, relative times), android.text.format.Time, java.text.DateFormat.getInstance, and Material's
-# DatePicker / DateRangePicker, which mark "today" from the phone's zone (known issue #135): each call needs its own
-# reviewed `device-zone-ok:` comment saying how the day is read back (UTC midnight, PickedDay).
+# DatePicker / DateRangePicker, which mark "today" from the phone's zone (known issue #135). The app's day pickers draw
+# the organisation's calendar instead (ui/dates OrganizationDayPicker, from the rulebook's days), so none is left; a new
+# Material call needs its own reviewed `device-zone-ok:` comment saying why it can't use that one.
 #
 #   bash scripts/check-no-device-zone.sh [--root <folder>]     (self-test: scripts/test-check-no-device-zone.sh)
 set -euo pipefail
