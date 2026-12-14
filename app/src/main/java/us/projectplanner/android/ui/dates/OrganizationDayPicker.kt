@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
@@ -76,6 +78,14 @@ private suspend fun loadMonth(calendar: OrganizationCalendar?, wanted: String?):
     val month = calendar.month(anchor) ?: return MonthLoad.Failed
     return MonthLoad.Ready(month, today)
 }
+
+/**
+ * Runs [block] (rulebook calls, which answer on the engine's worker thread) and comes back on the main thread before
+ * the picker's state is set. In the app the composition's own dispatcher does that already; under Compose's test
+ * clock the resumption ran on the worker and applied the picker's recomposition there (CI, PR #199:
+ * `CalledFromWrongThreadException` in a dialog, then a corrupt slot table when the activity closed). Threading only.
+ */
+private suspend fun <T> onMainThread(block: suspend () -> T): T = withContext(Dispatchers.Main.immediate) { block() }
 
 /**
  * The app's one calendar for picking a day (known issue #135, option (c)): a month drawn from the rulebook's days
@@ -108,7 +118,7 @@ fun OrganizationDayPicker(
     var choosingMonth by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val load by produceState<MonthLoad>(MonthLoad.Loading, calendar, shownKey, attempt) {
-        value = loadMonth(calendar, shownKey ?: openingKey)
+        value = onMainThread { loadMonth(calendar, shownKey ?: openingKey) }
     }
     Column(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().testTag(tag)) {
@@ -345,7 +355,7 @@ private fun MonthChooser(
     var year by rememberSaveable { mutableStateOf(startYear) }
     val firstYear = OrganizationCalendar.yearMonthOf(firstKey)?.first ?: MIN_YEAR
     val lastYear = OrganizationCalendar.yearMonthOf(lastKey)?.first ?: MAX_YEAR
-    val months by produceState<List<PickerMonthChoice>?>(null, calendar, year) { value = calendar?.monthsOf(year) }
+    val months by produceState<List<PickerMonthChoice>?>(null, calendar, year) { value = onMainThread { calendar?.monthsOf(year) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("$tag.months")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { year-- }, enabled = year > firstYear, modifier = Modifier.testTag("$tag.months.previousYear")) {
