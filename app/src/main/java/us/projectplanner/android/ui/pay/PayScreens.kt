@@ -35,10 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,7 +64,6 @@ import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
-import us.projectplanner.android.ui.components.iosFixedSize
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -71,6 +72,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.iosShrinksTo
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.LocalNavigator
@@ -181,15 +183,20 @@ private fun RevisionBadge(label: String, tag: String) {
 
 /** The status pill of a `timesheetListBucket` answer (iOS `statusPill`). Colours only; the bucket is the rulebook's. */
 @Composable
-private fun BucketPill(bucket: String, tag: String) {
+private fun BucketPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
     val (text, colour, tint) = when (bucket) {
         "exported" -> Triple(stringResource(R.string.pay_exported), PPInk.Slate, PPInk.SlateTint)
         "signed" -> Triple(stringResource(R.string.pay_signed_off), PPInk.Green, PPInk.GreenTint)
         "awaiting" -> Triple(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint)
         else -> Triple(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint)
     }
-    // iOS `statusPillLabel` (InvoicingView.swift:5542–5555): one line (`lineLimit(1)`, :5549), then "…".
-    StatusPill(text, colour, tint, Modifier.testTag(tag), maxLines = 1)
+    // iOS `statusPillLabel` (InvoicingView.swift:5542–5555): one line (`lineLimit(1)`, :5549), then "…", with no
+    // `fixedSize()`: in a row it gives up width down to its dot and "…", as SwiftUI's one-line text never goes below
+    // its "…" ([iosShrinksTo]; the pill's padding 11 + 11, dot 7 and gap 6 are [StatusPill]'s).
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val ellipsis = with(LocalDensity.current) { measurer.measure("…", style).size.width.toDp() }
+    StatusPill(text, colour, tint, modifier.iosShrinksTo(35.dp + ellipsis).testTag(tag), maxLines = 1)
 }
 
 @Composable
@@ -465,9 +472,10 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.iosSpacer())
-        Row(Modifier.iosFixedSize(), verticalAlignment = Alignment.CenterVertically) {
+        // iOS `statusPill(for:)`: `HStack(spacing: 4)` of "REV N" (`TimesheetRevisionBadge`, no `fixedSize()`,
+        // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
+        IosHStack(Modifier.iosShrinksTo(), spacing = 4.dp) {
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
-            Spacer(Modifier.width(4.dp))
             BucketPill(row.bucket, "pay.users.row.${row.key}.status")
         }
     }

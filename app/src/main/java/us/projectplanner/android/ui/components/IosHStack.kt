@@ -1,9 +1,16 @@
 package us.projectplanner.android.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -16,10 +23,13 @@ import androidx.compose.ui.unit.dp
  *
  * As `HStack`: the items are served from the least flexible (ideal width minus narrowest width) to the most. Each is
  * offered an equal share of what is left; it takes its ideal width when that is less, and the room it does not use goes
- * to the items after it. An item that cannot get narrower (a pill, "REV 1", an icon: ideal and narrowest the same)
- * keeps its ideal width. An [iosSpacer] item, as SwiftUI's `Spacer`, is served last and takes what is left (at least its
- * own width). An [iosFixedSize] item keeps its ideal width, as SwiftUI's `fixedSize()`. Items are centred vertically by
- * default, as `HStack`.
+ * to the items after it. A text offered less than its longest word breaks it, as SwiftUI `Text` does. Copy iOS's
+ * modifiers item by item:
+ * - [iosFixedSize] only where iOS has `.fixedSize()` (or a fixed frame): the item keeps its ideal width.
+ * - [iosShrinksTo] where iOS's item cannot get narrower than a floor, such as a one-line text ending in "…" (it never
+ *   goes below the "…") or a nested [IosHStack]: the item takes its share, but not less than that floor.
+ * - [iosSpacer] for SwiftUI's `Spacer`: served last, it takes what is left (at least its own width).
+ * Items are centred vertically by default, as `HStack`.
  */
 @Composable
 fun IosHStack(
@@ -28,24 +38,36 @@ fun IosHStack(
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable () -> Unit,
 ) {
-    Layout(content, modifier) { measurables, constraints ->
+    Layout(content, modifier, remember(spacing, verticalAlignment) { IosHStackPolicy(spacing, verticalAlignment) })
+}
+
+private class IosHStackPolicy(val spacing: Dp, val verticalAlignment: Alignment.Vertical) : MeasurePolicy {
+    private fun IntrinsicMeasurable.item(): IosItem? = parentData as? IosItem
+
+    private fun Density.narrowest(m: IntrinsicMeasurable): Int {
+        val item = m.item()
+        return item?.floor?.roundToPx() ?: m.minIntrinsicWidth(Constraints.Infinity)
+    }
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val gap = spacing.roundToPx()
-        val spacers = measurables.map { it.parentData === IosSpacerData }
-        val fixed = measurables.map { it.parentData === IosFixedSizeData }
+        val kinds = measurables.map { it.item()?.kind }
         val ideal = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val narrowest = measurables.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        val narrowest = measurables.map { narrowest(it) }
         val widths = IntArray(measurables.size)
         if (constraints.hasBoundedWidth) {
             var left = constraints.maxWidth - gap * (measurables.size - 1).coerceAtLeast(0)
             val order = measurables.indices.sortedWith(
-                compareBy<Int> { if (spacers[it]) 1 else 0 }.thenBy { if (fixed[it]) 0 else (ideal[it] - narrowest[it]).coerceAtLeast(0) },
+                compareBy<Int> { if (kinds[it] == Kind.Spacer) 1 else 0 }
+                    .thenBy { if (kinds[it] == Kind.Fixed) 0 else (ideal[it] - narrowest[it]).coerceAtLeast(0) },
             )
             order.forEachIndexed { served, i ->
                 val share = (left / (order.size - served)).coerceAtLeast(0)
-                widths[i] = when {
-                    spacers[i] -> maxOf(left, narrowest[i]).coerceAtLeast(0)
-                    fixed[i] || ideal[i] <= narrowest[i] -> ideal[i]
-                    else -> minOf(ideal[i], share)
+                widths[i] = when (kinds[i]) {
+                    Kind.Spacer -> maxOf(left, narrowest[i]).coerceAtLeast(0)
+                    Kind.Fixed -> ideal[i]
+                    Kind.ShrinksTo -> share.coerceIn(minOf(narrowest[i], ideal[i]), ideal[i])
+                    null -> if (ideal[i] <= narrowest[i]) ideal[i] else minOf(ideal[i], share)
                 }
                 left -= widths[i]
             }
@@ -53,12 +75,13 @@ fun IosHStack(
             measurables.indices.forEach { widths[it] = ideal[it] }
         }
         val placeables = measurables.mapIndexed { i, m ->
-            m.measure(Constraints(minWidth = if (spacers[i]) widths[i] else 0, maxWidth = widths[i].coerceAtLeast(0), maxHeight = constraints.maxHeight))
+            val w = widths[i].coerceAtLeast(0)
+            m.measure(Constraints(minWidth = if (kinds[i] == Kind.Spacer) w else 0, maxWidth = w, maxHeight = constraints.maxHeight))
         }
         val used = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
         val width = if (constraints.hasBoundedWidth) maxOf(used, constraints.minWidth).coerceAtMost(constraints.maxWidth) else used
         val height = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
-        layout(width, height) {
+        return layout(width, height) {
             var x = 0
             placeables.forEach { p ->
                 p.placeRelative(x, verticalAlignment.align(p.height, height))
@@ -66,18 +89,37 @@ fun IosHStack(
             }
         }
     }
+
+    // As an item of an outer [IosHStack]: narrowest is every item at its narrowest (spacers at their own width), ideal
+    // every item at its ideal; the height is the tallest item's.
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.sumOf { if (it.item()?.kind == Kind.Fixed) it.maxIntrinsicWidth(height) else minOf(narrowest(it), it.maxIntrinsicWidth(height)) } +
+            spacing.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        measurables.sumOf { it.maxIntrinsicWidth(height) } + spacing.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        measurables.maxOfOrNull { it.minIntrinsicHeight(Constraints.Infinity) } ?: 0
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        measurables.maxOfOrNull { it.maxIntrinsicHeight(Constraints.Infinity) } ?: 0
 }
 
-/** SwiftUI's `fixedSize()` inside an [IosHStack]: the item keeps its ideal width (a pill and its "REV N"). */
-fun Modifier.iosFixedSize(): Modifier = this.then(IosFixedSizeData)
+private enum class Kind { Fixed, ShrinksTo, Spacer }
 
-private object IosFixedSizeData : ParentDataModifier {
-    override fun Density.modifyParentData(parentData: Any?): Any = this@IosFixedSizeData
+private data class IosItem(val kind: Kind, val floor: Dp? = null) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any = this@IosItem
 }
+
+/** SwiftUI's `fixedSize()` inside an [IosHStack]: the item keeps its ideal width. Only where iOS has it. */
+fun Modifier.iosFixedSize(): Modifier = this.then(IosItem(Kind.Fixed))
+
+/**
+ * Inside an [IosHStack], an item that takes its share but not less than [floor] (its own narrowest width when null):
+ * as SwiftUI's one-line text, which ends in "…" but never goes below the "…", or a nested [IosHStack].
+ */
+fun Modifier.iosShrinksTo(floor: Dp? = null): Modifier = this.then(IosItem(Kind.ShrinksTo, floor))
 
 /** SwiftUI's `Spacer` inside an [IosHStack]: served last, it takes the width the other items leave. */
-fun Modifier.iosSpacer(): Modifier = this.then(IosSpacerData)
-
-private object IosSpacerData : ParentDataModifier {
-    override fun Density.modifyParentData(parentData: Any?): Any = this@IosSpacerData
-}
+fun Modifier.iosSpacer(): Modifier = this.then(IosItem(Kind.Spacer))
