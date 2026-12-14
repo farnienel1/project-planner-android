@@ -31,6 +31,7 @@ import us.projectplanner.android.data.WorksListState
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.myWorksPicksAfterToggle
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -139,6 +140,7 @@ class WorksListViewModel @Inject constructor(
     private val writer: OwnAccountWriter,
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
+    private val sync: OfflineSyncControl,
 ) : ViewModel() {
     private val data = MutableStateFlow<Pair<RulebookEngine, WorksListData>?>(null)
     /** The tab the person picked; null = the rulebook's default (`defaultWorksListTab`). */
@@ -194,6 +196,17 @@ class WorksListViewModel @Inject constructor(
                     ActionGate.RulesUnavailable -> if (online) null else engine.offlineOnlineOnlyMessage()
                 }
                 sheetState.update { it?.copy(blocked = blocked) }
+            }
+        }
+        viewModelScope.launch {
+            // A queued My list the server refused when it was sent: iOS's red "Your list was not saved." under the list
+            // (`MyWorksPicksModel.show(.refused)`, `ProjectsView.myListSaveNote`), not the general refusal alert.
+            sync.refused.collect { refused ->
+                val mine = writer.refusedMyList(refused, session, kind)
+                if (mine.isEmpty()) return@collect
+                noteIsQueued = false
+                note.value = PickerNote.ReplayRefused(mine.last().message)
+                sync.acknowledge(mine.map { it.entry.id }.toSet())
             }
         }
         viewModelScope.launch {
@@ -390,6 +403,12 @@ sealed interface PickerNote {
 
     /** "Could not save your list. …" with Firestore's or the rulebook's reason. */
     data class Failed(val message: String) : PickerNote
+
+    /**
+     * A queued save the server refused when it was sent: iOS `MyWorksPicksModel.saveFailedMessage` "Your list was not
+     * saved.", then [message] when there is one (iOS adds the error's text).
+     */
+    data class ReplayRefused(val message: String?) : PickerNote
 
     /** "Could not save your list.": the rulebook refused it with a reason code; [code] is kept for tests, never shown. */
     data class Refused(val code: String) : PickerNote

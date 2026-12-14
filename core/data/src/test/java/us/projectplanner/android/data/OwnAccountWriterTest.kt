@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,8 +18,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.MemoryOutboxFile
+import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.RefusedReplay
+import us.projectplanner.android.data.offline.ReplayReport
 import us.projectplanner.android.data.offline.cannedOfflineRules
+import us.projectplanner.android.data.offline.myListEntry
 import us.projectplanner.android.data.offline.partial
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
@@ -222,6 +227,65 @@ class OwnAccountWriterTest {
         assertNull(w.queuedMyWorksPicks(other).first())
         store.remove(store.entries.value.single().id)
         assertNull(w.queuedMyWorksPicks(session).first())
+    }
+
+    private fun TestScope.replayer() =
+        OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope) { 42L }
+
+    private fun projectsOf(fields: Map<String, Any?>) = fields["projects"]
+
+    /**
+     * Review M1, order 1: a My list queued offline, then a newer one saved online before it was sent. The online save
+     * joins the queued one (later wins), so the older list is never sent over the newer one.
+     */
+    @Test fun anOnlineSaveWithAQueuedMyListJoinsTheQueue() = runTest {
+        online.value = false
+        writer().saveMyWorksPicks(session, "projects", listOf("old"))
+        online.value = true
+        assertEquals(OwnSave.Queued, writer().saveMyWorksPicks(session, "projects", listOf("new")))
+        assertTrue(sink.sets.isEmpty())
+        assertEquals(JsonArray(listOf(JsonPrimitive("new"))), store.entries.value.single().partial().set["projects"])
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(listOf(listOf("new")), sink.sets.map { projectsOf(it.second) })
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /**
+     * Review M1, order 2: an older My list stopped at the try limit (it cannot be joined), then a newer one saved online.
+     * The newer waits behind it, and after Retry both are sent in the order they were made: the newer one lands last.
+     */
+    @Test fun anOnlineSaveBehindAStuckMyListIsSentAfterIt() = runTest {
+        store.enqueue(myListEntry(ids = listOf("old"), attempts = OutboxReplayer.MAX_ATTEMPTS, id = "stuck"))
+        assertEquals(OwnSave.Queued, writer().saveMyWorksPicks(session, "projects", listOf("new")))
+        assertTrue(sink.sets.isEmpty())
+        assertEquals(2, store.entries.value.size)
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 0, waiting = 2), r.replay("u1"))
+        assertTrue(sink.sets.isEmpty())
+        store.resetAttempts("stuck")
+        assertEquals(ReplayReport(2, 0, 0), r.replay("u1"))
+        assertEquals(listOf(listOf("old"), listOf("new")), sink.sets.map { projectsOf(it.second) })
+    }
+
+    /** With nothing queued, an online save is written straight away (unchanged). */
+    @Test fun anOnlineSaveWithNothingQueuedIsWrittenAtOnce() = runTest {
+        store.enqueue(partialEntry())
+        assertEquals(OwnSave.Saved, writer().saveMyWorksPicks(session, "projects", listOf("j1")))
+        assertEquals(1, sink.sets.size)
+        assertEquals(1, store.entries.value.size)
+    }
+
+    /** Review L1: only this account's refused My list of this organisation and kind is told on the list. */
+    @Test fun refusedMyListIsPickedByAccountOrganisationAndKind() = runTest {
+        val projects = RefusedReplay(myListEntry(kind = "projects", id = "p"), null, 1L)
+        val small = RefusedReplay(myListEntry(kind = "smallWorks", id = "s"), "No.", 1L)
+        val otherOrg = RefusedReplay(
+            myListEntry(path = "organizations/o2/worksListPicks/u1", organizationId = "o2", id = "o"), null, 1L,
+        )
+        val profile = RefusedReplay(partialEntry(id = "x"), null, 1L)
+        val all = listOf(projects, small, otherOrg, profile)
+        assertEquals(listOf(projects), writer().refusedMyList(all, session, "projects"))
+        assertEquals(listOf(small), writer().refusedMyList(all, session, "smallWorks"))
     }
 
     @Test fun withoutABuilderAnswerNothingIsWritten() = runTest {

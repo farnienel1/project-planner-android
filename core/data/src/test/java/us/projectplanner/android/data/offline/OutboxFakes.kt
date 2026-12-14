@@ -103,6 +103,7 @@ internal fun myListEntry(
     path: String = "organizations/o1/worksListPicks/u1",
     userId: String = "u1",
     organizationId: String = "o1",
+    attempts: Int = 0,
     id: String = "m${nextId++}",
 ) = OutboxEntry(
     id = id,
@@ -118,4 +119,5 @@ internal fun myListEntry(
         ),
     ) as JsonObject,
     createdAtMs = 1L,
+    attemptCount = attempts,
 )

@@ -17,6 +17,7 @@ import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.PartialUpdatePayload
+import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -168,16 +169,24 @@ class OwnAccountWriter(
      * set-merge ([PartialUpdatePayload.mergesDocument]) when the rulebook allows `works.my_list` offline
      * (`offlineAvailability`, 1.124.0, P59), and replayed through [FirestoreWriter.setMerge]; otherwise
      * [OwnSave.OnlineOnly] with nothing written. The queue asks the rulebook, never this class.
+     *
+     * Online while an earlier My list of this document is still queued (retrying, behind other changes, or stopped at
+     * the try limit), the save goes into the queue too, so the two are sent in the order they were made and the older
+     * one never lands over the newer (iOS gets this from Firestore's queue, which keeps writes in order). It joins the
+     * queued one when it can (the later list of a kind wins), else waits behind it. Plumbing, not a rule.
      */
     suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>): OwnSave {
         val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
         val fields = engine.myWorksPicksWriteFields(kind, ids) ?: return OwnSave.RulesUnavailable
         val serverTime = listOf(UPDATED_AT)
-        if (!online.value) {
-            return queue(
+        val isOnline = online.value
+        if (!isOnline || myListQueued(session, path)) {
+            val queued = queue(
                 session, MY_LIST_ACTION,
                 PartialUpdatePayload(path, fields, withMetadata = false, serverTimeFields = serverTime, mergesDocument = true),
             )
+            // Online, a rulebook that no longer allows it offline never stops an online save: it is written now.
+            if (!isOnline || queued !is OwnSave.OnlineOnly) return queued
         }
         return outcome(
             writer.setMerge(
@@ -209,13 +218,34 @@ class OwnAccountWriter(
     private fun queuedFields(entries: List<OutboxEntry>, session: Session, path: String): JsonObject? {
         val fields = LinkedHashMap<String, JsonElement>()
         for (entry in entries) {
-            if (entry.actionId != MY_LIST_ACTION || entry.operation != OutboxOperation.PARTIAL_UPDATE) continue
-            if (entry.userId.trim() != session.uid.trim() || entry.organizationId.trim() != session.organizationId.trim()) continue
-            val payload = runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull() ?: continue
-            if (payload.documentPath != path || !payload.mergesDocument) continue
+            val payload = myListPayload(entry, session, path) ?: continue
             payload.set.forEach { (key, value) -> if (key !in payload.serverTimeFields) fields[key] = value }
         }
         return fields.takeIf { it.isNotEmpty() }?.let(::JsonObject)
+    }
+
+    /** True when a My list of [path] for this account and organisation is in the queue (any state). */
+    private suspend fun myListQueued(session: Session, path: String): Boolean {
+        outbox.load()
+        return outbox.entries.value.any { myListPayload(it, session, path) != null }
+    }
+
+    /** [entry]'s payload when it is a queued My list of [path] for [session]'s account and organisation, else null. */
+    private fun myListPayload(entry: OutboxEntry, session: Session, path: String): PartialUpdatePayload? {
+        if (entry.actionId != MY_LIST_ACTION || entry.operation != OutboxOperation.PARTIAL_UPDATE) return null
+        if (entry.userId.trim() != session.uid.trim() || entry.organizationId.trim() != session.organizationId.trim()) return null
+        val payload = runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull() ?: return null
+        return payload.takeIf { it.documentPath == path && it.mergesDocument }
+    }
+
+    /**
+     * The refused replays of this account's My list in the open organisation that name [kind] (`projects` or
+     * `smallWorks`): the list says "Your list was not saved." for them, as iOS `MyWorksPicksModel.show(.refused)` does,
+     * instead of the general refusal alert (iOS has none for My list). Plumbing only.
+     */
+    suspend fun refusedMyList(refused: List<RefusedReplay>, session: Session, kind: String): List<RefusedReplay> {
+        val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return emptyList()
+        return refused.filter { r -> myListPayload(r.entry, session, path)?.set?.containsKey(kind) == true }
     }
 
     private suspend fun partial(session: Session, actionId: String, path: String, write: RulebookWrite, withMetadata: Boolean): OwnSave {
