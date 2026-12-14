@@ -70,14 +70,22 @@ val SmallPhoneSize = DpSize(320.dp, 568.dp)
  * Dark mode is [PPAppearance], set by [showUnderEachCondition] before the page draws.
  */
 @Composable
-fun OnPhone(condition: PhoneCondition, content: @Composable () -> Unit) {
+fun OnPhone(condition: PhoneCondition, content: @Composable () -> Unit) =
+    OnPhone(condition.fontScale, condition.dark, if (condition.small) SmallPhoneSize else null, content)
+
+/**
+ * [content] at [fontScale], in dark mode or not, on a phone of [size] (null: the test device's own size), as
+ * [OnPhone] above. For a check at sizes other than [PhoneCondition]'s, such as the bottom bar at 360 dp.
+ */
+@Composable
+fun OnPhone(fontScale: Float, dark: Boolean, size: DpSize?, content: @Composable () -> Unit) {
     val activity = LocalContext.current
-    val context = remember(activity, condition) {
+    val context = remember(activity, fontScale, dark) {
         ContextThemeWrapper(activity, activity.theme).apply {
             applyOverrideConfiguration(
                 Configuration().apply {
-                    fontScale = condition.fontScale
-                    uiMode = (if (condition.dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO) or
+                    this.fontScale = fontScale
+                    uiMode = (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO) or
                         Configuration.UI_MODE_TYPE_NORMAL
                 },
             )
@@ -89,7 +97,7 @@ fun OnPhone(condition: PhoneCondition, content: @Composable () -> Unit) {
             modifier = Modifier.fillMaxSize(),
         )
     }
-    if (condition.small) DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(SmallPhoneSize), page) else page()
+    if (size != null) DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size), page) else page()
 }
 
 /**

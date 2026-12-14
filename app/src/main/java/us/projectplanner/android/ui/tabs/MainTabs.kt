@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -69,21 +70,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
@@ -101,6 +109,7 @@ import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.MenuTarget
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.theme.PPColor
+import kotlin.math.ceil
 
 /**
  * The main tabs, in the iPhone's order (iOS `ContentView.swift` `defaultPrimaryTabItems` / `defaultSecondaryTabItems`,
@@ -261,19 +270,34 @@ private fun TabBar(
     val angle = jiggleAngle(editing)
     val bar = layout.bar.mapNotNull(MainTab::ofPage)
     val more = layout.more.mapNotNull(MainTab::ofPage)
-    val button: @Composable RowScope.(MainTab) -> Unit = { tab ->
+    val button: @Composable (MainTab) -> Unit = { tab ->
         key(tab) {
             TabButton(tab, selected == tab, editing, angle, frames, onSelect, onSwap)
         }
     }
+    // The room each tab's name needs (BarRoom.kt), row by row as drawn: the bar, then in edit mode the two rows of
+    // tabs under More (the second ends with Done).
+    val firstEdit = if (editing) more.take(2) else emptyList()
+    val restEdit = if (editing) more.drop(2) else emptyList()
+    val (barNeeds, firstNeeds, restNeeds) = rememberNeeds(
+        listOf(
+            bar.map { stringResource(it.label) } + stringResource(R.string.tab_more),
+            firstEdit.map { stringResource(it.label) },
+            restEdit.map { stringResource(it.label) } + stringResource(R.string.done),
+        ),
+    )
     Surface(color = PPInk.Card, shadowElevation = 8.dp, modifier = Modifier.testTag("tab.bar")) {
-        // On a phone narrower than 360 dp the bar's side padding and the gaps between tabs are tighter, so each name
-        // keeps room to be drawn whole at 10 dp, iOS's size (launch checklist 6.7: "Manage Operatives", 320 dp).
+        // iOS's padding and gaps while every tab's equal share fits its name whole at 10 dp; tighter otherwise, and
+        // then, if needed, each tab gets the room its name needs (BarRoom.kt; review finding F1 on #189).
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val compact = maxWidth < CompactBarWidth
+            val direction = LocalLayoutDirection.current
+            val insets = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
+            val width = maxWidth - insets.calculateLeftPadding(direction) - insets.calculateRightPadding(direction)
+            val rows = listOfNotNull(barNeeds, firstNeeds.takeIf { it.isNotEmpty() }, restNeeds.takeIf { restEdit.isNotEmpty() })
+            val spacing = barSpacing(width, rows)
             Column(
                 Modifier.navigationBarsPadding()
-                    .padding(horizontal = if (compact) 6.dp else 12.dp)
+                    .padding(horizontal = spacing.side)
                     .padding(top = 6.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -292,18 +316,17 @@ private fun TabBar(
                         )
                     }
                 }
-                if (editing && more.isNotEmpty()) {
+                if (firstEdit.isNotEmpty()) {
                     // iOS: the first two tabs under More, then the rest with Done.
-                    TabRow(compact) { more.take(2).forEach { button(it) } }
-                    val rest = more.drop(2)
-                    if (rest.isNotEmpty()) {
-                        TabRow(compact) {
-                            rest.forEach { button(it) }
+                    TabRow(spacing, firstNeeds) { firstEdit.forEach { button(it) } }
+                    if (restEdit.isNotEmpty()) {
+                        TabRow(spacing, restNeeds) {
+                            restEdit.forEach { button(it) }
                             EditDoneButton(onDone)
                         }
                     }
                 }
-                TabRow(compact) {
+                TabRow(spacing, barNeeds) {
                     bar.forEach { button(it) }
                     BarButton(
                         label = stringResource(R.string.tab_more),
@@ -318,44 +341,94 @@ private fun TabBar(
     }
 }
 
-/** Narrower than this, the bar's padding and gaps are tighter (a 320 dp phone; most phones are 360 dp or wider). */
-private val CompactBarWidth = 360.dp
+private val NoAngle: () -> Float = { 0f }
 
+/** A bar name's size: 10 sp, shrinking to keep words whole, never drawn under 10 dp (see [BarButton]). */
+private val BarNameSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2, minDrawn = 10.dp)
+
+/**
+ * How wide each tab must be for its name (BarRoom.kt), for each row of [names]: its widest word at the smallest size
+ * it is drawn ([BarNameSize], with the bar's own text style and the phone's text size), and at least [MinTabWidth].
+ * Measured once per set of names, text style and density, not on every frame (edit mode's jiggle).
+ */
 @Composable
-private fun TabRow(compact: Boolean, content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier
+private fun rememberNeeds(names: List<List<String>>): List<List<Dp>> {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = LocalTextStyle.current.merge(TextStyle(fontWeight = FontWeight.Medium, lineHeight = 12.sp))
+    return remember(names, measurer, density, style) {
+        val size = BarNameSize.smallest(density)
+        names.map { row ->
+            row.map { name ->
+                // The measured width is rounded up to whole pixels, so the word fits a box this wide whole.
+                val widest = name.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { word ->
+                    measurer.measure(word, style.copy(fontSize = size), softWrap = false, maxLines = 1).size.width
+                } ?: 0
+                maxOf(with(density) { widest.toDp() }, MinTabWidth)
+            }
+        }
+    }
+}
+
+/**
+ * One row of the bar, as a `Row` with [spacing]'s padding and gaps, whose tabs share its width by [shareBarRoom]:
+ * equally while that fits each name ([needs], one per tab in order), otherwise by need.
+ */
+@Composable
+private fun TabRow(spacing: BarSpacing, needs: List<Dp>, content: @Composable () -> Unit) {
+    Layout(
+        content = content,
+        modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
             .background(PPInk.Page)
-            .padding(horizontal = if (compact) 4.dp else 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+            .padding(horizontal = spacing.inset, vertical = 6.dp),
+    ) { measurables, constraints ->
+        val wants = measurables.indices.map { ceil(needs.getOrElse(it) { MinTabWidth }.toPx()).toInt() }
+        val gaps = (measurables.size - 1).coerceAtLeast(0)
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wants.sum() + spacing.gap.roundToPx() * gaps
+        // The gaps are the bar's choice (barSpacing); only if rounding to pixels leaves the names a pixel short are
+        // they dropped here too.
+        val gap = spacing.gap.roundToPx().takeIf { wants.sum() + it * gaps <= width } ?: 0
+        val widths = shareBarRoom(width - gap * gaps, wants)
+        val placeables = measurables.mapIndexed { index, measurable ->
+            measurable.measure(Constraints(minWidth = widths[index], maxWidth = widths[index], maxHeight = constraints.maxHeight))
+        }
+        val height = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            var x = 0
+            placeables.forEach {
+                it.placeRelative(x, (height - it.height) / 2)
+                x += it.width + gap
+            }
+        }
+    }
 }
 
-/** iOS `jiggleTabs`: ±1.4° every 120 ms while editing (0 otherwise). */
+/**
+ * iOS `jiggleTabs`: ±1.4° every 120 ms while editing (0 otherwise). Read only where the tab is drawn
+ * (`graphicsLayer`), so the bar is not composed again on every frame.
+ */
 @Composable
-private fun jiggleAngle(editing: Boolean): Float {
-    if (!editing) return 0f
+private fun jiggleAngle(editing: Boolean): () -> Float {
+    if (!editing) return NoAngle
     val transition = rememberInfiniteTransition(label = "jiggle")
-    val angle by transition.animateFloat(
+    val angle = transition.animateFloat(
         initialValue = -1.4f,
         targetValue = 1.4f,
         animationSpec = infiniteRepeatable(tween(120, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "jiggleAngle",
     )
-    return angle
+    return remember(angle) { { angle.value } }
 }
 
 /** iOS `tabButton(for:)`: Home never moves; in edit mode the others jiggle, ignore taps and can be dragged. */
 @Composable
-private fun RowScope.TabButton(
+private fun TabButton(
     tab: MainTab,
     selected: Boolean,
     editing: Boolean,
-    angle: Float,
+    angle: () -> Float,
     frames: MutableMap<String, Rect>,
     onSelect: (MainTab) -> Unit,
     onSwap: (String, String) -> Unit,
@@ -371,7 +444,7 @@ private fun RowScope.TabButton(
         onClick = { if (!(editing && movable)) onSelect(tab) },
         modifier = Modifier
             .onGloballyPositioned { frames[tab.page] = it.boundsInRoot() }
-            .rotate(if (editing && movable) angle else 0f)
+            .graphicsLayer { rotationZ = if (editing && movable) angle() else 0f }
             .pointerInput(tab, editing) {
                 if (!editing || !movable) return@pointerInput
                 detectDragGestures { change, _ ->
@@ -385,7 +458,7 @@ private fun RowScope.TabButton(
 }
 
 @Composable
-private fun RowScope.BarButton(
+private fun BarButton(
     label: String,
     painter: Painter,
     selected: Boolean,
@@ -396,7 +469,6 @@ private fun RowScope.BarButton(
     val tint = if (selected) PPColor.Brand else PPInk.Ink.copy(alpha = 0.85f)
     Column(
         modifier
-            .weight(1f)
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) PPColor.Brand.copy(alpha = 0.18f) else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
@@ -410,17 +482,16 @@ private fun RowScope.BarButton(
         // cut, but never under 10 dp as drawn, iOS's size (launch checklist 6.7, owner 11 Nov).
         Text(
             label, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, lineHeight = 12.sp,
-            autoSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2, minDrawn = 10.dp),
+            autoSize = BarNameSize,
         )
     }
 }
 
 /** iOS's Edit / Done button at the end of the second row under More (`tab.edit`). Only shown while editing. */
 @Composable
-private fun RowScope.EditDoneButton(onDone: () -> Unit) {
+private fun EditDoneButton(onDone: () -> Unit) {
     Column(
         Modifier
-            .weight(1f)
             .clip(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClick = onDone)
             .padding(vertical = 8.dp)
@@ -428,7 +499,11 @@ private fun RowScope.EditDoneButton(onDone: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(22.dp))
-        Text(stringResource(R.string.done), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = PPColor.Brand)
+        // As the tabs' names ([BarButton]; iOS a fixed 10 pt): never drawn under 10 dp, so the row's room is enough.
+        Text(
+            stringResource(R.string.done), fontWeight = FontWeight.Medium, color = PPColor.Brand, textAlign = TextAlign.Center,
+            lineHeight = 12.sp, autoSize = BarNameSize,
+        )
     }
 }
 
