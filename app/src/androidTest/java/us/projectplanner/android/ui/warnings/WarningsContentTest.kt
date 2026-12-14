@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.warnings
 
+import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.showAtNormalTextOn
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -275,4 +277,18 @@ class WarningsContentTest {
     }
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag(tag))
+
+    /**
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, Un-approve stays on the line of a long approved row's
+     * words, at the right, as iOS `approvedClashesSection`; the words wrap beside it.
+     */
+    @Test fun unapproveStaysBesideALongApprovedRowAtNormalText() {
+        val long = ClashCard("b9|b10", "operative", "2026-12-01", "Alexandra Montgomery-Smith", emptyList())
+        rule.showAtNormalTextOn(content = {
+            WarningsContent(WarningsUi.Ready(emptyList(), listOf(long), "oldest", null, false), onClose = {}, onSort = {}, actions = actions)
+        }) {
+            rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b9|b10.unapprove"))
+            rule.assertBeside(hasText("Alexandra Montgomery-Smith", substring = true), "warnings.approved.b9|b10.unapprove")
+        }
+    }
 }

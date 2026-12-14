@@ -29,6 +29,8 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -275,4 +277,49 @@ private fun luminance(color: Color): Double {
 private fun contrast(a: Color, b: Color): Double {
     val (light, dark) = listOf(luminance(a), luminance(b)).sortedDescending()
     return (light + 0.05) / (dark + 0.05)
+}
+
+/** Two common phones, 360 × 640 and 412 × 915 dp, for layout checks at normal text (#191 review M1). */
+val CommonPhoneSizes = listOf(DpSize(360.dp, 640.dp), DpSize(412.dp, 915.dp))
+
+/**
+ * Shows [content] at normal text in light mode on each phone of [sizes] in turn and runs [check] on each. A failure
+ * names the phone.
+ */
+fun ComposeContentTestRule.showAtNormalTextOn(
+    sizes: List<DpSize> = CommonPhoneSizes,
+    content: @Composable () -> Unit,
+    check: (DpSize) -> Unit,
+) {
+    var current by mutableStateOf(sizes.first())
+    PPAppearance.systemDark = false
+    PPAppearance.choice = ThemeChoice.Light
+    try {
+        setContent { key(current) { OnPhone(1f, dark = false, size = current, content = content) } }
+        sizes.forEach { size ->
+            runOnIdle { current = size }
+            waitForIdle()
+            try {
+                check(size)
+            } catch (failure: AssertionError) {
+                throw AssertionError("On a ${size.width.value.toInt()} × ${size.height.value.toInt()} dp phone at normal text: ${failure.message}", failure)
+            }
+        }
+    } finally {
+        PPAppearance.choice = ThemeChoice.DEFAULT
+        PPAppearance.systemDark = false
+    }
+}
+
+/**
+ * The node tagged [itemTag] sits beside the text [text] matches (in the unmerged tree), on its line and to its right, as
+ * iOS's `HStack { text; Spacer; item }` does: not dropped onto a line of its own under the text.
+ */
+fun SemanticsNodeInteractionsProvider.assertBeside(text: SemanticsMatcher, itemTag: String) {
+    val words = onNode(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    val item = onNodeWithTag(itemTag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    assertTrue(
+        "$itemTag (left ${item.left}, top ${item.top}) is not beside ${text.description} (right ${words.right}, bottom ${words.bottom})",
+        item.left >= words.right && item.top < words.bottom,
+    )
 }

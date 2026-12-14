@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.materials
 
+import androidx.compose.ui.test.hasText
+import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.showAtNormalTextOn
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -327,5 +330,25 @@ class MaterialsContentTest {
         assertEquals(List(times) { 3 }, picked)
         assertEquals(times, historyOpened)
         assertEquals(List(times) { "2026-12-08" }, sent)
+    }
+
+    /**
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, a long line name wraps beside its quantity badge, and
+     * Quote/Order History and Send stay on the day title's line, as iOS (MaterialsProjectListUI.swift:117–134, 247–270).
+     */
+    @Test fun theQuantityAndTheDayButtonsStayBesideTheirWordsAtNormalText() {
+        val long = draft.copy(name = "Twin & Earth 2.5mm grey PVC cable")
+        val ui = ready(lines = List(12) { if (it == 0) long else ordered.copy(id = "m${it + 2}") }).let {
+            PageState.Ready(it.value.copy(selectedDayMonth = "28 Dec"))
+        }
+        rule.showAtNormalTextOn(content = {
+            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {})
+        }) {
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.send"))
+            rule.assertBeside(hasTestTag("materials.dayTitle"), "materials.history")
+            rule.assertBeside(hasTestTag("materials.dayTitle"), "materials.send")
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1.quantity"))
+            rule.assertBeside(hasText("Twin & Earth 2.5mm grey PVC cable"), "materials.line.m1.quantity")
+        }
     }
 }

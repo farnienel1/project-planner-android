@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay
 
+import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.showAtNormalTextOn
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -268,5 +270,22 @@ class PayContentTest {
             if (condition.dark) rule.textOf("pay.overtime.mine").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("mine", "users") }.flatten(), opened)
+    }
+
+    /**
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, the status pill stays beside a person with a long
+     * line manager, at the right, as on iOS; the words wrap beside it.
+     */
+    @Test fun theStatusPillStaysBesideALongRowAtNormalText() {
+        val long = ollie.copy(name = "Alexandra Montgomery-Smith", lineManager = "Christopher Whitehead")
+        rule.showAtNormalTextOn(content = {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(long), emptyList(), emptyList())),
+                UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
+            )
+        }) {
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${long.key}.status"))
+            rule.assertBeside(hasText("Christopher Whitehead", substring = true), "pay.users.row.${long.key}.status")
+        }
     }
 }
