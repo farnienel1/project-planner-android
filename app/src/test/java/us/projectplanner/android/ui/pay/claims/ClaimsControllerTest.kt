@@ -571,9 +571,11 @@ class ClaimsControllerTest {
         val engine = Engine(
             HashMap(editAnswers()).apply {
                 put("payeClaimEvidenceWriteFields") { a -> a[0] }
+                // One options object (`priceWorkUpdateWriteFields({ item, userId, draft, person, roster, organizationId })`).
                 put("priceWorkUpdateWriteFields") { a ->
-                    drafts += a[2].jsonObject
-                    obj("set" to obj("title" to a[2].jsonObject["title"]!!), "remove" to JsonArray(emptyList()))
+                    val draft = a[0].jsonObject["draft"]!!.jsonObject
+                    drafts += draft
+                    obj("set" to obj("title" to draft["title"]!!), "remove" to JsonArray(emptyList()))
                 }
             },
         )
