@@ -256,7 +256,8 @@ class PayContentTest {
             rule.onNodeWithTag("pay.sheet.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("pay.sheet.period").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
-            rule.assertTextsNotCut("pay.sheet.operativeSigned")
+            // iOS `statusLine` pill: no line limit, no scale (InvoicingView.swift:8307–8313).
+            rule.assertTextsMatchIosLimit("pay.sheet.operativeSigned", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             rule.onNodeWithTag("pay.sheet.status").assertUsable()
             // Android's bucket pill (iOS shows none here: follow-up 3, it goes in the follow-up PR) is iOS's list status
             // pill, one line then "…" (`statusPillLabel`, `lineLimit(1)`, InvoicingView.swift:5549).

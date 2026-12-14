@@ -258,12 +258,14 @@ private fun MaterialLineCard(line: MaterialLineUi) {
             IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
+                // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134, default spacing 8): name and brand line,
+                // `Spacer(minLength: 8)`, the quantity badge, sharing the width as `HStack` does ([IosHStack]).
+                IosHStack(spacing = 8.dp, verticalAlignment = Alignment.Top) {
+                    Column {
                         Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.iosSpacer().widthIn(min = 8.dp))
                     Text(
                         line.quantity,
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
@@ -271,9 +273,9 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // iOS `HStack(spacing: 6)` (MaterialsProjectListUI.swift:135–141): the status pill and the meta, sharing the width.
+                IosHStack(spacing = 6.dp) {
                     StatusPill(line.status, "materials.line.${line.id}.status")
-                    Spacer(Modifier.width(6.dp))
                     val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                     else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
                     // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
