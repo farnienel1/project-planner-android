@@ -66,6 +66,7 @@ class ClaimFormDialogTest {
             ui = ui.copy(fields = fields)
         }
         override fun addEvidence(piece: PendingClaimEvidence) = Unit
+        override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T = block()
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit
         val removed = mutableListOf<String>()
@@ -178,6 +179,19 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.from").assert(isRole(Role.Button)).assertTextEquals("From", "Tue 1 Dec").assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("pay.claims.form.to").assert(isRole(Role.Button)).assertTextEquals("To", "Tue 1 Dec").performClick()
         rule.onNodeWithTag("pay.claims.form.to.ok").assertExists()
+    }
+
+    /** While a pick is still on its way (copied, checked, cleaned), Save is off: a save now would go without it. */
+    @Test fun whileAPickIsBeingAddedSaveIsOff() {
+        val fake = FakeForm(form().copy(addingEvidence = 1))
+        show(fake)
+        scrollTo("pay.claims.form.save")
+        rule.onNodeWithTag("pay.claims.form.save").assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(0, fake.saves)
+        fake.ui = fake.ui.copy(addingEvidence = 0)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.form.save").assertIsEnabled()
     }
 
     /**

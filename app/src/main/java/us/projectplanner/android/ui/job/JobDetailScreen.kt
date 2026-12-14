@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTile
@@ -324,6 +325,9 @@ private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
     }
 }
 
+/** iOS `PPQuickActionTile`'s label size, 12.5 pt (`PPHomeComponents.swift:340`). */
+private val TILE_NAME_SIZE = 12.5.sp
+
 @Composable
 private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
@@ -336,7 +340,9 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
             IconTile(tile.tile.icon(), tint, background, size = 40.dp)
             Text(
                 stringResource(tile.tile.label(operativeMode)),
-                style = MaterialTheme.typography.labelLarge,
+                // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,
+                // `PPHomeComponents.swift:340`, :357).
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = TILE_NAME_SIZE),
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.Ink,
                 textAlign = TextAlign.Center,
@@ -347,7 +353,7 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.85f),
+                autoSize = IosLineLimitShrink(TILE_NAME_SIZE, minScale = 0.85f),
                 modifier = Modifier.padding(top = 8.dp).widthIn(max = 82.dp),
             )
         }

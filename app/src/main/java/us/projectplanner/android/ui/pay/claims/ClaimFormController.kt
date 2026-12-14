@@ -61,6 +61,8 @@ data class ClaimFormUi(
     val draftUnavailable: Boolean = false,
     /** A photo or file that could not be added (the rulebook's words), shown on the Evidence card. */
     val evidenceError: String? = null,
+    /** Picks still being copied, checked or cleaned ([ClaimFormActions.whileAddingEvidence], [ClaimFormActions.addEvidence]): Save waits for them. */
+    val addingEvidence: Int = 0,
     /**
      * The evidence check had no answer: "Couldn't load the rules — try again" on the Evidence card (iOS shows its
      * evidence message there too), never the form's [notice], so it can't replace a waiting-for-the-server note.
@@ -84,12 +86,7 @@ data class ClaimFormUi(
      * Saved closes the form with the draft that was sent.
      */
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
-    /**
-     * Save never waits for a pick still being copied or checked (owner decision 14 Dec, Q-claim-pick, match the iPhone):
-     * iOS's Save is on whenever the draft passes and nothing is saving (`PayeClaimsViews.swift:928`). A pick that lands
-     * after Save joins the form, not that save ([ClaimFormController.save]).
-     */
-    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer
+    val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
     val evidenceCount: Int get() = kept.size + pending.size
     /**
      * Also while saving or waiting for the server, as iOS's Add evidence buttons, never disabled (`ClaimEvidenceEditor.swift:63–96`;
@@ -106,6 +103,11 @@ data class ClaimFormUi(
 interface ClaimFormActions {
     fun edit(change: (ClaimFields) -> ClaimFields)
     fun addEvidence(piece: PendingClaimEvidence)
+    /**
+     * Runs the screen's work between a picker or camera result and [addEvidence] (copying, moving, drawing an audit
+     * copy) with Save off, so Save never starts without a pick that is still on its way.
+     */
+    suspend fun <T> whileAddingEvidence(block: suspend () -> T): T
     suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean
     fun evidenceRefused(message: String)
     fun removeKept(entry: JsonObject)
@@ -243,18 +245,20 @@ class ClaimFormController(
      */
     override fun addEvidence(piece: PendingClaimEvidence) {
         // While saving or waiting, a pick joins the form but not the save under way (it uploads the picks taken at Save),
-        // as on iOS; if that save ends the form, the pick goes with it ([close]). This is also where a pick that was still
-        // being copied or checked when Save was pressed lands: Save does not wait for it (owner decision 14 Dec,
-        // Q-claim-pick; iOS adds a pick at once, `ClaimEvidenceEditor.swift:155–158`, :198–201, and uploads the
-        // `evidence` copied at Save, `PayeClaimsViews.swift:1131`).
+        // as on iOS; if that save ends the form, the pick goes with it ([close]).
         // No form open (closed while the screen was still copying it): the pick is not wanted (#185 review).
         if (_ui.value == null) {
             deletePicks(listOf(piece))
             return
         }
         val form = opened
+        countAdding(form, +1)
         scope.launch {
-            checkPick(piece, form)
+            try {
+                checkPick(piece, form)
+            } finally {
+                countAdding(form, -1)
+            }
             recheck()
         }
     }
@@ -283,6 +287,11 @@ class ClaimFormController(
             }
             UploadCheckResult.RulesUnavailable -> hold(piece)
         }
+    }
+
+    /** Picks on their way: Save waits while any is (#179 review: a photo taken just before Save). */
+    private fun countAdding(form: Int, by: Int) {
+        if (form == opened) _ui.update { it?.copy(addingEvidence = (it.addingEvidence + by).coerceAtLeast(0)) }
     }
 
     /**
@@ -320,6 +329,16 @@ class ClaimFormController(
                 false
             }
         }
+
+    override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T {
+        val form = opened
+        countAdding(form, +1)
+        try {
+            return block()
+        } finally {
+            countAdding(form, -1)
+        }
+    }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
     override fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }

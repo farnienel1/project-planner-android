@@ -372,12 +372,13 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
                 ),
             )
             Text(
-                stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2,
+                // iOS `.subheadline.weight(.semibold)`, 15 pt (WorksDashboardCard.swift:230); the count stays 28 (`headlineMedium`).
+                stringResource(label), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = Palette.Ink2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                // Shrinks before a word is broken, as iOS's `minimumScaleFactor` (a split "Complete / d" on a 320 dp
-                // phone was CI's finding on #196).
-                autoSize = IosLineLimitShrink(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.8f),
+                // Shrinks before a word is broken (a split "Complete / d" on a 320 dp phone was CI's finding on #196);
+                // that iOS's `minimumScaleFactor` does the same is [Guessing], to be checked on an iPhone.
+                autoSize = IosLineLimitShrink(15.sp, minScale = 0.8f),
             )
         }
     }

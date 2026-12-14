@@ -419,12 +419,14 @@ private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: St
     if (pickingAudit) {
         AuditPickerDialog(vm, words, onClose = { pickingAudit = false }) { audit ->
             pickingAudit = false
-            // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file. Save does not wait
-            // for it (owner decision 14 Dec, Q-claim-pick): a copy that lands after Save joins the form, not that save.
+            // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file.
+            // Save waits while the copy is drawn and checked (#179 review).
             scope.launch {
-                val file = vm.auditCopy().make(audit.audit)
-                if (file == null) form.evidenceRefused(copyFailed)
-                else form.addEvidence(PendingClaimEvidence(UploadSource(file, file.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit))
+                form.whileAddingEvidence {
+                    val file = vm.auditCopy().make(audit.audit)
+                    if (file == null) form.evidenceRefused(copyFailed)
+                    else form.addEvidence(PendingClaimEvidence(UploadSource(file, file.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit))
+                }
             }
         }
     }
@@ -479,42 +481,44 @@ internal fun ClaimFormDialog(
             shot.delete()
             return@rememberLauncherForActivityResult
         }
-        // Save does not wait for the photo (owner decision 14 Dec, Q-claim-pick, as iOS): if it lands after Save, it joins
-        // the form, not that save.
+        // Save waits from here until the photo is in (#179 review: a photo taken just before Save was lost).
         scope.launch {
-            // Out of the viewer's swept folder into the claim picks' own (the form removes its location once checked).
-            val file = withContext(Dispatchers.IO) {
-                if (shot.length() <= 0) null
-                else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+            form.whileAddingEvidence {
+                // Out of the viewer's swept folder into the claim picks' own (the form removes its location once checked).
+                val file = withContext(Dispatchers.IO) {
+                    if (shot.length() <= 0) null
+                    else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
+                }
+                // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
+                if (file == null) form.evidenceRefused(unreadable)
+                else form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
             }
-            // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
-            if (file == null) form.evidenceRefused(unreadable)
-            else form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
         }
     }
     fun adopt(uri: Uri?, photo: Boolean) {
         uri ?: return
-        // Save does not wait for the pick or its copy (owner decision 14 Dec, Q-claim-pick, as iOS): if it lands after
-        // Save, it joins the form, not that save.
+        // Save waits from here until the pick is in (#179 review), the copy included.
         scope.launch {
-            val picked = pickedFacts(context, uri)
-            if (picked == null) {
-                form.evidenceRefused(unreadable)
-                return@launch
+            form.whileAddingEvidence<Unit> {
+                val picked = pickedFacts(context, uri)
+                if (picked == null) {
+                    form.evidenceRefused(unreadable)
+                    return@whileAddingEvidence
+                }
+                // The picker's size first: a file over the cap is refused before it is copied.
+                if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@whileAddingEvidence
+                // The form removes the copy's location once the rulebook has read its type (and refuses it if it can't).
+                // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
+                val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
+                if (copied == null) form.evidenceRefused(unreadable)
+                else form.addEvidence(
+                    PendingClaimEvidence(
+                        UploadSource(copied, picked.name, picked.type, photo),
+                        if (photo) photoName else picked.name,
+                        if (photo) "photo" else "file",
+                    ),
+                )
             }
-            // The picker's size first: a file over the cap is refused before it is copied.
-            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@launch
-            // The form removes the copy's location once the rulebook has read its type (and refuses it if it can't).
-            // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
-            val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
-            if (copied == null) form.evidenceRefused(unreadable)
-            else form.addEvidence(
-                PendingClaimEvidence(
-                    UploadSource(copied, picked.name, picked.type, photo),
-                    if (photo) photoName else picked.name,
-                    if (photo) "photo" else "file",
-                ),
-            )
         }
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { adopt(it, photo = true) }
