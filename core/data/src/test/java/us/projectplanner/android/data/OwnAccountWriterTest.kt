@@ -2,6 +2,8 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -12,12 +14,18 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.MemoryOutboxFile
+import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.RefusedReplay
+import us.projectplanner.android.data.offline.ReplayReport
 import us.projectplanner.android.data.offline.cannedOfflineRules
+import us.projectplanner.android.data.offline.myListEntry
 import us.projectplanner.android.data.offline.partial
+import us.projectplanner.android.data.offline.partialEntry
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -168,14 +176,117 @@ class OwnAccountWriterTest {
         assertEquals("SERVER_TIME", fields["updatedAt"])
     }
 
-    @Test fun myListIsNeverQueued() = runTest {
+    /**
+     * 1.124.0 (P59): `offlineAvailability("works.my_list")` is `allowedOffline`, so offline the Save is queued as a
+     * set-merge of the builder's fields, server-time `updatedAt`, no metadata, and nothing reaches Firestore yet.
+     */
+    @Test fun offlineMyListIsQueuedAsASetMerge() = runTest {
         online.value = false
-        assertEquals(
-            OwnSave.OnlineOnly("You're offline. This needs the internet."),
-            writer().saveMyWorksPicks(session, "projects", listOf("j1")),
-        )
-        assertTrue(store.entries.value.isEmpty())
+        assertEquals(OwnSave.Queued, writer().saveMyWorksPicks(session, "projects", listOf("j1")))
         assertTrue(sink.sets.isEmpty())
+        assertTrue(sink.written.isEmpty())
+        val entry = store.entries.value.single()
+        assertEquals(OwnAccountWriter.MY_LIST_ACTION, entry.actionId)
+        assertEquals("o1", entry.organizationId)
+        assertEquals("u1", entry.userId)
+        val p = entry.partial()
+        assertEquals("organizations/o1/worksListPicks/u1", p.documentPath)
+        assertEquals(setOf("projects", "updatedAt"), p.set.keys)
+        assertEquals(JsonArray(listOf(JsonPrimitive("j1"))), p.set["projects"])
+        assertTrue(p.mergesDocument)
+        assertFalse(p.replacesDocument)
+        assertFalse(p.withMetadata)
+        assertEquals(listOf("updatedAt"), p.serverTimeFields)
+    }
+
+    /** The rulebook decides: with `works.my_list` online only, nothing is queued or written. */
+    @Test fun offlineMyListIsRefusedWhenTheRulebookSaysOnlineOnly() = runTest {
+        online.value = false
+        val onlineOnly = CannedEngine(cannedOfflineRules + builders + ("offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") }))
+        val s = OutboxStore(onlineOnly, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val w = OwnAccountWriter(onlineOnly, FirestoreWriter(onlineOnly, sink, PendingWrites(), waitMillis = 1_000), s, online)
+        assertEquals(OwnSave.OnlineOnly("You're offline. This needs the internet."), w.saveMyWorksPicks(session, "projects", listOf("j1")))
+        assertTrue(s.entries.value.isEmpty())
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    /** Two offline saves (one per kind) join into one queued set-merge; the list shows both until they are sent. */
+    @Test fun queuedMyListsJoinAndAreShownUntilSent() = runTest {
+        online.value = false
+        val w = writer()
+        assertNull(w.queuedMyWorksPicks(session).first())
+        w.saveMyWorksPicks(session, "projects", listOf("j1"))
+        w.saveMyWorksPicks(session, "smallWorks", listOf("s1"))
+        w.saveMyWorksPicks(session, "projects", listOf("j2"))
+        assertTrue(store.entries.value.single().partial().mergesDocument)
+        assertEquals(
+            JsonObject(mapOf("projects" to JsonArray(listOf(JsonPrimitive("j2"))), "smallWorks" to JsonArray(listOf(JsonPrimitive("s1"))))),
+            w.queuedMyWorksPicks(session).first(),
+        )
+        // Another account's or another organisation's queued list is never shown here.
+        val other = session.copy(organizationId = "o2")
+        assertNull(w.queuedMyWorksPicks(other).first())
+        store.remove(store.entries.value.single().id)
+        assertNull(w.queuedMyWorksPicks(session).first())
+    }
+
+    private fun TestScope.replayer() =
+        OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope) { 42L }
+
+    private fun projectsOf(fields: Map<String, Any?>) = fields["projects"]
+
+    /**
+     * Review M1, order 1: a My list queued offline, then a newer one saved online before it was sent. The online save
+     * joins the queued one (later wins), so the older list is never sent over the newer one.
+     */
+    @Test fun anOnlineSaveWithAQueuedMyListJoinsTheQueue() = runTest {
+        online.value = false
+        writer().saveMyWorksPicks(session, "projects", listOf("old"))
+        online.value = true
+        assertEquals(OwnSave.Queued, writer().saveMyWorksPicks(session, "projects", listOf("new")))
+        assertTrue(sink.sets.isEmpty())
+        assertEquals(JsonArray(listOf(JsonPrimitive("new"))), store.entries.value.single().partial().set["projects"])
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(listOf(listOf("new")), sink.sets.map { projectsOf(it.second) })
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /**
+     * Review M1, order 2: an older My list stopped at the try limit (it cannot be joined), then a newer one saved online.
+     * The newer waits behind it, and after Retry both are sent in the order they were made: the newer one lands last.
+     */
+    @Test fun anOnlineSaveBehindAStuckMyListIsSentAfterIt() = runTest {
+        store.enqueue(myListEntry(ids = listOf("old"), attempts = OutboxReplayer.MAX_ATTEMPTS, id = "stuck"))
+        assertEquals(OwnSave.Queued, writer().saveMyWorksPicks(session, "projects", listOf("new")))
+        assertTrue(sink.sets.isEmpty())
+        assertEquals(2, store.entries.value.size)
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 0, waiting = 2), r.replay("u1"))
+        assertTrue(sink.sets.isEmpty())
+        store.resetAttempts("stuck")
+        assertEquals(ReplayReport(2, 0, 0), r.replay("u1"))
+        assertEquals(listOf(listOf("old"), listOf("new")), sink.sets.map { projectsOf(it.second) })
+    }
+
+    /** With nothing queued, an online save is written straight away (unchanged). */
+    @Test fun anOnlineSaveWithNothingQueuedIsWrittenAtOnce() = runTest {
+        store.enqueue(partialEntry())
+        assertEquals(OwnSave.Saved, writer().saveMyWorksPicks(session, "projects", listOf("j1")))
+        assertEquals(1, sink.sets.size)
+        assertEquals(1, store.entries.value.size)
+    }
+
+    /** Review L1: only this account's refused My list of this organisation and kind is told on the list. */
+    @Test fun refusedMyListIsPickedByAccountOrganisationAndKind() = runTest {
+        val projects = RefusedReplay(myListEntry(kind = "projects", id = "p"), null, 1L)
+        val small = RefusedReplay(myListEntry(kind = "smallWorks", id = "s"), "No.", 1L)
+        val otherOrg = RefusedReplay(
+            myListEntry(path = "organizations/o2/worksListPicks/u1", organizationId = "o2", id = "o"), null, 1L,
+        )
+        val profile = RefusedReplay(partialEntry(id = "x"), null, 1L)
+        val all = listOf(projects, small, otherOrg, profile)
+        assertEquals(listOf(projects), writer().refusedMyList(all, session, "projects"))
+        assertEquals(listOf(small), writer().refusedMyList(all, session, "smallWorks"))
     }
 
     @Test fun withoutABuilderAnswerNothingIsWritten() = runTest {

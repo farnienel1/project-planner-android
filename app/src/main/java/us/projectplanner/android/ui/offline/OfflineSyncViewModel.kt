@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OfflineSyncResultRecord
@@ -103,7 +104,8 @@ class OfflineSyncViewModel @Inject constructor(
     private val queue = combine(
         connectivity.isOnline, control.syncing, control.entries, control.refused,
     ) { online, syncing, entries, refused ->
-        OfflineSyncUi(online, syncing, entries.map(::row), refused)
+        // A refused My list is told on the list itself ("Your list was not saved.", WorksListViewModel), as iOS: no alert.
+        OfflineSyncUi(online, syncing, entries.map(::row), refused.filterNot { it.entry.actionId == OwnAccountWriter.MY_LIST_ACTION })
     }
 
     val ui: StateFlow<OfflineSyncUi> = combine(

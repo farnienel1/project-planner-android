@@ -70,4 +70,7 @@
     <string name="works_picker_save">Save</string>
     <string name="works_picker_not_saved">Could not save your list. %1$s</string>
     <string name="works_picker_not_saved_plain">Could not save your list.</string>
+    <!-- iOS MyWorksPicksModel.saveFailedMessage: a queued My list the server refused when it was sent. -->
+    <string name="works_picker_list_not_saved">Your list was not saved.</string>
+    <string name="works_picker_list_not_saved_detail">Your list was not saved. %1$s</string>
 </resources>

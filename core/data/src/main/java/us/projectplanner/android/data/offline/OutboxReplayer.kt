@@ -292,11 +292,23 @@ class OutboxReplayer(
         }
 
     private suspend fun sendPartial(entry: OutboxEntry, payload: PartialUpdatePayload): ReplayOutcome {
-        val isCreate = payload.replacesDocument
+        // A whole document or a set-merge never edits a missing document: its refusal is read as a create's.
+        val isCreate = payload.replacesDocument || payload.mergesDocument
         // The person's own mobile number: once the server has it, the copy onto their own Operatives row (#47).
         val mobile = ownMobileNumber(entry, payload)
         val late = late(entry, isCreate, mobile?.let { m -> { copyOwnMobile(entry, m) } })
-        val result = if (payload.replacesDocument) {
+        val result = if (payload.mergesDocument) {
+            // The ⚙ My list (`myWorksPicksWriteFields`), as iOS `writeMyWorksPicks` writes it: `setData(merge: true)`.
+            writer.setMerge(
+                path = payload.documentPath,
+                fields = payload.set,
+                uid = entry.userId,
+                trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+                withMetadata = payload.withMetadata,
+                serverTimeFields = payload.serverTimeFields,
+                onSettledAfterTimeout = late,
+            )
+        } else if (payload.replacesDocument) {
             // The whole document (`taxIdsDocumentFields`), as iOS replays `replacesDocument` with a set.
             writer.setDocument(
                 path = payload.documentPath,
@@ -327,7 +339,7 @@ class OutboxReplayer(
      * it removes it), or null when it is not one (another action, document or field). Plumbing: what was queued, not a rule.
      */
     private fun ownMobileNumber(entry: OutboxEntry, payload: PartialUpdatePayload): String? {
-        if (entry.actionId != OwnAccountWriter.PROFILE_ACTION || payload.replacesDocument) return null
+        if (entry.actionId != OwnAccountWriter.PROFILE_ACTION || payload.replacesDocument || payload.mergesDocument) return null
         if (payload.documentPath.trim() != "users/${entry.userId.trim()}") return null
         return when (val value = payload.set[MOBILE_NUMBER]) {
             null -> if (MOBILE_NUMBER in payload.remove) "" else null

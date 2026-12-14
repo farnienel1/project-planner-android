@@ -1,15 +1,23 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.PartialUpdatePayload
+import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -70,7 +78,7 @@ class OwnAccountWriter(
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
-    private val json = Json { encodeDefaults = true }
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     /**
      * My Profile's mobile number (iOS `UserStore.updateOwnMobileNumber` → `FirebaseBackend.patchUserIdentity`): the
@@ -155,15 +163,31 @@ class OwnAccountWriter(
     /**
      * The ⚙ My list's Save (iOS `MyWorksPicksModel.save` → `FirebaseBackend.myWorksPicksWrite` / `writeMyWorksPicks`):
      * `myWorksPicksWriteFields(kind, ids)` set-merged into `myWorksPicksPath(orgId, uid)` with `updatedAt` as the server
-     * time and **no write metadata** (web `firestore.rules` `worksListPicks/{uid}`: only `projects`, `smallWorks` and
-     * `updatedAt == request.time`). Never queued: the rulebook has no offline action for it, so the page offers it
-     * online only (proposal P59) and, offline, this returns [OwnSave.OnlineOnly] with nothing written; online, a slow
-     * server leaves it to Firestore's own queue (Pending sync), as iOS.
+     * time and **no write metadata** (`builderWritesMetadata('myWorksPicksWriteFields')` is false, RULEBOOK §36 P40; web
+     * `firestore.rules` `worksListPicks/{uid}`: only `projects`, `smallWorks` and `updatedAt == request.time`).
+     * Online, a slow server leaves it to Firestore's own queue (Pending sync), as iOS. Offline, it is queued as a
+     * set-merge ([PartialUpdatePayload.mergesDocument]) when the rulebook allows `works.my_list` offline
+     * (`offlineAvailability`, 1.124.0, P59), and replayed through [FirestoreWriter.setMerge]; otherwise
+     * [OwnSave.OnlineOnly] with nothing written. The queue asks the rulebook, never this class.
+     *
+     * Online while an earlier My list of this document is still queued (retrying, behind other changes, or stopped at
+     * the try limit), the save goes into the queue too, so the two are sent in the order they were made and the older
+     * one never lands over the newer (iOS gets this from Firestore's queue, which keeps writes in order). It joins the
+     * queued one when it can (the later list of a kind wins), else waits behind it. Plumbing, not a rule.
      */
     suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>): OwnSave {
         val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
         val fields = engine.myWorksPicksWriteFields(kind, ids) ?: return OwnSave.RulesUnavailable
-        if (!online.value) return onlineOnly()
+        val serverTime = listOf(UPDATED_AT)
+        val isOnline = online.value
+        if (!isOnline || myListQueued(session, path)) {
+            val queued = queue(
+                session, MY_LIST_ACTION,
+                PartialUpdatePayload(path, fields, withMetadata = false, serverTimeFields = serverTime, mergesDocument = true),
+            )
+            // Online, a rulebook that no longer allows it offline never stops an online save: it is written now.
+            if (!isOnline || queued !is OwnSave.OnlineOnly) return queued
+        }
         return outcome(
             writer.setMerge(
                 path = path,
@@ -171,9 +195,57 @@ class OwnAccountWriter(
                 uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = false,
-                serverTimeFields = listOf(UPDATED_AT),
+                serverTimeFields = serverTime,
             ),
         )
+    }
+
+    /**
+     * The My list fields this account queued offline for the open organisation and not yet sent, merged oldest first
+     * (the later list of a kind wins), without the server-time fields; null when none is queued. The list shows them
+     * over the stored document until they are sent, as iOS shows a save Firestore holds on the phone
+     * (`MyWorksPicksModel.start` applies the written list at once). Plumbing: what was queued, decided by nothing here.
+     */
+    fun queuedMyWorksPicks(session: Session): Flow<JsonObject?> = flow {
+        val path = engine.myWorksPicksPath(session.organizationId, session.uid)
+        if (path.isNullOrBlank()) {
+            emit(null)
+            return@flow
+        }
+        emitAll(outbox.entries.map { entries -> queuedFields(entries, session, path) }.distinctUntilChanged())
+    }
+
+    private fun queuedFields(entries: List<OutboxEntry>, session: Session, path: String): JsonObject? {
+        val fields = LinkedHashMap<String, JsonElement>()
+        for (entry in entries) {
+            val payload = myListPayload(entry, session, path) ?: continue
+            payload.set.forEach { (key, value) -> if (key !in payload.serverTimeFields) fields[key] = value }
+        }
+        return fields.takeIf { it.isNotEmpty() }?.let(::JsonObject)
+    }
+
+    /** True when a My list of [path] for this account and organisation is in the queue (any state). */
+    private suspend fun myListQueued(session: Session, path: String): Boolean {
+        outbox.load()
+        return outbox.entries.value.any { myListPayload(it, session, path) != null }
+    }
+
+    /** [entry]'s payload when it is a queued My list of [path] for [session]'s account and organisation, else null. */
+    private fun myListPayload(entry: OutboxEntry, session: Session, path: String): PartialUpdatePayload? {
+        if (entry.actionId != MY_LIST_ACTION || entry.operation != OutboxOperation.PARTIAL_UPDATE) return null
+        if (entry.userId.trim() != session.uid.trim() || entry.organizationId.trim() != session.organizationId.trim()) return null
+        val payload = runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull() ?: return null
+        return payload.takeIf { it.documentPath == path && it.mergesDocument }
+    }
+
+    /**
+     * The refused replays of this account's My list in the open organisation that name [kind] (`projects` or
+     * `smallWorks`): the list says "Your list was not saved." for them, as iOS `MyWorksPicksModel.show(.refused)` does,
+     * instead of the general refusal alert (iOS has none for My list). Plumbing only.
+     */
+    suspend fun refusedMyList(refused: List<RefusedReplay>, session: Session, kind: String): List<RefusedReplay> {
+        val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return emptyList()
+        return refused.filter { r -> myListPayload(r.entry, session, path)?.set?.containsKey(kind) == true }
     }
 
     private suspend fun partial(session: Session, actionId: String, path: String, write: RulebookWrite, withMetadata: Boolean): OwnSave {
@@ -233,9 +305,8 @@ class OwnAccountWriter(
         const val PASSWORD_ACTION = "account.password"
 
         /**
-         * The id proposal P59 asks web to add for the My list Save. The rulebook does not know it yet, so
-         * `offlineAvailability` answers `onlineOnly` (its answer for an unknown id) and the Save is greyed offline;
-         * once web adds it, the rulebook's answer decides.
+         * The My list Save (proposal P59). Allowed offline from rulebook 1.124.0 (owner decision, 9 Dec); the
+         * rulebook's `offlineAvailability` answer decides, never this class.
          */
         const val MY_LIST_ACTION = "works.my_list"
 

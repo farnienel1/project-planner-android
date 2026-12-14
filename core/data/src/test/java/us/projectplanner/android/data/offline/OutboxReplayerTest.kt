@@ -4,6 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -196,5 +199,42 @@ class OutboxReplayerTest {
         assertEquals(false, merge)
         assertEquals(mapOf("vatNumber" to "GB1", "utrNumber" to "", "updatedByUserId" to "u1", "updatedAt" to "SERVER_TIME"), fields)
         assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** A queued ⚙ My list is sent as iOS `writeMyWorksPicks` writes it: a set-merge, server-time `updatedAt`, no metadata. */
+    @Test fun aQueuedMyListIsReplayedAsASetMerge() = runTest {
+        store.enqueue(myListEntry(ids = listOf("j1", "j2")))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("organizations/o1/worksListPicks/u1", path)
+        assertEquals(true, merge)
+        assertEquals(mapOf("projects" to listOf("j1", "j2"), "updatedAt" to "SERVER_TIME"), fields)
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /**
+     * A set-merge never edits a missing document, so its refusal is read as a create's (`isCreate: true`). With the
+     * 1.124.0 pack's `replayRefusedIsFinal` (node run: `{ code: 'not-found', isCreate: true }` → false), a not-found
+     * stays queued and is tried again.
+     */
+    @Test fun aRefusedMyListReplayIsReadAsACreate() = runTest {
+        val asked = mutableListOf<String>()
+        val real = CannedEngine(
+            cannedOfflineRules + ("replayRefusedIsFinal" to { a ->
+                val o = a[0].jsonObject
+                val code = o["code"]?.jsonPrimitive?.content
+                val isCreate = o["isCreate"]?.jsonPrimitive?.content
+                asked += "$code/$isCreate"
+                JsonPrimitive(code == "permission-denied" || (isCreate == "false" && code == "not-found"))
+            }),
+        )
+        val s = OutboxStore(real, MemoryOutboxFile(), Dispatchers.Unconfined)
+        sink.answerAtOnce = Result.failure(Refusal("not-found"))
+        s.enqueue(myListEntry(id = "a"))
+        val r = replayer(real, s)
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertEquals(listOf("not-found/true"), asked)
+        assertEquals(1, s.entries.value.single().attemptCount)
+        assertTrue(r.refused.value.isEmpty())
     }
 }
