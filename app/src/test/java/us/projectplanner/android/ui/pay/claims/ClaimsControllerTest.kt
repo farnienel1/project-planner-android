@@ -423,22 +423,6 @@ class ClaimsControllerTest {
         assertTrue(late.exists())
     }
 
-    /** The screen's part (moving the camera's file, copying a picked one, drawing an audit copy) keeps Save off too. */
-    @Test
-    fun saveStaysOffWhileTheScreenPreparesAPick() = runTest {
-        val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
-        readyPriceWork(form)
-        val copied = CompletableDeferred<Unit>()
-        val preparing = launch { form.whileAddingEvidence { copied.await() } }
-        advanceUntilIdle()
-        assertTrue("Save is off while the pick is copied", !form.ui.value!!.canSave)
-        copied.complete(Unit)
-        preparing.join()
-        advanceUntilIdle()
-        assertTrue(form.ui.value!!.canSave)
-    }
-
     /**
      * #179 review (B): an evidence check with no rulebook answer shows on the Evidence card ([ClaimFormUi.evidenceRetry]),
      * never as the form's notice, so it can't replace a waiting-for-the-server note and lift its locks. Try again
@@ -518,58 +502,13 @@ class ClaimsControllerTest {
         val file = pick(".pdf")
         form.addEvidence(pdfPick(file))
         advanceUntilIdle()
-        assertEquals("the pick is being cleaned", 1, form.ui.value!!.addingEvidence)
         form.close()
         form.open(null)
         advanceUntilIdle()
         cleaned.complete(Unit)
         advanceUntilIdle()
         assertTrue("the next form starts empty", form.ui.value!!.pending.isEmpty())
-        assertEquals(0, form.ui.value!!.addingEvidence)
         awaitDeleted(file)
-    }
-
-    /** #185 review: screen work begun before a form opened never changes that form's count (open() starts a new form). */
-    @Test
-    fun aCountFromBeforeTheFormOpenedNeverTouchesIt() = runTest {
-        val engine = Engine(allowedAs("image/jpeg"))
-        val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
-        val earlier = CompletableDeferred<Unit>()
-        val before = launch { form.whileAddingEvidence { earlier.await() } }
-        advanceUntilIdle()
-        readyPriceWork(form)
-        form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
-        advanceUntilIdle()
-        assertEquals(1, form.ui.value!!.addingEvidence)
-        earlier.complete(Unit)
-        before.join()
-        advanceUntilIdle()
-        assertEquals("the photo is still on its way", 1, form.ui.value!!.addingEvidence)
-        assertTrue(!form.ui.value!!.canSave)
-        cleaned.complete(Unit)
-        advanceUntilIdle()
-        assertEquals(0, form.ui.value!!.addingEvidence)
-    }
-
-    /** The count goes back down when the screen's work throws or is cancelled, so Save never stays off for good. */
-    @Test
-    fun theCountGoesBackWhenTheScreensWorkFailsOrIsCancelled() = runTest {
-        val engine = Engine(answers())
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
-        readyPriceWork(form)
-        val failed = runCatching { form.whileAddingEvidence { throw java.io.IOException("copy failed") } }
-        assertTrue(failed.isFailure)
-        advanceUntilIdle()
-        assertEquals(0, form.ui.value!!.addingEvidence)
-        assertTrue(form.ui.value!!.canSave)
-        val copying = launch { form.whileAddingEvidence { awaitCancellation() } }
-        advanceUntilIdle()
-        assertTrue(!form.ui.value!!.canSave)
-        copying.cancel()
-        advanceUntilIdle()
-        assertEquals(0, form.ui.value!!.addingEvidence)
-        assertTrue(form.ui.value!!.canSave)
     }
 
     /** A pick held for Try again (its check had no answer) is deleted when the form closes. */

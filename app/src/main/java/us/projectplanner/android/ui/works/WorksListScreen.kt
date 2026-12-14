@@ -1,6 +1,6 @@
 package us.projectplanner.android.ui.works
 
-import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.feedback.AndroidHaptics
 import androidx.annotation.StringRes
@@ -357,13 +357,27 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp)) {
-            Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour), maxLines = 1)
-            // iOS: `lineLimit(2)` with `minimumScaleFactor(0.8)` (WorksDashboardCard.swift:230-233), as Compose's text
-            // auto-size: up to two lines, shrinking to 80 % to keep words whole; never split mid-word (launch checklist
-            // 6.7, owner 11 Nov).
+            // iOS `WorksDashboardStatsRow` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov "wrap"):
+            // the count on one line, shrinking to 60 % (`lineLimit(1)`, `minimumScaleFactor(0.6)`, WorksDashboardCard.swift:
+            // 227–228), the name on two lines at most, shrinking to 80 % (`lineLimit(2)`, `minimumScaleFactor(0.8)`,
+            // :232–233); each then ends in "…" (SwiftUI's default tail truncation).
+            Text(
+                "${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.headlineMedium.fontSize * 0.6f,
+                    maxFontSize = MaterialTheme.typography.headlineMedium.fontSize,
+                ),
+            )
             Text(
                 stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2,
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.8f, lines = 2),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.bodyMedium.fontSize * 0.8f,
+                    maxFontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                ),
             )
         }
     }

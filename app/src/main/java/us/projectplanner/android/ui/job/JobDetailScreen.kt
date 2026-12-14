@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.job
 
-import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
@@ -339,10 +340,18 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.Ink,
                 textAlign = TextAlign.Center,
-                // iOS `PPQuickActionTile` (`PPHomeComponents.swift:357–361`): up to two lines, shrinking to 85 % to keep
-                // words whole; never split mid-word (launch checklist 6.7, owner 11 Nov).
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.85f, lines = 2),
-                modifier = Modifier.padding(top = 8.dp),
+                // iOS `PPQuickActionTile` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov "wrap"):
+                // two lines, both always reserved (`lineLimit(2, reservesSpace: true)`, `PPHomeComponents.swift:360`),
+                // shrinking to 85 % (`minimumScaleFactor(0.85)`, :361), then ending in "…" (SwiftUI's default tail
+                // truncation), at most 82 wide (`labelMaxWidth`, :326, :362).
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.labelLarge.fontSize * 0.85f,
+                    maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
+                ),
+                modifier = Modifier.padding(top = 8.dp).widthIn(max = 82.dp),
             )
         }
         val badge = tile.badge

@@ -50,7 +50,10 @@ import java.time.ZoneOffset
  * rulebook's replace note), the type from the section's `documentTypes`, the name, "Has an expiry date" with the day,
  * then the section's issuer, reference and (insurance only) cover fields. Every word but "Add to …", "Choose a file",
  * "Change file" and "(optional)" (iOS's own) is the rulebook's `ORG_COMPLIANCE_LABELS` / section text. The check and the
- * save are the controller's. Back and Cancel close it; during a save that cancels the upload.
+ * save are the controller's. Back and Cancel close it. While saving, as iOS (owner decision 14 Dec, Q-compliance):
+ * Choose file stays usable (`InsuranceAccreditationsView.swift:527`, never disabled; the controller keeps the file the
+ * save is uploading, known issue #138), Cancel is off (`.disabled(saving)`, :586) and the form can't be closed any other
+ * way (`.interactiveDismissDisabled(saving)`, :598): the system Back does nothing and the back arrow is hidden.
  */
 @Composable
 internal fun ComplianceFormDialog(
@@ -68,12 +71,12 @@ internal fun ComplianceFormDialog(
         is ComplianceFormMode.Edit -> labels["edit"].orEmpty()
         is ComplianceFormMode.Replace -> labels["replace"].orEmpty()
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(title = heading, tag = "orgCompliance.form", onBack = onClose) {
+    Dialog(onDismissRequest = { if (!form.saving) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PPPage(title = heading, tag = "orgCompliance.form", onBack = onClose.takeUnless { form.saving }) {
             if (form.mode.needsFile) {
                 item {
                     PPCard(tag = "orgCompliance.form.fileCard") {
-                        TextButton(onClick = onChooseFile, enabled = !form.saving, modifier = Modifier.padding(horizontal = 6.dp).testTag("orgCompliance.form.chooseFile")) {
+                        TextButton(onClick = onChooseFile, modifier = Modifier.padding(horizontal = 6.dp).testTag("orgCompliance.form.chooseFile")) {
                             Text(stringResource(if (form.file == null) R.string.compliance_choose_file else R.string.compliance_change_file), fontWeight = FontWeight.SemiBold)
                         }
                         // A file the picker gave no name shows no name line (the stored name comes from `orgComplianceFileName`).
@@ -125,7 +128,7 @@ internal fun ComplianceFormDialog(
             saveOffline?.let { item { Note(it, "orgCompliance.form.offline") } }
             item {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("orgCompliance.form.cancel")) { Text(labels["cancel"].orEmpty()) }
+                    OutlinedButton(onClick = onClose, enabled = !form.saving, modifier = Modifier.weight(1f).testTag("orgCompliance.form.cancel")) { Text(labels["cancel"].orEmpty()) }
                     Button(onClick = onSave, enabled = !form.saving && saveOffline == null, modifier = Modifier.weight(1f).testTag("orgCompliance.form.save")) {
                         Text(if (form.saving) "…" else labels["save"].orEmpty())
                     }
