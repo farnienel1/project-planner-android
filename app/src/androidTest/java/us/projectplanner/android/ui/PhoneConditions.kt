@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -154,8 +155,10 @@ fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
 }
 
 /**
- * Every text drawn in the node tagged [tag] is drawn at [smallest] or larger, as it is on screen: its font size after
- * any auto-size and after the phone's text size (non-linear above 1.3), in dp.
+ * Every text drawn in the node tagged [tag] is drawn at [smallest] or larger, as it is on screen (after any auto-size
+ * and the phone's text size, which is non-linear above 1.3). The layout's style keeps the size asked for, not the one
+ * auto-size drew, so the size is read from the glyphs: each letter of the first word is at least as wide as the same
+ * letter laid out at [smallest] (2 % slack for rounding).
  */
 fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, smallest: Dp) {
     val texts = onAllNodes(
@@ -170,10 +173,19 @@ fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, small
         val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
         assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
         layouts.forEach { layout ->
-            val drawn = with(layout.layoutInput.density) { layout.layoutInput.style.fontSize.toDp() }
+            val input = layout.layoutInput
+            val word = input.text.text.trim().takeWhile { !it.isWhitespace() }
+            val start = input.text.text.indexOf(word)
+            val drawn = word.indices.sumOf { layout.getBoundingBox(start + it).width.toDouble() }
+            val reference = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection).measure(
+                word,
+                style = input.style.copy(fontSize = with(input.density) { smallest.toSp() }),
+                softWrap = false,
+            )
+            val atSmallest = word.indices.sumOf { reference.getBoundingBox(it).width.toDouble() }
             assertTrue(
-                "\"${layout.layoutInput.text}\" is drawn at $drawn (${layout.layoutInput.style.fontSize}), under $smallest",
-                drawn >= smallest - 0.05.dp,
+                "\"${input.text}\" is drawn under $smallest: \"$word\" is ${drawn.toInt()} px wide, ${atSmallest.toInt()} px at $smallest",
+                drawn >= atSmallest * 0.98,
             )
         }
     }
