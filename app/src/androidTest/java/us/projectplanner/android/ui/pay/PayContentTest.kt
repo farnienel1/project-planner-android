@@ -284,7 +284,8 @@ class PayContentTest {
                 UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
             )
         }) {
-            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${long.key}.status"))
+            // The row is one clickable node, so its pill is only in the unmerged tree: scroll to the row.
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${long.key}"))
             rule.assertBeside(hasText("Christopher Whitehead", substring = true), "pay.users.row.${long.key}.status")
         }
     }
