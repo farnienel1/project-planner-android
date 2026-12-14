@@ -70,6 +70,9 @@
     <string name="tab_annual_leave">Annual Leave</string>
     <string name="tab_more">More</string>
     <string name="tab_operatives">Manage Operatives</string>
+    <!-- The bottom bar's own titles, iOS ContentView.swift:1127 and :1131 ("Small\nWorks", "Manage\nOperatives"). -->
+    <string name="tab_small_works_bar">Small\nWorks</string>
+    <string name="tab_operatives_bar">Manage\nOperatives</string>
     <string name="tab_managers">Managers</string>
     <string name="tab_wholesalers">Wholesalers</string>
     <string name="tab_subcontractors">Sub Contractors</string>

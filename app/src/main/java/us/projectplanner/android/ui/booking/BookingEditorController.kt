@@ -548,6 +548,7 @@ class BookingEditorController(
             banner = i.banner,
             inlineWheels = options.inlineWheels,
             solidTimeline = options.solidTimeline,
+            payeNote = !options.showsBreakControls,
         )
     }
 

@@ -50,6 +50,12 @@ data class BookingEditorUi(
      * `OFFLINE_ONLINE_ONLY_MESSAGE` while offline for an online-only delete (`booking.delete_subcontractor`).
      */
     val deleteDisabledReason: String? = null,
+    /**
+     * iOS's "This user is PAYE and is not paid hourly." line, which iOS shows whenever the break controls are hidden
+     * (`BookingHoursEditSheet.swift:1191–1196`, `!showsBreakControls || showsPayeNote`): the subcontractor editor's
+     * (owner decision 14 Dec, Q21: match the iPhone). iOS's `showsPayeNote` for a PAYE operative waits on P73.
+     */
+    val payeNote: Boolean = false,
 )
 
 enum class TimeField { START, END }

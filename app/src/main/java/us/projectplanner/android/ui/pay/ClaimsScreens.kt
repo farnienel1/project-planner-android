@@ -558,10 +558,9 @@ internal fun ClaimFormDialog(
                             ClaimApproverRow(
                                 stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level),
                                 selected = ui.fields.approver == approver.id,
+                                // Usable while saving or waiting for the server, as iOS's approver `Picker`, which is never
+                                // disabled (`PayeClaimsViews.swift:1061–1070`; owner decision 14 Dec, match the iPhone).
                                 tag = "pay.claims.form.approver.${approver.id}",
-                                // Not while saving, nor while the save waits for the server (known issue #128): the draft
-                                // sent is the one written, and the late Saved closes the form, so a change now would be lost.
-                                enabled = ui.saving == null && !ui.waitingForServer,
                             ) { form.edit { it.copy(approver = approver.id) } }
                         }
                     }
@@ -577,7 +576,8 @@ internal fun ClaimFormDialog(
                         EvidenceLine(
                             entry.text("name").orEmpty(), "pay.claims.form.kept.$i",
                             trailing = stringResource(if (audit) R.string.pay_claims_audit_copy_saved else R.string.pay_claims_saved_tap),
-                            onRemove = if (ui.saving == null && !ui.waitingForServer) ({ form.removeKept(entry) }) else null,
+                            // Always, as iOS's `ClaimEvidenceEditor` rows (`ClaimEvidenceEditor.swift:51–54`; owner 14 Dec).
+                            onRemove = { form.removeKept(entry) },
                             onOpen = { entry.text("path")?.let { onOpen(FileViewerRequest(it, entry.text("name").orEmpty())) } },
                         )
                     }
@@ -587,7 +587,8 @@ internal fun ClaimFormDialog(
                         EvidenceLine(
                             piece.label, "pay.claims.form.pending.$i",
                             trailing = if (piece.kind == "personalSiteAudit") words.siteAuditNote else null,
-                            onRemove = if (ui.saving == null && !ui.waitingForServer) ({ form.removePending(piece) }) else null,
+                            // Always, as iOS (`ClaimEvidenceEditor.swift:55–59`; owner 14 Dec).
+                            onRemove = { form.removePending(piece) },
                         )
                     }
                 }

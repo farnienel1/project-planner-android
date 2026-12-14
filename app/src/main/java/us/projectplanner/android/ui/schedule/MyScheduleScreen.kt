@@ -7,8 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -52,6 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -144,11 +145,11 @@ internal fun MyScheduleContent(
     onNoticeShown: (Long) -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
-    // The row trash asks first (owner question Q22, suggested; iOS deletes at once), with Edit booking's own words.
-    var deleting by remember { mutableStateOf<ScheduleBookingUi?>(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
     var choosingDay by rememberSaveable { mutableStateOf(false) }
-    val rowActions = RowActions(onEdit = onEdit, onDelete = { deleting = it })
+    // The row trash deletes at once, as iOS (`MyScheduleView.swift:333–343`, :1926–1931, :1965–1970; owner decision
+    // 14 Dec, Q22: match the iPhone). Edit booking's own trash still asks first, as iOS's (BookingHoursEditSheet.swift:1008–1021).
+    val rowActions = RowActions(onEdit = onEdit, onDelete = onDelete)
     Box(Modifier.fillMaxSize()) {
         val state: PageState<MyScheduleUi.Ready> = when (ui) {
             MyScheduleUi.Loading -> PageState.Loading
@@ -196,24 +197,6 @@ internal fun MyScheduleContent(
     val pickable = (ui as? MyScheduleUi.Ready)?.takeUnless { it.operative }
     if (choosingDay && pickable != null) {
         ChooseDayDialog(selectedKey = pickable.selectedKey, onPicked = onPickDay, onDismiss = { choosingDay = false })
-    }
-    deleting?.let { b ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            modifier = Modifier.testTag("schedule.delete.sheet"),
-            title = { Text(stringResource(R.string.booking_delete_title)) },
-            text = { Text(stringResource(R.string.booking_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = { deleting = null; onDelete(b) }, modifier = Modifier.testTag("schedule.delete.confirm")) {
-                    Text(stringResource(R.string.booking_delete_confirm), color = PPInk.RedText)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }, modifier = Modifier.testTag("schedule.delete.keep")) {
-                    Text(stringResource(R.string.booking_delete_keep))
-                }
-            },
-        )
     }
     marker?.let { m ->
         AlertDialog(
@@ -264,30 +247,54 @@ private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickD
 }
 
 /**
- * Day tiles of at least 44 × 64: weekday, day number, an amber dot for leave and a glow dot for bookings (iOS
- * `dayButton`, 48 × 64 in a horizontal `ScrollView`). The tiles grow with the text, and the strip scrolls sideways when
- * the seven don't fit (large text, a small phone); otherwise they spread across the width as before (launch checklist
- * 6.7: at font scale 2.0 the fixed 64 left the day number no height, and on a 320 dp phone the seventh tile was
- * squeezed).
+ * iOS `dayStrip` / `dayButton` (`MyScheduleView.swift:1651–1718`; owner decision 14 Dec, match the iPhone): a sideways
+ * scrolling row (`ScrollView(.horizontal)`, :1652) of fixed 48 × 64 tiles (:1695) 8 apart (:1653), 10 above and below
+ * (:1660). It starts 16 in, as iOS's; iOS's row also runs on under the header's 16 gutter when scrolled (:1658–1662),
+ * Android's stops at the gutter (known issue #136). Each tile: the weekday
+ * (caption2, semibold), the day number (title2, semibold, bold when chosen, tabular digits) and a row of dots 6 tall
+ * (leave, bookings), 4 apart (:1672–1693). The chosen day is a white tile with navy text (:1675, :1680, :1696). iOS sets no
+ * line limit or minimumScaleFactor: at large text the words keep their size and the tile does not grow; what does not
+ * fit is clipped by the strip, as iOS's `ScrollView` clips its content.
  */
 @Composable
 private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
-    BoxWithConstraints(Modifier.padding(top = 14.dp).fillMaxWidth()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (day in ui.days) {
-                val on = day.dayKey == ui.selectedKey
+    Row(
+        Modifier
+            .padding(vertical = 10.dp)
+            .fillMaxWidth()
+            .clipToBounds()
+            .horizontalScroll(rememberScrollState())
+            .testTag("schedule.strip"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (day in ui.days) {
+            val on = day.dayKey == ui.selectedKey
+            val shape = RoundedCornerShape(14.dp)
+            Box(
+                Modifier.size(48.dp, 64.dp)
+                    .background(if (on) Color.White else PPColor.OnNavyFill, shape)
+                    .border(0.5.dp, PPColor.OnNavyStroke, shape)
+                    .clickable(role = Role.Tab) { onSelect(day.dayKey) }
+                    .testTag("schedule.strip.${day.dayKey}"),
+                contentAlignment = Alignment.Center,
+            ) {
                 Column(
-                    Modifier.padding(horizontal = 1.dp).widthIn(min = 44.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill)
-                        .border(if (on) 2.dp else 0.5.dp, if (on) PPColor.Glow else PPColor.OnNavyStroke, RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Tab) { onSelect(day.dayKey) }.testTag("schedule.strip.${day.dayKey}")
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    // As iOS's `frame(width: 48, height: 64)`: the content keeps its own height, centred on the tile.
+                    Modifier.wrapContentHeight(unbounded = true),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(ScheduleFormat.weekday(day.dayKey), style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavySecondary)
-                    Text(ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (day.leaveSlot != null) Dot(PPColor.WarningAmber, "schedule.strip.${day.dayKey}.leave")
+                    Text(
+                        ScheduleFormat.weekday(day.dayKey), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                        color = if (on) PPColor.Navy.copy(alpha = 0.65f) else PPColor.OnNavySecondary, textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (on) PPColor.Navy else Color.White, textAlign = TextAlign.Center,
+                    )
+                    Row(Modifier.height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (day.leaveSlot != null) Dot(PPFamily.Trade.top, "schedule.strip.${day.dayKey}.leave")
                         if (day.hasBookings) Dot(PPColor.Glow, "schedule.strip.${day.dayKey}.booked")
                     }
                 }
@@ -297,7 +304,7 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun Dot(colour: Color, tag: String) = Box(Modifier.padding(top = 3.dp).size(6.dp).clip(CircleShape).background(colour).testTag(tag))
+private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))
 
 private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
