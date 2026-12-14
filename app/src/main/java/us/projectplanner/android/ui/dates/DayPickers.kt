@@ -35,6 +35,7 @@ fun ChooseDayDialog(selectedKey: String, onPicked: (Long) -> Unit, onDismiss: ()
 internal fun ChooseDayCard(selectedKey: String, onPicked: (Long) -> Unit, onDismiss: () -> Unit, tag: String = "schedule.chooseDay") {
     var shown by rememberSaveable { mutableStateOf(selectedKey) }
     DayPickerDialogCard(
+        paneTitle = stringResource(R.string.schedule_choose_day),
         modifier = Modifier.testTag(tag),
         buttons = {
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.day_picker_done)) }

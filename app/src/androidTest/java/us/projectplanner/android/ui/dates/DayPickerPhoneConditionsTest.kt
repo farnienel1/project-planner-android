@@ -20,9 +20,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /**
  * The day pickers (known issue #135) under each [PhoneCondition]: twice the text, dark mode and a 320 × 568 dp phone,
@@ -55,6 +57,16 @@ class DayPickerPhoneConditionsTest {
             inner.left >= outer.left - 1f && inner.right <= outer.right + 1f,
         )
         return this
+    }
+
+    /**
+     * The picked day (the 8th) and the organisation's today (Saturday 12 December in London) stand out from the card in
+     * dark mode: the picked day's number on its tinted circle, today's number in the accent.
+     */
+    private fun checkMarksInDark(tag: String, condition: PhoneCondition) {
+        if (!condition.dark) return
+        rule.textOf("$tag.day.2026-12-08").assertStandsOutInDark()
+        rule.textOf("$tag.day.2026-12-12").assertStandsOutInDark()
     }
 
     private fun checkCalendar(tag: String) {
@@ -100,8 +112,9 @@ class DayPickerPhoneConditionsTest {
                 )
             }
         },
-    ) {
+    ) { condition ->
         checkCalendar("dp")
+        checkMarksInDark("dp", condition)
         checkButton("dp.ok", "OK")
         checkButton("dp.cancel", "Cancel")
         checkMonthChooser("dp")
@@ -110,8 +123,9 @@ class DayPickerPhoneConditionsTest {
 
     @Test fun chooseADaysCalendarAndDoneFitEachPhone() = rule.showUnderEachCondition(
         content = { WithOrgCalendar(calendar) { ChooseDayCard("2026-12-08", onPicked = {}, onDismiss = {}) } },
-    ) {
+    ) { condition ->
         checkCalendar("schedule.chooseDay.calendar")
+        checkMarksInDark("schedule.chooseDay.calendar", condition)
         rule.assertTextsNotCut("schedule.chooseDay")
         checkButton("schedule.chooseDay.done", "Done")
     }
@@ -124,8 +138,9 @@ class DayPickerPhoneConditionsTest {
                 }
             }
         },
-    ) {
+    ) { condition ->
         checkCalendar("page")
+        checkMarksInDark("page", condition)
         checkMonthChooser("page")
     }
 
@@ -144,8 +159,9 @@ class DayPickerPhoneConditionsTest {
                 )
             }
         },
-    ) {
+    ) { condition ->
         checkCalendar("dialog")
+        checkMarksInDark("dialog", condition)
         checkButton("dialog.ok", "OK")
         checkButton("dialog.cancel", "Cancel")
     }

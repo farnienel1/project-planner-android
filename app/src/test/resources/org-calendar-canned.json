@@ -1,5 +1,5 @@
 {
- "note": "Answers of the packed canonical-business.js (rulebook 1.122.3), produced with node by asking each function OrganizationCalendar asks (keyed by its arguments joined with \"|\"), for the day pickers' month grid (known issue #135).",
+ "note": "Answers of the packed canonical-business.js (made from rulebook 1.122.3; all 727 answers checked identical against 1.124.0, 14 Dec), produced with node by asking each function OrganizationCalendar asks (keyed by its arguments joined with \"|\"), for the day pickers' month grid (known issue #135).",
  "dayKeyInOrganizationZone": {
   "2026-12-12T23:30:00.000Z|Europe/London": "2026-12-12",
   "2026-12-12T23:30:00.000Z|Pacific/Auckland": "2026-12-13",

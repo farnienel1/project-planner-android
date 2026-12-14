@@ -92,6 +92,7 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
 import java.util.UUID
+import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 // A69 price work and expenses (iOS `PayeClaimsRangeView`, `PayeClaimDetailSheet`, `AddPayeClaimSheet`,
@@ -544,7 +545,7 @@ internal fun ClaimFormDialog(
                     }
                     // iOS `DatePicker("To", selection: $to, in: from...)` (PayeClaimsViews.swift:1041): only days from "From" on.
                     if (priceWork) {
-                        DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to", firstKey = ui.fields.from.takeIf { it.isNotBlank() }) { day ->
+                        DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to", firstKey = ui.fields.from.takeIf { OrganizationCalendar.yearMonthOf(it) != null }) { day ->
                             form.edit { it.copy(to = day) }
                         }
                     }

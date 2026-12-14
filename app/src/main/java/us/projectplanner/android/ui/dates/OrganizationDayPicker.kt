@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -44,15 +43,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -418,6 +420,27 @@ private const val TEXT_MIN_SCALE = 0.5f
 /** Material's date picker dialog width, the most the dialogs' card takes. */
 private val DIALOG_MAX_WIDTH = 360.dp
 
+/** The room the dialogs' card leaves on each side of the phone, and above and below it. */
+private val DIALOG_SIDE_ROOM = 16.dp
+private val DIALOG_END_ROOM = 24.dp
+
+/**
+ * The dialogs' card size: [DIALOG_MAX_WIDTH], or the room offered less [DIALOG_SIDE_ROOM] each side when that is
+ * narrower; at most the height offered less [DIALOG_END_ROOM] above and below. The card measures as exactly that size,
+ * with no margin of its own, so the dialog's content is the card and nothing beside it. Layout only.
+ */
+private fun Modifier.dialogCardSize(): Modifier = layout { measurable, constraints ->
+    val widest = DIALOG_MAX_WIDTH.roundToPx()
+    val width = if (constraints.hasBoundedWidth) minOf(widest, constraints.maxWidth - 2 * DIALOG_SIDE_ROOM.roundToPx()) else widest
+    val height = if (constraints.hasBoundedHeight) {
+        (constraints.maxHeight - 2 * DIALOG_END_ROOM.roundToPx()).coerceAtLeast(0)
+    } else {
+        Constraints.Infinity
+    }
+    val card = measurable.measure(Constraints(minWidth = width.coerceAtLeast(0), maxWidth = width.coerceAtLeast(0), maxHeight = height))
+    layout(card.width, card.height) { card.place(0, 0) }
+}
+
 /**
  * A calendar in a dialog with OK and Cancel (the claim form, Insurance & accreditations, personal site audits, sub
  * contractor documents and the weekly report / pay run dates). It replaces Material's `DatePickerDialog` + `DatePicker`
@@ -474,6 +497,7 @@ internal fun OrganizationDayPickerCard(
     tag: String = "dayPicker",
 ) {
     DayPickerDialogCard(
+        paneTitle = stringResource(R.string.day_picker_pane),
         buttons = {
             TextButton(onClick = onCancel, modifier = cancelTag?.let { Modifier.testTag(it) } ?: Modifier) { Text(cancelText) }
             TextButton(onClick = onOk, modifier = okTag?.let { Modifier.testTag(it) } ?: Modifier) { Text(okText) }
@@ -486,29 +510,33 @@ internal fun OrganizationDayPickerCard(
 
 /**
  * The window of the day picker dialogs, in place of Material's `DatePickerDialog`, whose card is always 360 dp wide
- * and so is cut off on a phone narrower than that. Tapping outside or Back runs [onDismiss].
+ * and so is cut off on a phone narrower than that. [content] is the card ([DayPickerDialogCard]) and nothing else, so
+ * the dialog's content is exactly the card, as in Material's dialog: a tap anywhere outside it, and Back, run
+ * [onDismiss].
  */
 @Composable
 internal fun DayPickerDialogWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { content() }
-    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
 }
 
 /**
- * The day picker dialogs' card: Material's date picker dialog card (its colour, shape and elevation), as wide as the
- * phone allows up to Material's 360 dp, with 16 dp either side. [content] scrolls (large text on a small phone) and
- * [buttons] stay under it, at the end, wrapping when they don't fit on one line.
+ * The day picker dialogs' card: Material's date picker dialog card (its colour, shape and elevation), Material's 360 dp
+ * wide, or the phone's width less 16 dp either side when that is narrower (every phone under 392 dp), and at most the
+ * phone's height less 24 dp above and below. The card's own size is its whole size ([dialogCardSize]: no margin
+ * around it), so a tap beside it is outside the dialog's content. TalkBack announces it as a pane titled [paneTitle],
+ * as Material's dialogs. [content] scrolls (large text on a small phone) and [buttons] stay under it, at the end,
+ * wrapping when they don't fit on one line.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun DayPickerDialogCard(
+    paneTitle: String,
     buttons: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp).widthIn(max = DIALOG_MAX_WIDTH).fillMaxWidth().then(modifier),
+        modifier = Modifier.dialogCardSize().semantics { this.paneTitle = paneTitle }.then(modifier),
         shape = DatePickerDefaults.shape,
         color = DatePickerDefaults.colors().containerColor,
         tonalElevation = DatePickerDefaults.TonalElevation,
