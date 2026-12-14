@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.works
 
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.feedback.AndroidHaptics
 import androidx.annotation.StringRes
@@ -357,7 +358,13 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp)) {
             Text("${ui.counts[tab] ?: 0}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour), maxLines = 1)
-            Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2, maxLines = 2)
+            // iOS: `lineLimit(2)` with `minimumScaleFactor(0.8)` (WorksDashboardCard.swift:230-233), as Compose's text
+            // auto-size: up to two lines, shrinking to 80 % to keep words whole; never split mid-word (launch checklist
+            // 6.7, owner 11 Nov).
+            Text(
+                stringResource(label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Palette.Ink2,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.8f, lines = 2),
+            )
         }
     }
 }

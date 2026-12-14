@@ -13,9 +13,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 
 @RunWith(AndroidJUnit4::class)
 class ScheduleContentTest {
@@ -140,5 +149,34 @@ class ScheduleContentTest {
     @Test fun theJobGridIsForSchedulers() {
         rule.setContent { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }
         rule.onNodeWithText("You can't open scheduling").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7: My Schedule's manager view at the largest text, in dark mode, on a small phone and all
+     * together: the day arrows and every day of the week strip can be seen and pressed with their weekday and date drawn
+     * whole, and the day's bookings can be scrolled to.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ready(operative = false), onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
+        }) { condition ->
+            rule.onNodeWithTag("schedule.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("schedule.previous").assertUsable().performClick()
+            rule.onNodeWithTag("schedule.next").assertUsable().performClick()
+            week.forEach { key ->
+                // iOS `dayButton`: 48 × 64; Android's tiles are 44 wide. None is squeezed to fit the phone.
+                rule.onNodeWithTag("schedule.strip.$key").assertUsable().assertWidthIsAtLeast(44.dp)
+                rule.assertTextsNotCut("schedule.strip.$key")
+            }
+            rule.onNodeWithTag("schedule.strip.${week.last()}").performClick()
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
+            rule.onNodeWithTag("schedule.booking.m1").assertUsable()
+            if (condition.dark) rule.textOf("schedule.booking.m1").assertStandsOutInDark()
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            rule.onNodeWithTag("schedule.booking.b1").assertUsable()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { listOf(-1, 1) }.flatten(), shifts)
+        assertEquals(List(times) { week.last() }, picked)
     }
 }

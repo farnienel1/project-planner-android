@@ -26,6 +26,12 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.SettingsHub
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class SettingsContentTest {
@@ -153,5 +159,37 @@ class SettingsContentTest {
         rule.onNodeWithTag("appearanceSettings.footer").assertTextEquals(
             "Light keeps the usual white screens. Dark uses black and white. Match system follows your phone appearance setting.",
         )
+    }
+
+    /**
+     * Launch checklist 6.7: the Settings hub at the largest text, in dark mode, on a small phone and all together: Back,
+     * the title and the person's name, the rows, and Sign out with its question can be reached and pressed.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var backs = 0
+        var signOuts = 0
+        rule.showUnderEachCondition(content = {
+            SettingsContent(
+                AccountLoad.Ready(hub(admin = true)), ThemeChoice.System, "Rules 1.0.0",
+                onOpen = { route, _ -> opened += route }, onSignOut = { signOuts++ }, onBack = { backs++ },
+            )
+        }) { condition ->
+            rule.onNodeWithTag("settings.back").assertUsable().performClick()
+            rule.onNodeWithTag("settings.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("settings.name").assertUsable()
+            scrollTo("settings.personFill")
+            rule.onNodeWithTag("settings.personFill").assertUsable().performClick()
+            if (condition.dark) rule.textOf("settings.personFill").assertStandsOutInDark()
+            scrollTo("settings.building2Fill2")
+            rule.onNodeWithTag("settings.building2Fill2").assertUsable().performClick()
+            scrollTo("settings.signOut")
+            rule.onNodeWithTag("settings.signOut").assertUsable().performClick()
+            rule.textOf("settings.signOut").assertTextNotCut()
+            rule.onNodeWithTag("settings.signOutConfirm").assertUsable().performClick()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(times, backs)
+        assertEquals(times, signOuts)
+        assertEquals(List(times) { listOf(Routes.MY_PROFILE, Routes.ORGANISATION_SETTINGS) }.flatten(), opened)
     }
 }

@@ -20,12 +20,19 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextsDrawnAtLeast
+import us.projectplanner.android.ui.assertTextsNotCut
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
 
 @RunWith(AndroidJUnit4::class)
 class MainTabsTest {
@@ -299,5 +306,32 @@ class MainTabsTest {
         rule.onNodeWithTag("tab.projects").performClick()
         rule.pressBack()
         rule.onNodeWithText("showing Home").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, every bar tab can be
+     * seen and pressed, and More opens a sheet whose rows (Annual leave, Settings, Sign out) can be reached and pressed.
+     * The sheet opens in a window of its own, the phone's full size: the small phone only applies to the bar.
+     */
+    @Test fun theBarAndMoreStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { Shell() }) { condition ->
+            listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach {
+                rule.onNodeWithTag(it).assertUsable()
+                rule.assertTextsNotCut(it)
+                // Never under iOS's fixed 10 pt (`ContentView.swift:946–950`), at any text size or phone size.
+                rule.assertTextsDrawnAtLeast(it, 10.dp)
+            }
+            if (condition.dark) rule.textOf("tab.projects").assertStandsOutInDark()
+            rule.onNodeWithTag("tab.projects").performClick()
+            rule.onNodeWithText("showing Projects").assertIsDisplayed()
+            openMoreAndScrollTo("menu.annualLeave")
+            rule.onNodeWithTag("menu.annualLeave").assertUsable()
+            if (condition.dark) rule.textOf("menu.annualLeave").assertStandsOutInDark()
+            rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.signOut"))
+            rule.onNodeWithTag("menu.signOut").assertUsable()
+            rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
+            rule.onNodeWithTag("menu.settings").assertUsable().performClick()
+            rule.onNodeWithText("showing Settings").assertIsDisplayed()
+        }
     }
 }

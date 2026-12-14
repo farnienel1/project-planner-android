@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -240,6 +242,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onPerson: (String) -> Unit, onDay: (String) -> Unit) {
     item { TeamHero(ui) }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
@@ -257,7 +260,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
             TeamMonthNavigation(ui.teamMonthTitle, onTeamMonth)
             TeamCalendar(ui, selectedDay, onDay)
             ui.teamDays.firstOrNull { it.dayKey == selectedDay }?.let { TeamDaySummary(it) }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // iOS `AnnualLeaveLegend` (`PPWrapLayout`): whole entries wrap to the next line, never cut or squeezed.
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
                 LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
                 LegendItem(LeavePalette.ManyAway, stringResource(R.string.leave_legend_many))
@@ -540,9 +544,19 @@ internal fun MonthNavigation(title: String, onMonth: (Int) -> Unit, tag: String 
     }
 }
 
+/**
+ * iOS `AnnualLeaveLegend` (`AnnualLeaveDashboardUI.swift`, `PPWrapLayout`; owner 11 Nov: wrap by whole entry, never
+ * mid-word): at large text or on a small phone the entries go on to a second line instead of being squeezed off the
+ * end (launch checklist 6.7).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Legend() {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("leave.legend"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))

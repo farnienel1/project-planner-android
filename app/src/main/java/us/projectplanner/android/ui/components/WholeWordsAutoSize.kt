@@ -1,0 +1,66 @@
+package us.projectplanner.android.ui.components
+
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * iOS `lineLimit(lines)` with `minimumScaleFactor(minScale)` for a short label (a tile's name, a tab's name), in
+ * Compose's text auto-size. Layout only: no rule.
+ *
+ * The label is drawn at [maxFontSize] when it fits in [lines] lines with every word whole; otherwise a step smaller,
+ * down to [minScale] of it (iOS's floor). If it still doesn't fit at the floor, it stays at the floor and wraps on to
+ * more lines, at spaces only. Only a single word wider than the whole box at the floor goes smaller still, until it
+ * fits. At no step is it drawn under [minDrawn], in dp as drawn (after the phone's text size): there it stops, even if
+ * a word is then wider than the box. Use with no `maxLines` on the Text, so the wrap at the floor can add lines.
+ */
+data class WholeWordsAutoSize(
+    val maxFontSize: TextUnit,
+    val minScale: Float,
+    val lines: Int,
+    val minDrawn: Dp = 6.dp,
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val max = maxFontSize.value
+        val density = performLayout(constraints, text, maxFontSize).layoutInput.density
+        // Every size tried, largest first: from the largest in steps, while drawn at minDrawn or more (always the
+        // largest, if even that is drawn smaller).
+        val sizes = generateSequence(max) { it - STEP }
+            .takeWhile { it > 0f && (it == max || with(density) { it.sp.toDp() } >= minDrawn - SLACK) }
+            .toList()
+        val floor = max * minScale
+        val down = sizes.filter { it >= floor }
+        for (size in down) {
+            val layout = performLayout(constraints, text, size.sp)
+            if (layout.lineCount <= lines && fitsWholeWords(layout)) return size.sp
+        }
+        if (fitsWholeWords(performLayout(constraints, text, down.last().sp))) return down.last().sp
+        for (size in sizes.drop(down.size)) {
+            if (fitsWholeWords(performLayout(constraints, text, size.sp))) return size.sp
+        }
+        return sizes.last().sp
+    }
+
+    private companion object {
+        const val STEP = 0.5f
+        val SLACK = 0.01.dp
+    }
+}
+
+/** True when no line is dropped, the lines fit the box's height, and every line but the last ends at a word's end. */
+internal fun fitsWholeWords(layout: TextLayoutResult): Boolean {
+    if (layout.multiParagraph.didExceedMaxLines || layout.didOverflowHeight) return false
+    val text = layout.layoutInput.text.text
+    for (i in 0 until layout.lineCount - 1) {
+        val end = layout.getLineEnd(i)
+        val before = text[end - 1]
+        if (!(before.isWhitespace() || before == '-' || before == '/' || text.getOrNull(end)?.isWhitespace() == true)) return false
+    }
+    return true
+}

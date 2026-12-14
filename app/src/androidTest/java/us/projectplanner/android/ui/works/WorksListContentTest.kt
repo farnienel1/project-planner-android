@@ -12,6 +12,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 
 @RunWith(AndroidJUnit4::class)
 class WorksListContentTest {
@@ -168,5 +176,31 @@ class WorksListContentTest {
     @Test fun anEmptyOtherTabHasNoChooseButton() {
         show(ready(tab = "active", rows = emptyList()))
         rule.onNodeWithTag("projects.myList.choose").assertDoesNotExist()
+    }
+
+    /**
+     * Launch checklist 6.7: the Projects list at the largest text, in dark mode, on a small phone and all together: the
+     * title, the status tiles (count and name drawn whole), the search field and filter menu, and a job card can be
+     * reached and pressed.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            WorksListContent(WorksKind.Projects, ready(), onChoose = { chosen += it }, onOpen = { opened += it }, onSearch = { searched += it })
+        }) { condition ->
+            rule.onNodeWithTag("projects.title").assertUsable().assertTextNotCut()
+            listOf("active", "upcoming", "completed").forEach { tab ->
+                rule.onNodeWithTag("projects.tile.$tab").assertUsable()
+                rule.assertTextsNotCut("projects.tile.$tab")
+            }
+            rule.onNodeWithTag("projects.tile.active").performClick()
+            rule.onNodeWithTag("projects.search").assertUsable()
+            rule.onNodeWithTag("projects.menu").assertUsable()
+            rule.onNodeWithTag("projects.list").performScrollToNode(hasTestTag("projects.row.p1"))
+            rule.onNodeWithTag("projects.row.p1").assertUsable().performClick()
+            if (condition.dark) rule.onNodeWithText("High Street", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "active" }, chosen)
+        assertEquals(List(PhoneCondition.entries.size) { "p1" }, opened)
     }
 }

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.tabs
 
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -15,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -265,59 +267,69 @@ private fun TabBar(
         }
     }
     Surface(color = PPInk.Card, shadowElevation = 8.dp, modifier = Modifier.testTag("tab.bar")) {
-        Column(
-            Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AnimatedVisibility(editing) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    Text(
-                        stringResource(R.string.tab_reorder_hint),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PPColor.Brand,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(PPColor.Brand.copy(alpha = 0.15f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("tab.reorderHint"),
-                    )
-                }
-            }
-            if (editing && more.isNotEmpty()) {
-                // iOS: the first two tabs under More, then the rest with Done.
-                TabRow { more.take(2).forEach { button(it) } }
-                val rest = more.drop(2)
-                if (rest.isNotEmpty()) {
-                    TabRow {
-                        rest.forEach { button(it) }
-                        EditDoneButton(onDone)
+        // On a phone narrower than 360 dp the bar's side padding and the gaps between tabs are tighter, so each name
+        // keeps room to be drawn whole at 10 dp, iOS's size (launch checklist 6.7: "Manage Operatives", 320 dp).
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < CompactBarWidth
+            Column(
+                Modifier.navigationBarsPadding()
+                    .padding(horizontal = if (compact) 6.dp else 12.dp)
+                    .padding(top = 6.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedVisibility(editing) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        Text(
+                            stringResource(R.string.tab_reorder_hint),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PPColor.Brand,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PPColor.Brand.copy(alpha = 0.15f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("tab.reorderHint"),
+                        )
                     }
                 }
-            }
-            TabRow {
-                bar.forEach { button(it) }
-                BarButton(
-                    label = stringResource(R.string.tab_more),
-                    painter = painterResource(R.drawable.ic_tab_more),
-                    selected = selected in more,
-                    tag = "tab.more",
-                    onClick = { if (!editing) onMore() },
-                )
+                if (editing && more.isNotEmpty()) {
+                    // iOS: the first two tabs under More, then the rest with Done.
+                    TabRow(compact) { more.take(2).forEach { button(it) } }
+                    val rest = more.drop(2)
+                    if (rest.isNotEmpty()) {
+                        TabRow(compact) {
+                            rest.forEach { button(it) }
+                            EditDoneButton(onDone)
+                        }
+                    }
+                }
+                TabRow(compact) {
+                    bar.forEach { button(it) }
+                    BarButton(
+                        label = stringResource(R.string.tab_more),
+                        painter = painterResource(R.drawable.ic_tab_more),
+                        selected = selected in more,
+                        tag = "tab.more",
+                        onClick = { if (!editing) onMore() },
+                    )
+                }
             }
         }
     }
 }
 
+/** Narrower than this, the bar's padding and gaps are tighter (a 320 dp phone; most phones are 360 dp or wider). */
+private val CompactBarWidth = 360.dp
+
 @Composable
-private fun TabRow(content: @Composable RowScope.() -> Unit) {
+private fun TabRow(compact: Boolean, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
             .background(PPInk.Page)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = if (compact) 4.dp else 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -393,7 +405,13 @@ private fun RowScope.BarButton(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 12.sp)
+        // iOS `tabButton(for:)` (`ContentView.swift:946–950`): a fixed 10 pt that never grows, up to two lines. Here the
+        // name grows with the phone's text size where there is room, and shrinks back before a word would be split or
+        // cut, but never under 10 dp as drawn, iOS's size (launch checklist 6.7, owner 11 Nov).
+        Text(
+            label, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, lineHeight = 12.sp,
+            autoSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2, minDrawn = 10.dp),
+        )
     }
 }
 

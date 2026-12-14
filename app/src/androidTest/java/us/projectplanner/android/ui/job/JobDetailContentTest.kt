@@ -11,10 +11,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.JobTile
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 
 @RunWith(AndroidJUnit4::class)
 class JobDetailContentTest {
@@ -120,5 +127,35 @@ class JobDetailContentTest {
             "longitude" to kotlinx.serialization.json.JsonPrimitive(-0.12345678),
         ))
         assertEquals("51.50000, -0.12346", JobDetailViewModel.location(job))
+    }
+
+    /**
+     * Launch checklist 6.7: a job's page at the largest text, in dark mode, on a small phone and all together: Back,
+     * the title, the hero's figures, every Manage tile (its name drawn whole) and the location row can be reached and
+     * pressed.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var backs = 0
+        rule.showUnderEachCondition(content = {
+            JobDetailContent(ready(), onBack = { backs++ }, onOpenTile = { opened += it }, onOpenLocation = { locations++ })
+        }) { condition ->
+            rule.onNodeWithTag("job.back").assertUsable().performClick()
+            rule.onNodeWithTag("job.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("job.hero.complete").assertUsable()
+            rule.onNodeWithTag("job.hero.daysLeft").assertUsable()
+            listOf(JobTile.Scheduling, JobTile.Tasks, JobTile.Deadlines).forEach { tile ->
+                rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.tile.${tile.name}"))
+                rule.onNodeWithTag("job.tile.${tile.name}").assertUsable()
+                rule.assertTextsNotCut("job.tile.${tile.name}")
+            }
+            rule.onNodeWithTag("job.tile.Tasks").performClick()
+            if (condition.dark) rule.textOf("job.tile.Tasks").assertStandsOutInDark()
+            rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.location"))
+            rule.onNodeWithTag("job.location").assertUsable().performClick()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(times, backs)
+        assertEquals(List(times) { JobTile.Tasks }, opened)
+        assertEquals(times, locations)
     }
 }

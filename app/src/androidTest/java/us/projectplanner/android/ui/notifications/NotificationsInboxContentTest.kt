@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +29,12 @@ import us.projectplanner.android.data.NotificationToggle
 import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
 import us.projectplanner.android.ui.feedback.FeedbackSettingsUi
 import java.time.Instant
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 
 @RunWith(AndroidJUnit4::class)
 class NotificationsInboxContentTest {
@@ -175,5 +182,27 @@ class NotificationsInboxContentTest {
             MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true), saving = true))
         }
         rule.onNodeWithTag("settingsNotificationsHub.row.bookedOntoJob.toggle").assertIsNamedSwitch("Booked onto a job").assertIsOn().assertIsNotEnabled()
+    }
+
+    /**
+     * Launch checklist 6.7: the inbox at the largest text, in dark mode, on a small phone and all together: Back, the
+     * title and a notification (its title, message and time drawn whole) can be reached and pressed.
+     */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<String>()
+        var backs = 0
+        rule.showUnderEachCondition(content = {
+            NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = { backs++ }, onOpen = { opened += it.id })
+        }) { condition ->
+            rule.onNodeWithTag("notifications.back").assertUsable().performClick()
+            rule.onNodeWithTag("notifications.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("notifications.page").performScrollToNode(hasTestTag("notifications.row.n1"))
+            rule.onNodeWithTag("notifications.row.n1").assertUsable().performClick()
+            rule.assertTextsNotCut("notifications.row.n1")
+            if (condition.dark) rule.textOf("notifications.row.n1").assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(times, backs)
+        assertEquals(List(times) { "n1" }, opened)
     }
 }
