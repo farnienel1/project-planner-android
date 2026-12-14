@@ -395,8 +395,8 @@ private fun RowScope.BarButton(
     ) {
         Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         // iOS `tabButton(for:)` (`ContentView.swift:946–950`): a fixed 10 pt that never grows, up to two lines. Here the
-        // name grows with the phone's text size but shrinks back (to half, iOS's size at font scale 2.0) before a word
-        // would be split or cut (launch checklist 6.7, owner 11 Nov).
+        // name grows with the phone's text size but shrinks back (to half, iOS's size at font scale 2.0, and on a 320 dp
+        // phone a little further) before a word would be split or cut (launch checklist 6.7, owner 11 Nov).
         Text(
             label, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, lineHeight = 12.sp,
             autoSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2),

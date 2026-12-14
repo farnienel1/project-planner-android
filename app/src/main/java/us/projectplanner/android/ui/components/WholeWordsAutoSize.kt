@@ -6,6 +6,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
@@ -15,8 +16,8 @@ import androidx.compose.ui.unit.sp
  * The label is drawn at [maxFontSize] when it fits in [lines] lines with every word whole; otherwise a step smaller,
  * down to [minScale] of it (iOS's floor). If it still doesn't fit at the floor, it stays at the floor and wraps on to
  * more lines, at spaces only. Only a single word wider than the whole box at the floor goes smaller still, until it
- * fits. A word is never split across lines or cut off (owner, 11 Nov: never mid-word). Use with no `maxLines` on the
- * Text, so the wrap at the floor can add lines.
+ * fits (but never under 6 dp as drawn). A word is never split across lines or cut off (owner, 11 Nov: never
+ * mid-word). Use with no `maxLines` on the Text, so the wrap at the floor can add lines.
  */
 data class WholeWordsAutoSize(val maxFontSize: TextUnit, val minScale: Float, val lines: Int) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
@@ -29,17 +30,23 @@ data class WholeWordsAutoSize(val maxFontSize: TextUnit, val minScale: Float, va
             size -= STEP
         }
         if (fitsWholeWords(performLayout(constraints, text, floor.sp))) return floor.sp
+        // Below the floor, never above it: smaller in steps until the longest word fits, but not under SMALLEST as
+        // drawn (after the phone's text size), so the floor of a small label (the bar's 5 sp) still has room to go.
+        var smallest = floor
         size = floor - STEP
-        while (size > SMALLEST) {
-            if (fitsWholeWords(performLayout(constraints, text, size.sp))) return size.sp
+        while (size > 0f) {
+            val layout = performLayout(constraints, text, size.sp)
+            if (with(layout.layoutInput.density) { size.sp.toDp() } < SMALLEST) break
+            smallest = size
+            if (fitsWholeWords(layout)) return size.sp
             size -= STEP
         }
-        return SMALLEST.sp
+        return smallest.sp
     }
 
     private companion object {
         const val STEP = 0.5f
-        const val SMALLEST = 6f
+        val SMALLEST = 6.dp
     }
 }
 
