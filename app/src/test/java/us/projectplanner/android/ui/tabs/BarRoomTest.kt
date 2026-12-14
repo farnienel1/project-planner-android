@@ -1,0 +1,70 @@
+package us.projectplanner.android.ui.tabs
+
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * How the bottom bar shares its width (BarRoom.kt). Layout only, no rule. The needs below are about what the emulator
+ * measures for the widest word of each name at 10 dp in Roboto Medium with Material's 0.5 sp letter spacing, rounded up
+ * [Guessing: measured from Roboto's metrics, not on a phone; they matched what CI split and kept whole to about 1 dp]:
+ * "Operatives" 53.5, "Contractors" 59, "Wholesalers" 61 at normal text, and "Operatives" 58.5 at the largest; the
+ * short names need the 48 dp touch target.
+ */
+class BarRoomTest {
+    private val touch = 48.dp
+    private val defaults = listOf(touch, touch, touch, 53.5.dp, touch) // Home, Projects, Small Works, Manage Operatives, More
+    private val defaultsLargest = listOf(touch, touch, touch, 58.5.dp, touch)
+    private val widest = listOf(touch, 61.dp, 59.dp, 53.5.dp, touch) // Home, Wholesalers, Sub Contractors, Manage Operatives, More
+
+    @Test fun equalSharesAreIosSpacing() {
+        // 412 dp: (412 − 24 − 20 − 48) / 5 = 64 dp each; 360 dp: 53.6; 320 dp: 45.6.
+        assertEquals(64f, BarSpacing.Regular.share(412.dp, 5).value, 0.001f)
+        assertEquals(53.6f, BarSpacing.Regular.share(360.dp, 5).value, 0.001f)
+        // Compact: 320 dp: (320 − 12 − 8 − 8) / 5 = 58.4; 360 dp: 66.4.
+        assertEquals(58.4f, BarSpacing.Compact.share(320.dp, 5).value, 0.001f)
+        assertEquals(66.4f, BarSpacing.Compact.share(360.dp, 5).value, 0.001f)
+    }
+
+    @Test fun aWidePhoneKeepsIosSpacing() {
+        assertEquals(BarSpacing.Regular, barSpacing(412.dp, listOf(defaults)))
+        assertEquals(BarSpacing.Regular, barSpacing(412.dp, listOf(widest)))
+    }
+
+    @Test fun aNameThatWouldNotFitMakesTheBarCompact() {
+        // F1 on #189: at 360 dp the regular share (53.6) fits the default names at normal text (unchanged), but not
+        // "Operatives" at the largest text (58.5) or "Wholesalers": tighter, from the room, not a fixed 360 dp line.
+        assertEquals(BarSpacing.Regular, barSpacing(360.dp, listOf(defaults)))
+        assertEquals(BarSpacing.Compact, barSpacing(360.dp, listOf(defaultsLargest)))
+        assertEquals(BarSpacing.Compact, barSpacing(360.dp, listOf(widest)))
+        // 320 dp: even the touch target needs it, as before.
+        assertEquals(BarSpacing.Compact, barSpacing(320.dp, listOf(defaults)))
+    }
+
+    @Test fun anyRowOnScreenDecides() {
+        val editRow = listOf(61.dp, 59.dp, 53.5.dp, touch, touch)
+        assertEquals(BarSpacing.Regular, barSpacing(412.dp, listOf(defaults, listOf(touch, touch))))
+        assertEquals(BarSpacing.Compact, barSpacing(380.dp, listOf(defaults, listOf(touch, touch), editRow)))
+    }
+
+    @Test fun equalSharesWhileEveryNameFits() {
+        assertEquals(listOf(65, 65, 64, 64, 64), shareBarRoom(322, listOf(48, 48, 48, 54, 48)))
+    }
+
+    @Test fun byNeedWhenAnEqualShareIsTooSmall() {
+        // A 320 dp phone at 2.75 px/dp with the widest names: 292 dp of room = 803 px; needs 132, 171, 163, 149, 132.
+        val widths = shareBarRoom(803, listOf(132, 171, 163, 149, 132))
+        assertEquals(803, widths.sum())
+        assertEquals(listOf(132 + 12, 171 + 11, 163 + 11, 149 + 11, 132 + 11), widths)
+    }
+
+    @Test fun inProportionWhenEvenTheNeedsDoNotFit() {
+        val widths = shareBarRoom(100, listOf(60, 60))
+        assertEquals(listOf(50, 50), widths)
+        assertEquals(100, shareBarRoom(100, listOf(70, 50, 30)).sum())
+    }
+
+    @Test fun noTabsNoWidths() {
+        assertEquals(emptyList<Int>(), shareBarRoom(100, emptyList()))
+    }
+}

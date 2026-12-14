@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -28,12 +29,7 @@ data class WholeWordsAutoSize(
 ) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         val max = maxFontSize.value
-        val density = performLayout(constraints, text, maxFontSize).layoutInput.density
-        // Every size tried, largest first: from the largest in steps, while drawn at minDrawn or more (always the
-        // largest, if even that is drawn smaller).
-        val sizes = generateSequence(max) { it - STEP }
-            .takeWhile { it > 0f && (it == max || with(density) { it.sp.toDp() } >= minDrawn - SLACK) }
-            .toList()
+        val sizes = sizes(performLayout(constraints, text, maxFontSize).layoutInput.density)
         val floor = max * minScale
         val down = sizes.filter { it >= floor }
         for (size in down) {
@@ -45,6 +41,23 @@ data class WholeWordsAutoSize(
             if (fitsWholeWords(performLayout(constraints, text, size.sp))) return size.sp
         }
         return sizes.last().sp
+    }
+
+    /**
+     * The smallest size the label is ever drawn at under [density] (the phone's text size): where a word wider than
+     * its box stops shrinking. A box at least as wide as each word at this size never splits a word.
+     */
+    fun smallest(density: Density): TextUnit = sizes(density).last().sp
+
+    /**
+     * Every size tried, largest first: from the largest in steps, while drawn at [minDrawn] or more (always the
+     * largest, if even that is drawn smaller).
+     */
+    private fun sizes(density: Density): List<Float> {
+        val max = maxFontSize.value
+        return generateSequence(max) { it - STEP }
+            .takeWhile { it > 0f && (it == max || with(density) { it.sp.toDp() } >= minDrawn - SLACK) }
+            .toList()
     }
 
     private companion object {
