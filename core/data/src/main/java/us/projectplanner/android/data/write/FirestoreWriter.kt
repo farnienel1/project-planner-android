@@ -198,7 +198,7 @@ sealed interface WriteResult {
  *   Firestore's own queue, as iOS does (15 s is iOS `FirestoreWriteAck.defaultTimeoutSeconds`, a Swift constant:
  *   proposal P37);
  * - a write that asks for the server's own answer (`wait = null`) waits for it, but at most [serverAnswerMillis]
- *   ([SERVER_ANSWER_LIMIT_MILLIS], 20 s, known issue #128). Firestore answers a write only while the user it was
+ *   ([SERVER_ANSWER_LIMIT_MILLIS], 15 s, known issues #128 and #137). Firestore answers a write only while the user it was
  *   queued under is still signed in, so before this a sign-out or account switch mid-save left "Saving…" for ever
  *   (owner decision 17 Nov "A save never sticks on Saving…"). Past the limit it is [WriteResult.PendingSync] like any
  *   bounded wait: Firestore holds the write and [onSettledAfterTimeout] hears its late outcome, so the caller can
@@ -719,11 +719,19 @@ class FirestoreWriter(
 
         /**
          * The longest a save that asks for the server's own answer (`wait = null`) waits before it is shown as waiting
-         * for the server (known issue #128): 20 s, as web's owner decision 23 Nov (`confirmQualificationWrite`) and iOS
-         * `OperativeQualificationsEditorView.writeWaitSeconds` / `FirebaseBackend.subcontractorDocumentLinkConfirmSeconds`.
-         * Not in the rulebook yet: proposed for `lib/canonical` beside P37's write timings.
+         * for the server (known issue #128): 15 s, the iPhone's general write wait (iOS
+         * `FirestoreWriteAck.defaultTimeoutSeconds`, `Core/FirestoreWriteAck.swift:23`; owner answer 14 Dec, known issue
+         * #137: "copy the iPhone"), as web's owner decision 17 Nov.
+         *
+         * The iPhone waits 20 s only for qualification writes (`OperativeQualificationsEditorView.writeWaitSeconds`,
+         * `Views/OperativeQualificationsEditorView.swift:60`, :742–748; web decision 23 Nov) and the sub contractor
+         * document link (`FirebaseBackend.subcontractorDocumentLinkConfirmSeconds`,
+         * `Core/FirebaseBackend+SubcontractorDocuments.swift:177`). Neither uses this constant on Android: My
+         * Qualifications is read only (no qualification write yet), and the link is a [transaction], which has no
+         * bounded wait (known issue #128, follow-up). Each gets its own 20 s, citing iOS, when it is bounded.
+         * Not in the rulebook yet: proposal P173 moves it into `WRITE_TIMING` (P37); Android then reads it from there.
          */
-        const val SERVER_ANSWER_LIMIT_MILLIS = 20_000L
+        const val SERVER_ANSWER_LIMIT_MILLIS = 15_000L
 
         /** Firestore's limit on the writes of one batch (`WriteBatch`: 500). Not a business rule. */
         const val MAX_BATCH_OPERATIONS = 500

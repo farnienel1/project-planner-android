@@ -89,6 +89,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 
 @Composable
 fun MyScheduleScreen(
@@ -254,8 +255,9 @@ private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickD
  * scrolling row (`ScrollView(.horizontal)`, :1652) of fixed 48 × 64 tiles (:1695) 8 apart (:1653), 10 above and below
  * (:1660). It runs edge to edge across the navy header, under its 16 gutter, with its tiles starting 16 in (iOS: the
  * `ScrollView` padded by −16 at the sides, its row by 16, :1658–1662). Each tile: the weekday
- * (caption2, semibold), the day number (title2, semibold, bold when chosen, tabular digits; iOS's is the rounded design,
- * :1677, which Android has no system font for, known issue #136) and a row of dots 6 tall
+ * (caption2, semibold), the day number (title2, 22, semibold, bold when chosen, tabular digits, in the rounded design,
+ * :1677–1679: Android draws it in Nunito, [PPFont.RoundedDigits], the owner's 14 Dec stand-in for SF Rounded, known
+ * issue #136) and a row of dots 6 tall
  * (leave, bookings), 4 apart (:1672–1693). The chosen day is a white tile with navy text (:1675, :1680, :1696). iOS sets no
  * line limit or minimumScaleFactor: at large text the words keep their size and the tile does not grow; what does not
  * fit is clipped by the strip, as iOS's `ScrollView` clips its content.
@@ -302,7 +304,7 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
                     )
                     Text(
                         ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                        fontFamily = PPFont.RoundedDigits, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (on) PPColor.Navy else Color.White, textAlign = TextAlign.Center,
                     )
                     Row(Modifier.height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
