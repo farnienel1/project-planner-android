@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.home
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.feedback.SignInWelcome
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
@@ -208,7 +210,13 @@ internal fun HomeGreetingRow(
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
+                // iOS `PPGreetingLabel`: one line, shrinking to 80 %, then "…" (`lineLimit(1)`, `minimumScaleFactor(0.8)`).
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.headlineLarge.fontSize * 0.8f,
+                    maxFontSize = MaterialTheme.typography.headlineLarge.fontSize,
+                ),
                 modifier = Modifier.testTag("home.greeting"),
             )
         }
