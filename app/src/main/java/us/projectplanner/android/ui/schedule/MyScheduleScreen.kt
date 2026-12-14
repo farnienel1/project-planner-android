@@ -64,6 +64,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
@@ -249,9 +252,10 @@ private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickD
 /**
  * iOS `dayStrip` / `dayButton` (`MyScheduleView.swift:1651–1718`; owner decision 14 Dec, match the iPhone): a sideways
  * scrolling row (`ScrollView(.horizontal)`, :1652) of fixed 48 × 64 tiles (:1695) 8 apart (:1653), 10 above and below
- * (:1660). It starts 16 in, as iOS's; iOS's row also runs on under the header's 16 gutter when scrolled (:1658–1662),
- * Android's stops at the gutter (known issue #136). Each tile: the weekday
- * (caption2, semibold), the day number (title2, semibold, bold when chosen, tabular digits) and a row of dots 6 tall
+ * (:1660). It runs edge to edge across the navy header, under its 16 gutter, with its tiles starting 16 in (iOS: the
+ * `ScrollView` padded by −16 at the sides, its row by 16, :1658–1662). Each tile: the weekday
+ * (caption2, semibold), the day number (title2, semibold, bold when chosen, tabular digits; iOS's is the rounded design,
+ * :1677, which Android has no system font for, known issue #136) and a row of dots 6 tall
  * (leave, bookings), 4 apart (:1672–1693). The chosen day is a white tile with navy text (:1675, :1680, :1696). iOS sets no
  * line limit or minimumScaleFactor: at large text the words keep their size and the tile does not grow; what does not
  * fit is clipped by the strip, as iOS's `ScrollView` clips its content.
@@ -262,9 +266,17 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
         Modifier
             .padding(vertical = 10.dp)
             .fillMaxWidth()
+            // iOS `.padding(.horizontal, -PPMetrics.screenGutter)` (:1662): 16 wider on each side than the header's content.
+            .layout { measurable, constraints ->
+                val gutter = StripGutter.roundToPx()
+                val placeable = measurable.measure(constraints.offset(horizontal = 2 * gutter))
+                layout(constraints.constrainWidth(placeable.width - 2 * gutter), placeable.height) { placeable.place(-gutter, 0) }
+            }
             .clipToBounds()
+            .testTag("schedule.strip")
             .horizontalScroll(rememberScrollState())
-            .testTag("schedule.strip"),
+            // iOS `.padding(.horizontal, PPMetrics.screenGutter)` on the row (:1658).
+            .padding(horizontal = StripGutter),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (day in ui.days) {
@@ -302,6 +314,9 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
         }
     }
 }
+
+/** iOS `PPMetrics.screenGutter`: the header's side padding (`PPPage`), which the week strip runs under. */
+private val StripGutter = 16.dp
 
 @Composable
 private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))

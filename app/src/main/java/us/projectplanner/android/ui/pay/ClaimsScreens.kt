@@ -618,9 +618,9 @@ internal fun ClaimFormDialog(
                 }
                 ui.evidenceError?.let { item { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) } }
                 // An evidence check with no rulebook answer stays on the Evidence card, never the form's notice (#179 review);
-                // Try again is off while the save is under way or waiting for the server.
+                // Try again works while saving or waiting too, as Add evidence (iOS never turns it off).
                 ui.evidenceRetry?.let { retry ->
-                    item { RulesUnavailableRow("pay.claims.form.evidence", retry.takeIf { ui.saving == null && !ui.waitingForServer }) }
+                    item { RulesUnavailableRow("pay.claims.form.evidence", retry) }
                 }
                 if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink2) }
                 ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }

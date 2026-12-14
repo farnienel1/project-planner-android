@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.overview
 
+import us.projectplanner.android.data.BookingEditResult
+import kotlinx.coroutines.async
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -500,7 +502,15 @@ class DailyOverviewViewModel @Inject constructor(
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
-        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request, historic) }
+        // A firm's booking is deleted with its editor open, which closes only once the booking is gone (iOS
+        // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`). The delete runs in the
+        // screen's scope, so closing the editor meanwhile does not stop it.
+        val deleteInPlace: (suspend () -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
+            { viewModelScope.async { bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED) }.await() }
+        } else {
+            null
+        }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace) { request -> finishEdit(controller, session, target, request, historic) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {
@@ -521,6 +531,18 @@ class DailyOverviewViewModel @Inject constructor(
         val row = engine.parseSubcontractorBookings(listOf(StoredDocument(booking.id, booking.stored)), zone)?.firstOrNull() ?: return null
         val wanted = engine.normalizeDocumentId(row.text("subcontractorId") ?: return null) ?: return null
         return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }?.text("name")
+    }
+
+    /** The sync list's summary of a deleted booking (its day, place and stored times). */
+    private fun deleteSummary(target: BookingEditTarget): SyncSummaryBooking {
+        val stored = target.booking.stored
+        return SyncSummaryBooking(
+            dayKey = target.dayKey,
+            place = target.place,
+            startTime = stored.text("workStartTime"),
+            endTime = stored.text("workEndTime"),
+            timeSlot = stored.text("timeSlot"),
+        )
     }
 
     /** The editor closed (iOS sets `bookingEditTarget = nil` first), then the save or delete runs and its outcome shows. */
@@ -552,22 +574,15 @@ class DailyOverviewViewModel @Inject constructor(
                     }
                 }
                 BookingEditRequest.Delete -> {
-                    val stored = target.booking.stored
-                    val summary = SyncSummaryBooking(
-                        dayKey = target.dayKey,
-                        place = target.place,
-                        startTime = stored.text("workStartTime"),
-                        endTime = stored.text("workEndTime"),
-                        timeSlot = stored.text("timeSlot"),
-                    )
-                    // A refused labour or subcontractor delete is the "Booking not deleted" alert (iOS: an alert for labour; for
-                    // a firm's booking the refusal sound with the sheet kept open, which Android cannot do, so it says why).
+                    val summary = deleteSummary(target)
+                    // A refused labour delete is the "Booking not deleted" alert (iOS `DailyOverviewView.swift:1071–1082`); a
+                    // firm's booking never comes here (it is deleted with its editor open, see `deleteInPlace`).
                     // A delete that went ahead on a day of a signed timesheet is iOS's "Booking deleted" alert with
                     // `bookingDeleteSignedTimesheetWarning` (known issue #57).
                     val people = leavePeople(session, historic)
                     post(BookingDeleteWarning.deleteOutcome(
                         delete = { bookingEditor.delete(session, target.access, target.booking, summary).withFeedback(FeedbackEvent.BOOKING_DELETED) },
-                        outcome = { BookingEditRouting.deleteOutcome(it, labour = target.booking.collection != BookingCollection.MANAGER_SCHEDULE) },
+                        outcome = { BookingEditRouting.deleteOutcome(it, labour = target.booking.collection == BookingCollection.LABOUR) },
                         sheets = {
                             people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }
                         },

@@ -20,6 +20,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.data.offline.SyncSummaryBooking
@@ -127,6 +128,13 @@ class BookingEditorController(
     val target: BookingEditTarget,
     private val timeZone: String,
     private val scope: CoroutineScope,
+    /**
+     * Set for a firm's booking (iOS `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`):
+     * Delete runs while the editor stays open; once the booking is gone the editor closes, and a refused delete keeps it
+     * open with the refusal sound only (the call plays its own feedback). Null: Delete closes the editor first and the
+     * screen deletes (iOS's labour and manager sheets).
+     */
+    private val deleteInPlace: (suspend () -> BookingEditResult)? = null,
     private val onDone: (BookingEditRequest?) -> Unit,
 ) {
     private val manager = target.booking.collection == BookingCollection.MANAGER_SCHEDULE
@@ -641,7 +649,27 @@ class BookingEditorController(
 
     fun confirmDelete() {
         inputs.update { it.copy(confirmDelete = false) }
-        if (target.canDelete && deleteBlocked.value == null) finish(BookingEditRequest.Delete)
+        if (!target.canDelete || deleteBlocked.value != null) return
+        val inPlace = deleteInPlace ?: return finish(BookingEditRequest.Delete)
+        // iOS `if isSaving { return }`.
+        if (inputs.value.busy || finished.get()) return
+        inputs.update { it.copy(busy = true, error = null) }
+        scope.launch {
+            val result = try {
+                inPlace()
+            } finally {
+                inputs.update { it.copy(busy = false) }
+            }
+            when (result) {
+                // Gone (iOS: no longer in `subcontractorStore.bookings`): the editor closes.
+                BookingEditResult.Confirmed, BookingEditResult.DroppedLocal, BookingEditResult.PendingSync,
+                BookingEditResult.Queued, BookingEditResult.NothingToSave -> finish(null)
+                // No rulebook answer: "Couldn't load the rules — try again" in the editor (AGENTS.md rule 3).
+                BookingEditResult.RulesUnavailable -> inputs.update { it.copy(error = EditorMessage.RulesUnavailable) }
+                // Refused: the editor stays open; the refusal sound has played (iOS `Feedback.play(.actionRefused)`).
+                else -> Unit
+            }
+        }
     }
 
     /** "Keep the break": the save again with the switch as it is. */

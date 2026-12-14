@@ -165,20 +165,11 @@ fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
 }
 
 /**
- * Every text drawn in the node tagged [tag] is drawn at [smallest] or larger, as it is on screen (after any auto-size
- * and the phone's text size, which is non-linear above 1.3). The layout's style keeps the size asked for, not the one
- * auto-size drew, so the size is read from the glyphs: the first word's first three letters are at least as wide as the
- * same letters laid out at [smallest] (2 % slack for rounding).
- */
-fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, smallest: Dp) =
-    eachTextDrawn(tag, smallest) { word, drawn, reference ->
-        assertTrue("$word is drawn under $smallest: ${drawn.toInt()} px wide, ${reference.toInt()} px at $smallest", drawn >= reference * 0.98)
-    }
-
-/**
  * Every text drawn in the node tagged [tag] is drawn at exactly [size] as it is on screen, whatever the phone's text
- * size: an iOS fixed point size (`.font(.system(size:))`), which never grows with Dynamic Type. Read from the glyphs as
- * [assertTextsDrawnAtLeast] does, within 2 % either way.
+ * size: an iOS fixed point size (`.font(.system(size:))`), which never grows with Dynamic Type. The layout's style keeps
+ * the size asked for, not the one drawn, so the size is read from the glyphs: the first word's first three letters are
+ * as wide as the same letters laid out at [size], within 2 % either way (three letters, so a name iOS truncates,
+ * "Wholes…", is still measured on letters it shows).
  */
 fun SemanticsNodeInteractionsProvider.assertTextsDrawnAt(tag: String, size: Dp) =
     eachTextDrawn(tag, size) { word, drawn, reference ->

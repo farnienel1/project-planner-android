@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -166,16 +167,30 @@ class ScheduleContentTest {
             rule.onNodeWithTag("schedule.next").assertUsable().performClick()
             week.forEach { key ->
                 // iOS `dayButton`: a fixed 48 × 64 tile at every text size (`MyScheduleView.swift:1695`) in a sideways
-                // `ScrollView` (:1652), so none is squeezed or grown to fit. Its texts have no line limit or
-                // minimumScaleFactor on iOS (:1673–1680): they are not cut by a limit and no word is split.
+                // `ScrollView` (:1652), so none is squeezed or grown to fit.
                 rule.onNodeWithTag("schedule.strip.$key").assertUsable().assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(64.dp)
-                rule.assertTextsNotCut("schedule.strip.$key")
+                // Its texts have no line limit or minimumScaleFactor on iOS (:1673–1680): no "…" and no shrinking. At
+                // large text they are taller than the tile, and what does not fit is CLIPPED, as iOS's `ScrollView`
+                // clips: this checks that iOS behaviour, not that the words are whole.
+                assertNoLineLimitAsOnIos("schedule.strip.$key")
+            }
+            // The clip: the strip is exactly the tiles' 64 tall, so nothing taller is drawn outside it.
+            rule.onNodeWithTag("schedule.strip").assertHeightIsEqualTo(64.dp)
+            // iOS runs the strip edge to edge under the header's 16 gutter (:1658–1662); its first tile starts 16 in.
+            // (Positions and sizes as laid out: bounds in root would be clipped to the header's padded content.)
+            val page = rule.onNodeWithTag("schedule.page").fetchSemanticsNode()
+            val strip = rule.onNodeWithTag("schedule.strip").fetchSemanticsNode()
+            val tile = rule.onNodeWithTag("schedule.strip.${week[0]}").fetchSemanticsNode()
+            with(rule.density) {
+                assertEquals("the strip starts at the screen's edge", 0f, (strip.positionInRoot.x - page.positionInRoot.x).toDp().value, 0.75f)
+                assertEquals("the strip is as wide as the screen", page.size.width.toDp().value, strip.size.width.toDp().value, 0.75f)
+                assertEquals("the first tile starts 16 in", 16f, (tile.positionInRoot.x - page.positionInRoot.x).toDp().value, 0.75f)
             }
             // iOS `HStack(spacing: 8)` (:1653): 8 between tiles.
             val first = rule.onNodeWithTag("schedule.strip.${week[0]}").fetchSemanticsNode().boundsInRoot
             val second = rule.onNodeWithTag("schedule.strip.${week[1]}").fetchSemanticsNode().boundsInRoot
             assertEquals("the gap between tiles", 8f, with(rule.density) { (second.left - first.right).toDp() }.value, 0.75f)
-            rule.onNodeWithTag("schedule.strip.${week.last()}").performClick()
+            rule.onNodeWithTag("schedule.strip.${week.last()}").performScrollTo().performClick()
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
             rule.onNodeWithTag("schedule.booking.m1").assertUsable()
             if (condition.dark) rule.textOf("schedule.booking.m1").assertStandsOutInDark()
@@ -185,5 +200,26 @@ class ScheduleContentTest {
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), shifts)
         assertEquals(List(times) { week.last() }, picked)
+    }
+
+    /**
+     * iOS sets no `lineLimit` on the week strip's texts (`MyScheduleView.swift:1673–1680`): Android's have no line
+     * limit and no "…" either (`maxLines` unlimited, overflow clipped by the tile, not ellipsized).
+     */
+    private fun assertNoLineLimitAsOnIos(tag: String) {
+        val texts = rule.onAllNodes(
+            (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+            useUnmergedTree = true,
+        )
+        val count = texts.fetchSemanticsNodes().size
+        assertTrue("no text in $tag", count > 0)
+        repeat(count) { i ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            texts[i].fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            layouts.forEach { layout ->
+                assertEquals("${layout.layoutInput.text}: no line limit, as iOS", Int.MAX_VALUE, layout.layoutInput.maxLines)
+                assertEquals("${layout.layoutInput.text}: no \"…\", as iOS", TextOverflow.Clip, layout.layoutInput.overflow)
+            }
+        }
     }
 }

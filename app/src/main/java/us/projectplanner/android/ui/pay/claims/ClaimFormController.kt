@@ -88,7 +88,12 @@ data class ClaimFormUi(
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
     val canSave: Boolean get() = draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
     val evidenceCount: Int get() = kept.size + pending.size
-    val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax && saving == null && !waitingForServer
+    /**
+     * Also while saving or waiting for the server, as iOS's Add evidence buttons, never disabled (`ClaimEvidenceEditor.swift:63–96`;
+     * owner decision 14 Dec, match the iPhone). A pick added then is not part of the save under way (iOS uploads the
+     * `evidence` copied at Save, `PayeClaimsViews.swift:1126–1131`).
+     */
+    val canAddEvidence: Boolean get() = evidenceMax != null && evidenceCount < evidenceMax
 }
 
 /**
@@ -152,11 +157,11 @@ class ClaimFormController(
     private var opened = 0
     /** Picks whose check had no rulebook answer, kept for the Evidence card's Try again ([ClaimFormUi.evidenceRetry]). */
     private val held = mutableListOf<PendingClaimEvidence>()
-    /** Picks removed while a save was uploading: their files are deleted once that save is over ([removePending]). */
+    /**
+     * Picks removed while a save was uploading: the save still uploads them (it took its copy at Save, as iOS), so their
+     * files are deleted only once that save is over ([removePending]).
+     */
     private val removedWhileSaving = mutableListOf<PendingClaimEvidence>()
-
-    /** Saving, or saved on this phone and waiting for the server: no new pick joins the draft sent (Add evidence). */
-    private val locked: Boolean get() = _ui.value?.let { it.saving != null || it.waitingForServer } == true
 
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
@@ -239,12 +244,8 @@ class ClaimFormController(
      * location and keeps it. A file whose location could not be removed is deleted and refused with [locationRefused].
      */
     override fun addEvidence(piece: PendingClaimEvidence) {
-        // Never into a save under way or waiting for the server (the late Saved would close the form without it): kept
-        // for Try again instead. The screen's buttons are off then; this is the controller's own guard.
-        if (locked) {
-            hold(piece)
-            return
-        }
+        // While saving or waiting, a pick joins the form but not the save under way (it uploads the picks taken at Save),
+        // as on iOS; if that save ends the form, the pick goes with it ([close]).
         // No form open (closed while the screen was still copying it): the pick is not wanted (#185 review).
         if (_ui.value == null) {
             deletePicks(listOf(piece))
@@ -302,9 +303,8 @@ class ClaimFormController(
         _ui.update { it?.copy(evidenceRetry = ::retryHeld) }
     }
 
-    /** Try again: checks the held picks again. Not while saving or waiting (the card hides it then too). */
+    /** Try again: checks the held picks again. */
     private fun retryHeld() {
-        if (locked) return
         val pieces = held.toList()
         held.clear()
         _ui.update { it?.copy(evidenceRetry = null) }
@@ -345,15 +345,18 @@ class ClaimFormController(
 
     /**
      * Remove works while saving or waiting for the server too, as iOS's evidence rows (`ClaimEvidenceEditor.swift:51–59`,
-     * never disabled; owner decision 14 Dec). The save under way keeps what it started with (open owner question: iOS
-     * builds the draft after its uploads, `PayeClaimsViews.swift:1140–1155`).
+     * never disabled; owner decision 14 Dec). A kept entry removed during the upload is left out of the save, which reads
+     * the kept evidence after its uploads, as iOS (`PayeClaimsViews.swift:1137–1150`).
      */
     override fun removeKept(entry: JsonObject) {
         _ui.update { it?.copy(kept = it.kept - entry) }
         recheck()
     }
 
-    /** As [removeKept]. A pick removed while saving keeps its file until the upload under way is done with it. */
+    /**
+     * As [removeKept], but a pick removed during the upload is still saved, as on iOS: the save uploads the picks taken at
+     * Save (iOS's `evidence` value copy, `PayeClaimsViews.swift:1131`). Its file is kept until that save is over.
+     */
     override fun removePending(piece: PendingClaimEvidence) {
         _ui.update { it?.copy(pending = it.pending - piece) }
         if (saving?.isActive == true) removedWhileSaving += piece else deletePicks(listOf(piece))
@@ -393,7 +396,11 @@ class ClaimFormController(
         }
     }
 
-    /** Add / Save changes: uploads the picked evidence, then writes. The form closes once the server has it. */
+    /**
+     * Add / Save changes: uploads the picks taken now, then writes the form as it is once they are uploaded (title, approver,
+     * kept evidence: iOS builds its draft after the upload, `PayeClaimsViews.swift:1137–1150`). The form closes once the
+     * server has it.
+     */
     override fun save() {
         val ui = _ui.value ?: return
         if (!ui.canSave) return
@@ -404,6 +411,7 @@ class ClaimFormController(
             val outcome = try {
                 editor.save(
                     session, kind, ui.editing, draft(ui.fields), ui.kept, ui.pending, claims.subject, claims.approverRoster, currency,
+                    afterUploads = { (_ui.value ?: ui).let { now -> draft(now.fields) to now.kept } },
                 ) { done, total -> _ui.update { it?.copy(saving = done to total) } }
             } finally {
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".

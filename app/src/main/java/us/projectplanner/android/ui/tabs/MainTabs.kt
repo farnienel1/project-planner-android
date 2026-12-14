@@ -446,7 +446,7 @@ private fun BarButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))  // iOS `.font(.system(size: 20))` (`ContentView.swift:946`, More :911)
         Text(
             label, color = tint, style = barNameStyle(),
             maxLines = lines ?: Int.MAX_VALUE, overflow = if (lines != null) TextOverflow.Ellipsis else TextOverflow.Clip,
@@ -466,7 +466,7 @@ private fun EditDoneButton(onDone: () -> Unit, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(22.dp))
+        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(20.dp))  // iOS size 20 (:891)
         // iOS's "Done" has no line limit (:892–893).
         Text(stringResource(R.string.done), color = PPColor.Brand, style = barNameStyle())
     }

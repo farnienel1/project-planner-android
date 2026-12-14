@@ -126,9 +126,10 @@ class ClaimFormDialogTest {
 
     /**
      * Owner decision 14 Dec (match the iPhone): while saving ("Uploading…" / "Adding…") and while the save waits for the
-     * server (known issue #128, the amber and the red note), the approver rows and the evidence's Remove buttons stay
-     * usable, as on iOS: its approver `Picker` (`PayeClaimsViews.swift:1061–1070`) and `ClaimEvidenceEditor`'s rows
-     * (`ClaimEvidenceEditor.swift:51–59`) are never disabled; only Cancel and Add / Save are (:984, :992).
+     * server (known issue #128, the amber and the red note), the approver rows, the evidence's Remove buttons and its
+     * Add evidence buttons stay usable, as on iOS: its approver `Picker` (`PayeClaimsViews.swift:1061–1070`) and
+     * `ClaimEvidenceEditor`'s rows and source buttons (`ClaimEvidenceEditor.swift:51–59`, :63–96) are never disabled;
+     * only Cancel and Add / Save are (:984, :992).
      */
     @Test fun whileSavingOrWaitingTheApproversAndRemoveStayUsableAsOnIos() {
         val states = listOf(
@@ -153,6 +154,10 @@ class ClaimFormDialogTest {
             rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).performClick()
             rule.waitForIdle()
             assertEquals(name, listOf("kept", "pending"), fake.removed)
+            listOf("pay.claims.form.takePhoto", "pay.claims.form.choosePhoto", "pay.claims.form.addSiteAudit", "pay.claims.form.addFile").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertIsEnabled()
+            }
         }
     }
 
@@ -191,9 +196,10 @@ class ClaimFormDialogTest {
 
     /**
      * An evidence check with no rulebook answer shows "Couldn't load the rules — try again" on the Evidence card. While
-     * the save waits for the server the wait note stays and Try again is gone, so no pick can join a save under way.
+     * the save waits for the server the wait note stays and Try again still works, as Add evidence does on iOS (a pick
+     * added then joins the form, not the save under way).
      */
-    @Test fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardAndWaitsOutTheServer() {
+    @Test fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardAlsoWhileWaiting() {
         var retries = 0
         val fake = FakeForm(form().copy(evidenceRetry = { retries++ }))
         show(fake)
@@ -207,7 +213,10 @@ class ClaimFormDialogTest {
         scrollTo("pay.claims.form.notice.waitingForServer")
         rule.onNodeWithTag("pay.claims.form.notice.waitingForServer").assertExists()
         rule.onNodeWithTag("pay.claims.form.evidence.rulesUnavailable").assertExists()
-        rule.onNodeWithTag("pay.claims.form.evidence.retry").assertDoesNotExist()
+        scrollTo("pay.claims.form.evidence.retry")
+        rule.onNodeWithTag("pay.claims.form.evidence.retry").performClick()
+        rule.waitForIdle()
+        assertEquals(2, retries)
     }
 
     /**

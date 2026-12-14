@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.data.BookingEditResult
+import kotlinx.coroutines.async
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -419,7 +421,15 @@ class JobSchedulingViewModel @Inject constructor(
         val parent = visits.scope
         val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
-        controller = BookingEditorController(engine, target, session.timeZone, scope) { request -> finishEdit(controller, session, target, request) }
+        // A firm's booking is deleted with its editor open, which closes only once the booking is gone (iOS
+        // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`). The delete runs in the
+        // screen's scope, so closing the editor meanwhile does not stop it.
+        val deleteInPlace: (suspend () -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
+            { visits.scope.async { bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED) }.await() }
+        } else {
+            null
+        }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         if (!_editor.compareAndSet(null, controller)) {
             editorScopes.remove(controller)
@@ -427,6 +437,18 @@ class JobSchedulingViewModel @Inject constructor(
             return
         }
         followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+    }
+
+    /** The sync list's summary of a deleted booking (its day, place and stored times). */
+    private fun deleteSummary(target: BookingEditTarget): SyncSummaryBooking {
+        val stored = target.booking.stored
+        return SyncSummaryBooking(
+            dayKey = target.dayKey,
+            place = target.place,
+            startTime = stored.text("workStartTime"),
+            endTime = stored.text("workEndTime"),
+            timeSlot = stored.text("timeSlot"),
+        )
     }
 
     /** The editor closed, then the save or delete runs and its alert shows (iOS `afterBookingEditDismiss`). */
@@ -461,14 +483,7 @@ class JobSchedulingViewModel @Inject constructor(
                     return@launch
                 }
                 BookingEditRequest.Delete -> {
-                    val stored = target.booking.stored
-                    val summary = SyncSummaryBooking(
-                        dayKey = target.dayKey,
-                        place = target.place,
-                        startTime = stored.text("workStartTime"),
-                        endTime = stored.text("workEndTime"),
-                        timeSlot = stored.text("timeSlot"),
-                    )
+                    val summary = deleteSummary(target)
                     // A delete that went ahead on a day of the person's signed timesheet is iOS's "Booking deleted" alert
                     // with `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while the delete runs).
                     val people = shown?.state

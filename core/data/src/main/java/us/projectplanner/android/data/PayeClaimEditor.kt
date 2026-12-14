@@ -165,7 +165,10 @@ class PayeClaimEditor(
     /**
      * Add (when [editing] is null) or Save changes. [draft] is the form without evidence; [kept] the saved evidence the
      * person kept; [pending] is uploaded first, in order ([onUpload] hears "n of total"). [person] / [roster] are the
-     * approver rows (`organizationId` set, iOS `PayeClaimPeople.approverRow`).
+     * approver rows (`organizationId` set, iOS `PayeClaimPeople.approverRow`). [afterUploads], when given, is asked once the
+     * uploads are done for the form's draft and kept evidence as they are then, as iOS `AddPayeClaimSheet.submit` builds
+     * its draft after `ClaimEvidenceUpload.upload` (`PayeClaimsViews.swift:1137–1150`): a change made during the upload is
+     * saved. [pending] stays what it was when Save was pressed, as iOS's `evidence` value copy (:1131).
      */
     suspend fun save(
         session: Session,
@@ -177,6 +180,7 @@ class PayeClaimEditor(
         person: JsonObject,
         roster: List<JsonObject>,
         currency: String,
+        afterUploads: (() -> Pair<JsonObject, List<JsonObject>>)? = null,
         onUpload: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): ClaimOutcome {
         gateOutcome(PayeClaimActions.SAVE)?.let { return it }
@@ -203,8 +207,9 @@ class PayeClaimEditor(
                     is Step.Stop -> return step.outcome
                 }
             }
-            after = kept + uploaded
-            val full = JsonObject(draft + ("evidence" to JsonArray(after)))
+            val (latestDraft, latestKept) = afterUploads?.invoke() ?: (draft to kept)
+            after = latestKept + uploaded
+            val full = JsonObject(latestDraft + ("evidence" to JsonArray(after)))
             val result = write(session, kind, collection, editing, full, person, roster, currency, late) { sent = true }
             answered = true
             if (result is ClaimOutcome.WaitingForServer) {
