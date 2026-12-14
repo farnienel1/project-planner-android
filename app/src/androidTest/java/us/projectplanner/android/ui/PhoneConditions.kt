@@ -34,10 +34,12 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.theme.PPAppearance
@@ -165,10 +167,29 @@ fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
 /**
  * Every text drawn in the node tagged [tag] is drawn at [smallest] or larger, as it is on screen (after any auto-size
  * and the phone's text size, which is non-linear above 1.3). The layout's style keeps the size asked for, not the one
- * auto-size drew, so the size is read from the glyphs: each letter of the first word is at least as wide as the same
- * letter laid out at [smallest] (2 % slack for rounding).
+ * auto-size drew, so the size is read from the glyphs: the first word's first three letters are at least as wide as the
+ * same letters laid out at [smallest] (2 % slack for rounding).
  */
-fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, smallest: Dp) {
+fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, smallest: Dp) =
+    eachTextDrawn(tag, smallest) { word, drawn, reference ->
+        assertTrue("$word is drawn under $smallest: ${drawn.toInt()} px wide, ${reference.toInt()} px at $smallest", drawn >= reference * 0.98)
+    }
+
+/**
+ * Every text drawn in the node tagged [tag] is drawn at exactly [size] as it is on screen, whatever the phone's text
+ * size: an iOS fixed point size (`.font(.system(size:))`), which never grows with Dynamic Type. Read from the glyphs as
+ * [assertTextsDrawnAtLeast] does, within 2 % either way.
+ */
+fun SemanticsNodeInteractionsProvider.assertTextsDrawnAt(tag: String, size: Dp) =
+    eachTextDrawn(tag, size) { word, drawn, reference ->
+        assertTrue(
+            "$word is not drawn at $size: ${drawn.toInt()} px wide, ${reference.toInt()} px at $size",
+            drawn >= reference * 0.98 && drawn <= reference * 1.02,
+        )
+    }
+
+/** For each text drawn in [tag]: its first letters' drawn width and their width laid out at [size]. */
+private fun SemanticsNodeInteractionsProvider.eachTextDrawn(tag: String, size: Dp, check: (word: String, drawn: Double, reference: Double) -> Unit) {
     val texts = onAllNodes(
         (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
         useUnmergedTree = true,
@@ -182,19 +203,17 @@ fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, small
         assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
         layouts.forEach { layout ->
             val input = layout.layoutInput
-            val word = input.text.text.trim().takeWhile { !it.isWhitespace() }
+            // The first word's first three letters: a name iOS truncates ("Wholes…") still shows them, and its hidden
+            // letters have no width.
+            val word = input.text.text.trim().takeWhile { !it.isWhitespace() }.take(3)
             val start = input.text.text.indexOf(word)
             val drawn = word.indices.sumOf { layout.getBoundingBox(start + it).width.toDouble() }
             val reference = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection).measure(
                 word,
-                style = input.style.copy(fontSize = with(input.density) { smallest.toSp() }),
+                style = input.style.copy(fontSize = with(input.density) { size.toSp() }),
                 softWrap = false,
             )
-            val atSmallest = word.indices.sumOf { reference.getBoundingBox(it).width.toDouble() }
-            assertTrue(
-                "\"${input.text}\" is drawn under $smallest: \"$word\" is ${drawn.toInt()} px wide, ${atSmallest.toInt()} px at $smallest",
-                drawn >= atSmallest * 0.98,
-            )
+            check("\"" + input.text.text.replace("\n", "\\n") + "\" (\"$word\")", drawn, word.indices.sumOf { reference.getBoundingBox(it).width.toDouble() })
         }
     }
 }
@@ -238,6 +257,66 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
                 "$widest, text height ${layout.multiParagraph.height}, past the line limit ${layout.multiParagraph.didExceedMaxLines}",
             !cut,
         )
+    }
+    return this
+}
+
+/**
+ * Every text drawn in the node tagged [tag] matches iOS's line limit and truncation ([assertTextMatchesIosLimit]).
+ * Use only where the iOS source sets that limit, and cite its line at the call.
+ */
+fun SemanticsNodeInteractionsProvider.assertTextsMatchIosLimit(tag: String, lines: Int, ellipsis: Boolean) {
+    val texts = onAllNodes(
+        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+        useUnmergedTree = true,
+    )
+    val count = texts.fetchSemanticsNodes().size
+    assertTrue("no text in $tag", count > 0)
+    repeat(count) { texts[it].assertTextMatchesIosLimit(lines, ellipsis) }
+}
+
+/**
+ * Where iOS truncates by design (`lineLimit(n)`, its default tail truncation), the text matches iOS instead of being
+ * required whole ([assertTextNotCut]): owner decision 14 Dec, Android looks and works as the iPhone. Use only where the
+ * iOS line limit is cited at the call.
+ *
+ * Checks: the text is laid out with iOS's limit ([lines] as `maxLines`) and, when [ellipsis], ends in "…" where it
+ * does not fit (`TextOverflow.Ellipsis`), never silently clipped; it has at most [lines] lines; no line is wider than
+ * its box and the lines are not taller than it; and every line but the last ends at a space, a line break, a hyphen or
+ * a slash, so no word is split where the text wraps (as [assertTextNotCut]). Without [ellipsis] the text must fit
+ * within [lines] whole.
+ */
+fun SemanticsNodeInteraction.assertTextMatchesIosLimit(lines: Int, ellipsis: Boolean): SemanticsNodeInteraction {
+    val node = fetchSemanticsNode()
+    val layouts = mutableListOf<TextLayoutResult>()
+    val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+    assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
+    layouts.forEach { layout ->
+        val input = layout.layoutInput
+        val words = input.text.text
+        val shown = "\"${words.replace("\n", "\\n")}\""
+        assertEquals("$shown: iOS's line limit", lines, input.maxLines)
+        if (ellipsis) assertEquals("$shown: iOS ends a cut text in \"…\"", TextOverflow.Ellipsis, input.overflow)
+        val last = layout.lineCount - 1
+        assertTrue("$shown has ${layout.lineCount} lines, iOS at most $lines", layout.lineCount <= lines)
+        val cut = layout.multiParagraph.didExceedMaxLines || layout.getLineEnd(last, visibleEnd = true) < words.trimEnd().length
+        if (cut) {
+            assertTrue("$shown is cut without \"…\" (iOS truncates its last line)", ellipsis && layout.isLineEllipsized(last))
+        }
+        val widest = (0..last).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
+        assertTrue("$shown has a line $widest px wide in a box ${layout.size.width} px wide", widest <= layout.size.width + 1f)
+        assertTrue(
+            "$shown is ${layout.multiParagraph.height} px tall in a box ${layout.size.height} px tall",
+            layout.multiParagraph.height <= layout.size.height + 1f,
+        )
+        for (i in 0 until last) {
+            val end = layout.getLineEnd(i)
+            val before = words[end - 1]
+            assertTrue(
+                "$shown is split mid-word after line ${i + 1} (\"${words.substring(layout.getLineStart(i), end)}\")",
+                before.isWhitespace() || before == '-' || before == '/' || words.getOrNull(end)?.isWhitespace() == true,
+            )
+        }
     }
     return this
 }

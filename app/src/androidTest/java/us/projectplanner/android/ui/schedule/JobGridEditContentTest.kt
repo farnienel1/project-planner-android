@@ -123,6 +123,19 @@ class JobGridEditContentTest {
         rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
     }
 
+    /**
+     * Owner decision 14 Dec (Q23, match the iPhone): a delete that went ahead, was queued or was refused with no alert of
+     * iOS's own plays its sound only (`ProjectDetailView.swift:2000`, :2168–2169, `Feedback.play`): no message.
+     */
+    @Test fun aDeleteShowsNoMessage() {
+        rule.mainClock.autoAdvance = false
+        val shown = mutableListOf<Long>()
+        notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.Message(MessageKind.DELETED)), shown)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onAllNodesWithText("Booking deleted").assertCountEquals(0)
+        assertEquals(listOf(7L), shown)
+    }
+
     /** Edit booking could not open (no rulebook answer): the rules message alone, no "Booking not saved" title. */
     /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */
     @Test fun aDeleteOnASignedTimesheetIsTheBookingDeletedAlert() {

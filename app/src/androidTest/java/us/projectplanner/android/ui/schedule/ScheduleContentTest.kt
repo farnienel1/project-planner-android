@@ -13,7 +13,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
@@ -153,8 +154,8 @@ class ScheduleContentTest {
 
     /**
      * Launch checklist 6.7: My Schedule's manager view at the largest text, in dark mode, on a small phone and all
-     * together: the day arrows and every day of the week strip can be seen and pressed with their weekday and date drawn
-     * whole, and the day's bookings can be scrolled to.
+     * together: the day arrows and every day of the week strip can be seen and pressed, each tile iOS's fixed 48 × 64
+     * with its weekday and date not cut by a limit, and the day's bookings can be scrolled to.
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
@@ -164,10 +165,16 @@ class ScheduleContentTest {
             rule.onNodeWithTag("schedule.previous").assertUsable().performClick()
             rule.onNodeWithTag("schedule.next").assertUsable().performClick()
             week.forEach { key ->
-                // iOS `dayButton`: 48 × 64; Android's tiles are 44 wide. None is squeezed to fit the phone.
-                rule.onNodeWithTag("schedule.strip.$key").assertUsable().assertWidthIsAtLeast(44.dp)
+                // iOS `dayButton`: a fixed 48 × 64 tile at every text size (`MyScheduleView.swift:1695`) in a sideways
+                // `ScrollView` (:1652), so none is squeezed or grown to fit. Its texts have no line limit or
+                // minimumScaleFactor on iOS (:1673–1680): they are not cut by a limit and no word is split.
+                rule.onNodeWithTag("schedule.strip.$key").assertUsable().assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(64.dp)
                 rule.assertTextsNotCut("schedule.strip.$key")
             }
+            // iOS `HStack(spacing: 8)` (:1653): 8 between tiles.
+            val first = rule.onNodeWithTag("schedule.strip.${week[0]}").fetchSemanticsNode().boundsInRoot
+            val second = rule.onNodeWithTag("schedule.strip.${week[1]}").fetchSemanticsNode().boundsInRoot
+            assertEquals("the gap between tiles", 8f, with(rule.density) { (second.left - first.right).toDp() }.value, 0.75f)
             rule.onNodeWithTag("schedule.strip.${week.last()}").performClick()
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
             rule.onNodeWithTag("schedule.booking.m1").assertUsable()

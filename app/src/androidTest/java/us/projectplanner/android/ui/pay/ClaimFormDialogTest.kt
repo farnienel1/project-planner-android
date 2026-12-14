@@ -50,7 +50,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 /**
  * The Add price work form (iOS `AddPayeClaimSheet` in `PayeClaimsViews`) with a stand-in controller: the approvers, the
  * days' words and every check stand in for the rulebook's answers, which the form only shows. What is tested is the
- * wiring: a tap on an approver edits the draft's `approver`, never while saving, and the days are named buttons.
+ * wiring: a tap on an approver edits the draft's `approver` (also while saving, as iOS), and the days are named buttons.
  */
 @RunWith(AndroidJUnit4::class)
 class ClaimFormDialogTest {
@@ -124,46 +124,39 @@ class ClaimFormDialogTest {
         rule.assertNoUnnamedToggles()
     }
 
-    /** While saving, the approver can't change: the draft being uploaded is the one written. */
-    @Test fun whileSavingTheApproversCannotBeChanged() {
-        val fake = FakeForm(form(saving = 0 to 1))
-        show(fake)
-        scrollTo("pay.claims.form.approver.ada")
-        rule.onNodeWithTag("pay.claims.form.approver.ada").assertIsNamedRadioButton("Ada Admin (Admin)").assertIsNotEnabled().performClick()
-        rule.onNodeWithText("Ada Admin (Admin)", useUnmergedTree = true).performClick()
-        rule.waitForIdle()
-        assertEquals(emptyList<ClaimFields>(), fake.edits)
-        rule.onNodeWithTag("pay.claims.form.approver.mia").assertIsSelected().assertIsNotEnabled()
-        rule.onNodeWithTag("pay.claims.form.approver.ada").assertIsNotSelected()
-    }
-
     /**
-     * Saved on this phone and waiting for the server (known issue #128): `saving` is back to null, but the approver
-     * rows and the evidence's Remove buttons stay locked, in both the amber and the red state. The late Saved closes
-     * the form with the draft that was sent, so a change made now would be dropped without a word.
+     * Owner decision 14 Dec (match the iPhone): while saving ("Uploading…" / "Adding…") and while the save waits for the
+     * server (known issue #128, the amber and the red note), the approver rows and the evidence's Remove buttons stay
+     * usable, as on iOS: its approver `Picker` (`PayeClaimsViews.swift:1061–1070`) and `ClaimEvidenceEditor`'s rows
+     * (`ClaimEvidenceEditor.swift:51–59`) are never disabled; only Cancel and Add / Save are (:984, :992).
      */
-    @Test fun whileWaitingForTheServerTheApproversAndRemoveAreLocked() {
-        val fake = FakeForm(form(notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING), withEvidence = true))
+    @Test fun whileSavingOrWaitingTheApproversAndRemoveStayUsableAsOnIos() {
+        val states = listOf(
+            "saving" to form(saving = 0 to 1, withEvidence = true),
+            "waiting" to form(notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING), withEvidence = true),
+            "not confirmed" to form(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED), withEvidence = true),
+        )
+        val fake = FakeForm(states.first().second)
         show(fake)
-        for (state in listOf(ServerWaitState.WAITING, ServerWaitState.NOT_CONFIRMED)) {
-            fake.ui = fake.ui.copy(notice = ClaimNotice.WaitingForServer(state))
+        for ((name, start) in states) {
+            fake.ui = start
+            fake.edits.clear()
+            fake.removed.clear()
             rule.waitForIdle()
             scrollTo("pay.claims.form.approver.ada")
-            rule.onNodeWithTag("pay.claims.form.approver.ada").assertIsNamedRadioButton("Ada Admin (Admin)").assertIsNotEnabled().performClick()
+            rule.onNodeWithTag("pay.claims.form.approver.ada").assertIsNamedRadioButton("Ada Admin (Admin)").assertIsEnabled()
             rule.onNodeWithText("Ada Admin (Admin)", useUnmergedTree = true).performClick()
             rule.waitForIdle()
-            assertEquals("$state", emptyList<ClaimFields>(), fake.edits)
-            rule.onNodeWithTag("pay.claims.form.approver.mia").assertIsSelected().assertIsNotEnabled()
+            assertEquals(name, listOf("ada"), fake.edits.map { it.approver })
             scrollTo("pay.claims.form.pending.0")
-            rule.onNodeWithTag("pay.claims.form.kept.0").assertExists()
-            rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).assertDoesNotExist()
-            rule.onNodeWithTag("pay.claims.form.pending.0").assertExists()
-            rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).assertDoesNotExist()
-            assertEquals("$state", emptyList<String>(), fake.removed)
+            rule.onNodeWithTag("pay.claims.form.kept.0.remove", useUnmergedTree = true).performClick()
+            rule.onNodeWithTag("pay.claims.form.pending.0.remove", useUnmergedTree = true).performClick()
+            rule.waitForIdle()
+            assertEquals(name, listOf("kept", "pending"), fake.removed)
         }
     }
 
-    /** With no save under way and no wait, the same evidence can be removed: the lock above is the wait's, not the rows'. */
+    /** With no save under way and no wait, the same evidence can be removed too. */
     @Test fun withNoSaveOrWaitEvidenceCanBeRemoved() {
         val fake = FakeForm(form(withEvidence = true))
         show(fake)

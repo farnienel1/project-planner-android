@@ -559,11 +559,13 @@ class ClaimsControllerTest {
     }
 
     /**
-     * While a save is under way the evidence can't change underneath it: a new pick is held for Try again (not added),
-     * Remove on a kept or a picked file is ignored, and Try again is ignored until the save is over.
+     * While a save is under way a new pick is held for Try again (not added), and Try again waits until the save is over
+     * (open owner question: iOS has no pick in flight). Remove on a kept or a picked file works, as on iOS (owner
+     * decision 14 Dec: `ClaimEvidenceEditor.swift:51–59` is never disabled); the removed pick's own file is kept until
+     * the upload under way has finished with it, then deleted.
      */
     @Test
-    fun whileSavingEvidenceCannotChangeUnderneathTheSave() = runTest {
+    fun whileSavingEvidenceCanBeRemovedAsOnIos() = runTest {
         val engine = Engine(editAnswers())
         val store = Store().apply { gate = CompletableDeferred() }
         // The test's own scope: advanceUntilIdle runs only its work (not backgroundScope's). close() below ends the save.
@@ -588,11 +590,13 @@ class ClaimsControllerTest {
         form.removePending(picked)
         retry!!()
         advanceUntilIdle()
-        assertEquals(listOf(keptReceipt), form.ui.value!!.kept)
-        assertEquals(listOf(picked), form.ui.value!!.pending)
+        assertEquals("removed while saving, as iOS", emptyList<JsonObject>(), form.ui.value!!.kept)
+        assertEquals("removed while saving, as iOS", emptyList<PendingClaimEvidence>(), form.ui.value!!.pending)
+        assertTrue("the upload under way still has its file", picked.source.file.exists())
         assertTrue("Try again waits for the save", form.ui.value!!.evidenceRetry != null)
         form.close()
         awaitDeleted(late)
+        awaitDeleted(picked.source.file)
     }
 
     /**
