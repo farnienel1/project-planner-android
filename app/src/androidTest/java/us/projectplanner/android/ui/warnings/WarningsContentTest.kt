@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +25,12 @@ import us.projectplanner.android.data.ClashBooking
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
 class WarningsContentTest {
@@ -226,4 +233,46 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick()
         rule.onNodeWithText("No active warnings").assertIsDisplayed()
     }
+
+    /**
+     * Launch checklist 6.7: Warnings at the largest text, in dark mode, on a small phone and all together: the hero,
+     * the filter and sort chips, a clash card with its bookings and Approve, a material and a qualification row, and an
+     * approved clash with Un-approve, each drawn whole and reachable, the chips and buttons pressable.
+     */
+    @Test fun warningsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(clash, material, qualification), listOf(old), "oldest", null, false), onClose = {}, onSort = { sorts += it }, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("warnings.back").assertUsable()
+            rule.onNodeWithTag("warnings.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("warnings.hero").assertUsable()
+            rule.assertTextsNotCut("warnings.hero")
+            listOf("all", "clashes", "materials", "qualifications").forEach { chip ->
+                rule.onNodeWithTag("warnings.filter.$chip").assertUsable().assertTextNotCut()
+            }
+            listOf("oldest", "newest").forEach { chip -> rule.onNodeWithTag("warnings.sort.$chip").assertUsable().assertTextNotCut() }
+            rule.onNodeWithTag("warnings.sort.newest").performClick()
+            scrollTo("warnings.clash.b1|b2")
+            rule.onNodeWithTag("warnings.clash.b1|b2").assertUsable()
+            rule.assertTextsNotCut("warnings.clash.b1|b2")
+            if (condition.dark) rule.onNode(hasText("C2 Two") and hasAnyAncestor(hasTestTag("warnings.clash.b1|b2")), useUnmergedTree = true).assertStandsOutInDark()
+            scrollTo("warnings.clash.b1|b2.approve")
+            rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertUsable().performClick()
+            listOf("warnings.notice.${material.key}", "warnings.notice.${qualification.key}").forEach { row ->
+                scrollTo(row)
+                rule.onNodeWithTag(row).assertUsable()
+                rule.assertTextsNotCut(row)
+            }
+            scrollTo("warnings.approved.b3|b4")
+            rule.onNodeWithTag("warnings.approved.b3|b4").assertUsable()
+            rule.assertTextsNotCut("warnings.approved.b3|b4")
+            rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertUsable().performClick()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { "newest" }, sorts)
+        assertEquals(List(times) { "b1|b2" }, approved)
+        assertEquals(List(times) { "b3|b4" }, unapproved)
+    }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag(tag))
 }

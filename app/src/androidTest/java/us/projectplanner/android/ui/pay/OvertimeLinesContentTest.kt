@@ -45,7 +45,14 @@ import us.projectplanner.android.data.OvertimeView
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.scrollIntoReach
 
 /**
@@ -389,5 +396,31 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.cog.rate").performScrollTo().assertTextEquals("Overtime rate", "Custom ×1.75").performClick()
         rule.onNodeWithTag("overtime.cog.rate.option.3").assertTextEquals("Custom ×1.75").assertIsSelected()
         rule.onNodeWithTag("overtime.cog.rate.option.0").assertIsNotSelected()
+    }
+
+    /**
+     * Launch checklist 6.7: a person's own overtime page at the largest text, in dark mode, on a small phone and all
+     * together: the title and Back, the line's words, figure and state, its ✓ / ✗ / ⚙, the total, Send for approval
+     * and Generate overtime report, each drawn whole and reachable, the buttons pressable.
+     */
+    @Test fun overtimeStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val calls = Recorder()
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(mine(), calls, onBack = { calls.calls += "back" }) }) { condition ->
+            rule.onNodeWithTag("overtime.lines.back").assertUsable()
+            rule.onNodeWithTag("overtime.lines.title").assertUsable().assertTextNotCut()
+            scrollTo("overtime.line.b1")
+            rule.onNodeWithTag("overtime.line.b1").assertUsable()
+            rule.assertTextsNotCut("overtime.line.b1")
+            if (condition.dark) rule.textOf("overtime.line.b1.state").assertStandsOutInDark()
+            listOf("tick", "cross", "cog").forEach { mark -> rule.onNodeWithTag("overtime.line.b1.$mark").assertUsable().performClick() }
+            scrollTo("overtime.lines.total")
+            rule.onNodeWithTag("overtime.lines.total").assertUsable().assertTextNotCut()
+            listOf("overtime.sendForApproval", "overtime.generateReport").forEach { button ->
+                scrollTo(button)
+                rule.onNodeWithTag(button).assertUsable().performClick()
+                rule.assertTextsNotCut(button)
+            }
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("tick:b1", "cross:b1", "cog:b1", "send", "generate") }.flatten(), calls.calls)
     }
 }

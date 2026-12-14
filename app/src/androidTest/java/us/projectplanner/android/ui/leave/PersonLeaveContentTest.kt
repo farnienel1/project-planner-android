@@ -16,7 +16,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /** A Team person's leave calendar (A63) and the Annual leave report (A64), read only, from plain UI state. */
 @RunWith(AndroidJUnit4::class)
@@ -231,4 +238,48 @@ class PersonLeaveContentTest {
         showReport(PageState.Ready(LeaveReportPage.NotOnTeam))
         rule.onNodeWithTag("leaveReport.notOnTeam").assertIsDisplayed()
     }
+
+    /**
+     * Launch checklist 6.7: a Team person's leave page at the largest text, in dark mode, on a small phone and all
+     * together: the title and Back, the balance hero and its tiles, the month arrows, the legend, days of the month, a
+     * record and the report row, each drawn whole and reachable, the buttons pressable.
+     */
+    @Test fun aPersonsLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val withAllowance = hero.copy(allowance = "25", adjusted = null)
+        rule.showUnderEachCondition(content = {
+            PersonLeaveContent(withBalance(BalanceUi.Shown(withAllowance)), onBack = {}, onMonth = { months += it }, onReport = { reports += it })
+        }) { condition ->
+            rule.onNodeWithTag("personLeave.back").assertUsable()
+            rule.onNodeWithTag("personLeave.title").assertUsable().assertTextNotCut()
+            listOf("personLeave.balance.year", "personLeave.balance.headline", "personLeave.balance.taken", "personLeave.balance.pending", "personLeave.balance.allowance").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            rule.assertTextsNotCut("personLeave.balance")
+            scrollTo("personLeave.month.next")
+            rule.onNodeWithTag("personLeave.month.previous").assertUsable().performClick()
+            rule.onNodeWithTag("personLeave.month.next").assertUsable().performClick()
+            rule.onNodeWithTag("personLeave.month.title").assertUsable().assertTextNotCut()
+            scrollTo("leave.legend")
+            rule.assertTextsNotCut("leave.legend")
+            listOf("2026-12-01", "2026-12-11", "2026-12-31").forEach { day ->
+                scrollTo("personLeave.day.$day")
+                rule.onNodeWithTag("personLeave.day.$day").assertUsable()
+                rule.assertTextsNotCut("personLeave.day.$day")
+            }
+            if (condition.dark) rule.textOf("personLeave.day.2026-12-01").assertStandsOutInDark()
+            scrollTo("personLeave.record.h1")
+            rule.onNodeWithTag("personLeave.record.h1").assertUsable()
+            rule.assertTextsNotCut("personLeave.record.h1")
+            scrollTo("personLeave.report")
+            rule.onNodeWithTag("personLeave.report").assertUsable().performClick()
+            rule.assertTextsNotCut("personLeave.report")
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { listOf(-1, 1) }.flatten(), months)
+        assertEquals(List(times) { "ollie" }, reports)
+    }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag(tag))
 }

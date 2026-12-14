@@ -3,7 +3,9 @@ package us.projectplanner.android.ui.pay
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,7 +29,14 @@ import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsUi
 
@@ -156,5 +165,108 @@ class PayContentTest {
     @Test fun theUsersTileWordingFollowsMine() {
         rule.setContent { OvertimeHubContent(PageState.Ready(OvertimeHub(false, true, null, "Overtime", "Mine", "Users")), {}, {}, {}) }
         rule.onNodeWithText("Everyone you can see. Read-only except approvals.").assertIsDisplayed()
+    }
+
+    // MARK: Launch checklist 6.7: the largest text, dark mode and a small phone (`PhoneConditions.kt`)
+
+    /** The Timesheets landing: the payment run, the three tiles and the three counts, drawn whole, the tiles pressable. */
+    @Test fun theTimesheetsLandingStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            TimesheetsLandingContent(PageState.Ready(landing(showsMine = true)), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" })
+        }) { condition ->
+            rule.onNodeWithTag("pay.landing.back").assertUsable()
+            rule.onNodeWithTag("pay.landing.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.landing.run").assertUsable().assertTextNotCut()
+            listOf("mine", "overtime", "users").forEach { tile ->
+                rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$tile"))
+                rule.onNodeWithTag("pay.landing.$tile").assertUsable().performClick()
+                rule.assertTextsNotCut("pay.landing.$tile")
+            }
+            if (condition.dark) rule.onNode(hasText("Operative Timesheets") and hasAnyAncestor(hasTestTag("pay.landing.users")), useUnmergedTree = true).assertStandsOutInDark()
+            listOf("awaiting", "signed", "exported").forEach { count ->
+                rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$count"))
+                rule.onNodeWithTag("pay.landing.$count").assertUsable()
+                rule.assertTextsNotCut("pay.landing.$count")
+            }
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("mine", "overtime", "users") }.flatten(), opened)
+    }
+
+    /** Operative Timesheets: the three count tabs, the section and a person's sheet row, drawn whole and pressable. */
+    @Test fun operativeTimesheetsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<SheetRow>()
+        val picked = mutableListOf<UserTimesheetsTab>()
+        rule.showUnderEachCondition(content = {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(ollie.copy(lineManager = "Mia Manager")), emptyList(), emptyList())),
+                UserTimesheetsTab.Awaiting, "Europe/London", onTab = { picked += it }, onBack = {}, onOpen = { opened += it },
+            )
+        }) { condition ->
+            rule.onNodeWithTag("pay.users.back").assertUsable()
+            rule.onNodeWithTag("pay.users.title").assertUsable().assertTextNotCut()
+            listOf("awaiting", "signed", "exported").forEach { tab ->
+                rule.onNodeWithTag("pay.users.tab.$tab").assertUsable()
+                rule.assertTextsNotCut("pay.users.tab.$tab")
+            }
+            rule.onNodeWithTag("pay.users.tab.exported").performClick()
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.section.awaiting"))
+            rule.assertTextsNotCut("pay.users.section.awaiting")
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
+            rule.onNodeWithTag("pay.users.row.${ollie.key}").assertUsable().performClick()
+            rule.assertTextsNotCut("pay.users.row.${ollie.key}")
+            if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("pay.users.row.${ollie.key}")), useUnmergedTree = true).assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { UserTimesheetsTab.Exported }, picked)
+        assertEquals(times, opened.size)
+    }
+
+    /** A timesheet: the period and pills, the totals, an expense and the signatures, each drawn whole and reachable. */
+    @Test fun aTimesheetStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val sheet = SheetDetail(
+            documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "REV 1",
+            exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+            managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+            expenses = listOf(SheetEntry("e1", "Fuel", "Van to site", "2026-12-02", "£20.00", "approved")),
+            labourTotal = "£1,250.00", extrasTotal = "£20.00", total = "£1,270.00", managerNote = null,
+        )
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.back").assertUsable()
+            rule.onNodeWithTag("pay.sheet.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.period").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
+            rule.assertTextsNotCut("pay.sheet.operativeSigned")
+            rule.onNodeWithTag("pay.sheet.status").assertUsable()
+            rule.assertTextsNotCut("pay.sheet.status")
+            listOf("labour", "extras", "total").forEach { row ->
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.$row"))
+                rule.onNodeWithTag("pay.sheet.$row").assertUsable()
+                rule.assertTextsNotCut("pay.sheet.$row")
+            }
+            if (condition.dark) rule.onNode(hasText("£1,270.00") and hasAnyAncestor(hasTestTag("pay.sheet.total")), useUnmergedTree = true).assertStandsOutInDark()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
+            rule.onNodeWithTag("pay.sheet.expenses.e1").assertUsable()
+            rule.assertTextsNotCut("pay.sheet.expenses.e1")
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
+            rule.onNodeWithTag("pay.sheet.signedBy").assertUsable().assertTextNotCut()
+        }
+    }
+
+    /** The Overtime hub and a person's Overtime / Expenses / Price work tiles: drawn whole and pressable. */
+    @Test fun overtimeHubStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            OvertimeHubContent(PageState.Ready(OvertimeHub(true, true, null, "Overtime, Expenses & Price Work", "My Overtime, Expenses & Price Work", "Users")), {}, { opened += "mine" }, { opened += "users" })
+        }) { condition ->
+            rule.onNodeWithTag("pay.overtime.back").assertUsable()
+            rule.onNodeWithTag("pay.overtime.title").assertUsable().assertTextNotCut()
+            listOf("mine", "users").forEach { tile ->
+                rule.onNodeWithTag("pay.overtime.$tile").assertUsable().performClick()
+                rule.assertTextsNotCut("pay.overtime.$tile")
+            }
+            if (condition.dark) rule.textOf("pay.overtime.mine").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("mine", "users") }.flatten(), opened)
     }
 }

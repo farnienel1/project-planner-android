@@ -27,7 +27,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import java.time.Instant
@@ -282,5 +289,43 @@ class MaterialsContentTest {
     @Test fun aRemovedWholesalerSaysSo() {
         rule.setContent { WholesalerContent(PageState.Ready(null), onBack = {}) }
         rule.onNodeWithTag("wholesaler.gone").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7: a job's Materials at the largest text, in dark mode, on a small phone and all together: the
+     * week arrows and title, each day of the week strip, the day's title with History and Send, and both lines (name,
+     * quantity, status and who sent it), each drawn whole and reachable, the arrows, days and buttons pressable.
+     */
+    @Test fun materialsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val sent = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            JobMaterialsContent(ready(), onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
+        }) { condition ->
+            rule.onNodeWithTag("materials.back").assertUsable()
+            rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("materials.week.previous").assertUsable().performClick()
+            rule.onNodeWithTag("materials.week.next").assertUsable().performClick()
+            listOf("materials.week.title", "materials.week.count").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
+            days.forEach { day ->
+                rule.onNodeWithTag("materials.day.${day.dayKey}").assertUsable()
+                rule.assertTextsNotCut("materials.day.${day.dayKey}")
+            }
+            rule.onNodeWithTag("materials.day.2026-12-10").performClick()
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.dayTitle"))
+            rule.onNodeWithTag("materials.dayTitle").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("materials.history").assertUsable().assertTextNotCut().performClick()
+            rule.onNodeWithTag("materials.send").assertUsable().performClick()
+            listOf("m1", "m2").forEach { id ->
+                rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.$id"))
+                rule.onNodeWithTag("materials.line.$id").assertUsable()
+                rule.assertTextsNotCut("materials.line.$id")
+            }
+            if (condition.dark) rule.textOf("materials.line.m2.meta").assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { listOf(-1, 1) }.flatten(), weeks)
+        assertEquals(List(times) { 3 }, picked)
+        assertEquals(times, historyOpened)
+        assertEquals(List(times) { "2026-12-08" }, sent)
     }
 }

@@ -262,4 +262,46 @@ class AnnualLeaveContentTest {
         assertEquals(List(times) { LeavePage.Team }, pages)
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), months)
     }
+
+    /**
+     * Launch checklist 6.7: the Team page at the largest text, in dark mode, on a small phone and all together: the
+     * team hero, a request waiting, the team calendar (month arrows, weekdays, days, a day's summary and the legend)
+     * and a person on the team, each drawn whole and reachable, the arrows and the person pressable.
+     */
+    @Test fun teamLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val teamMonths = mutableListOf<Int>()
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready(page = LeavePage.Team), onPage = { pages += it }, onMonth = { months += it }, onTeamMonth = { teamMonths += it }, onPerson = { opened += it })
+        }) { condition ->
+            rule.onNodeWithTag("leave.title").assertUsable().assertTextNotCut()
+            rule.assertTextsNotCut("leave.page.team")
+            scrollTo("leave.teamHero")
+            rule.onNodeWithTag("leave.teamHero").assertUsable()
+            rule.assertTextsNotCut("leave.teamHero")
+            scrollTo("leave.waiting.h2")
+            rule.onNodeWithTag("leave.waiting.h2").assertUsable()
+            rule.assertTextsNotCut("leave.waiting.h2")
+            if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("leave.waiting.h2")), useUnmergedTree = true).assertStandsOutInDark()
+            scrollTo("leave.teamMonth.next")
+            rule.onNodeWithTag("leave.teamMonth.previous").assertUsable().performClick()
+            rule.onNodeWithTag("leave.teamMonth.next").assertUsable().performClick()
+            rule.onNodeWithTag("leave.teamMonth.title").assertUsable().assertTextNotCut()
+            listOf("2026-12-01", "2026-12-11", "2026-12-31").forEach { day ->
+                scrollTo("leave.teamDay.$day")
+                rule.onNodeWithTag("leave.teamDay.$day").assertUsable()
+                rule.assertTextsNotCut("leave.teamDay.$day")
+            }
+            rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
+            scrollTo("leave.teamDaySummary")
+            rule.onNodeWithTag("leave.teamDaySummary").assertUsable()
+            rule.assertTextsNotCut("leave.teamDaySummary")
+            rule.assertTextsNotCut("leave.teamCalendar")
+            scrollTo("leave.person.ollie")
+            rule.onNodeWithTag("leave.person.ollie").assertUsable().performClick()
+            rule.assertTextsNotCut("leave.person.ollie")
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { listOf(-1, 1) }.flatten(), teamMonths)
+        assertEquals(List(times) { "ollie" }, opened)
+    }
 }
