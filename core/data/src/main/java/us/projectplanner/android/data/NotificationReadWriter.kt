@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.rulebook.NotificationReadWrite
@@ -17,8 +19,9 @@ import us.projectplanner.android.rulebook.notificationReadWriteFields
  * `organizations/{orgId}/notifications/{id}` with no write metadata (RULEBOOK §13: never a rewrite of the row). An
  * already-read row writes nothing.
  *
- * Online only. RULEBOOK §2 has no offline action for it, and an action without an id is online only
- * (`offlineAvailability`); proposal P39 asks web for one (question Q2). iOS writes offline too.
+ * Offline too when the rulebook allows it: `offlineAvailability('notifications.mark_read')` (RULEBOOK §36 and §2,
+ * 1.124.0, P39: allowed offline). Firestore keeps the write on this phone and sends it when the connection returns, as
+ * iOS writes it offline. Only an `onlineOnly` answer stops it offline ([Result.Offline]).
  *
  * The write runs in [scope], which outlives the inbox, so leaving the page never cuts it. Firestore shows the local
  * write to the live inbox at once (the row reads as read), and a refused write goes back to the server's copy, as on
@@ -30,6 +33,8 @@ class NotificationReadWriter(
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
 ) {
+    private val gate = OfflineGate(engine)
+
     sealed interface Result {
         /** Sent (or held by Firestore); the row shows read. */
         data object Sending : Result
@@ -37,7 +42,7 @@ class NotificationReadWriter(
         /** Already read: nothing written. */
         data object AlreadyRead : Result
 
-        /** Offline: nothing written, the row stays unread. */
+        /** Offline and the rulebook keeps it online only: nothing written, the row stays unread. */
         data object Offline : Result
 
         /** No rulebook answer: nothing written. */
@@ -53,7 +58,11 @@ class NotificationReadWriter(
             NotificationReadWrite.AlreadyRead -> return Result.AlreadyRead
             is NotificationReadWrite.Write -> answer.fields
         }
-        if (!online.value) return Result.Offline
+        when (gate.gate(MARK_READ_ACTION, online.value)) {
+            ActionGate.Enabled -> Unit
+            is ActionGate.Disabled -> return Result.Offline
+            ActionGate.RulesUnavailable -> return Result.RulesUnavailable
+        }
         val write = RulebookWrite.fromAnswer(fields) ?: return Result.RulesUnavailable
         if (organizationId.isBlank() || notificationId.isBlank() || '/' in notificationId) return Result.Invalid
         scope.launch {
@@ -72,5 +81,10 @@ class NotificationReadWriter(
             }
         }
         return Result.Sending
+    }
+
+    companion object {
+        /** The rulebook's offline action id for marking one of your own notifications read (`OFFLINE_ACTIONS`). */
+        const val MARK_READ_ACTION = "notifications.mark_read"
     }
 }

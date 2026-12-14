@@ -100,7 +100,7 @@ class NotificationsInboxViewModel @Inject constructor(
         data.value = accountData(session, shared, config, viewModelScope)
     }
 
-    /** Tapping a row marks it read (`notificationReadWriteFields`), online only for now (question Q2). */
+    /** Tapping a row marks it read (`notificationReadWriteFields`), offline too as the rulebook allows (P39). */
     fun markRead(row: InboxRow) {
         val s = session ?: return
         if (row.isRead || !marking.add(row.id)) return
