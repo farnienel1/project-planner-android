@@ -1,25 +1,23 @@
 package us.projectplanner.android.ui.warnings
 
-import us.projectplanner.android.ui.assertBeside
-import us.projectplanner.android.ui.showAtNormalTextOn
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,10 +26,13 @@ import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
@@ -252,7 +253,8 @@ class WarningsContentTest {
             listOf("all", "clashes", "materials", "qualifications").forEach { chip ->
                 rule.onNodeWithTag("warnings.filter.$chip").assertUsable().assertTextNotCut()
             }
-            listOf("oldest", "newest").forEach { chip -> rule.onNodeWithTag("warnings.sort.$chip").assertUsable().assertTextNotCut() }
+            // iOS `sortDirectionButton`: a fixed 32 pt high capsule (WarningsDetailView.swift:542–546), so one line, then "…".
+            listOf("oldest", "newest").forEach { chip -> rule.onNodeWithTag("warnings.sort.$chip").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true) }
             rule.onNodeWithTag("warnings.sort.newest").performClick()
             scrollTo("warnings.clash.b1|b2")
             rule.onNodeWithTag("warnings.clash.b1|b2").assertUsable()

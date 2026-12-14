@@ -35,6 +35,7 @@ import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
@@ -323,7 +324,11 @@ class MaterialsContentTest {
             listOf("m1", "m2").forEach { id ->
                 rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.$id"))
                 rule.onNodeWithTag("materials.line.$id").assertUsable()
-                rule.assertTextsNotCut("materials.line.$id")
+                // iOS `MaterialsLineCard`: the meta one line, then "…" (`lineLimit(1)`, MaterialsProjectListUI.swift:137–140);
+                // the name (:122–125), the brand line (:127–129), the quantity badge (:771) and the status pill (:786)
+                // have no line limit and no scale.
+                rule.onNodeWithTag("materials.line.$id.meta", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+                rule.assertTextsMatchIosLimit("materials.line.$id", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("materials.line.$id.meta"))
             }
             if (condition.dark) rule.textOf("materials.line.m2.meta").assertStandsOutInDark()
         }

@@ -285,10 +285,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 // iOS `teamPersonRow` (HolidayView.swift:1096–1099): the initials in a fixed 38 pt circle, no line limit and
                 // no scale factor, so at the largest text they end in "…" as on the iPhone.
                 Box(Modifier.size(38.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, overflow = TextOverflow.Ellipsis)
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): no line limit.
+                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
             }
         }
@@ -512,6 +513,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
             Text(
                 cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1, stopAtFloor = true),
+                modifier = Modifier.testTag("leave.teamDay.initials"),
             )
         }
     }
@@ -669,7 +671,8 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
                     Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.LeaveText)
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                // iOS `Text(name)` (HolidayView.swift:791): no line limit.
+                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("$tag.name"))
                 if (cancellation) {
                     Text(
                         stringResource(R.string.leave_cancellation_tag),

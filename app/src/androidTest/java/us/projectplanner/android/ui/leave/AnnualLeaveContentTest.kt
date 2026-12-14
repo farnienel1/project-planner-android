@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -281,7 +282,7 @@ class AnnualLeaveContentTest {
             scrollTo("leave.teamHero")
             rule.onNodeWithTag("leave.teamHero").assertUsable()
             // Tile names: two lines, shrinking to 70 %, then "…", as iOS `teamHeroTile` (HolidayView.swift:743–744).
-            rule.assertTextsMatchIosLimit("leave.teamHero.label", lines = 2, ellipsis = true)
+            rule.assertTextsMatchIosLimit("leave.teamHero.label", lines = 2, ellipsis = true, iosBreaksLongWords = true)
             val others = rule.onAllNodes(
                 hasAnyAncestor(hasTestTag("leave.teamHero")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and !hasTestTag("leave.teamHero.label"),
                 useUnmergedTree = true,
@@ -289,7 +290,9 @@ class AnnualLeaveContentTest {
             repeat(others.fetchSemanticsNodes().size) { others[it].assertTextNotCut() }
             scrollTo("leave.waiting.h2")
             rule.onNodeWithTag("leave.waiting.h2").assertUsable()
-            rule.assertTextsNotCut("leave.waiting.h2")
+            // The name: iOS `Text(name)`, no line limit, no scale (HolidayView.swift:791).
+            rule.onNodeWithTag("leave.waiting.h2.name", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.assertTextsNotCut("leave.waiting.h2", except = hasTestTag("leave.waiting.h2.name"))
             if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("leave.waiting.h2")), useUnmergedTree = true).assertStandsOutInDark()
             scrollTo("leave.teamMonth.next")
             rule.onNodeWithTag("leave.teamMonth.previous").assertUsable().performClick()
@@ -298,16 +301,24 @@ class AnnualLeaveContentTest {
             listOf("2026-12-01", "2026-12-11", "2026-12-31").forEach { day ->
                 scrollTo("leave.teamDay.$day")
                 rule.onNodeWithTag("leave.teamDay.$day").assertUsable()
-                rule.assertTextsNotCut("leave.teamDay.$day")
+                // The initials: one line, shrinking to 60 %, then "…" (AnnualLeaveDashboardUI.swift:273–277).
+                rule.onAllNodes(hasTestTag("leave.teamDay.initials") and hasAnyAncestor(hasTestTag("leave.teamDay.$day")), useUnmergedTree = true).let { initials ->
+                    repeat(initials.fetchSemanticsNodes().size) { initials[it].assertTextMatchesIosLimit(lines = 1, ellipsis = true) }
+                }
+                rule.assertTextsNotCut("leave.teamDay.$day", except = hasTestTag("leave.teamDay.initials"))
             }
             rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
             scrollTo("leave.teamDaySummary")
             rule.onNodeWithTag("leave.teamDaySummary").assertUsable()
             rule.assertTextsNotCut("leave.teamDaySummary")
-            rule.assertTextsNotCut("leave.teamCalendar")
+            rule.assertTextsNotCut("leave.teamCalendar", except = hasTestTag("leave.teamDay.initials"))
             scrollTo("leave.person.ollie")
             rule.onNodeWithTag("leave.person.ollie").assertUsable().performClick()
-            rule.assertTextsNotCut("leave.person.ollie")
+            // iOS `teamPersonRow` (HolidayView.swift:1096–1104): the initials in a fixed 38 pt circle and the name, neither
+            // with a line limit or a scale; in the circle a cut ends in "…".
+            rule.onNodeWithTag("leave.person.ollie.initials", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = true, iosBreaksLongWords = true)
+            rule.onNodeWithTag("leave.person.ollie.name", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.assertTextsNotCut("leave.person.ollie", except = hasTestTag("leave.person.ollie.initials") or hasTestTag("leave.person.ollie.name"))
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), teamMonths)

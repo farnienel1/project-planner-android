@@ -139,8 +139,10 @@ internal fun WarningsContent(
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.warnings_sort_label), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-                        HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest") { onSort("oldest") }
-                        HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest") { onSort("newest") }
+                        // iOS `sortDirectionButton` (WarningsDetailView.swift:537–551): no line limit but a fixed height
+                        // (`frame(height: 32)`, :546), so one line, then "…".
+                        HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest", maxLines = 1) { onSort("oldest") }
+                        HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest", maxLines = 1) { onSort("newest") }
                     }
                 }
             },

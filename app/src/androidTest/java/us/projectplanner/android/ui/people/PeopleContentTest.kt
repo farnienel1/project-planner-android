@@ -23,7 +23,9 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -237,7 +239,10 @@ class PeopleContentTest {
             rule.onNodeWithTag("operatives.title").assertUsable().assertTextNotCut()
             listOf("active", "inactive", "pending").forEach { key ->
                 rule.onNodeWithTag("operatives.stat.$key").assertUsable()
-                rule.assertTextsNotCut("operatives.stat.$key")
+                // The stat name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                // OperativesView.swift:349–353).
+                rule.onNodeWithTag("operatives.stat.$key.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("operatives.stat.$key", except = hasTestTag("operatives.stat.$key.label"))
                 rule.onNodeWithTag("operatives.segment.$key").assertUsable().assertTextNotCut()
             }
             rule.onNodeWithTag("operatives.segment.pending").performClick()
@@ -263,7 +268,8 @@ class PeopleContentTest {
             rule.onNodeWithTag("manageUsers.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("manageUsers.count").assertUsable().assertTextNotCut()
             listOf("admins", "managers", "operatives").forEach { kind ->
-                rule.onNodeWithTag("manageUsers.tab.$kind").assertUsable().assertTextNotCut()
+                // iOS `manageUsersRoleButton`: no line limit, no scale (ManageUsersView.swift:514–517).
+                rule.onNodeWithTag("manageUsers.tab.$kind").assertUsable().assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             }
             rule.onNodeWithTag("manageUsers.tab.managers").performClick()
             listOf("active", "inactive", "pending").forEach { key ->
@@ -296,7 +302,8 @@ class PeopleContentTest {
             rule.onNodeWithTag("userProfile.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("userProfile.name").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("userProfile.chips").assertUsable()
-            rule.assertTextsNotCut("userProfile.chips")
+            // iOS chips: no line limit, no scale (UserProfileSummaryView.swift:150–157).
+            rule.assertTextsMatchIosLimit("userProfile.chips", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             listOf("email", "mobile", "lastActive", "trade", "employment", "rate", "lineManager").forEach { key ->
                 rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.$key"))
                 rule.onNodeWithTag("userProfile.detail.$key").assertUsable()

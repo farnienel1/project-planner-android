@@ -195,7 +195,7 @@ private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: S
 internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(end = 12.dp).testTag(tag)) {
         Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
     }
 }
 

@@ -558,18 +558,26 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
         Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
             // iOS `statMiniCard` (InvoicingView.swift:567–583): at most two lines (`lineLimit(2)`, :577), no scale, then "…".
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = if (tag != null) Modifier.testTag("$tag.label") else Modifier,
+            )
         }
     }
 }
 
-/** A filter chip on the navy header (selected = a white capsule with dark text, in both modes). */
+/**
+ * A filter chip on the navy header (selected = a white capsule with dark text, in both modes). [maxLines] 1 where the
+ * iOS twin is one line with "…" (the warnings sort chips); no limit otherwise.
+ */
 @Composable
-fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, onClick: () -> Unit) {
+fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, maxLines: Int = Int.MAX_VALUE, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
+        maxLines = maxLines,
+        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         color = if (selected) PPInkLight.Ink else Color.White,
         modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),

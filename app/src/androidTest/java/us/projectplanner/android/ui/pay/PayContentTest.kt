@@ -1,7 +1,5 @@
 package us.projectplanner.android.ui.pay
 
-import us.projectplanner.android.ui.assertBeside
-import us.projectplanner.android.ui.showAtNormalTextOn
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -32,15 +30,19 @@ import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.showUnderEachCondition
-import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsUi
+import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class PayContentTest {
@@ -189,7 +191,10 @@ class PayContentTest {
             listOf("awaiting", "signed", "exported").forEach { count ->
                 rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$count"))
                 rule.onNodeWithTag("pay.landing.$count").assertUsable()
-                rule.assertTextsNotCut("pay.landing.$count")
+                // The tile name: iOS `statMiniCard` `lineLimit(2)`, no scale (InvoicingView.swift:574–578), so a word
+                // wider than the tile breaks across the two lines and the second ends in "…".
+                rule.onNodeWithTag("pay.landing.$count.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("pay.landing.$count", except = hasTestTag("pay.landing.$count.label"))
             }
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("mine", "overtime", "users") }.flatten(), opened)
@@ -209,7 +214,10 @@ class PayContentTest {
             rule.onNodeWithTag("pay.users.title").assertUsable().assertTextNotCut()
             listOf("awaiting", "signed", "exported").forEach { tab ->
                 rule.onNodeWithTag("pay.users.tab.$tab").assertUsable()
-                rule.assertTextsNotCut("pay.users.tab.$tab")
+                // The tab name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                // InvoicingView.swift:5514–5518).
+                rule.onNodeWithTag("pay.users.tab.$tab.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("pay.users.tab.$tab", except = hasTestTag("pay.users.tab.$tab.label"))
             }
             rule.onNodeWithTag("pay.users.tab.exported").performClick()
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.section.awaiting"))
@@ -240,7 +248,9 @@ class PayContentTest {
             rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
             rule.assertTextsNotCut("pay.sheet.operativeSigned")
             rule.onNodeWithTag("pay.sheet.status").assertUsable()
-            rule.assertTextsNotCut("pay.sheet.status")
+            // Android's bucket pill (iOS shows none: follow-up 3, it goes in the follow-up PR) is drawn as iOS's
+            // `statusLine` pills beside it: no line limit, no scale (InvoicingView.swift:8307–8321).
+            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             listOf("labour", "extras", "total").forEach { row ->
                 rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.$row"))
                 rule.onNodeWithTag("pay.sheet.$row").assertUsable()

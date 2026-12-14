@@ -261,9 +261,10 @@ class PersonLeaveContentTest {
                 scrollTo(tag)
                 rule.onNodeWithTag(tag).assertUsable()
                 // A tile's name: two lines, shrinking to 70 %, then "…", as iOS `AnnualLeaveBalanceHero.tile`
-                // (AnnualLeaveDashboardUI.swift:450–451). Every other text in full.
+                // (AnnualLeaveDashboardUI.swift:450–451). A word still wider than the tile at 70 % breaks across the two
+                // lines, as on iOS. Every other text in full.
                 rule.onAllNodesWithTag("$tag.label", useUnmergedTree = true).let { labels ->
-                    repeat(labels.fetchSemanticsNodes().size) { labels[it].assertTextMatchesIosLimit(lines = 2, ellipsis = true) }
+                    repeat(labels.fetchSemanticsNodes().size) { labels[it].assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true) }
                 }
                 assertOthersNotCut(tag)
             }

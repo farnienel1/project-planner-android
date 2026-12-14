@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -280,7 +281,10 @@ class TasksContentTest {
             rule.onNodeWithTag("tasks.title").assertUsable().assertTextNotCut()
             listOf("active", "overdue", "completed").forEach { key ->
                 rule.onNodeWithTag("tasks.stat.$key").assertUsable()
-                rule.assertTextsNotCut("tasks.stat.$key")
+                // The tab name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                // TasksDetailView.swift:321–325).
+                rule.onNodeWithTag("tasks.stat.$key.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("tasks.stat.$key", except = hasTestTag("tasks.stat.$key.label"))
                 rule.onNodeWithTag("tasks.tab.$key").assertUsable().assertTextNotCut()
             }
             listOf("mine", "everyone").forEach { key -> rule.onNodeWithTag("tasks.scope.$key").assertUsable().assertTextNotCut() }
