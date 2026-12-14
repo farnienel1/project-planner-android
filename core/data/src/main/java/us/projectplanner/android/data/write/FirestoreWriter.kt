@@ -892,6 +892,9 @@ class TransactionWriter internal constructor(
     /** The rulebook did not answer: the transaction ends and nothing is written. */
     fun noAnswer(): Nothing = stop(Stop.NO_ANSWER)
 
+    /** A write the body may not make (a create the [CreateGuard] holds back): the transaction ends, nothing written. */
+    fun notAllowed(): Nothing = stop(Stop.NOT_ALLOWED)
+
     private fun stop(reason: Stop): Nothing {
         stopped = reason
         throw StoppedTransaction(reason.name)

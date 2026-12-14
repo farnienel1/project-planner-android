@@ -5,12 +5,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.bookingPermissionRef
+import us.projectplanner.android.data.write.CreateDocumentFields
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
+import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.OfflineDeleteDecision
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.OfflineReplaceDecision
@@ -84,10 +86,12 @@ internal class BookingReplay(
         if (!payload.isCreate && writer.editWaitsOnP51(path, payload.set)) {
             return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
         }
-        val result = if (payload.isCreate) {
+        val document = if (payload.isCreate) payload.createDocument() else null
+        if (payload.isCreate) unsendableCreate(path, document)?.let { return it }
+        val result = if (document != null) {
             writer.createDocument(
                 path = path,
-                document = payload.createDocument(),
+                document = document,
                 uid = entry.userId,
                 trigger = SyncWriteTrigger.OFFLINE_REPLAY,
                 onSettledAfterTimeout = late,
@@ -271,6 +275,12 @@ internal class BookingReplay(
         val newPath = plan?.bookingPath ?: bookingPath(entry, newBooking.collection, newBooking.documentId)
         val queued = payload.replaced.map { QueuedReplaceTarget(it.collection, it.documentId, it.fingerprint, it.createdOffline) }
 
+        // The new booking's create, checked before any transaction (see [unsendableCreate]): held for an update, or
+        // unwritable as queued. Only a decision that creates it is affected; the others still apply.
+        val newDocument = newBooking.createDocument()
+        val newCreateHeld = unsendableCreate(newPath, newDocument)
+        var unwritable = false
+
         for (attempt in 1..2) {
             var reads: List<ReplaceLiveTarget> = emptyList()
             val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
@@ -293,7 +303,11 @@ internal class BookingReplay(
                 if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
                     // A whole new document (never a merge, RULEBOOK 1.20.2) as the create builder gave it (RULEBOOK §1
                     // "Create documents"); a manager schedule booking waits for web P52 (CreateGuard).
-                    createDocument(newPath, newBooking.createDocument())
+                    when {
+                        newCreateHeld == null -> createDocument(newPath, newDocument!!)
+                        newCreateHeld is ReplayOutcome.Retry && newCreateHeld.countsAsAttempt -> { unwritable = true; noAnswer() }
+                        else -> notAllowed()
+                    }
                     val deleting = decision.deletes
                     plan?.deletes.orEmpty().filter { d -> deleting.any { it.collection == d.collection && it.bookingId.equals(d.bookingId, ignoreCase = true) } }
                         .forEach { d ->
@@ -305,7 +319,8 @@ internal class BookingReplay(
             }
             when (result) {
                 is TransactionResult.Committed -> return replaceDecided(entry, payload, result.value, reads)
-                TransactionResult.RulesUnavailable -> return ReplayOutcome.NoRules
+                // An unwritable new booking is a failed try (never the whole pass stopped); otherwise no rulebook answer.
+                TransactionResult.RulesUnavailable -> return if (unwritable) newCreateHeld!! else ReplayOutcome.NoRules
                 // A create waiting for web P52: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed`
                 // false) is not "waits for an update": it reads as every other such refusal does.
                 TransactionResult.NotAllowed -> return ReplayOutcome.Retry(
@@ -356,11 +371,31 @@ internal class BookingReplay(
         else -> ReplayOutcome.Retry(OutboxReplayer.UNKNOWN_OPERATION, countsAsAttempt = false)
     }
 
+    /**
+     * What happens to a queued create before it is sent, or null when it may be sent:
+     * - a path the [us.projectplanner.android.data.write.CreateGuard] holds back (a manager schedule booking until web
+     *   P52): kept, not a try ([WAITS_FOR_UPDATE]);
+     * - an entry queued without its create builder (an older one, the known issue #49 shape: numbers in its date fields
+     *   and no `timestampFields`), or a document [CreateDocumentFields.problem] refuses (another builder's collection, an
+     *   id mismatch, a Timestamp field that is not a number): never written, and a failed try, so it stops at
+     *   [OutboxReplayer.MAX_ATTEMPTS] and waits for Retry or Discard in the sync list instead of holding up the pass or
+     *   being retried for ever.
+     */
+    private fun unsendableCreate(path: String, document: CreateDocument?): ReplayOutcome? {
+        if (!writer.createDocumentAllowed(path)) return ReplayOutcome.Retry(WAITS_FOR_UPDATE, countsAsAttempt = false)
+        if (document == null || CreateDocumentFields.problem(document, path) != null) {
+            return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
+        }
+        return null
+    }
+
     /** A queued new document (a leave request): written whole as its create builder gave it ([FirestoreWriter.createDocument]). */
-    suspend fun create(entry: OutboxEntry, payload: DocumentCreatePayload, late: (Throwable?) -> Unit): ReplayOutcome =
-        when (val result = writer.createDocument(
+    suspend fun create(entry: OutboxEntry, payload: DocumentCreatePayload, late: (Throwable?) -> Unit): ReplayOutcome {
+        val document = payload.createDocument()
+        unsendableCreate(payload.documentPath, document)?.let { return it }
+        return when (val result = writer.createDocument(
             path = payload.documentPath,
-            document = payload.createDocument(),
+            document = document!!,
             uid = entry.userId,
             trigger = SyncWriteTrigger.OFFLINE_REPLAY,
             onSettledAfterTimeout = late,
@@ -378,6 +413,7 @@ internal class BookingReplay(
                 false -> ReplayOutcome.Retry(result.message, countsAsAttempt = true)
             }
         }
+    }
 
     /**
      * The live booking as "Not synced" shows it: its day, times and slot as the rulebook's booking readers read them

@@ -59,6 +59,9 @@ data class SyncSummaryBooking(
  * @property timestampFields a create's `timestampFields` (fields in [set] holding epoch milliseconds, written as
  *   Timestamps). Empty for an edit.
  * @property withWriteMetadata a create's `withWriteMetadata`. An edit always carries the write metadata.
+ * @property builder a create's [CreateDocument.builder] (rulebook 1.123.0). A create queued without it (an older entry,
+ *   the known issue #49 shape: numbers in its date fields and no `timestampFields`) is never written: [createDocument]
+ *   is null and the replay counts it as a failed try.
  */
 @Serializable
 data class BookingSavePayload(
@@ -74,9 +77,11 @@ data class BookingSavePayload(
     val summary: SyncSummaryBooking? = null,
     val timestampFields: List<String> = emptyList(),
     val withWriteMetadata: Boolean = true,
+    val builder: String? = null,
 ) {
-    /** A create as the rulebook's create builder gave it, for the writer's `createDocument`. */
-    fun createDocument(): CreateDocument = CreateDocument(documentId, set, timestampFields, serverTimeFields, withWriteMetadata)
+    /** A create as the rulebook's create builder gave it, for the writer's `createDocument`; null without its [builder]. */
+    fun createDocument(): CreateDocument? =
+        builder?.let { CreateDocument(it, documentId, set, timestampFields, serverTimeFields, withWriteMetadata) }
 
     companion object {
         /** A queued create of [document] (a `bookingCreateDocument` answer) in [collection], taken in [timeZone]. */
@@ -90,6 +95,7 @@ data class BookingSavePayload(
             summary = summary,
             timestampFields = document.timestampFields,
             withWriteMetadata = document.withWriteMetadata,
+            builder = document.builder,
         )
     }
 }
@@ -150,6 +156,8 @@ data class BookingReplacePayload(
  * gave it. Replayed through [us.projectplanner.android.data.write.FirestoreWriter.createDocument].
  *
  * @property timestampFields the create builder's `timestampFields` (written as Timestamps).
+ * @property builder the [CreateDocument.builder] that made it. Without it (an older entry) it is never written:
+ *   [createDocument] is null and the replay counts it as a failed try.
  */
 @Serializable
 data class DocumentCreatePayload(
@@ -158,12 +166,14 @@ data class DocumentCreatePayload(
     val withMetadata: Boolean = true,
     val serverTimeFields: List<String> = emptyList(),
     val timestampFields: List<String> = emptyList(),
+    val builder: String? = null,
 ) {
     /** The document id: [documentPath]'s last part. */
     val documentId: String get() = documentPath.trim().trimEnd('/').substringAfterLast('/')
 
-    /** The create as the rulebook's create builder gave it, for the writer's `createDocument`. */
-    fun createDocument(): CreateDocument = CreateDocument(documentId, set, timestampFields, serverTimeFields, withMetadata)
+    /** The create as the rulebook's create builder gave it, for the writer's `createDocument`; null without its [builder]. */
+    fun createDocument(): CreateDocument? =
+        builder?.let { CreateDocument(it, documentId, set, timestampFields, serverTimeFields, withMetadata) }
 
     companion object {
         /** A queued create of [document] (a `holidayRequestCreateDocument` answer) at [documentPath]. */
@@ -173,6 +183,7 @@ data class DocumentCreatePayload(
             withMetadata = document.withWriteMetadata,
             serverTimeFields = document.serverTimeFields,
             timestampFields = document.timestampFields,
+            builder = document.builder,
         )
     }
 }
