@@ -70,8 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,13 +86,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -279,12 +277,15 @@ private fun TabBar(
     }
     // The room each tab's name needs (BarRoom.kt), row by row as drawn: the bar, then in edit mode the two rows of
     // tabs under More (the second ends with Done).
-    val room = rememberNameRoom()
-    val barNeeds = bar.map { room.of(stringResource(it.label)) } + room.of(stringResource(R.string.tab_more))
     val firstEdit = if (editing) more.take(2) else emptyList()
     val restEdit = if (editing) more.drop(2) else emptyList()
-    val firstNeeds = firstEdit.map { room.of(stringResource(it.label)) }
-    val restNeeds = restEdit.map { room.of(stringResource(it.label)) } + room.of(stringResource(R.string.done))
+    val (barNeeds, firstNeeds, restNeeds) = rememberNeeds(
+        listOf(
+            bar.map { stringResource(it.label) } + stringResource(R.string.tab_more),
+            firstEdit.map { stringResource(it.label) },
+            restEdit.map { stringResource(it.label) } + stringResource(R.string.done),
+        ),
+    )
     Surface(color = PPInk.Card, shadowElevation = 8.dp, modifier = Modifier.testTag("tab.bar")) {
         // iOS's padding and gaps while every tab's equal share fits its name whole at 10 dp; tighter otherwise, and
         // then, if needed, each tab gets the room its name needs (BarRoom.kt; review finding F1 on #189).
@@ -340,37 +341,38 @@ private fun TabBar(
     }
 }
 
+private val NoAngle: () -> Float = { 0f }
+
 /** A bar name's size: 10 sp, shrinking to keep words whole, never drawn under 10 dp (see [BarButton]). */
 private val BarNameSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2, minDrawn = 10.dp)
 
-/** How wide a tab must be for its name (BarRoom.kt): measured with the bar's own text style and the phone's text size. */
-private class NameRoom(private val measurer: TextMeasurer, private val style: TextStyle, private val density: Density) {
-    /**
-     * A tab's name ([BarButton], [EditDoneButton]): its widest word at the smallest size it is drawn, and at least
-     * [MinTabWidth].
-     */
-    fun of(name: String): Dp {
-        val size = BarNameSize.smallest(density)
-        val widest = name.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { word ->
-            measurer.measure(word, style.copy(fontSize = size), softWrap = false, maxLines = 1).size.width
-        } ?: 0
-        // The measured width is already rounded up to whole pixels; one pixel more for safety.
-        return maxOf(with(density) { (widest + 1).toDp() }, MinTabWidth)
-    }
-}
-
+/**
+ * How wide each tab must be for its name (BarRoom.kt), for each row of [names]: its widest word at the smallest size
+ * it is drawn ([BarNameSize], with the bar's own text style and the phone's text size), and at least [MinTabWidth].
+ * Measured once per set of names, text style and density, not on every frame (edit mode's jiggle).
+ */
 @Composable
-private fun rememberNameRoom(): NameRoom {
+private fun rememberNeeds(names: List<List<String>>): List<List<Dp>> {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = LocalTextStyle.current.merge(TextStyle(fontWeight = FontWeight.Medium, lineHeight = 12.sp))
-    return remember(measurer, density, style) { NameRoom(measurer, style, density) }
+    return remember(names, measurer, density, style) {
+        val size = BarNameSize.smallest(density)
+        names.map { row ->
+            row.map { name ->
+                // The measured width is rounded up to whole pixels, so the word fits a box this wide whole.
+                val widest = name.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { word ->
+                    measurer.measure(word, style.copy(fontSize = size), softWrap = false, maxLines = 1).size.width
+                } ?: 0
+                maxOf(with(density) { widest.toDp() }, MinTabWidth)
+            }
+        }
+    }
 }
 
 /**
  * One row of the bar, as a `Row` with [spacing]'s padding and gaps, whose tabs share its width by [shareBarRoom]:
- * equally while that fits each name ([needs], one per tab in order), otherwise by need (without the gaps, if the names
- * need that room too).
+ * equally while that fits each name ([needs], one per tab in order), otherwise by need.
  */
 @Composable
 private fun TabRow(spacing: BarSpacing, needs: List<Dp>, content: @Composable () -> Unit) {
@@ -385,7 +387,8 @@ private fun TabRow(spacing: BarSpacing, needs: List<Dp>, content: @Composable ()
         val wants = measurables.indices.map { ceil(needs.getOrElse(it) { MinTabWidth }.toPx()).toInt() }
         val gaps = (measurables.size - 1).coerceAtLeast(0)
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wants.sum() + spacing.gap.roundToPx() * gaps
-        // When the names only fit without the gaps between tabs, the tabs touch (only the chosen tab has a background).
+        // The gaps are the bar's choice (barSpacing); only if rounding to pixels leaves the names a pixel short are
+        // they dropped here too.
         val gap = spacing.gap.roundToPx().takeIf { wants.sum() + it * gaps <= width } ?: 0
         val widths = shareBarRoom(width - gap * gaps, wants)
         val placeables = measurables.mapIndexed { index, measurable ->
@@ -402,18 +405,21 @@ private fun TabRow(spacing: BarSpacing, needs: List<Dp>, content: @Composable ()
     }
 }
 
-/** iOS `jiggleTabs`: ±1.4° every 120 ms while editing (0 otherwise). */
+/**
+ * iOS `jiggleTabs`: ±1.4° every 120 ms while editing (0 otherwise). Read only where the tab is drawn
+ * (`graphicsLayer`), so the bar is not composed again on every frame.
+ */
 @Composable
-private fun jiggleAngle(editing: Boolean): Float {
-    if (!editing) return 0f
+private fun jiggleAngle(editing: Boolean): () -> Float {
+    if (!editing) return NoAngle
     val transition = rememberInfiniteTransition(label = "jiggle")
-    val angle by transition.animateFloat(
+    val angle = transition.animateFloat(
         initialValue = -1.4f,
         targetValue = 1.4f,
         animationSpec = infiniteRepeatable(tween(120, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "jiggleAngle",
     )
-    return angle
+    return remember(angle) { { angle.value } }
 }
 
 /** iOS `tabButton(for:)`: Home never moves; in edit mode the others jiggle, ignore taps and can be dragged. */
@@ -422,7 +428,7 @@ private fun TabButton(
     tab: MainTab,
     selected: Boolean,
     editing: Boolean,
-    angle: Float,
+    angle: () -> Float,
     frames: MutableMap<String, Rect>,
     onSelect: (MainTab) -> Unit,
     onSwap: (String, String) -> Unit,
@@ -438,7 +444,7 @@ private fun TabButton(
         onClick = { if (!(editing && movable)) onSelect(tab) },
         modifier = Modifier
             .onGloballyPositioned { frames[tab.page] = it.boundsInRoot() }
-            .rotate(if (editing && movable) angle else 0f)
+            .graphicsLayer { rotationZ = if (editing && movable) angle() else 0f }
             .pointerInput(tab, editing) {
                 if (!editing || !movable) return@pointerInput
                 detectDragGestures { change, _ ->

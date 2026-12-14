@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.sp
  * down to [minScale] of it (iOS's floor). If it still doesn't fit at the floor, it stays at the floor and wraps on to
  * more lines, at spaces only. Only a single word wider than the whole box at the floor goes smaller still, until it
  * fits. At no step is it drawn under [minDrawn], in dp as drawn (after the phone's text size): there it stops, even if
- * a word is then wider than the box. Use with no `maxLines` on the Text, so the wrap at the floor can add lines.
+ * a word is then wider than the box. The last step lands on [minDrawn] exactly, whatever the phone's text size. Use
+ * with no `maxLines` on the Text, so the wrap at the floor can add lines.
  */
 data class WholeWordsAutoSize(
     val maxFontSize: TextUnit,
@@ -51,17 +52,23 @@ data class WholeWordsAutoSize(
 
     /**
      * Every size tried, largest first: from the largest in steps, while drawn at [minDrawn] or more (always the
-     * largest, if even that is drawn smaller).
+     * largest, if even that is drawn smaller), and last the size drawn at exactly [minDrawn] when the steps skip past
+     * it (at text ×1.8 the last step was drawn at 10.8 dp, not 10: #190 review M1).
      */
     private fun sizes(density: Density): List<Float> {
         val max = maxFontSize.value
-        return generateSequence(max) { it - STEP }
+        val steps = generateSequence(max) { it - STEP }
             .takeWhile { it > 0f && (it == max || with(density) { it.sp.toDp() } >= minDrawn - SLACK) }
             .toList()
+        val exact = with(density) { minDrawn.toSp() }.value
+        return if (exact > 0f && exact < steps.last() - EXACT_GAP) steps + exact else steps
     }
 
     private companion object {
         const val STEP = 0.5f
+
+        /** A size this close above [minDrawn]'s is close enough: no extra step for it. */
+        const val EXACT_GAP = 0.01f
         val SLACK = 0.01.dp
     }
 }

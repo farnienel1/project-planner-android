@@ -5,11 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * How the bottom bar shares its width (BarRoom.kt). Layout only, no rule. The needs below are about what the emulator
- * measures for the widest word of each name at 10 dp in Roboto Medium with Material's 0.5 sp letter spacing, rounded up
- * [Guessing: measured from Roboto's metrics, not on a phone; they matched what CI split and kept whole to about 1 dp]:
- * "Operatives" 53.5, "Contractors" 59, "Wholesalers" 61 at normal text, and "Operatives" 58.5 at the largest; the
- * short names need the 48 dp touch target.
+ * How the bottom bar shares its width (BarRoom.kt). Layout only, no rule. **Logic only**: the needs below are made-up
+ * inputs, roughly what Roboto Medium's metrics give for each name's widest word at 10 dp [Guessing]: "Operatives"
+ * 53.5, "Contractors" 59, "Wholesalers" 61 at normal text, "Operatives" 58.5 at the largest; short names take the
+ * 48 dp touch target. They prove nothing about which spacing a real phone gets: that is
+ * `MainTabsTest.theDefaultBarKeepsIosSpacingAt412And360DpAtNormalText` and `barNamesStayWhole…`, on the emulator.
  */
 class BarRoomTest {
     private val touch = 48.dp
@@ -62,6 +62,16 @@ class BarRoomTest {
         val widths = shareBarRoom(100, listOf(60, 60))
         assertEquals(listOf(50, 50), widths)
         assertEquals(100, shareBarRoom(100, listOf(70, 50, 30)).sum())
+    }
+
+    @Test fun namesThatOnlyFitWithoutGapsMakeTheBarTight() {
+        // 320 dp, compact: 292 dp of room with the four 2 dp gaps, 300 dp without.
+        assertEquals(292f, BarSpacing.Compact.room(320.dp, 5).value, 0.001f)
+        assertEquals(300f, BarSpacing.Tight.room(320.dp, 5).value, 0.001f)
+        val fitsWithGaps = listOf(66.dp, 63.dp, 57.dp, 52.dp, touch) // 286
+        val onlyWithout = listOf(68.dp, 66.dp, 59.dp, 54.dp, touch) // 295
+        assertEquals(BarSpacing.Compact, barSpacing(320.dp, listOf(fitsWithGaps)))
+        assertEquals(BarSpacing.Tight, barSpacing(320.dp, listOf(defaults, listOf(touch, touch), onlyWithout)))
     }
 
     @Test fun noTabsNoWidths() {
