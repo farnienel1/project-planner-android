@@ -65,13 +65,17 @@
     <string name="booking_edit_choice_hours">%1$sh</string>
     <string name="booking_edit_go_back">Go back and change the hours</string>
 
+    <!-- iOS BookingHoursEditSheet.swift:1192, shown when the break controls are hidden (the subcontractor editor; owner 14 Dec, Q21) -->
+    <string name="booking_paye_note">This user is PAYE and is not paid hourly.</string>
+
     <!-- Delete (iOS confirmationDialog) -->
     <string name="booking_delete_title">Delete this booking?</string>
     <string name="booking_delete_confirm">Delete booking</string>
     <string name="booking_delete_keep">Keep booking</string>
     <string name="booking_delete_message">This removes it from the schedule, daily overview, warnings, weekly report, timesheets, and My Schedule.</string>
 
-    <!-- Outcomes on Daily Overview (owner question Q23: Android has no sounds, so a short message) -->
+    <!-- Outcomes. Owner 14 Dec (Q23, match the iPhone): a save or delete plays its sound only; these words are the job
+         grid's save alerts (iOS ScheduleBookingSaveAlert), the "Booking not deleted" and "Booking deleted" alerts. -->
     <string name="booking_saved">Booking saved</string>
     <string name="booking_pending_sync">Saved on this phone. Pending sync — it will sync when the connection recovers.</string>
     <string name="booking_deleted">Booking deleted</string>

@@ -91,15 +91,16 @@ internal fun ComplianceFormDialog(
                     TypePicker(form, labels["docType"].orEmpty(), onEdit)
                     Field(labels["title"].orEmpty(), form.title, "orgCompliance.form.title", placeholder = labels["titlePlaceholder"]) { v -> onEdit { it.copy(title = v, titleTouched = true) } }
                     // One switch named by its label (iOS `Toggle(label, isOn:)`); the whole row is the tap target, 48 dp at least.
+                    // Usable while saving, as iOS's, which is never disabled (`InsuranceAccreditationsView.swift:552`; owner
+                    // decision 14 Dec, match the iPhone).
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(value = form.hasExpiry, enabled = !form.saving, role = Role.Switch, onValueChange = { on -> onEdit { it.copy(hasExpiry = on) } })
+                            .toggleable(value = form.hasExpiry, role = Role.Switch, onValueChange = { on -> onEdit { it.copy(hasExpiry = on) } })
                             .padding(horizontal = 16.dp, vertical = 6.dp).testTag("orgCompliance.form.hasExpiry"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(labels["expiryToggle"].orEmpty(), color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        // Not while saving, as Choose file and Save: the form being saved is the one written.
-                        Switch(checked = form.hasExpiry, onCheckedChange = null, enabled = !form.saving)
+                        Switch(checked = form.hasExpiry, onCheckedChange = null)
                     }
                     if (form.hasExpiry) {
                         ExpiryField(labels["expiry"].orEmpty(), form) { day -> onEdit { it.copy(expiresOn = day) } }

@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -17,8 +19,8 @@ import us.projectplanner.android.ui.booking.BookingEditRouting
 
 /**
  * My Schedule's manager-view row actions (wave 3 slice 3 part C3; iOS `MyScheduleBookingStripeRow`): the title and
- * "Edit" open Edit booking, the trash asks "Delete this booking?" first (owner question Q22, suggested), operative-mode
- * rows stay read only, and outcomes show as messages (Q23).
+ * "Edit" open Edit booking, the trash deletes at once, operative-mode rows stay read only, and a save or delete plays
+ * its sound with no message (owner decision 14 Dec, Q22 and Q23: match the iPhone).
  */
 @RunWith(AndroidJUnit4::class)
 class MyScheduleEditContentTest {
@@ -86,17 +88,18 @@ class MyScheduleEditContentTest {
         rule.onNodeWithTag("schedule.booking.m2.open", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun theTrashAsksFirst() {
+    /**
+     * Owner decision 14 Dec (Q22, match the iPhone): the row's trash deletes at once, with no question first, as iOS
+     * (`MyScheduleView.swift:333–343` the trash, :1926–1931 and :1965–1970 its actions).
+     */
+    @Test fun theTrashDeletesAtOnce() {
         show(ready(operative = false))
         scrollTo("schedule.booking.b1")
         rule.onNodeWithTag("schedule.booking.b1.delete", useUnmergedTree = true).performClick()
-        rule.onNodeWithText("Delete this booking?").assertIsDisplayed()
-        rule.onNodeWithText("This removes it from the schedule, daily overview, warnings, weekly report, timesheets, and My Schedule.").assertIsDisplayed()
-        rule.onNodeWithTag("schedule.delete.keep").performClick()
-        assertEquals(emptyList<String>(), deleted)
-        rule.onNodeWithTag("schedule.booking.b1.delete", useUnmergedTree = true).performClick()
-        rule.onNodeWithTag("schedule.delete.confirm").performClick()
+        rule.waitForIdle()
         assertEquals(listOf("b1"), deleted)
+        rule.onAllNodesWithText("Delete this booking?").assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("schedule.delete.sheet")).assertCountEquals(0)
     }
 
     @Test fun operativeRowsStayReadOnly() {
@@ -115,12 +118,16 @@ class MyScheduleEditContentTest {
         assertEquals(listOf(7L), shown)
     }
 
-    /** The snackbar stays up for its short duration; the clock is driven by hand so it is read while showing. */
-    @Test fun aDeleteIsAShortMessage() {
+    /**
+     * Owner decision 14 Dec (Q23, match the iPhone): a delete plays its sound and haptic only (`MyScheduleView.swift:1929`,
+     * `Feedback.play`); no message, and the notice is cleared. The clock is driven by hand so a snackbar would be read.
+     */
+    @Test fun aDeleteShowsNoMessage() {
         rule.mainClock.autoAdvance = false
         show(ready(operative = false), BookingEditRouting.Notice(3, BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.DELETED)))
         rule.mainClock.advanceTimeBy(1_000)
-        rule.onNodeWithText("Booking deleted").assertIsDisplayed()
+        rule.onAllNodesWithText("Booking deleted").assertCountEquals(0)
+        assertEquals(listOf(3L), shown)
     }
 
     /** Known issue #57: a delete on a day of a signed timesheet is iOS's "Booking deleted" alert with the rulebook's warning. */

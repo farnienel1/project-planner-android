@@ -196,8 +196,11 @@ class InsuranceAccreditationsContentTest {
         rule.assertNoUnnamedToggles()
     }
 
-    /** While saving, "Has an expiry date" can't be flipped (as Choose file and Save): the form being saved is the one written. */
-    @Test fun whileSavingTheExpirySwitchCannotBeFlipped() {
+    /**
+     * Owner decision 14 Dec (match the iPhone): "Has an expiry date" can be switched while saving, as on iOS, whose
+     * `Toggle` is never disabled (`InsuranceAccreditationsView.swift:552`; only Cancel is, :586).
+     */
+    @Test fun whileSavingTheExpirySwitchCanBeFlippedAsOnIos() {
         val section = ComplianceSectionView(
             "insurance", "PI & PL insurance", "", "", "", emptyList(),
             issuerLabel = "Insurer", referenceLabel = "Policy number", coverLabel = "Cover amount",
@@ -218,11 +221,10 @@ class InsuranceAccreditationsContentTest {
             )
         }
         rule.onNodeWithTag("orgCompliance.form.page").performScrollToNode(hasTestTag("orgCompliance.form.hasExpiry"))
-        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsNamedSwitch("Has an expiry date").assertIsOff().assertIsNotEnabled().performClick()
-        rule.onNodeWithText("Has an expiry date", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsNamedSwitch("Has an expiry date").assertIsOff().assertIsEnabled().performClick()
         rule.waitForIdle()
-        assertEquals(0, edits)
-        assertEquals(false, form.hasExpiry)
-        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsOff()
+        assertEquals(1, edits)
+        assertEquals(true, form.hasExpiry)
+        rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsOn()
     }
 }

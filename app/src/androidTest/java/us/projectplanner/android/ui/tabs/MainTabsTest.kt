@@ -23,13 +23,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.unit.DpSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.textOf
-import us.projectplanner.android.ui.assertTextsDrawnAtLeast
+import us.projectplanner.android.ui.assertTextsDrawnAt
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import org.junit.Rule
 import org.junit.Test
@@ -315,17 +315,36 @@ class MainTabsTest {
     }
 
     /**
+     * iOS's line limit for each tab's name (`ContentView.swift:950`, `lineLimit(config.multilineTitle ? 2 : 1)`, with
+     * `multilineTitle` per tab at :1122–1159); iOS truncates with "…" past it (its default tail truncation).
+     */
+    private val iosLines = mapOf(
+        "tab.home" to 1, "tab.projects" to 1, "tab.smallWorks" to 2, "tab.operatives" to 2, "tab.leave" to 2,
+        "tab.managers" to 1, "tab.wholesalers" to 1, "tab.subcontractors" to 2, "tab.settings" to 1, "tab.help" to 1,
+    )
+
+    /**
+     * One tab's name as iOS draws it: a fixed 10 pt that never grows with the phone's text size (`.font(.system(size: 10,
+     * weight: .medium))`, `ContentView.swift:948`, More :914, Done :893), with iOS's line limit and "…" for the tabs
+     * (:950) and none for More and Done (:913, :892), which must then be whole.
+     */
+    private fun assertNameAsOnIos(tag: String) {
+        val lines = iosLines[tag]
+        if (lines != null) rule.assertTextsMatchIosLimit(tag, lines, ellipsis = true) else rule.assertTextsNotCut(tag)
+        rule.assertTextsDrawnAt(tag, 10.dp)
+    }
+
+    /**
      * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, every bar tab can be
-     * seen and pressed, and More opens a sheet whose rows (Annual leave, Settings, Sign out) can be reached and pressed.
-     * The sheet opens in a window of its own, the phone's full size: the small phone only applies to the bar.
+     * seen and pressed, and its name is drawn as on iOS ([assertNameAsOnIos]: a fixed 10 pt, iOS's line limit and "…").
+     * More opens a sheet whose rows (Annual leave, Settings, Sign out) can be reached and pressed. The sheet opens in a
+     * window of its own, the phone's full size: the small phone only applies to the bar.
      */
     @Test fun theBarAndMoreStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { Shell() }) { condition ->
             listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach {
                 rule.onNodeWithTag(it).assertUsable()
-                rule.assertTextsNotCut(it)
-                // Never under iOS's fixed 10 pt (`ContentView.swift:946–950`), at any text size or phone size.
-                rule.assertTextsDrawnAtLeast(it, 10.dp)
+                assertNameAsOnIos(it)
             }
             if (condition.dark) rule.textOf("tab.projects").assertStandsOutInDark()
             rule.onNodeWithTag("tab.projects").performClick()
@@ -341,78 +360,96 @@ class MainTabsTest {
         }
     }
 
+    /** iOS's titles "Small\nWorks" and "Manage\nOperatives" break after their first word (`ContentView.swift:1127`, :1131). */
+    @Test fun smallWorksAndManageOperativesBreakAsOnIos() {
+        show()
+        assertEquals(listOf("Small\nWorks"), rule.textOf("tab.smallWorks").fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        assertEquals(listOf("Manage\nOperatives"), rule.textOf("tab.operatives").fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+    }
+
     /** One look at the bar: a phone size, a text size, a saved order and whether edit mode is on. */
-    private data class BarCase(val size: DpSize, val fontScale: Float, val name: String, val order: List<String>, val editing: Boolean, val tags: List<String>) {
+    private data class BarCase(
+        val size: DpSize,
+        val fontScale: Float,
+        val name: String,
+        val order: List<String>,
+        val editing: Boolean,
+        val rows: List<List<String>>,
+    ) {
         override fun toString() = "$name at ${size.width.value.toInt()} dp, text ×$fontScale"
     }
 
     /**
-     * Review finding F1 on #189: every name in the bar is drawn whole (no word split) and at 10 dp or more (iOS's fixed
-     * 10 pt, `ContentView.swift:946–950`), and every tab is at least 48 dp wide, on a 320, 360 and 412 dp phone at
-     * each of Android's larger text sizes (×1, ×1.3, ×1.5, ×1.8 and the largest, ×2; ×1.8 is the tightest: its
-     * names stopped shrinking at 10.8 dp). A 360 dp phone gives each tab less room than a 320 dp one did (53.6 dp against
-     * 58.4 dp). Three bars: the default one; the three widest names a person can move into it (Wholesalers, Sub
-     * Contractors, Manage Operatives: every movable tab can be put in the bar, `TabBarOrder`); and edit mode's second
-     * row with the four widest names under More and Done. Every case is checked before the test fails, so the message
-     * lists each one that broke.
+     * Owner decision 14 Dec (match the iPhone): the bar is iOS's `ContentView.bottomBar` at every phone size and text
+     * size. The bar's side padding 12 (`ContentView.swift:792`), each row's side padding 10 and HStack spacing 12
+     * (`tabRow`, :878, :928), every tab, More and Done of equal width (`frame(maxWidth: .infinity)`, :895, :916, :952),
+     * edit mode's first row two tabs and a `Spacer(minLength: 0)` (:780, :901–902), so a third each; each name as iOS
+     * draws it ([assertNameAsOnIos]). On a 320, 360 and 412 dp phone at text ×1, ×1.3, ×1.5, ×1.8 and ×2, for the
+     * default bar, the three widest names a person can move into it, and edit mode. Every case is checked before the
+     * test fails, so the message lists each one that broke. A tab is narrower than 48 dp where iOS's is (a 320 dp
+     * phone: 45.6 dp); it can still be seen and pressed.
      */
-    @Test fun barNamesStayWholeAtTenDpOnA320A360AndA412DpPhone() {
+    @Test fun theBarIsIosBarAtEveryPhoneAndTextSize() {
         val sizes = listOf(DpSize(320.dp, 568.dp), DpSize(360.dp, 640.dp), DpSize(412.dp, 915.dp))
-        val bar = listOf("tab.home", "tab.more")
+        val bar = listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more")
         val looks = listOf(
-            Triple("the default bar", emptyList<String>(), false) to bar + listOf("tab.projects", "tab.smallWorks", "tab.operatives"),
+            Triple("the default bar", emptyList<String>(), false) to listOf(bar),
             Triple(
                 "the widest names in the bar",
                 listOf("wholesalers", "subContractors", "operatives", "projects", "smallWorks", "annualLeave", "managers", "settings", "help"),
                 false,
-            ) to bar + listOf("tab.wholesalers", "tab.subcontractors", "tab.operatives"),
+            ) to listOf(listOf("tab.home", "tab.wholesalers", "tab.subcontractors", "tab.operatives", "tab.more")),
             Triple(
                 "edit mode with the widest names under More",
                 listOf("projects", "smallWorks", "annualLeave", "settings", "help", "wholesalers", "subContractors", "operatives", "managers"),
                 true,
-            ) to bar + listOf("tab.projects", "tab.smallWorks", "tab.leave", "tab.settings", "tab.help", "tab.wholesalers", "tab.subcontractors", "tab.operatives", "tab.managers", "tab.edit"),
+            ) to listOf(
+                listOf("tab.settings", "tab.help"),
+                listOf("tab.wholesalers", "tab.subcontractors", "tab.operatives", "tab.managers", "tab.edit"),
+                listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.leave", "tab.more"),
+            ),
         )
         val cases = sizes.flatMap { size ->
             listOf(1f, 1.3f, 1.5f, 1.8f, 2f).flatMap { scale ->
-                looks.map { (look, tags) -> BarCase(size, scale, look.first, look.second, look.third, tags) }
+                looks.map { (look, rows) -> BarCase(size, scale, look.first, look.second, look.third, rows) }
             }
         }
         var case by mutableStateOf(cases.first())
         rule.setContent { key(case) { OnPhone(case.fontScale, dark = false, size = case.size) { Shell(initialOrder = case.order) } } }
         val failures = mutableListOf<String>()
+        fun checking(next: BarCase, what: String, block: () -> Unit) {
+            try {
+                block()
+            } catch (failure: AssertionError) {
+                failures += "$next, $what: ${failure.message?.lineSequence()?.firstOrNull()}"
+            }
+        }
         cases.forEach { next ->
             rule.runOnIdle { case = next }
             rule.waitForIdle()
             if (next.editing) startEditing()
-            next.tags.forEach { tag ->
-                try {
-                    rule.onNodeWithTag(tag).assertIsDisplayed().assertWidthIsAtLeast(48.dp)
-                    rule.assertTextsNotCut(tag)
-                    rule.assertTextsDrawnAtLeast(tag, 10.dp)
-                } catch (failure: AssertionError) {
-                    failures += "$next, $tag: ${failure.message?.lineSequence()?.firstOrNull()}"
+            // Each row's room: the phone's width less the bar's padding (12 each side) and the row's (10 each side).
+            val room = next.size.width.value - 2 * 12f - 2 * 10f
+            next.rows.forEach { row ->
+                // Edit mode's first row ends with iOS's Spacer, which takes a share as the tabs do.
+                val shares = if (next.editing && row.size == 2) 3 else row.size
+                val expected = (room - 12f * (shares - 1)) / shares
+                row.forEach { tag ->
+                    checking(next, tag) {
+                        rule.onNodeWithTag(tag).assertIsDisplayed()
+                        val width = with(rule.density) { rule.onNodeWithTag(tag).fetchSemanticsNode().size.width.toDp() }
+                        assertEquals("$tag's width (iOS: an equal share)", expected, width.value, 1f)
+                        assertNameAsOnIos(tag)
+                    }
                 }
             }
+            checking(next, "spacing") {
+                val barBounds = rule.onNodeWithTag("tab.bar").fetchSemanticsNode().boundsInRoot
+                val home = rule.onNodeWithTag("tab.home").fetchSemanticsNode().boundsInRoot
+                val start = with(rule.density) { (home.left - barBounds.left).toDp() }
+                assertEquals("Home starts ${start} into the bar (iOS: 12 + 10)", 22f, start.value, 0.75f)
+            }
         }
-        assertTrue("${failures.size} bar names broke:\n" + failures.joinToString("\n"), failures.isEmpty())
-    }
-
-    /**
-     * Which spacing the bar chooses (BarRoom.kt), read from where Home starts in the bar: iOS's (bar 12 + row 10 =
-     * 22 dp) or the tighter one (6 + 4 = 10 dp). The default bar at normal text keeps iOS's on a 412 dp and a 360 dp
-     * phone (the most common width): "Manage Operatives" fits its 53.6 dp share whole at 10 dp there (#190 review M3).
-     */
-    @Test fun theDefaultBarKeepsIosSpacingAt412And360DpAtNormalText() {
-        val sizes = listOf(DpSize(412.dp, 915.dp), DpSize(360.dp, 640.dp))
-        var size by mutableStateOf(sizes.first())
-        rule.setContent { key(size) { OnPhone(1f, dark = false, size = size) { Shell() } } }
-        sizes.forEach { next ->
-            rule.runOnIdle { size = next }
-            rule.waitForIdle()
-            val bar = rule.onNodeWithTag("tab.bar").fetchSemanticsNode().boundsInRoot
-            val home = rule.onNodeWithTag("tab.home").fetchSemanticsNode().boundsInRoot
-            val start = with(rule.density) { (home.left - bar.left).toDp() }
-            assertEquals("Home starts ${start} into the bar at ${next.width}", 22f, start.value, 0.75f)
-        }
+        assertTrue("${failures.size} bar checks broke:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 }

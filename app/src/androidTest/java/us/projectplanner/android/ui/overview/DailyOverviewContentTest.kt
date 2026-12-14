@@ -1,6 +1,11 @@
 package us.projectplanner.android.ui.overview
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -126,19 +131,43 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.row.b1").performScrollTo().assertHasNoClickAction()
     }
 
-    /** The snackbar stays up for its short duration; the clock is driven by hand so it is read while showing. */
-    @Test fun aSavedBookingShowsAMessage() {
+    /**
+     * Owner decision 14 Dec (Q23, match the iPhone): a save, a delete or a refusal plays its sound and haptic only, as
+     * iOS (`DailyOverviewView.swift:1290–1293`, :1076–1079, `Feedback.play`); no message is shown, and the notice is
+     * cleared. The clock is driven by hand so a snackbar would be read while showing.
+     */
+    @Test fun aSaveDeleteOrRefusalShowsNoMessage() {
         rule.mainClock.autoAdvance = false
-        showEditable(OverviewUi.Ready(view()), BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.SAVED))
-        rule.mainClock.advanceTimeBy(1_000)
-        rule.onNodeWithText("Booking saved").assertIsDisplayed()
+        var outcome by mutableStateOf<BookingEditRouting.Outcome?>(null)
+        var id = 0L
+        rule.setContent {
+            DailyOverviewContent(
+                OverviewUi.Ready(view()), onClose = {}, onToday = {}, onBack = {}, onNext = {},
+                onEditRow = { edits += it }, notice = outcome?.let { BookingEditRouting.Notice(id, it) },
+                onNoticeShown = { noticesShown++ },
+            )
+        }
+        val silent = listOf(
+            BookingEditRouting.MessageKind.SAVED to "Booking saved",
+            BookingEditRouting.MessageKind.PENDING_SYNC to "Saved on this phone. Pending sync — it will sync when the connection recovers.",
+            BookingEditRouting.MessageKind.DELETED to "Booking deleted",
+            BookingEditRouting.MessageKind.TEXT to "Ask the office.",
+            BookingEditRouting.MessageKind.NOT_SAVED to "This change couldn't be saved.",
+        )
+        silent.forEachIndexed { index, (kind, words) ->
+            rule.runOnIdle { id = index + 1L; outcome = BookingEditRouting.Outcome.Message(kind, words.takeIf { kind == BookingEditRouting.MessageKind.TEXT }) }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onAllNodesWithText(words).assertCountEquals(0)
+        }
+        assertEquals(silent.size, noticesShown)
     }
 
-    @Test fun aRefusalsOwnTextIsTheMessage() {
+    /** With no rulebook answer the screen still says so (AGENTS.md rule 3; iOS plays the refusal only: owner question). */
+    @Test fun noRulesIsStillTheRulesMessage() {
         rule.mainClock.autoAdvance = false
-        showEditable(OverviewUi.Ready(view()), BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.TEXT, "Ask the office."))
+        showEditable(OverviewUi.Ready(view()), BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
         rule.mainClock.advanceTimeBy(1_000)
-        rule.onNodeWithText("Ask the office.").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
 
     @Test fun aRefusedDeleteIsTheBookingNotDeletedAlert() {

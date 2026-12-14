@@ -58,6 +58,7 @@ class BookingEditorGridAndFirmContentTest {
         endMinutes = 960,
         timeline = Timeline(listOf(Segment(450, 960, false)), null, null),
         solidTimeline = true,
+        payeNote = true,
     )
 
     private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
@@ -85,8 +86,10 @@ class BookingEditorGridAndFirmContentTest {
         rule.onNodeWithTag("bookingEditor.breakCard").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.rateCard").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.glance").assertDoesNotExist()
-        // Q21 (suggested): no "This user is PAYE and is not paid hourly." line for a firm.
-        rule.onNodeWithText("This user is PAYE and is not paid hourly.").assertDoesNotExist()
+        // Owner decision 14 Dec (Q21, match the iPhone): iOS shows "This user is PAYE and is not paid hourly." whenever
+        // the break controls are hidden, so also for a firm (`BookingHoursEditSheet.swift:1191–1196`).
+        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("This user is PAYE and is not paid hourly.").assertIsDisplayed()
         // The people can't be changed on Android until P75 (known issue #59): no section.
         rule.onNodeWithText("Operatives on site").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.save").assertTextEquals("Save").performClick()

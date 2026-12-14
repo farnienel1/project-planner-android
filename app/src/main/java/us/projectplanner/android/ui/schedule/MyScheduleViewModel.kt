@@ -463,14 +463,16 @@ class MyScheduleViewModel @Inject constructor(
                         ))
                     }
                 }
-                BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place))
+                // iOS `labourBookingDeleteAction` (`MyScheduleView.swift:839–850`): Edit booking's delete reports a refusal.
+                BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place, reportsRefusal = true))
             }
         }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
     }
 
     /**
-     * The row's trash, after the screen's "Delete this booking?" (owner question Q22, suggested: iOS deletes at once).
-     * [BookingEditor.delete] asks `canDeleteBooking` itself.
+     * The row's trash: deletes at once, as iOS (owner decision 14 Dec, Q22). [BookingEditor.delete] asks
+     * `canDeleteBooking` itself. iOS's row trash calls `deleteBooking`, not `deleteBookingReportingRefusal`
+     * (`MyScheduleView.swift:1928`, :1967): a refusal plays its sound with no alert.
      */
     fun deleteRow(bookingId: String, labour: Boolean) {
         val (_, state) = shown ?: return
@@ -479,7 +481,7 @@ class MyScheduleViewModel @Inject constructor(
         if (!deleting.add(bookingId)) return
         viewModelScope.launch {
             try {
-                post(deleteNow(session, edit.access, edit.booking, edit.priced.dayKey, edit.place))
+                post(deleteNow(session, edit.access, edit.booking, edit.priced.dayKey, edit.place, reportsRefusal = false))
             } finally {
                 deleting.remove(bookingId)
             }
@@ -487,15 +489,23 @@ class MyScheduleViewModel @Inject constructor(
     }
 
     /**
-     * A delete's outcome: iOS alerts "Booking not deleted" for a refused labour delete; a manager schedule delete is a
-     * message. A delete that went ahead on a day of the person's signed timesheet is iOS's "Booking deleted" alert with
-     * `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while the delete runs).
+     * A delete's outcome: iOS alerts "Booking not deleted" for a labour delete refused from Edit booking
+     * ([reportsRefusal]); otherwise its sound only. A delete that went ahead on a day of the person's signed timesheet is
+     * iOS's "Booking deleted" alert with `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while
+     * the delete runs).
      */
-    private suspend fun deleteNow(session: Session, access: BookingAccess, booking: EditableBooking, dayKey: String, place: String): BookingEditRouting.Outcome {
+    private suspend fun deleteNow(
+        session: Session,
+        access: BookingAccess,
+        booking: EditableBooking,
+        dayKey: String,
+        place: String,
+        reportsRefusal: Boolean,
+    ): BookingEditRouting.Outcome {
         val people = shown?.state
         return BookingDeleteWarning.deleteOutcome(
             delete = { bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, dayKey, place)).withFeedback(FeedbackEvent.BOOKING_DELETED) },
-            outcome = { BookingEditRouting.deleteOutcome(it, labour = booking.collection == BookingCollection.LABOUR) },
+            outcome = { BookingEditRouting.deleteOutcome(it, labour = booking.collection == BookingCollection.LABOUR, reportsRefusal = reportsRefusal) },
             sheets = { people?.let { signedTimesheets.sheets(session.organizationId, booking, it.users, it.operatives, session.timeZone) } },
             warning = { sheets -> bookingEditor.deleteWarning(booking, session.timeZone, sheets)?.value },
         )

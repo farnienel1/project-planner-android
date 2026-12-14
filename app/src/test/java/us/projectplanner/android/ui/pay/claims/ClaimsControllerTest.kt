@@ -559,14 +559,27 @@ class ClaimsControllerTest {
     }
 
     /**
-     * While a save is under way the evidence can't change underneath it: a new pick is held for Try again (not added),
-     * Remove on a kept or a picked file is ignored, and Try again is ignored until the save is over.
+     * Owner decision 14 Dec (match the iPhone). While a save uploads: Add evidence works, and its pick joins the form but
+     * not that save (iOS uploads the `evidence` copied at Save, `PayeClaimsViews.swift:1126–1131`); Remove works on a kept
+     * or picked file (`ClaimEvidenceEditor.swift:51–59`). The draft is built once the upload is done (:1137–1150), so a
+     * title changed and a kept file removed meanwhile are saved; a pick removed meanwhile is still uploaded and saved, as
+     * on iOS, and its file is kept until the save is done with it, then deleted.
      */
     @Test
-    fun whileSavingEvidenceCannotChangeUnderneathTheSave() = runTest {
-        val engine = Engine(editAnswers())
+    fun whileSavingEvidenceCanBeAddedAndRemovedAsOnIos() = runTest {
+        val drafts = mutableListOf<JsonObject>()
+        val engine = Engine(
+            HashMap(editAnswers()).apply {
+                put("payeClaimEvidenceWriteFields") { a -> a[0] }
+                // One options object (`priceWorkUpdateWriteFields({ item, userId, draft, person, roster, organizationId })`).
+                put("priceWorkUpdateWriteFields") { a ->
+                    val draft = a[0].jsonObject["draft"]!!.jsonObject
+                    drafts += draft
+                    obj("set" to obj("title" to draft["title"]!!), "remove" to JsonArray(emptyList()))
+                }
+            },
+        )
         val store = Store().apply { gate = CompletableDeferred() }
-        // The test's own scope: advanceUntilIdle runs only its work (not backgroundScope's). close() below ends the save.
         val form = ClaimFormController(engine, editor(engine, Sink(), store), session, this, "priceWork", claims, noStrip, LOCATION_REFUSED, NOT_CHECKED)
         form.open(item)
         advanceUntilIdle()
@@ -578,19 +591,29 @@ class ClaimsControllerTest {
         advanceUntilIdle()
         assertTrue("held mid-upload", form.ui.value!!.saving != null)
 
+        assertTrue("Add evidence works while saving, as iOS", form.ui.value!!.canAddEvidence)
         val late = pick(".pdf")
         form.addEvidence(pdfPick(late))
         advanceUntilIdle()
-        assertEquals("not added to the save under way", listOf(picked), form.ui.value!!.pending)
-        val retry = form.ui.value!!.evidenceRetry
-        assertTrue("held for Try again", retry != null && late.exists())
+        assertEquals("the pick joins the form", 2, form.ui.value!!.pending.size)
+        form.edit { it.copy(title = "Tiling, day 2") }
         form.removeKept(keptReceipt)
         form.removePending(picked)
-        retry!!()
         advanceUntilIdle()
-        assertEquals(listOf(keptReceipt), form.ui.value!!.kept)
-        assertEquals(listOf(picked), form.ui.value!!.pending)
-        assertTrue("Try again waits for the save", form.ui.value!!.evidenceRetry != null)
+        assertEquals(emptyList<JsonObject>(), form.ui.value!!.kept)
+        assertEquals(listOf(late), form.ui.value!!.pending.map { it.source.file })
+        assertTrue("the upload under way still has its file", picked.source.file.exists())
+
+        store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("one upload: the pick taken at Save", listOf("organizations/org1/payeClaims/u2/new.pdf"), store.puts)
+        val written = drafts.single()
+        assertEquals("the title as it was after the upload", "Tiling, day 2", written["title"]!!.jsonPrimitive.content)
+        val evidence = written["evidence"]!!.jsonArray.map { it.jsonObject["path"]!!.jsonPrimitive.content }
+        assertEquals("the kept file removed meanwhile is left out; the pick removed meanwhile is saved", listOf("organizations/org1/payeClaims/u2/new.pdf"), evidence)
+        assertTrue("saved", form.ui.value!!.done)
+        awaitDeleted(picked.source.file)
+        assertTrue("the late pick stays with the form until it closes", late.exists())
         form.close()
         awaitDeleted(late)
     }

@@ -180,6 +180,27 @@ class PayeClaimEditorTest {
         assertTrue(r.store.deletes.isEmpty())
     }
 
+    /**
+     * As iOS `AddPayeClaimSheet.submit` (`PayeClaimsViews.swift:1137–1150`): the draft and kept evidence are read once the
+     * uploads are done, so a change made during the upload is saved; the picks uploaded are those given at Save.
+     */
+    @Test
+    fun theDraftAndKeptEvidenceAreReadAfterTheUploads() = runTest {
+        val r = rig()
+        val atSave = obj("path" to "organizations/org1/payeClaims/u1/kept_at_save.jpg", "name" to "Old", "kind" to "photo")
+        val later = obj("path" to "organizations/org1/payeClaims/u1/kept_later.jpg", "name" to "Kept", "kind" to "photo")
+        var putsWhenAsked = -1
+        val outcome = r.editor.save(
+            session, "expense", null, draft, listOf(atSave), listOf(photo()), obj(), emptyList(), "GBP",
+            afterUploads = { putsWhenAsked = r.store.puts.size; draft to listOf(later) },
+        )
+        assertEquals(ClaimOutcome.Saved, outcome)
+        assertEquals("asked after the upload", 1, putsWhenAsked)
+        val evidence = r.sink.sets.single().second["evidence"].toString()
+        assertTrue(evidence, evidence.contains("kept_later.jpg") && evidence.contains("u1_1.jpg"))
+        assertTrue(evidence, !evidence.contains("kept_at_save.jpg"))
+    }
+
     @Test
     fun aRefusedDraftWritesNothingAndDeletesWhatItUploaded() = runTest {
         validation = "Add at least one piece of evidence."

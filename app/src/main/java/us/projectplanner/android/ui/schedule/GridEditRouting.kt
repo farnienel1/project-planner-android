@@ -78,13 +78,14 @@ object GridEditRouting {
     }
 
     /**
-     * A delete's outcome: a refused labour or subcontractor delete is the "Booking not deleted" alert (iOS alerts for
-     * labour; for a firm's booking iOS plays the refusal sound and keeps its sheet, which Android cannot, so it says why);
-     * a manager schedule delete is a message, as on Daily Overview.
+     * A delete's outcome: a refused labour delete is the "Booking not deleted" alert (iOS `ProjectDetailView.swift:1992–2003`);
+     * a manager schedule delete is a message, as on Daily Overview; a firm's booking is a message too, but the screen deletes
+     * it with its editor open instead, which stays open on a refusal with the refusal sound only (iOS
+     * `SubcontractorBookingEditSheet.swift:150–166`).
      */
     fun deleteOutcome(result: BookingEditResult, collection: String): Outcome = Outcome.Deleted(deleted(result, collection))
 
     /** What [deleteOutcome] carries (before the signed-timesheet warning is added, `BookingDeleteWarning`). */
     fun deleted(result: BookingEditResult, collection: String): BookingEditRouting.Outcome =
-        BookingEditRouting.deleteOutcome(result, labour = collection != BookingCollection.MANAGER_SCHEDULE)
+        BookingEditRouting.deleteOutcome(result, labour = collection == BookingCollection.LABOUR)
 }

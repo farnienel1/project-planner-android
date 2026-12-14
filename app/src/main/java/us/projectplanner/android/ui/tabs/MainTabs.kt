@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.tabs
 
-import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -16,10 +15,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -77,21 +75,19 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
@@ -109,7 +105,6 @@ import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.MenuTarget
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.theme.PPColor
-import kotlin.math.ceil
 
 /**
  * The main tabs, in the iPhone's order (iOS `ContentView.swift` `defaultPrimaryTabItems` / `defaultSecondaryTabItems`,
@@ -125,15 +120,19 @@ enum class MainTab(
     val tag: String,
     @DrawableRes private val drawable: Int = 0,
     private val vector: (() -> ImageVector)? = null,
+    /** iOS `multilineTitle` (`ContentView.swift:1122–1159`): the bar name's line limit, `lineLimit(multilineTitle ? 2 : 1)` (:950). */
+    val barLines: Int = 1,
+    /** The name in the bar: iOS's own title, which breaks "Small\nWorks" and "Manage\nOperatives" (:1127, :1131). */
+    @StringRes val barLabel: Int = label,
 ) {
     Home(R.string.tab_home, "home", "tab.home", R.drawable.ic_tab_home),
     Projects(R.string.tab_projects, "projects", "tab.projects", R.drawable.ic_tab_projects),
-    SmallWorks(R.string.tab_small_works, "smallWorks", "tab.smallWorks", R.drawable.ic_tab_small_works),
-    Operatives(R.string.tab_operatives, "operatives", "tab.operatives", vector = { Icons.Rounded.Groups }),
-    AnnualLeave(R.string.tab_annual_leave, "annualLeave", "tab.leave", R.drawable.ic_tab_leave),
+    SmallWorks(R.string.tab_small_works, "smallWorks", "tab.smallWorks", R.drawable.ic_tab_small_works, barLines = 2, barLabel = R.string.tab_small_works_bar),
+    Operatives(R.string.tab_operatives, "operatives", "tab.operatives", vector = { Icons.Rounded.Groups }, barLines = 2, barLabel = R.string.tab_operatives_bar),
+    AnnualLeave(R.string.tab_annual_leave, "annualLeave", "tab.leave", R.drawable.ic_tab_leave, barLines = 2),
     Managers(R.string.tab_managers, "managers", "tab.managers", vector = { Icons.Rounded.SupervisorAccount }),
     Wholesalers(R.string.tab_wholesalers, "wholesalers", "tab.wholesalers", vector = { Icons.Rounded.Apartment }),
-    SubContractors(R.string.tab_subcontractors, "subContractors", "tab.subcontractors", vector = { Icons.Rounded.Engineering }),
+    SubContractors(R.string.tab_subcontractors, "subContractors", "tab.subcontractors", vector = { Icons.Rounded.Engineering }, barLines = 2),
     Settings(R.string.settings, "settings", "tab.settings", R.drawable.ic_tab_settings),
     Help(R.string.tab_help, "help", "tab.help", vector = { Icons.AutoMirrored.Rounded.Help });
 
@@ -270,72 +269,66 @@ private fun TabBar(
     val angle = jiggleAngle(editing)
     val bar = layout.bar.mapNotNull(MainTab::ofPage)
     val more = layout.more.mapNotNull(MainTab::ofPage)
-    val button: @Composable (MainTab) -> Unit = { tab ->
+    // iOS `tabRow`: every tab, More and Done an equal share (`frame(maxWidth: .infinity)`).
+    val button: @Composable (MainTab, Modifier) -> Unit = { tab, modifier ->
         key(tab) {
-            TabButton(tab, selected == tab, editing, angle, frames, onSelect, onSwap)
+            TabButton(tab, selected == tab, editing, angle, frames, onSelect, onSwap, modifier)
         }
     }
-    // The room each tab's name needs (BarRoom.kt), row by row as drawn: the bar, then in edit mode the two rows of
-    // tabs under More (the second ends with Done).
+    // iOS: in edit mode the first two tabs under More, then the rest with Done (`ContentView.swift:759–787`).
     val firstEdit = if (editing) more.take(2) else emptyList()
     val restEdit = if (editing) more.drop(2) else emptyList()
-    val (barNeeds, firstNeeds, restNeeds) = rememberNeeds(
-        listOf(
-            bar.map { stringResource(it.label) } + stringResource(R.string.tab_more),
-            firstEdit.map { stringResource(it.label) },
-            restEdit.map { stringResource(it.label) } + stringResource(R.string.done),
-        ),
-    )
     Surface(color = PPInk.Card, shadowElevation = 8.dp, modifier = Modifier.testTag("tab.bar")) {
-        // iOS's padding and gaps while every tab's equal share fits its name whole at 10 dp; tighter otherwise, and
-        // then, if needed, each tab gets the room its name needs (BarRoom.kt; review finding F1 on #189).
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val direction = LocalLayoutDirection.current
-            val insets = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
-            val width = maxWidth - insets.calculateLeftPadding(direction) - insets.calculateRightPadding(direction)
-            val rows = listOfNotNull(barNeeds, firstNeeds.takeIf { it.isNotEmpty() }, restNeeds.takeIf { restEdit.isNotEmpty() })
-            val spacing = barSpacing(width, rows)
-            Column(
-                Modifier.navigationBarsPadding()
-                    .padding(horizontal = spacing.side)
-                    .padding(top = 6.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AnimatedVisibility(editing) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Text(
-                            stringResource(R.string.tab_reorder_hint),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PPColor.Brand,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(PPColor.Brand.copy(alpha = 0.15f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("tab.reorderHint"),
-                        )
-                    }
-                }
-                if (firstEdit.isNotEmpty()) {
-                    // iOS: the first two tabs under More, then the rest with Done.
-                    TabRow(spacing, firstNeeds) { firstEdit.forEach { button(it) } }
-                    if (restEdit.isNotEmpty()) {
-                        TabRow(spacing, restNeeds) {
-                            restEdit.forEach { button(it) }
-                            EditDoneButton(onDone)
-                        }
-                    }
-                }
-                TabRow(spacing, barNeeds) {
-                    bar.forEach { button(it) }
-                    BarButton(
-                        label = stringResource(R.string.tab_more),
-                        painter = painterResource(R.drawable.ic_tab_more),
-                        selected = selected in more,
-                        tag = "tab.more",
-                        onClick = { if (!editing) onMore() },
+        // iOS `bottomBar` (:762–794): rows 8 apart, the bar's padding 12 at the sides, 6 above and 8 below.
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 12.dp)
+                .padding(top = 6.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AnimatedVisibility(editing) {
+                // iOS: the hint's own row has another 12 at the sides (:774).
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        stringResource(R.string.tab_reorder_hint),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPColor.Brand,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(PPColor.Brand.copy(alpha = 0.15f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("tab.reorderHint"),
                     )
                 }
+            }
+            if (firstEdit.isNotEmpty()) {
+                // iOS `tabRow(for: topSecondary, isSecondary: false, showsMoreToggle: false)` (:780): the two tabs and a
+                // `Spacer(minLength: 0)` (:901–902), which takes a share as they do.
+                TabRow {
+                    firstEdit.forEach { button(it, Modifier.weight(1f)) }
+                    Spacer(Modifier.weight(1f))
+                }
+                if (restEdit.isNotEmpty()) {
+                    // iOS `tabRow(for: bottomSecondary, isSecondary: true)` (:784): the tabs, then Done (:883–899).
+                    TabRow {
+                        restEdit.forEach { button(it, Modifier.weight(1f)) }
+                        EditDoneButton(onDone, Modifier.weight(1f))
+                    }
+                }
+            }
+            TabRow {
+                bar.forEach { button(it, Modifier.weight(1f)) }
+                BarButton(
+                    label = stringResource(R.string.tab_more),
+                    painter = painterResource(R.drawable.ic_tab_more),
+                    selected = selected in more,
+                    tag = "tab.more",
+                    // iOS's More has no line limit (:913–914).
+                    lines = null,
+                    onClick = { if (!editing) onMore() },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -343,67 +336,43 @@ private fun TabBar(
 
 private val NoAngle: () -> Float = { 0f }
 
-/** A bar name's size: 10 sp, shrinking to keep words whole, never drawn under 10 dp (see [BarButton]). */
-private val BarNameSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2, minDrawn = 10.dp)
-
 /**
- * How wide each tab must be for its name (BarRoom.kt), for each row of [names]: its widest word at the smallest size
- * it is drawn ([BarNameSize], with the bar's own text style and the phone's text size), and at least [MinTabWidth].
- * Measured once per set of names, text style and density, not on every frame (edit mode's jiggle).
+ * iOS `tabRow` (`ContentView.swift:877–934`): an `HStack(spacing: 12)` with 10 at the sides and 6 above and below, on a
+ * capsule. Its tabs share the width equally (each `Modifier.weight(1f)`, iOS `frame(maxWidth: .infinity)`).
  */
 @Composable
-private fun rememberNeeds(names: List<List<String>>): List<List<Dp>> {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val style = LocalTextStyle.current.merge(TextStyle(fontWeight = FontWeight.Medium, lineHeight = 12.sp))
-    return remember(names, measurer, density, style) {
-        val size = BarNameSize.smallest(density)
-        names.map { row ->
-            row.map { name ->
-                // The measured width is rounded up to whole pixels, so the word fits a box this wide whole.
-                val widest = name.split(' ').filter { it.isNotEmpty() }.maxOfOrNull { word ->
-                    measurer.measure(word, style.copy(fontSize = size), softWrap = false, maxLines = 1).size.width
-                } ?: 0
-                maxOf(with(density) { widest.toDp() }, MinTabWidth)
-            }
-        }
-    }
-}
-
-/**
- * One row of the bar, as a `Row` with [spacing]'s padding and gaps, whose tabs share its width by [shareBarRoom]:
- * equally while that fits each name ([needs], one per tab in order), otherwise by need.
- */
-@Composable
-private fun TabRow(spacing: BarSpacing, needs: List<Dp>, content: @Composable () -> Unit) {
-    Layout(
-        content = content,
-        modifier = Modifier
+private fun TabRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
             .background(PPInk.Page)
-            .padding(horizontal = spacing.inset, vertical = 6.dp),
-    ) { measurables, constraints ->
-        val wants = measurables.indices.map { ceil(needs.getOrElse(it) { MinTabWidth }.toPx()).toInt() }
-        val gaps = (measurables.size - 1).coerceAtLeast(0)
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wants.sum() + spacing.gap.roundToPx() * gaps
-        // The gaps are the bar's choice (barSpacing); only if rounding to pixels leaves the names a pixel short are
-        // they dropped here too.
-        val gap = spacing.gap.roundToPx().takeIf { wants.sum() + it * gaps <= width } ?: 0
-        val widths = shareBarRoom(width - gap * gaps, wants)
-        val placeables = measurables.mapIndexed { index, measurable ->
-            measurable.measure(Constraints(minWidth = widths[index], maxWidth = widths[index], maxHeight = constraints.maxHeight))
-        }
-        val height = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
-        layout(width, height) {
-            var x = 0
-            placeables.forEach {
-                it.placeRelative(x, (height - it.height) / 2)
-                x += it.width + gap
-            }
-        }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * iOS's bar names, More and Done: `.font(.system(size: 10, weight: .medium))` (`ContentView.swift:948`, :914, :893), a
+ * fixed size that does not grow with the phone's text size. The name is laid out with the phone's own density at a
+ * font scale of 1, so 10 sp is exactly 10 dp at every text size (turning 10 dp into sp under Android's non-linear font
+ * scaling does not come back to exactly 10 dp: about 2 % over at ×1.5 and above). The line height (iOS's for a 10 pt
+ * system font, about 12) is fixed the same way. [lines]: iOS's line limit, with "…" past it; null, no limit.
+ */
+@Composable
+private fun BarName(text: String, color: Color, lines: Int?) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+        Text(
+            text, color = color, style = LocalTextStyle.current.merge(BarNameStyle),
+            maxLines = lines ?: Int.MAX_VALUE, overflow = if (lines != null) TextOverflow.Ellipsis else TextOverflow.Clip,
+        )
     }
 }
+
+private val BarNameStyle = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
 
 /**
  * iOS `jiggleTabs`: ±1.4° every 120 ms while editing (0 otherwise). Read only where the tab is drawn
@@ -432,17 +401,19 @@ private fun TabButton(
     frames: MutableMap<String, Rect>,
     onSelect: (MainTab) -> Unit,
     onSwap: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val movable = tab != MainTab.Home
     val swap by rememberUpdatedState(onSwap)
     DisposableEffect(tab) { onDispose { frames.remove(tab.page) } }
     BarButton(
-        label = stringResource(tab.label),
+        label = stringResource(tab.barLabel),
         painter = tab.painter(),
         selected = selected,
         tag = tab.tag,
+        lines = tab.barLines,
         onClick = { if (!(editing && movable)) onSelect(tab) },
-        modifier = Modifier
+        modifier = modifier
             .onGloballyPositioned { frames[tab.page] = it.boundsInRoot() }
             .graphicsLayer { rotationZ = if (editing && movable) angle() else 0f }
             .pointerInput(tab, editing) {
@@ -457,12 +428,17 @@ private fun TabButton(
     )
 }
 
+/**
+ * iOS `tabButton(for:)` (`ContentView.swift:936–984`) and More (:904–925): the icon, 2 below it the name
+ * ([BarName]), with iOS's line limit [lines] and "…" past it (null: no limit, as iOS's More), 8 above and below.
+ */
 @Composable
 private fun BarButton(
     label: String,
     painter: Painter,
     selected: Boolean,
     tag: String,
+    lines: Int?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -475,35 +451,28 @@ private fun BarButton(
             .padding(vertical = 8.dp)
             .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        // iOS `tabButton(for:)` (`ContentView.swift:946–950`): a fixed 10 pt that never grows, up to two lines. Here the
-        // name grows with the phone's text size where there is room, and shrinks back before a word would be split or
-        // cut, but never under 10 dp as drawn, iOS's size (launch checklist 6.7, owner 11 Nov).
-        Text(
-            label, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, lineHeight = 12.sp,
-            autoSize = BarNameSize,
-        )
+        Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))  // iOS `.font(.system(size: 20))` (`ContentView.swift:946`, More :911)
+        BarName(label, tint, lines)
     }
 }
 
-/** iOS's Edit / Done button at the end of the second row under More (`tab.edit`). Only shown while editing. */
+/** iOS's Edit / Done button at the end of the second row under More (`tab.edit`, :883–899). Only shown while editing. */
 @Composable
-private fun EditDoneButton(onDone: () -> Unit) {
+private fun EditDoneButton(onDone: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClick = onDone)
             .padding(vertical = 8.dp)
             .testTag("tab.edit"),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(22.dp))
-        // As the tabs' names ([BarButton]; iOS a fixed 10 pt): never drawn under 10 dp, so the row's room is enough.
-        Text(
-            stringResource(R.string.done), fontWeight = FontWeight.Medium, color = PPColor.Brand, textAlign = TextAlign.Center,
-            lineHeight = 12.sp, autoSize = BarNameSize,
-        )
+        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(20.dp))  // iOS size 20 (:891)
+        // iOS's "Done" has no line limit (:892–893).
+        BarName(stringResource(R.string.done), PPColor.Brand, lines = null)
     }
 }
 

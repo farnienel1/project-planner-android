@@ -197,10 +197,13 @@ class ComplianceController(
         }
     }
 
-    /** Edits a field; changing the type changes an untouched name to the type's label (iOS `onChange(of: docType)`). */
+    /**
+     * Edits a field; changing the type changes an untouched name to the type's label (iOS `onChange(of: docType)`).
+     * Taken while saving too, as iOS's fields are never disabled (`InsuranceAccreditationsView.swift:552`; owner decision
+     * 14 Dec, match the iPhone): the save already running writes the form as it was when Save was pressed.
+     */
     fun edit(change: (ComplianceForm) -> ComplianceForm) {
         val before = _ui.value.form ?: return
-        if (before.saving) return
         var after = change(before)
         if (after.docType != before.docType) {
             val type = after.mode.section.documentTypes.firstOrNull { it.key == after.docType }

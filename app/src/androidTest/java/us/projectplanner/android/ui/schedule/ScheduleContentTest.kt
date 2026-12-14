@@ -10,10 +10,19 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
@@ -153,8 +162,8 @@ class ScheduleContentTest {
 
     /**
      * Launch checklist 6.7: My Schedule's manager view at the largest text, in dark mode, on a small phone and all
-     * together: the day arrows and every day of the week strip can be seen and pressed with their weekday and date drawn
-     * whole, and the day's bookings can be scrolled to.
+     * together: the day arrows and every day of the week strip can be seen and pressed, each tile iOS's fixed 48 × 64
+     * with its weekday and date not cut by a limit, and the day's bookings can be scrolled to.
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
@@ -163,12 +172,35 @@ class ScheduleContentTest {
             rule.onNodeWithTag("schedule.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("schedule.previous").assertUsable().performClick()
             rule.onNodeWithTag("schedule.next").assertUsable().performClick()
-            week.forEach { key ->
-                // iOS `dayButton`: 48 × 64; Android's tiles are 44 wide. None is squeezed to fit the phone.
-                rule.onNodeWithTag("schedule.strip.$key").assertUsable().assertWidthIsAtLeast(44.dp)
-                rule.assertTextsNotCut("schedule.strip.$key")
+            // The clip: the strip is exactly the tiles' 64 tall, so nothing taller is drawn outside it.
+            rule.onNodeWithTag("schedule.strip").assertHeightIsEqualTo(64.dp)
+            // iOS runs the strip edge to edge under the header's 16 gutter (:1651–1663); its first tile starts 16 in.
+            // Measured first, at the strip's start: `assertUsable` below scrolls each tile into reach, which on the 320 dp
+            // phone scrolls the strip (iOS's `ScrollView` has no scroll to the chosen day either, :1651–1663).
+            // (Positions and sizes as laid out: bounds in root would be clipped to the header's padded content.)
+            val page = rule.onNodeWithTag("schedule.page").fetchSemanticsNode()
+            val strip = rule.onNodeWithTag("schedule.strip").fetchSemanticsNode()
+            val tile = rule.onNodeWithTag("schedule.strip.${week[0]}").fetchSemanticsNode()
+            with(rule.density) {
+                assertEquals("the strip starts at the screen's edge", 0f, (strip.positionInRoot.x - page.positionInRoot.x).toDp().value, 0.75f)
+                assertEquals("the strip is as wide as the screen", page.size.width.toDp().value, strip.size.width.toDp().value, 0.75f)
+                assertEquals("the first tile starts 16 in", 16f, (tile.positionInRoot.x - page.positionInRoot.x).toDp().value, 0.75f)
             }
-            rule.onNodeWithTag("schedule.strip.${week.last()}").performClick()
+            week.forEach { key ->
+                // iOS `dayButton`: a fixed 48 × 64 tile at every text size (`MyScheduleView.swift:1695`) in a sideways
+                // `ScrollView` (:1652), so none is squeezed or grown to fit.
+                rule.onNodeWithTag("schedule.strip.$key").assertUsable().assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(64.dp)
+                // Its texts have no line limit or minimumScaleFactor on iOS (:1673–1680): no "…" and no shrinking. At
+                // large text they are taller than the tile, and what does not fit is CLIPPED, as iOS's `ScrollView`
+                // clips: this checks that iOS behaviour, not that the words are whole.
+                assertNoLineLimitAsOnIos("schedule.strip.$key")
+            }
+            // iOS `HStack(spacing: 8)` (:1653): 8 between tiles.
+            // As laid out (the strip may be scrolled by now, and bounds in root are clipped to it).
+            val first = rule.onNodeWithTag("schedule.strip.${week[0]}").fetchSemanticsNode()
+            val second = rule.onNodeWithTag("schedule.strip.${week[1]}").fetchSemanticsNode()
+            assertEquals("the gap between tiles", 8f, with(rule.density) { (second.positionInRoot.x - first.positionInRoot.x - first.size.width).toDp() }.value, 0.75f)
+            rule.onNodeWithTag("schedule.strip.${week.last()}").performScrollTo().performClick()
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
             rule.onNodeWithTag("schedule.booking.m1").assertUsable()
             if (condition.dark) rule.textOf("schedule.booking.m1").assertStandsOutInDark()
@@ -178,5 +210,26 @@ class ScheduleContentTest {
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), shifts)
         assertEquals(List(times) { week.last() }, picked)
+    }
+
+    /**
+     * iOS sets no `lineLimit` on the week strip's texts (`MyScheduleView.swift:1673–1680`): Android's have no line
+     * limit and no "…" either (`maxLines` unlimited, overflow clipped by the tile, not ellipsized).
+     */
+    private fun assertNoLineLimitAsOnIos(tag: String) {
+        val texts = rule.onAllNodes(
+            (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+            useUnmergedTree = true,
+        )
+        val count = texts.fetchSemanticsNodes().size
+        assertTrue("no text in $tag", count > 0)
+        repeat(count) { i ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            texts[i].fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            layouts.forEach { layout ->
+                assertEquals("${layout.layoutInput.text}: no line limit, as iOS", Int.MAX_VALUE, layout.layoutInput.maxLines)
+                assertEquals("${layout.layoutInput.text}: no \"…\", as iOS", TextOverflow.Clip, layout.layoutInput.overflow)
+            }
+        }
     }
 }

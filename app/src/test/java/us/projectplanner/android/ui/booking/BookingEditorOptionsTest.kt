@@ -147,6 +147,9 @@ class BookingEditorOptionsTest {
         // No glance: the plain "Save" (iOS `saveHoursLabel` only with the glance).
         assertNull(ui.saveLabel)
         assertTrue(ui.solidTimeline)
+        // iOS shows "This user is PAYE and is not paid hourly." whenever the break controls are hidden
+        // (`BookingHoursEditSheet.swift:1191`; owner decision 14 Dec, Q21).
+        assertTrue(ui.payeNote)
         assertEquals(false, ui.legendShowsBreak)
         assertTrue(ui.timeline!!.segments.none { it.overtime })
         // A stored FULL DAY with no clock times opens on the rulebook's day window (`halfDayWindows.day`).
@@ -239,6 +242,8 @@ class BookingEditorOptionsTest {
         assertTrue(ui.inlineWheels)
         assertNull(ui.rateCard)
         assertTrue(ui.breakCard != null)
+        // The break controls show, so no PAYE line (iOS :1191).
+        assertEquals(false, ui.payeNote)
         assertEquals("08:00" to "16:30", ui.startText to ui.endText)
         assertTrue("overtimeRateControl" !in asked)
     }
