@@ -445,9 +445,14 @@ private fun TeamHero(ui: LeaveUi.Ready) {
 
 @Composable
 private fun HeroStat(value: String, label: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp)) {
+    // iOS `teamHeroTile` (HolidayView.swift:734–748): at least 72 high, the name on up to two lines, shrinking to 70 %.
+    // Launch checklist 6.7: at the largest text on a small phone "Requests waiting" shrinks as whole words, not split.
+    Column(modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption,
+            autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelMedium.fontSize, minScale = 0.7f, lines = 2),
+        )
     }
 }
 

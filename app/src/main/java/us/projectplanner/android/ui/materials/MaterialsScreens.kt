@@ -116,6 +116,7 @@ fun JobMaterialsScreen(
  * the write layer. [onSend] opens the selected day's Send list (iOS `AdminManagerMaterialsView` paper plane: staff
  * outside operative mode, greyed out on a day with no lines); today it offers "Send via WhatsApp" only.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JobMaterialsContent(
     ui: PageState<JobMaterialsUi>,
@@ -138,34 +139,44 @@ internal fun JobMaterialsContent(
         stateItems(ui, "materials") { m ->
             item {
                 val sendLabel = stringResource(R.string.materials_send_list)
-                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // iOS (MaterialsProjectListUI.swift:247–270): the day title, then Quote/Order History and the action on the
+                // right. Launch checklist 6.7: when they don't all fit (the largest text on a small phone), the buttons go
+                // to the next line instead of squeezing the title to nothing.
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
-                        modifier = Modifier.weight(1f).testTag("materials.dayTitle"),
+                        modifier = Modifier.padding(end = 8.dp).testTag("materials.dayTitle"),
                     )
-                    if (m.canViewHistory) {
-                        Text(
-                            stringResource(R.string.materials_history_button),
-                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-                            modifier = Modifier.clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
-                                .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
-                        )
-                    }
-                    val day = m.days.firstOrNull { it.selected }?.dayKey
-                    if (!m.operativeMode && day != null) {
-                        val enabled = m.lines.isNotEmpty()
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
-                                .clickable(enabled = enabled, role = Role.Button) { onSend(day) }
-                                .semantics { contentDescription = sendLabel }.testTag("materials.send"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.Send, contentDescription = null,
-                                tint = if (enabled) MaterialsTheme.Success else PPInk.Ink3.copy(alpha = 0.5f), modifier = Modifier.size(16.dp),
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (m.canViewHistory) {
+                            Text(
+                                stringResource(R.string.materials_history_button),
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                                modifier = Modifier.weight(1f, fill = false).clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
                             )
+                        }
+                        val day = m.days.firstOrNull { it.selected }?.dayKey
+                        if (!m.operativeMode && day != null) {
+                            val enabled = m.lines.isNotEmpty()
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
+                                    .clickable(enabled = enabled, role = Role.Button) { onSend(day) }
+                                    .semantics { contentDescription = sendLabel }.testTag("materials.send"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Send, contentDescription = null,
+                                    tint = if (enabled) MaterialsTheme.Success else PPInk.Ink3.copy(alpha = 0.5f), modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
