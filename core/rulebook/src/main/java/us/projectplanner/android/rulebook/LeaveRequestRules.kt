@@ -16,7 +16,7 @@ import kotlinx.serialization.json.doubleOrNull
  * itself is `holidayRequestCreateDocument` (CreateDocumentRules.kt).
  *
  * iOS twins: `CanonicalBusinessEngine.holidayRequestRanges`, `canSelfBookAnnualLeave`, `lineManagerRequiredError`
- * (Core/Rulebook+AnnualLeave.swift), `RulebookPeople.leaveSubmitLabel`. The check has no iOS wrapper yet (iOS hand-off
+ * (Core/Rulebook+AnnualLeave.swift), `CanonicalBusinessEngine.leaveSubmitLabel`. The check has no iOS wrapper yet (iOS hand-off
  * v1.123.0): iOS still checks in Swift (`HolidayView.hasExistingHoliday`, `AnnualLeavePolicy.validateProposedDaySlots`).
  *
  * Kotlin passes the inputs and reads the answers back; a null return is "no answer" and nothing is sent on a guess.
@@ -135,7 +135,7 @@ suspend fun RulebookEngine.canSelfBookAnnualLeave(user: JsonObject, roster: List
 
 /**
  * `leaveSubmitLabel(user, roster)`: "Submit" when the leave saves approved, else "Submit request". Null without an
- * answer. iOS twin: `RulebookPeople.leaveSubmitLabel` (`HolidayView.leaveSubmitButtonTitle`).
+ * answer. iOS twin: `CanonicalBusinessEngine.leaveSubmitLabel` (Rulebook+NotificationRecipients.swift; `HolidayView.leaveSubmitButtonTitle`).
  */
 suspend fun RulebookEngine.leaveSubmitLabel(user: JsonObject, roster: List<JsonObject>): String? =
     call("leaveSubmitLabel", args(user, JsonArray(roster))).valueOrNull().asText()
@@ -175,7 +175,7 @@ suspend fun RulebookEngine.leaveDaysOfRecords(records: List<JsonObject>, timeZon
 /**
  * `leaveRecordDayKeys(record, timeZone, nonWorkingDayKeys)`: the organisation days [record] covers (`startDayKey` to
  * `endDayKey`, the non-working days left out). A queued leave request's days when it is checked again before it is sent.
- * Null when the engine had no answer. iOS twin: none yet (iOS checks no queued request again: `LeaveRecordDays` in Swift).
+ * Null when the engine had no answer. iOS twin: `CanonicalBusinessEngine.leaveRecordDayKeys` (Rulebook+AnnualLeave.swift; iOS checks no queued request again).
  */
 suspend fun RulebookEngine.leaveRecordDayKeys(record: JsonObject, timeZone: String, nonWorkingDayKeys: List<String>): List<String>? {
     val answer = call(
