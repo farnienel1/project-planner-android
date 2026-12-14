@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -319,15 +320,20 @@ class PayContentTest {
     }
 
     /**
-     * #191 review H1: at normal text on common phones the user timesheet row's spacer takes only what the words and the
-     * pills leave (SwiftUI's `Spacer`, InvoicingView.swift:5240–5258), so the status pill, with or without "REV 1", is
-     * whole and a name that fits stays on one line.
+     * #191 review H1: at normal text the user timesheet row's spacer takes only what the words and the pills leave
+     * (SwiftUI's `Spacer`, InvoicingView.swift:5240–5260), and a name that fits stays on one line. On a 375 dp phone (the
+     * narrowest iPhone) and a 412 dp one the status pill, with or without "REV 1", is whole. On a 360 dp phone, narrower
+     * than any iPhone, it is held to iOS's own limit, one line then "…" (`lineLimit(1)`, :5549): what SwiftUI's
+     * `HStack` does when the row is too narrow for both the words and the pill.
      */
     @Test fun aTimesheetRowsPillAndNameAreWholeAtNormalText() {
         val withRev = ollie
         val signed = ollie.copy(key = "ollie|signed", bucket = "signed", revisionLabel = "")
         val notSigned = ollie.copy(key = "ollie|unsigned", bucket = "unsigned", revisionLabel = "")
-        rule.showAtNormalTextOn(content = {
+        val narrowerThanAnyIphone = DpSize(360.dp, 640.dp)
+        // 412 before 375, so a failure at 375 still comes after the wider phone was checked.
+        val phones = listOf(narrowerThanAnyIphone, DpSize(412.dp, 915.dp), DpSize(375.dp, 667.dp))
+        rule.showAtNormalTextOn(sizes = phones, content = {
             UserTimesheetsContent(
                 PageState.Ready(UserTimesheets("2026-12-08", false, listOf(withRev, signed, notSigned), emptyList(), emptyList())),
                 UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
@@ -339,7 +345,8 @@ class PayContentTest {
                 // A failure carries the row's widths, so the CI log shows them (the phone's log is only in the artifact).
                 val widths = rowWidths(size, tag)
                 try {
-                    rule.assertTextsNotCut("$tag.status")
+                    if (size == narrowerThanAnyIphone) rule.assertTextsMatchIosLimit("$tag.status", lines = 1, ellipsis = true)
+                    else rule.assertTextsNotCut("$tag.status")
                     if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
                     val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
                     assertEquals("$size: \"Ollie Op\" fits, so one line", 1, name.lineCount())
@@ -351,13 +358,13 @@ class PayContentTest {
     }
 
     /**
-     * The row's widths, also written to the phone's log (tag "PayRowWidths"): the row, the "REV N" and status boxes,
-     * and each text's box and natural one-line width, in dp. A record only: no check.
+     * The row's widths, also written to the phone's log (tag "PayRowWidths"): the row, the words, the "REV N" + status
+     * group, the "REV N" text and the status pill, and each text's box and natural one-line width, in dp. A record only: no check.
      */
     private fun rowWidths(size: DpSize, tag: String): String {
         val density = rule.density.density
         fun dp(px: Float) = "%.1f".format(px / density)
-        val boxes = listOf(tag, "$tag.rev", "$tag.status").mapNotNull { t ->
+        val boxes = listOf(tag, "$tag.words", "$tag.group", "$tag.rev", "$tag.status").mapNotNull { t ->
             rule.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { "$t=${dp(it.boundsInRoot.width)}" }
         }
         val texts = rule.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
