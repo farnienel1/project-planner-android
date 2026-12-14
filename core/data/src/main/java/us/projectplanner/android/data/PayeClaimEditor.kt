@@ -483,7 +483,7 @@ class PayeClaimEditor(
                 else engine.expenseWriteFields(uid, draft, currency, org)
                 ) ?: return ClaimOutcome.RulesUnavailable
             val doc = fields.value ?: return ClaimOutcome.Failed(null)
-            // iOS awaits `setData`: the answer is the server's (online only anyway), here for at most 20 s (#128).
+            // iOS awaits `setData`: the answer is the server's (online only anyway), here for at most 15 s (#128).
             return outcomeOf(
                 writer.create(
                     "organizations/$org/$collection/${newId()}", doc, uid, SyncWriteTrigger.USER_ACTION,
@@ -510,7 +510,7 @@ class PayeClaimEditor(
     }
 
     /**
-     * A write that asked for the server's answer: [WriteResult.PendingSync] means the 20 s ran out (known issue #128),
+     * A write that asked for the server's answer: [WriteResult.PendingSync] means the 15 s ran out (known issue #128),
      * so the outcome waits for the server's late answer, read as an answer in time is ([FirestoreWriter.outcomeOf]).
      */
     private fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
