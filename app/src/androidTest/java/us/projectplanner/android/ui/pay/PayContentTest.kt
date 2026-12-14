@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.pay
 
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -332,12 +336,33 @@ class PayContentTest {
             listOf(withRev, signed, notSigned).forEach { row ->
                 val tag = "pay.users.row.${row.key}"
                 rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag(tag))
+                logRowWidths(size, tag)
                 rule.assertTextsNotCut("$tag.status")
                 if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
                 val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
                 assertEquals("$size: \"Ollie Op\" fits, so one line", 1, name.lineCount())
             }
         }
+    }
+
+    /**
+     * Writes the row's widths to the phone's log (tag "PayRowWidths", in the app-ui-tests logcat artifact): the row,
+     * the "REV N" and status boxes, and each text's box and natural one-line width, in dp. A record only: no check.
+     */
+    private fun logRowWidths(size: DpSize, tag: String) {
+        val density = rule.density.density
+        fun dp(px: Float) = "%.1f".format(px / density)
+        val boxes = listOf(tag, "$tag.rev", "$tag.status").mapNotNull { t ->
+            rule.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { "$t=${dp(it.boundsInRoot.width)}" }
+        }
+        val texts = rule.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+            .fetchSemanticsNodes().map { node ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                val layout = layouts.first()
+                "\"${layout.layoutInput.text}\" box ${dp(node.boundsInRoot.width)} natural ${dp(layout.multiParagraph.intrinsics.maxIntrinsicWidth)} lines ${layout.lineCount}"
+            }
+        Log.i("PayRowWidths", "${size.width.value.toInt()} dp phone at normal text: ${(boxes + texts).joinToString("; ")}")
     }
 
     private fun SemanticsNodeInteraction.lineCount(): Int {

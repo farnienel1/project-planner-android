@@ -21,15 +21,13 @@ import androidx.compose.ui.unit.dp
  * A row that shares its width as SwiftUI's `HStack` does, where Compose's `Row` gives the first items all they want and
  * can leave a later text no room at all. Layout only: no rule.
  *
- * As `HStack`: the plain and fixed items are served first, from the least flexible (ideal width minus narrowest width)
- * to the most. Each is offered an equal share of what is left among them (after the floors of the shrinkable items and
- * spacers are set aside); it takes its ideal width when that is less, and the room it does not use goes to the items
- * after it. Shrinkable items and spacers get only what is left after that. A text offered less than its longest word breaks it, as SwiftUI `Text` does. Copy iOS's
+ * As `HStack`: the items other than spacers are served from the least flexible (ideal width minus narrowest width) to
+ * the most. Each is offered an equal share of what is left among them; it takes its ideal width when that is less, and the room it does not use goes
+ * to the items after it. A text offered less than its longest word breaks it, as SwiftUI `Text` does. Copy iOS's
  * modifiers item by item:
  * - [iosFixedSize] only where iOS has `.fixedSize()` (or a fixed frame): the item keeps its ideal width.
  * - [iosShrinksTo] where iOS's item cannot get narrower than a floor, such as a one-line text ending in "…" (it never
- *   goes below the "…") or a nested [IosHStack]: its floor is set aside first; it then takes what the other items
- *   leave, up to its ideal width, but not less than that floor.
+ *   goes below the "…") or a nested [IosHStack]: the item takes its share, but not less than that floor.
  * - [iosSpacer] for SwiftUI's `Spacer`: not in the divide; it takes what the other items leave (at least its own
  *   width), and two spacers split that evenly.
  * Items are centred vertically by default, as `HStack`.
@@ -63,28 +61,19 @@ private class IosHStackPolicy(val spacing: Dp, val verticalAlignment: Alignment.
             measurables.indices.forEach { widths[it] = ideal[it] }
             return widths
         }
-        // As SwiftUI, spacers and shrinkable items get only what is left: their narrowest widths are set aside, the
-        // other items share the rest from the least flexible to the most, then the shrinkable items share what those
-        // leave (each between its floor and its ideal), and the spacers split the remainder evenly.
+        // As SwiftUI, spacers are not in the divide: their minimum is set aside, the other items share the rest from
+        // the least flexible to the most, and the spacers split what those leave evenly.
         val spacerIndices = measurables.indices.filter { kinds[it] == Kind.Spacer }
-        val shrinkIndices = measurables.indices.filter { kinds[it] == Kind.ShrinksTo }
-        val shrinkFloor = shrinkIndices.associateWith { minOf(narrowest[it], ideal[it]) }
-        var left = maxWidth - gap * (measurables.size - 1).coerceAtLeast(0) -
-            spacerIndices.sumOf { narrowest[it] } - shrinkFloor.values.sum()
-        val order = measurables.indices.filter { kinds[it] == null || kinds[it] == Kind.Fixed }
+        var left = maxWidth - gap * (measurables.size - 1).coerceAtLeast(0) - spacerIndices.sumOf { narrowest[it] }
+        val order = measurables.indices.filter { kinds[it] != Kind.Spacer }
             .sortedBy { if (kinds[it] == Kind.Fixed) 0 else (ideal[it] - narrowest[it]).coerceAtLeast(0) }
         order.forEachIndexed { served, i ->
             val share = (left / (order.size - served)).coerceAtLeast(0)
-            widths[i] = when {
-                kinds[i] == Kind.Fixed || ideal[i] <= narrowest[i] -> ideal[i]
-                else -> minOf(ideal[i], share)
+            widths[i] = when (kinds[i]) {
+                Kind.Fixed -> ideal[i]
+                Kind.ShrinksTo -> share.coerceIn(minOf(narrowest[i], ideal[i]), ideal[i])
+                else -> if (ideal[i] <= narrowest[i]) ideal[i] else minOf(ideal[i], share)
             }
-            left -= widths[i]
-        }
-        left += shrinkFloor.values.sum()
-        shrinkIndices.sortedBy { ideal[it] - shrinkFloor.getValue(it) }.forEachIndexed { served, i ->
-            val share = (left / (shrinkIndices.size - served)).coerceAtLeast(0)
-            widths[i] = share.coerceIn(shrinkFloor.getValue(i), ideal[i])
             left -= widths[i]
         }
         val extra = left.coerceAtLeast(0)
