@@ -21,16 +21,27 @@ class FirestoreWriterCreateTest {
     private val engine = CannedEngine(cannedWriteRules)
     private val fields = JsonObject(mapOf("status" to JsonPrimitive("Pending")))
 
-    private fun writer(sink: FakeSink, guard: CreateGuard = CreateGuard.UntilP51) =
+    private fun writer(sink: FakeSink, guard: CreateGuard = CreateGuard.App) =
         FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, createGuard = guard)
 
-    @Test fun theGuardRefusesTheCollectionsWaitingOnP51() {
+    @Test fun theGuardRefusesAPlainCreateOfABookingOrLeaveRequest() {
         for (c in listOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")) {
-            assertFalse(c, CreateGuard.UntilP51.allows("organizations/o1/$c/n1"))
+            assertFalse(c, CreateGuard.App.allows("organizations/o1/$c/n1"))
         }
-        assertTrue(CreateGuard.UntilP51.allows("organizations/o1/deletedBookings/b1"))
-        assertTrue(CreateGuard.UntilP51.allows("users/u1"))
+        assertTrue(CreateGuard.App.allows("organizations/o1/deletedBookings/b1"))
+        assertTrue(CreateGuard.App.allows("users/u1"))
         assertNull(CreateGuard.organizationCollection("organizations/o1/bookings"))
+    }
+
+    /** Rulebook 1.123.0 (web P51): three collections are created only from a create builder's document; P52 still waits. */
+    @Test fun theGuardAllowsACreateDocumentOnlyWhereTheRulebookHasABuilder() {
+        for (c in listOf("bookings", "subcontractorBookings", "holidayBookings")) {
+            assertTrue(c, CreateGuard.App.allowsCreateDocument("organizations/o1/$c/n1"))
+            assertFalse(c, writer(FakeSink()).createAllowed("organizations/o1/$c/n1"))
+            assertTrue(c, writer(FakeSink()).createDocumentAllowed("organizations/o1/$c/n1"))
+        }
+        assertFalse(CreateGuard.App.allowsCreateDocument("organizations/o1/managerSiteBookings/n1"))
+        assertTrue(CreateGuard.App.allowsCreateDocument("organizations/o1/notifications/n1"))
     }
 
     @Test fun aGuardedCreateWritesNothing() = runTest {

@@ -62,6 +62,7 @@ class SubcontractorDocumentsControllerTest {
         val updates = mutableListOf<Pair<String, Map<String, Any?>>>()
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {

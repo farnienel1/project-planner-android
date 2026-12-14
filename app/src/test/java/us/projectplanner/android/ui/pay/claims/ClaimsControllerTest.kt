@@ -72,6 +72,7 @@ class ClaimsControllerTest {
         val batches = mutableListOf<List<SinkOp>>()
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
         /** False: the server never answers the claim's write (known issue #128: the form then waits for it). */
         var answerAtOnce = true
