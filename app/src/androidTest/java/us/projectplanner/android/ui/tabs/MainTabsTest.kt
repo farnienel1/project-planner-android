@@ -20,8 +20,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextsDrawnAtLeast
 import us.projectplanner.android.ui.assertTextsNotCut
 import org.junit.Rule
 import org.junit.Test
@@ -316,6 +318,8 @@ class MainTabsTest {
             listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach {
                 rule.onNodeWithTag(it).assertUsable()
                 rule.assertTextsNotCut(it)
+                // Never under iOS's fixed 10 pt (`ContentView.swift:946–950`), at any text size or phone size.
+                rule.assertTextsDrawnAtLeast(it, 10.dp)
             }
             if (condition.dark) rule.textOf("tab.projects").assertStandsOutInDark()
             rule.onNodeWithTag("tab.projects").performClick()

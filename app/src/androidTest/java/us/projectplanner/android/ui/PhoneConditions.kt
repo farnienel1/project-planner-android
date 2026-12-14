@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -150,6 +151,32 @@ fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
     val count = texts.fetchSemanticsNodes().size
     assertTrue("no text in $tag", count > 0)
     repeat(count) { texts[it].assertTextNotCut() }
+}
+
+/**
+ * Every text drawn in the node tagged [tag] is drawn at [smallest] or larger, as it is on screen: its font size after
+ * any auto-size and after the phone's text size (non-linear above 1.3), in dp.
+ */
+fun SemanticsNodeInteractionsProvider.assertTextsDrawnAtLeast(tag: String, smallest: Dp) {
+    val texts = onAllNodes(
+        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+        useUnmergedTree = true,
+    )
+    val count = texts.fetchSemanticsNodes().size
+    assertTrue("no text in $tag", count > 0)
+    repeat(count) { index ->
+        val node = texts[index].fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
+        assertTrue("${node.config} is not a text", action != null && action(layouts) && layouts.isNotEmpty())
+        layouts.forEach { layout ->
+            val drawn = with(layout.layoutInput.density) { layout.layoutInput.style.fontSize.toDp() }
+            assertTrue(
+                "\"${layout.layoutInput.text}\" is drawn at $drawn (${layout.layoutInput.style.fontSize}), under $smallest",
+                drawn >= smallest - 0.05.dp,
+            )
+        }
+    }
 }
 
 /**
