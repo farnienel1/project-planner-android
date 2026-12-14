@@ -209,7 +209,8 @@ internal fun deleteEntry(
 
 /**
  * A queued save. A create's `set` holds its `id`, as every create builder's does (`bookingCreateDocument`), and
- * [timestamps] (field → epoch milliseconds) are its `timestampFields`.
+ * [timestamps] (field → epoch milliseconds) are its `timestampFields`, and [builder] the create builder it came from
+ * (null: an entry queued before rulebook 1.123.0).
  */
 internal fun savePayload(
     documentId: String = "b1",
@@ -219,6 +220,7 @@ internal fun savePayload(
     baseline: String? = "fp1",
     collection: String = "bookings",
     timestamps: Map<String, Long> = emptyMap(),
+    builder: String? = "bookingCreateDocument",
 ) = BookingSavePayload(
     collection = collection,
     documentId = documentId,
@@ -233,6 +235,7 @@ internal fun savePayload(
     baselineFingerprint = if (isCreate) null else baseline,
     summary = SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = set["timeSlot"]),
     timestampFields = timestamps.keys.toList(),
+    builder = if (isCreate) builder else null,
 )
 
 internal fun saveEntry(
@@ -250,19 +253,34 @@ internal fun replaceEntry(
     id: String = "r${nextBookingId++}",
     createdAtMs: Long = 20L,
     collection: String = "bookings",
+    /** The new booking's create: the 1.123.0 shape by default; an older entry's when [legacy] (no builder, numbers). */
+    legacy: Boolean = false,
 ) = bookingEntry(
     OutboxOperation.BOOKING_REPLACE, "booking.replace",
     bookingJson.encodeToJsonElement(
         BookingReplacePayload(
-            savePayload(
-                documentId = newId, isCreate = true, set = mapOf("timeSlot" to "FULL DAY"), collection = collection,
-                timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L),
-            ),
+            if (legacy) {
+                legacyCreate(newId, collection)
+            } else {
+                savePayload(
+                    documentId = newId, isCreate = true, set = mapOf("timeSlot" to "FULL DAY"), collection = collection,
+                    timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L),
+                )
+            },
             replaced,
         ),
     ) as JsonObject,
     id, createdAtMs,
 )
+
+/**
+ * A create queued before rulebook 1.123.0 (known issue #49's shape): the older builder's millisecond numbers in `date`
+ * and `createdAt`, no `timestampFields` and no builder. It must never be written.
+ */
+internal fun legacyCreate(documentId: String, collection: String = "bookings") = savePayload(
+    documentId = documentId, isCreate = true, set = mapOf("timeSlot" to "FULL DAY"), collection = collection,
+    timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L), builder = null,
+).copy(timestampFields = emptyList())
 
 internal fun OutboxEntry.deletePayload(): BookingDeletePayload = Json.decodeFromJsonElement(BookingDeletePayload.serializer(), payload)
 internal fun OutboxEntry.replacePayload(): BookingReplacePayload =

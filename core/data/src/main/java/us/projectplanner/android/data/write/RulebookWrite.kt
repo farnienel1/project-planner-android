@@ -9,6 +9,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.rulebook.CreateDocument
+import us.projectplanner.android.rulebook.CreateDocumentBuilder
 
 /**
  * One partial update as a rulebook write builder answers it: `set` (field path → value) and `remove` (field paths to
@@ -81,24 +82,61 @@ object FirestoreValues {
  * - each `serverTimeFields` key gets [WriteSink.serverTimestamp];
  * - with `withWriteMetadata`, [metadata] (`writeMetadataFields(uid, 'android')`) and the server `updatedAt` are added;
  *   without it [metadata] is ignored. Metadata asked for but not given is [CreateFields.NoAnswer];
- * - refused ([CreateFields.NotAllowed], a programming mistake, nothing written): `documentId` not the `id` field in
- *   `set` or not the last part of [path]; a `serverTimeFields` key also in `set` or in `timestampFields`; a dotted key
- *   anywhere (RULEBOOK §1: never with a set).
+ * - refused ([CreateFields.NotAllowed], a programming mistake, nothing written): the document's builder is not the one
+ *   [BUILDER_COLLECTIONS] names for [path]'s collection; `documentId` not the `id` field in `set` or not the last part
+ *   of [path]; a `serverTimeFields` key also in `set` or in `timestampFields`; a dotted key anywhere (RULEBOOK §1: never
+ *   with a set).
  */
 object CreateDocumentFields {
-    fun toFirestore(doc: CreateDocument, sink: WriteSink, path: String, metadata: JsonObject?): CreateFields {
+    /**
+     * Which collection each create builder's document may be written into (`organizations/{orgId}/{collection}/{id}`).
+     * A safety catch, not a business rule: it decides nothing about the data, it only keeps a document out of a
+     * collection whose builder did not make it (a labour booking is never written as a leave request). The collections
+     * are where RULEBOOK §1 "Create documents" (labour booking, subcontractor booking, leave request) and §2 store them.
+     */
+    val BUILDER_COLLECTIONS: Map<String, String> = mapOf(
+        CreateDocumentBuilder.BOOKING to "bookings",
+        CreateDocumentBuilder.SUBCONTRACTOR_BOOKING to "subcontractorBookings",
+        CreateDocumentBuilder.HOLIDAY_REQUEST to "holidayBookings",
+    )
+
+    /**
+     * What is wrong with [doc] for [path] before anything is converted: [CreateFields.NotAllowed] (wrong collection for
+     * its builder, an id mismatch, a server-time field also set or a Timestamp, a dotted key), [CreateFields.NoAnswer]
+     * (a Timestamp field that is not a whole number or null), or null when it can be written. Needs no metadata and no
+     * sink, so a queued create is checked before it is sent ([us.projectplanner.android.data.offline.BookingReplay]).
+     */
+    fun problem(doc: CreateDocument, path: String): CreateFields? {
+        if (BUILDER_COLLECTIONS[doc.builder] != CreateGuard.organizationCollection(path)) return CreateFields.NotAllowed
         val id = (doc.set["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (id != doc.documentId || path.trim().trimEnd('/').substringAfterLast('/') != doc.documentId) return CreateFields.NotAllowed
         if ((doc.set.keys + doc.timestampFields + doc.serverTimeFields).any { '.' in it }) return CreateFields.NotAllowed
         if (doc.serverTimeFields.any { it in doc.set || it in doc.timestampFields }) return CreateFields.NotAllowed
+        if (doc.timestampFields.any { epochMs(doc.set[it]) == null }) return CreateFields.NoAnswer
+        return null
+    }
 
+    /** A Timestamp field's value: [Instant] with its milliseconds, [Null], or null when it is neither. */
+    private fun epochMs(value: JsonElement?): TimestampValue? = when (value) {
+        is JsonNull -> TimestampValue.Null
+        is JsonPrimitive -> value.takeUnless { it.isString }?.longOrNull?.let { TimestampValue.Instant(it) }
+        else -> null
+    }
+
+    private sealed interface TimestampValue {
+        data object Null : TimestampValue
+        data class Instant(val epochMs: Long) : TimestampValue
+    }
+
+    fun toFirestore(doc: CreateDocument, sink: WriteSink, path: String, metadata: JsonObject?): CreateFields {
+        problem(doc, path)?.let { return it }
         val out = LinkedHashMap<String, Any?>()
         doc.set.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
         for (key in doc.timestampFields) {
-            out[key] = when (val value = doc.set[key]) {
-                is JsonNull -> null
-                is JsonPrimitive -> value.takeUnless { it.isString }?.longOrNull?.let(sink::timestamp) ?: return CreateFields.NoAnswer
-                else -> return CreateFields.NoAnswer
+            out[key] = when (val value = epochMs(doc.set[key])) {
+                is TimestampValue.Instant -> sink.timestamp(value.epochMs)
+                TimestampValue.Null -> null
+                null -> return CreateFields.NoAnswer
             }
         }
         doc.serverTimeFields.forEach { out[it] = sink.serverTimestamp }
