@@ -393,7 +393,7 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     }
     if (view.siteSurvey.isNotEmpty()) {
         SectionHeader(stringResource(R.string.overview_site_survey))
-        Card {
+        OverviewCard {
             view.siteSurvey.forEachIndexed { index, row ->
                 if (index > 0) HorizontalDivider()
                 PersonLine(row.name, row.initials, row.subtitle, row.pill, PPFamily.People, onClick = editAction(view, row, onEditRow), tag = "dailyOverview.row.${row.id}", pending = pendingLabel(view, row))
