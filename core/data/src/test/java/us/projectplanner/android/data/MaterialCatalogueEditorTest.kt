@@ -245,7 +245,7 @@ class MaterialCatalogueEditorTest {
         assertEquals(CatalogueSave.Saved, result.await())
     }
 
-    /** Known issue #128: no answer in 20 s is "waiting for the server" (never a spinner for ever), then the late answer. */
+    /** Known issue #128: no answer in 15 s is "waiting for the server" (never a spinner for ever), then the late answer. */
     @Test fun aSaveTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
         val sink = FakeSink().apply { answerAtOnce = null }
         val e = editor(engine(), sink)

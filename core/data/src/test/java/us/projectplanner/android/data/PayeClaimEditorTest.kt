@@ -221,7 +221,7 @@ class PayeClaimEditorTest {
     }
 
     /**
-     * Known issue #128: no answer in 20 s is "waiting for the server" and the evidence the held claim names is kept; a
+     * Known issue #128: no answer in 15 s is "waiting for the server" and the evidence the held claim names is kept; a
      * late refusal deletes what this save uploaded, a late confirmation of an edit deletes what the edit removed.
      */
     @Test
@@ -262,7 +262,7 @@ class PayeClaimEditorTest {
         assertEquals(1, r.sink.sets.size)
         save.cancel()
         runCurrent()
-        assertTrue("cancelled within the 20 s", save.isCancelled)
+        assertTrue("cancelled within the 15 s", save.isCancelled)
         assertTrue("kept while Firestore holds the claim", r.store.deletes.isEmpty())
         r.sink.finish!!(Refusal("permission-denied"))
         runCurrent()
