@@ -22,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.MemoryOutboxFile
+import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.CannedEngine
@@ -89,6 +90,12 @@ class LeaveRequesterTest {
         "offlineAvailability" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content == "annual_leave.request") leaveOffline else "onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "replayRefusedIsFinal" to { _ -> JsonPrimitive(true) },
+        // The two-day range used here, else its first day.
+        "leaveRecordDayKeys" to { a ->
+            val r = a[0].jsonObject
+            val start = text(r["startDayKey"])!!
+            JsonArray((if (start == "2026-12-14" && text(r["endDayKey"]) == "2026-12-15") listOf(start, "2026-12-15") else listOf(start)).map(::JsonPrimitive))
+        },
         "leaveDaysInRange" to { a -> JsonPrimitive(if (text(a[0].jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5) },
         "leaveAllowanceDaysText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.toDouble().let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) },
         // 20 days a year, every pending or approved booking counted.
@@ -99,7 +106,14 @@ class LeaveRequesterTest {
     )
     private val engine = CannedEngine(rules)
     private val sink = FakeSink()
-    private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+    private var queueFileBroken = false
+    private val queueFile = object : OutboxFile {
+        val memory = MemoryOutboxFile()
+        override fun read(): String? = memory.read()
+        override fun write(text: String) { if (queueFileBroken) throw java.io.IOException("No space left on device") else memory.write(text) }
+        override fun keepAside(text: String) = memory.keepAside(text)
+    }
+    private val store = OutboxStore(engine, queueFile, Dispatchers.Unconfined)
     private val online = MutableStateFlow(true)
 
     /** What the requester handed the notices, in order. */
@@ -186,6 +200,25 @@ class LeaveRequesterTest {
         assertTrue(result.toString(), result is LeaveRequestResult.Failed || result is LeaveRequestResult.Refused)
         assertEquals(1, sink.sets.size)
         assertTrue(told.isEmpty())
+    }
+
+    @Test fun whenALaterRangeFailsTheEarlierOneIsReportedSaved() = runTest {
+        sink.onUpdate = { path -> if (path.endsWith("/ID-2")) sink.answerAtOnce = Result.failure(Refusal("unavailable")) }
+        val result = requester().submit(basis(), picks)
+        assertTrue(result.toString(), result is LeaveRequestResult.PartlySent)
+        result as LeaveRequestResult.PartlySent
+        assertEquals(setOf("2026-12-14", "2026-12-15"), result.savedDayKeys)
+        assertTrue(result.problem.toString(), result.problem is LeaveRequestResult.Failed || result.problem is LeaveRequestResult.Refused)
+        assertEquals(listOf("requested:ID-1:2026-12-14-2026-12-15:false"), told)
+    }
+
+    @Test fun aQueueFileThatCannotBeWrittenIsAFailedSaveAndReleasesTheNotice() = runTest {
+        online.value = false
+        queueFileBroken = true
+        val result = requester().submit(basis(), listOf(LeavePick("2026-12-17", "AM")))
+        assertEquals(LeaveRequestResult.Failed("No space left on device"), result)
+        assertTrue(store.entries.value.isEmpty())
+        assertEquals(listOf("requested:ID-1:2026-12-17-2026-12-17:true", "settled:ID-1:o1:false"), told)
     }
 
     @Test fun aSlowServerLeavesItPendingAndTheNoticeIsHeldBeforeTheLateAnswerIsPassedOn() = runTest {

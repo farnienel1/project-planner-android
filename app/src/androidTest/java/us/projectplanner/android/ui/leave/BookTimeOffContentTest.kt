@@ -120,6 +120,14 @@ class BookTimeOffContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
 
+    @Test fun withoutTheBookingRulesTheRestOfThePageStillShows() {
+        show(ready(book = null).copy(bookUnavailable = true))
+        rule.onNodeWithText("Calendar").assertIsDisplayed()
+        scrollTo("leave.book.unavailable")
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("leave.book.submit").assertDoesNotExist()
+    }
+
     @Test fun nothingPickedLeavesSubmitGrey() {
         show(ready(book(chips = emptyList(), preview = BookPreviewUi.None)))
         scrollTo("leave.paperplaneFill")

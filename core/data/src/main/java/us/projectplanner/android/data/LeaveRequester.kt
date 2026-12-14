@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.holidayRequestCreateDocument
 import us.projectplanner.android.rulebook.holidayRequestRanges
 import us.projectplanner.android.rulebook.leaveAllowanceDaysText
 import us.projectplanner.android.rulebook.leaveDaysOfRecords
+import us.projectplanner.android.rulebook.leaveRecordDayKeys
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.leaveRequestCheck
 import us.projectplanner.android.rulebook.leaveSubmitLabel
@@ -145,7 +146,8 @@ data class LeaveRequestBasis(
                 selfBooks = selfBooks,
                 submitLabel = label,
                 noLineManagerNotice = !selfBooks && lineManager.value != null,
-                requesterName = listOf("displayName", "email").firstNotNullOfOrNull { person.text(it)?.takeIf(String::isNotBlank) },
+                // The rulebook's parsed name only; `holidayRequestNotice` words a missing one ("Someone") until P189.
+                requesterName = person.text("displayName")?.takeIf(String::isNotBlank),
             )
         }
     }
@@ -186,6 +188,18 @@ sealed interface LeaveRequestResult {
 
     /** The server refused it or it could not be sent; [message] is for the error alert (null: the app's fallback). */
     data class Failed(val message: String?) : LeaveRequestResult
+
+    /**
+     * The picks made more than one document and a later one was not saved: the earlier ones were (as iOS, which writes
+     * them one by one). [savedDayKeys] are the picks now saved or queued (`leaveRecordDayKeys` of each saved document;
+     * empty when the engine had no answer), [problem] what stopped the rest.
+     */
+    data class PartlySent(
+        val selfBooked: Boolean,
+        val pendingSync: Boolean,
+        val savedDayKeys: Set<String>,
+        val problem: LeaveRequestResult,
+    ) : LeaveRequestResult
 }
 
 /**
@@ -271,25 +285,28 @@ class LeaveRequester(
 
     private suspend fun sendNow(basis: LeaveRequestBasis, documents: List<Planned>): LeaveRequestResult {
         var pendingSync = false
+        val saved = mutableListOf<Planned>()
         for (planned in documents) {
             val id = planned.document.documentId
             val org = basis.organizationId.trim()
             // A late answer waits until the notice has been handed over (held or sent), so it can always release it.
             val handedOver = CompletableDeferred<Unit>()
             val result = try {
-                val result = writer.createDocument(
-                    path = planned.path,
-                    document = planned.document,
-                    uid = basis.uid,
-                    trigger = SyncWriteTrigger.USER_ACTION,
-                    wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
-                    onSettledAfterTimeout = { error ->
-                        scope.launch {
-                            handedOver.await()
-                            notices.settled(id, org, confirmed = error == null)
-                        }
-                    },
-                )
+                val result = writeOrFailed {
+                    writer.createDocument(
+                        path = planned.path,
+                        document = planned.document,
+                        uid = basis.uid,
+                        trigger = SyncWriteTrigger.USER_ACTION,
+                        wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+                        onSettledAfterTimeout = { error ->
+                            scope.launch {
+                                handedOver.await()
+                                notices.settled(id, org, confirmed = error == null)
+                            }
+                        },
+                    )
+                }
                 if (!basis.selfBooks && (result == WriteResult.Saved || result == WriteResult.PendingSync)) {
                     tellApprovers(notice(basis, planned), pendingSync = result == WriteResult.PendingSync)
                 }
@@ -298,11 +315,11 @@ class LeaveRequester(
                 handedOver.complete(Unit)
             }
             when (result) {
-                WriteResult.Saved, WriteResult.NothingToWrite -> Unit
-                WriteResult.PendingSync -> pendingSync = true
-                is WriteResult.Refused -> return LeaveRequestResult.Refused(result.message)
-                WriteResult.RulesUnavailable, WriteResult.NotAllowed -> return LeaveRequestResult.RulesUnavailable
-                is WriteResult.Failed -> return LeaveRequestResult.Failed(null)
+                WriteResult.Saved, WriteResult.NothingToWrite -> saved += planned
+                WriteResult.PendingSync -> { pendingSync = true; saved += planned }
+                is WriteResult.Refused -> return stopped(basis, saved, pendingSync, LeaveRequestResult.Refused(result.message))
+                WriteResult.RulesUnavailable, WriteResult.NotAllowed -> return stopped(basis, saved, pendingSync, LeaveRequestResult.RulesUnavailable)
+                is WriteResult.Failed -> return stopped(basis, saved, pendingSync, LeaveRequestResult.Failed(result.message))
             }
         }
         return LeaveRequestResult.Sent(basis.selfBooks, pendingSync)
@@ -319,6 +336,7 @@ class LeaveRequester(
                 else -> return LeaveRequestResult.Failed(null)
             }
         }
+        val saved = mutableListOf<Planned>()
         for (planned in documents) {
             val id = planned.document.documentId
             val org = basis.organizationId.trim()
@@ -335,17 +353,52 @@ class LeaveRequester(
                 payload = json.encodeToJsonElement(DocumentCreatePayload.serializer(), DocumentCreatePayload.of(planned.path, planned.document)) as JsonObject,
                 createdAtMs = now(),
             )
-            val queued = outbox.enqueue(entry)
+            // A queue file that cannot be written is a failed save, never a crash with the notice left held.
+            var notWritten: String? = null
+            val queued = try {
+                outbox.enqueue(entry)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notWritten = e.message ?: e.javaClass.simpleName
+                null
+            }
             if (queued != OutboxStore.EnqueueResult.Queued) {
                 // Nothing will be sent, so nobody is told.
                 notices.settled(id, org, confirmed = false)
-                return when (queued) {
+                val problem = when (queued) {
+                    null -> LeaveRequestResult.Failed(notWritten)
                     OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly()
                     else -> LeaveRequestResult.RulesUnavailable
                 }
+                return stopped(basis, saved, pendingSync = true, problem)
             }
+            saved += planned
         }
         return LeaveRequestResult.Sent(basis.selfBooks, pendingSync = true)
+    }
+
+    /** A write that threw (not a cancellation) is a failed save, as one that answered [WriteResult.Failed]. */
+    private suspend fun writeOrFailed(write: suspend () -> WriteResult): WriteResult = try {
+        write()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+    }
+
+    /** [problem] when nothing was saved yet, else [LeaveRequestResult.PartlySent] naming the picks that were. */
+    private suspend fun stopped(basis: LeaveRequestBasis, saved: List<Planned>, pendingSync: Boolean, problem: LeaveRequestResult): LeaveRequestResult {
+        if (saved.isEmpty()) return problem
+        val dayKeys = mutableSetOf<String>()
+        for (planned in saved) {
+            val record = JsonObject(mapOf(
+                "startDayKey" to JsonPrimitive(planned.startDayKey),
+                "endDayKey" to JsonPrimitive(planned.endDayKey),
+            ))
+            dayKeys += engine.leaveRecordDayKeys(record, basis.timeZone, emptyList()) ?: return LeaveRequestResult.PartlySent(basis.selfBooks, pendingSync, emptySet(), problem)
+        }
+        return LeaveRequestResult.PartlySent(basis.selfBooks, pendingSync, dayKeys, problem)
     }
 
     /** Notices are best effort: one that fails never undoes or holds back the save (iOS `try?`). */

@@ -88,11 +88,12 @@ class SessionDataViewModel @Inject constructor(
             managers = org.managers,
             profile = { accountData(session, this, config, viewModelScope).profile },
             users = org.users,
-            // A queued leave request is checked again against the person's own leave before it is sent (S3).
+            // A queued leave request is checked again against the person's own leave before it is sent (S3), with
+            // the server's rows: the cached ones from before the phone came back online can miss leave added since.
             ownLeave = {
                 val viewer = org.viewer.first { it !is ViewerState.Loading } as? ViewerState.Ready
-                val operatives = org.operatives.first() as? Live.Rows
-                val leave = org.leave.first { it != null } as? Live.Rows
+                val operatives = org.operatives.first { !(it is Live.Rows && it.fromCache) } as? Live.Rows
+                val leave = org.leave.first { it != null && !(it is Live.Rows && it.fromCache) } as? Live.Rows
                 if (viewer == null || operatives == null || leave == null) null
                 else OwnLeave.records(engine, session, viewer.viewer, operatives.items, leave.items)
             },

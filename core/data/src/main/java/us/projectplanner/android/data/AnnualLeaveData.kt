@@ -417,7 +417,7 @@ class AnnualLeaveData(
             balanceBase = balanceBase,
             adjustments = shownAdjustments,
             holidaysLoaded = rangeStatus == HolidayStatus.Loaded,
-        ) ?: return unavailable
+        ) // Null: only Book time off says the rules had no answer; the balance and the lists still show.
 
         val rows = listOf(orgDoc, users, operatives, leave)
         return AnnualLeaveState.Ready(

@@ -233,8 +233,10 @@ sealed interface LeaveUi {
         val balance: BalanceUi? = null,
         /** Some bank holidays did not load: a small notice under the calendar. */
         val holidaysMissing: Boolean = false,
-        /** Book time off; null shows no booking section (the rules for it had no answer). */
+        /** Book time off; null shows no booking section. */
         val book: BookTimeOffUi? = null,
+        /** Book time off's rules had no answer: "Couldn't load the rules — try again" under the calendar. */
+        val bookUnavailable: Boolean = false,
     ) : LeaveUi
 }
 
@@ -343,15 +345,26 @@ class AnnualLeaveViewModel @Inject constructor(
             Feedback.play(FeedbackDecision.leave(result))
             messageState.value = when (result) {
                 is LeaveRequestResult.Sent -> {
-                    picks.value = emptyMap()
+                    // Only the picks sent: a day tapped while it was saving stays picked.
+                    picks.update { it - chosen.keys }
                     BookMessage.Done(result.selfBooked, chosen.size)
                 }
-                is LeaveRequestResult.Refused -> BookMessage.Error(result.message)
-                is LeaveRequestResult.OnlineOnly -> BookMessage.Error(result.message)
-                is LeaveRequestResult.Failed -> BookMessage.Error(result.message)
-                LeaveRequestResult.RulesUnavailable -> BookMessage.Error(null)
+                is LeaveRequestResult.PartlySent -> {
+                    // The saved part is on the calendar now; the rest stays picked to send again.
+                    picks.update { it - result.savedDayKeys }
+                    errorFor(result.problem)
+                }
+                else -> errorFor(result)
             }
         }
+    }
+
+    private fun errorFor(result: LeaveRequestResult): BookMessage.Error = when (result) {
+        is LeaveRequestResult.Refused -> BookMessage.Error(result.message)
+        is LeaveRequestResult.OnlineOnly -> BookMessage.Error(result.message)
+        is LeaveRequestResult.Failed -> BookMessage.Error(result.message)
+        is LeaveRequestResult.PartlySent -> errorFor(result.problem)
+        is LeaveRequestResult.Sent, LeaveRequestResult.RulesUnavailable -> BookMessage.Error(null)
     }
 
     /** Pull to refresh: the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]). */
@@ -387,6 +400,7 @@ class AnnualLeaveViewModel @Inject constructor(
                             saving = busy,
                         )
                     },
+                    bookUnavailable = request == null,
                 )
             }
             else -> ui

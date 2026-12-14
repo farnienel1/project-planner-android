@@ -333,6 +333,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     if (ui.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_loaded), "leave.holidaysMissing") }
     item { LeaveCalendar(ui.leadingBlanks, ui.days, onDay = if (book != null) actions.onDay else null) }
     if (book != null) item { BookTimeOffSubmit(book, actions) }
+    if (ui.bookUnavailable) item { Notice(stringResource(R.string.engine_failed), "leave.book.unavailable") }
     item { SectionTitle(stringResource(R.string.leave_yours_title)) }
     item {
         Text(stringResource(R.string.leave_year, ui.yearTitle), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("leave.year"))
