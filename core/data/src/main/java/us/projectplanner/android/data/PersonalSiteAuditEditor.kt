@@ -228,7 +228,7 @@ class PersonalSiteAuditEditor(
             val fields = answer.value ?: return PersonalAuditOutcome.NotSaveable
             // iOS awaits `setData`: the answer is the server's (online only anyway). The photos are kept from the
             // moment the sink has the write (`onSending`): a cancel before that still discards them.
-            // Here for at most 20 s (known issue #128); then the page waits for the server's late answer.
+            // Here for at most 15 s (known issue #128); then the page waits for the server's late answer.
             val result = writer.create(
                 "organizations/$org/$collection/$auditId", fields, uid, SyncWriteTrigger.USER_ACTION,
                 withMetadata = true, serverTimeFields = listOf("createdAt"), wait = null,
