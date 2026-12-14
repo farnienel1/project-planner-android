@@ -22,8 +22,9 @@ import androidx.compose.ui.unit.dp
  * can leave a later text no room at all. Layout only: no rule.
  *
  * As `HStack`: the items other than spacers are served from the least flexible (ideal width minus narrowest width) to
- * the most. Each is offered an equal share of what is left among them; it takes its ideal width when that is less, and the room it does not use goes
- * to the items after it. A text offered less than its longest word breaks it, as SwiftUI `Text` does. Copy iOS's
+ * the most. Each is offered an equal share of what is left among them; it takes its ideal width when that is less, and
+ * the room it does not use goes to the items after it. Room still left then goes to items short of their ideal, so a
+ * row whose items all fit cuts none ([iosHStackWidths]). A text offered less than its longest word breaks it, as SwiftUI `Text` does. Copy iOS's
  * modifiers item by item:
  * - [iosFixedSize] only where iOS has `.fixedSize()` (or a fixed frame): the item keeps its ideal width.
  * - [iosShrinksTo] where iOS's item cannot get narrower than a floor, such as a one-line text ending in "…" (it never
@@ -51,37 +52,13 @@ private class IosHStackPolicy(val spacing: Dp, val verticalAlignment: Alignment.
     }
 
     /** Each item's width in a row [maxWidth] wide (its ideal width each when the row is unbounded). */
-    private fun Density.widths(measurables: List<IntrinsicMeasurable>, maxWidth: Int): IntArray {
-        val gap = spacing.roundToPx()
-        val kinds = measurables.map { it.item()?.kind }
-        val ideal = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val narrowest = measurables.map { narrowest(it) }
-        val widths = IntArray(measurables.size)
-        if (maxWidth == Constraints.Infinity) {
-            measurables.indices.forEach { widths[it] = ideal[it] }
-            return widths
-        }
-        // As SwiftUI, spacers are not in the divide: their minimum is set aside, the other items share the rest from
-        // the least flexible to the most, and the spacers split what those leave evenly.
-        val spacerIndices = measurables.indices.filter { kinds[it] == Kind.Spacer }
-        var left = maxWidth - gap * (measurables.size - 1).coerceAtLeast(0) - spacerIndices.sumOf { narrowest[it] }
-        val order = measurables.indices.filter { kinds[it] != Kind.Spacer }
-            .sortedBy { if (kinds[it] == Kind.Fixed) 0 else (ideal[it] - narrowest[it]).coerceAtLeast(0) }
-        order.forEachIndexed { served, i ->
-            val share = (left / (order.size - served)).coerceAtLeast(0)
-            widths[i] = when (kinds[i]) {
-                Kind.Fixed -> ideal[i]
-                Kind.ShrinksTo -> share.coerceIn(minOf(narrowest[i], ideal[i]), ideal[i])
-                else -> if (ideal[i] <= narrowest[i]) ideal[i] else minOf(ideal[i], share)
-            }
-            left -= widths[i]
-        }
-        val extra = left.coerceAtLeast(0)
-        spacerIndices.forEachIndexed { k, i ->
-            widths[i] = narrowest[i] + extra / spacerIndices.size + if (k < extra % spacerIndices.size) 1 else 0
-        }
-        return widths
-    }
+    private fun Density.widths(measurables: List<IntrinsicMeasurable>, maxWidth: Int): IntArray = iosHStackWidths(
+        kinds = measurables.map { it.item()?.kind },
+        ideal = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) },
+        narrowest = measurables.map { narrowest(it) },
+        maxWidth = maxWidth,
+        gap = spacing.roundToPx(),
+    )
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val gap = spacing.roundToPx()
@@ -124,7 +101,7 @@ private class IosHStackPolicy(val spacing: Dp, val verticalAlignment: Alignment.
     }
 }
 
-private enum class Kind { Fixed, ShrinksTo, Spacer }
+internal enum class Kind { Fixed, ShrinksTo, Spacer }
 
 private data class IosItem(val kind: Kind, val floor: Dp? = null) : ParentDataModifier {
     override fun Density.modifyParentData(parentData: Any?): Any = this@IosItem
@@ -141,3 +118,45 @@ fun Modifier.iosShrinksTo(floor: Dp? = null): Modifier = this.then(IosItem(Kind.
 
 /** SwiftUI's `Spacer` inside an [IosHStack]: not in the divide, it takes the width the other items leave. */
 fun Modifier.iosSpacer(): Modifier = this.then(IosItem(Kind.Spacer))
+
+/**
+ * The width-sharing arithmetic of [IosHStack], in pixels, apart from Compose so it can be tested on its own. [kinds] is
+ * each item's marker (null for a plain item), [ideal] its width with room to spare, [narrowest] the least it can take.
+ *
+ * As SwiftUI's `HStack`: spacers are not in the divide (their own width is set aside). The other items are served from
+ * the least flexible (ideal minus narrowest) to the most, each offered an equal share of what is left; a fixed item
+ * takes its ideal, a shrinkable one its share between its floor and its ideal, a plain one its share up to its ideal.
+ * Then what is left goes, least flexible first, to any item still short of its ideal, so that when every item's ideal
+ * fits, every item gets it and nothing is cut. Only then do the spacers split the remainder evenly.
+ */
+internal fun iosHStackWidths(kinds: List<Kind?>, ideal: List<Int>, narrowest: List<Int>, maxWidth: Int, gap: Int): IntArray {
+    val n = kinds.size
+    val widths = IntArray(n)
+    if (maxWidth == Constraints.Infinity) {
+        for (i in 0 until n) widths[i] = ideal[i]
+        return widths
+    }
+    val spacerIndices = (0 until n).filter { kinds[it] == Kind.Spacer }
+    var left = maxWidth - gap * (n - 1).coerceAtLeast(0) - spacerIndices.sumOf { narrowest[it] }
+    val order = (0 until n).filter { kinds[it] != Kind.Spacer }
+        .sortedBy { if (kinds[it] == Kind.Fixed) 0 else (ideal[it] - narrowest[it]).coerceAtLeast(0) }
+    order.forEachIndexed { served, i ->
+        val share = (left / (order.size - served)).coerceAtLeast(0)
+        widths[i] = when (kinds[i]) {
+            Kind.Fixed -> ideal[i]
+            Kind.ShrinksTo -> share.coerceIn(minOf(narrowest[i], ideal[i]), ideal[i])
+            else -> if (ideal[i] <= narrowest[i]) ideal[i] else minOf(ideal[i], share)
+        }
+        left -= widths[i]
+    }
+    order.forEach { i ->
+        val more = minOf(ideal[i] - widths[i], left).coerceAtLeast(0)
+        widths[i] += more
+        left -= more
+    }
+    val extra = left.coerceAtLeast(0)
+    spacerIndices.forEachIndexed { k, i ->
+        widths[i] = narrowest[i] + extra / spacerIndices.size + if (k < extra % spacerIndices.size) 1 else 0
+    }
+    return widths
+}
