@@ -6,9 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,13 +31,14 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -54,9 +56,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
@@ -66,18 +70,17 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
-import androidx.hilt.navigation.compose.hiltViewModel
-import us.projectplanner.android.ui.components.PageRefresh
-import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -622,11 +625,12 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 val segment = segmentTitle(p.segment)
                 if (segment !in this) add(segment)
             }
-            // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159).
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
-                // No line limit (UserProfileSummaryView.swift:152–157); like SwiftUI's `HStack`, the chips share the width
-                // rather than the first ones taking it all.
-                chips.forEach { Pill(it, PPInk.Blue, Modifier.weight(1f, fill = false), background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) }
+            // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159) at a fixed 11 pt that does not grow
+            // with the phone's text size (`.system(size: 11)`, :153), with no line limit.
+            IosFixedTextSize {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
+                    chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) }
+                }
             }
         }
     }
@@ -700,7 +704,9 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
             )
         } else rows.forEachIndexed { index, row ->
             if (index > 0) RowDivider(start = 62.dp)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.qualification.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
+            // iOS `qualificationRow` draws its words at fixed sizes (13, 11 and 12 pt, UserProfileSummaryView.swift:232,
+            // 236, 248) that do not grow with the phone's text size.
+            IosFixedTextSize { Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.qualification.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
                 IconChip(Icons.Rounded.School, PPInk.Amber, PPInk.AmberTint)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -729,7 +735,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                 } else {
                     Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
                 }
-            }
+            } }
         }
     }
 }
@@ -747,4 +753,14 @@ private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
     Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
     }
+}
+
+/**
+ * Text inside drawn at a font scale of 1, so its sp sizes are dp sizes whatever the phone's text size: iOS's fixed point
+ * sizes (`.font(.system(size:))`), which never grow with Dynamic Type (as the tab bar's `BarName`). Layout only.
+ */
+@Composable
+private fun IosFixedTextSize(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f), content = content)
 }

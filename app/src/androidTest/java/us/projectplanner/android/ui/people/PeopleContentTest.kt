@@ -304,7 +304,7 @@ class PeopleContentTest {
             rule.onNodeWithTag("userProfile.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("userProfile.name").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("userProfile.chips").assertUsable()
-            // iOS chips: no line limit, no scale (UserProfileSummaryView.swift:150–157).
+            // iOS chips: a fixed 11 pt, no line limit, no scale (UserProfileSummaryView.swift:150–157).
             rule.assertTextsMatchIosLimit("userProfile.chips", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             listOf("email", "mobile", "lastActive", "trade", "employment", "rate", "lineManager").forEach { key ->
                 rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.$key"))
