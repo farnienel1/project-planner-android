@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -383,6 +385,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskDetailContent(
     ui: TaskDetailUi,
@@ -397,11 +400,14 @@ internal fun TaskDetailContent(
         onBack = onBack,
         subtitle = ready?.card?.details,
         header = {
-            if (ready != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6798): the priority and the job line, which
+            // has no line limit. Launch checklist 6.7: at the largest text a capsule that doesn't fit wraps to the next
+            // line whole, and the job line wraps between words instead of ending in "…".
+            if (ready != null) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Capsule(ready.card.statusLabel, ready.card.statusTone, "task.status")
                 Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
                 ready.card.jobLine?.let { line ->
-                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
+                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
                 }
             }
         },

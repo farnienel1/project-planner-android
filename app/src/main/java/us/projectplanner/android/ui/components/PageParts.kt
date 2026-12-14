@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -424,7 +426,11 @@ fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp
     }
 }
 
-/** A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRow`). */
+/**
+ * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPMenuComponents.swift:63–103:
+ * the title and subtitle have no line limit and wrap, the row at least 54 dp, 64 with a subtitle). Launch checklist 6.7:
+ * at the largest text a long title ("My Overtime, Expenses & Price Work") or subtitle wraps instead of ending in "…".
+ */
 @Composable
 fun MenuRow(
     title: String,
@@ -438,14 +444,15 @@ fun MenuRow(
     titleColor: Color = PPInk.Ink,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = if (subtitle == null) 54.dp else 64.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconTile(icon, tint, tile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp)) }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
@@ -458,13 +465,21 @@ fun RowDivider(start: Dp = 60.dp) {
     Box(Modifier.padding(start = start).fillMaxWidth().height(1.dp).background(PPInk.Line))
 }
 
-/** A label and its value on one line ("Client · Acme"). */
+/**
+ * A label and its value on one line ("Client · Acme"). Launch checklist 6.7: when the two don't fit on one line (the
+ * largest text, a small phone, a long value), the value goes under the label and wraps between words, never cut; iOS's
+ * field rows put the value under the label always (`DLFieldRow`, DLComponents.swift:610–630).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InfoRow(label: String, value: String?, tag: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-        Spacer(Modifier.width(12.dp))
-        Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(end = 12.dp))
+        Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
     }
 }
 
@@ -536,7 +551,13 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 1)
+            // iOS `statMiniCard` (InvoicingView.swift:567–583): `lineLimit(2)`, no scale. Launch checklist 6.7: up to two lines
+            // at full size, then on at spaces; only a single word wider than the tile ("Overdue" at the largest text)
+            // shrinks, so no word is cut or split.
+            Text(
+                label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 2),
+            )
         }
     }
 }

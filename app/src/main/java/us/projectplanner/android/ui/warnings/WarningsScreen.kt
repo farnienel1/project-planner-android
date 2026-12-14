@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,6 +97,7 @@ internal data class WarningsContentActions(
     val onUnapprove: (String) -> Unit = {},
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WarningsContent(
     ui: WarningsUi,
@@ -137,7 +140,10 @@ internal fun WarningsContent(
                         HeaderChip(stringResource(R.string.warnings_filter_materials, materials), selected = filter == FILTER_MATERIALS, tag = "warnings.filter.materials") { filter = FILTER_MATERIALS }
                         HeaderChip(stringResource(R.string.warnings_filter_qualifications, qualifications), selected = filter == FILTER_QUALIFICATIONS, tag = "warnings.filter.qualifications") { filter = FILTER_QUALIFICATIONS }
                     }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // iOS `warningsSortControl` (WarningsDetailView.swift:524–534): "Sort", Oldest, Newest in one row.
+                    // Launch checklist 6.7: at the largest text on a small phone a chip that doesn't fit wraps to the next
+                    // line whole, instead of being squeezed until "Newest" splits.
+                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.warnings_sort_label), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                         HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest") { onSort("oldest") }
                         HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest") { onSort("newest") }

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -239,6 +241,7 @@ private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     ) { Icon(icon, contentDescription = null, tint = Color.White) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MaterialLineCard(line: MaterialLineUi) {
     PPCard(tag = "materials.line.${line.id}") {
@@ -246,12 +249,14 @@ private fun MaterialLineCard(line: MaterialLineUi) {
             IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
+                // iOS `MaterialsLineCard` (MaterialsProjectListUI.swift:117–134): the name and subtitle beside the quantity
+                // badge. Launch checklist 6.7: when the badge would squeeze the name until a word splits (the largest
+                // text), the badge goes to the next line whole.
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(end = 8.dp)) {
                         Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
                     }
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         line.quantity,
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,

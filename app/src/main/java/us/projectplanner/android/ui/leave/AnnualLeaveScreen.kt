@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +58,7 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -347,7 +349,7 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BalanceTile(hero.taken, stringResource(R.string.leave_balance_taken), "$tag.balance.taken", Modifier.weight(1f))
             BalanceTile(hero.pending, stringResource(wording.awaiting), "$tag.balance.pending", Modifier.weight(1f))
             hero.allowance?.let { BalanceTile(it, stringResource(R.string.leave_balance_allowance), "$tag.balance.allowance", Modifier.weight(1f)) }
@@ -397,9 +399,15 @@ private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
 
 @Composable
 private fun BalanceTile(value: String, label: String, tag: String, modifier: Modifier) {
-    Column(modifier.height(72.dp).clip(RoundedCornerShape(15.dp)).background(LeavePalette.HeroPane).padding(10.dp).testTag(tag)) {
+    // iOS `AnnualLeaveBalanceHero.tile` (AnnualLeaveDashboardUI.swift:444–458): at least 72 tall (`minHeight: 72`), the
+    // caption two lines shrinking to 70 % (`minimumScaleFactor(0.7)`). Launch checklist 6.7: the tile grows at the largest
+    // text instead of cutting its words (it was a fixed 72 dp).
+    Column(modifier.fillMaxHeight().heightIn(min = 72.dp).clip(RoundedCornerShape(15.dp)).background(LeavePalette.HeroPane).padding(10.dp).testTag(tag)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+            autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelMedium.fontSize, minScale = 0.7f, lines = 2),
+        )
     }
 }
 
@@ -454,9 +462,13 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     Row(Modifier.fillMaxWidth()) {
         weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
     }
+    // iOS `AnnualLeaveDayFace`: at least 44 tall (`frame(minHeight: 44)`), growing with its text. Launch checklist 6.7:
+    // at the largest text a day with initials is taller than 48 dp; the days of a week keep one height.
     cells.chunked(7).forEach { week ->
-        Row(Modifier.fillMaxWidth()) {
-            (0 until 7).forEach { i -> Box(Modifier.weight(1f).height(48.dp).padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } } }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            (0 until 7).forEach { i ->
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } }
+            }
         }
     }
 }
@@ -483,7 +495,11 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
     ) {
         Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink))
         if (cell.off.isNotEmpty()) {
-            Text(cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink), maxLines = 1)
+            // iOS `AnnualLeaveDayFace` initials: `lineLimit(1)`, `minimumScaleFactor(0.6)`.
+            Text(
+                cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink),
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelSmall.fontSize, minScale = 0.6f, lines = 1),
+            )
         }
     }
 }

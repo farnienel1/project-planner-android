@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -60,6 +62,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
@@ -176,20 +179,28 @@ private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = stringRe
 @Composable
 private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: String) {
     Row(modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
-        Stat(counts[RosterSegment.Active] ?: 0, stringResource(R.string.people_segment_active), false, "$tag.stat.active")
+        Stat(counts[RosterSegment.Active] ?: 0, stringResource(R.string.people_segment_active), false, "$tag.stat.active", Modifier.weight(1f))
         StatDivider()
-        Stat(counts[RosterSegment.Inactive] ?: 0, stringResource(R.string.people_segment_inactive), false, "$tag.stat.inactive")
+        Stat(counts[RosterSegment.Inactive] ?: 0, stringResource(R.string.people_segment_inactive), false, "$tag.stat.inactive", Modifier.weight(1f))
         StatDivider()
         val pending = counts[RosterSegment.Pending] ?: 0
-        Stat(pending, stringResource(R.string.people_stat_pending_invite), pending > 0, "$tag.stat.pending")
+        Stat(pending, stringResource(R.string.people_stat_pending_invite), pending > 0, "$tag.stat.pending", Modifier.weight(1f))
     }
 }
 
+/**
+ * iOS `PPStat` (PPHomeComponents.swift:191–220): the three share the row (`maxWidth: .infinity`) and the label takes up
+ * to two lines (`lineLimit(2)`). Launch checklist 6.7: then on at spaces; only a single word wider than its share shrinks,
+ * so "Pending invite" is never cut at the largest text.
+ */
 @Composable
-internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String) {
-    Column(Modifier.padding(end = 12.dp).testTag(tag)) {
+internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
+    Column(modifier.padding(end = 12.dp).testTag(tag)) {
         Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 1)
+        Text(
+            label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary,
+            autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodySmall.fontSize, minScale = 1f, lines = 2),
+        )
     }
 }
 
@@ -402,12 +413,15 @@ private fun RoleCapsule(selected: RoleTab, onSelect: (RoleTab) -> Unit, tag: Str
                     RoleTab.Operatives -> R.string.people_tab_operatives
                 },
             )
+            // iOS `manageUsersRoleButton` (ManageUsersView.swift:510–520): a third of the capsule each. Launch checklist 6.7:
+            // a name wider than its third at the largest text ("Operatives") shrinks as a whole word, never split.
             Text(
                 title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 1),
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(tab) }.padding(vertical = 9.dp).testTag("$tag.tab.${tab.kind}"),
             )
@@ -589,6 +603,7 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCe
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -602,7 +617,10 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 val segment = segmentTitle(p.segment)
                 if (segment !in this) add(segment)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
+            // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159). Launch checklist 6.7: at the
+            // largest text or on a small phone a whole chip wraps to the next line instead of being squeezed off the end
+            // (as the leave legend, iOS `PPWrapLayout`).
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
                 chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint) }
             }
         }

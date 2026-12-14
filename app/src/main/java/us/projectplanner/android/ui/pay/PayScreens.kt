@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -467,6 +469,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 
 // MARK: - A65 own timesheet / A67 Review timesheet (read only)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
@@ -481,7 +484,10 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
                     RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
                 }
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Launch checklist 6.7: at the largest text or on a small phone the second pill wraps to the next line
+                // whole, instead of being squeezed until its word splits. iOS shows the signature pill alone in its
+                // `statusLine` (InvoicingView.swift:8304–8320).
+                FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
                     else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
                     BucketPill(ready.bucket, "pay.sheet.status")
