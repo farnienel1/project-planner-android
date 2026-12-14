@@ -151,6 +151,16 @@ class DeferredLeaveNoticeQueue(private val file: OutboxFile) {
     }
 }
 
+/**
+ * Where a leave request hands its approvers' notice ([BookingLeaveNotices]; a fake in tests): told now, or held until
+ * the request settles ([settled]).
+ */
+interface LeaveRequestNotices {
+    suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport
+
+    fun settled(entityId: String, organizationId: String, confirmed: Boolean)
+}
+
 /** An organisation's people for the recipient rules (parsed users), or null when they could not be read. */
 fun interface NoticeRosterSource {
     suspend fun roster(organizationId: String): List<JsonObject>?
@@ -208,8 +218,13 @@ class BookingLeaveNotices(
     private val queue: DeferredLeaveNoticeQueue,
     /** Where held notices are released and the queue is cleared; it outlives any screen. */
     private val scope: CoroutineScope,
+    /**
+     * The account signed in now, or null. A notice held by a write Firestore kept past its wait is sent only while
+     * the account that asked is still signed in ([settled]); queued entries are checked by the replayer itself.
+     */
+    private val signedInUid: () -> String?,
     private val nowMs: () -> Long = System::currentTimeMillis,
-) : OutboxFollowUps {
+) : OutboxFollowUps, LeaveRequestNotices {
 
     // MARK: - Bookings
 
@@ -251,7 +266,7 @@ class BookingLeaveNotices(
      * [pendingSync] (queued offline, or held by Firestore past its wait), once the server confirms it ([settled]).
      * iOS `notifyHolidayRequestSubmittedWhenSynced`.
      */
-    suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport {
+    override suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport {
         if (pendingSync) {
             queue.enqueue(notice)
             return NoticeReport(held = true)
@@ -262,12 +277,17 @@ class BookingLeaveNotices(
     /**
      * The leave record [entityId] in [organizationId] settled: its held notices are sent when [confirmed], dropped when
      * not (iOS `entryFinished` and `LeaveWriteAck.settled`). Returns at once; the work runs in [scope].
+     *
+     * A notice is sent only while the account that asked ([DeferredLeaveNotice.actorUid]) is the one signed in
+     * ([signedInUid]): a write that settles after a sign-out or an account switch tells nobody, as a queued entry that
+     * settles late (`OutboxReplayer.late`).
      */
-    fun settled(entityId: String, organizationId: String, confirmed: Boolean) {
+    override fun settled(entityId: String, organizationId: String, confirmed: Boolean) {
         scope.launch {
             val released = queue.take(entityId, organizationId)
             if (!confirmed) return@launch
             for (notice in released) {
+                if (signedInUid()?.trim()?.takeIf { it.isNotEmpty() } != notice.actorUid.trim()) continue
                 try {
                     send(notice, SyncWriteTrigger.OFFLINE_REPLAY)
                 } catch (e: CancellationException) {
@@ -322,14 +342,18 @@ class BookingLeaveNotices(
 
     /**
      * The requester as `holidayRequestRecipients` takes them, read now (iOS `holidayRequestTargets`,
-     * NotificationService.swift :2324–2349): their row on [roster] — the one whose id is among the ids the rulebook
-     * says they go by (`personIdSet`: own, former and same-email ids) — else `{ id }` with the stored
+     * NotificationService.swift :2324–2349): their row on [roster] — the row whose id is theirs exactly, else the one
+     * whose id is among the ids the rulebook says they go by (`personIdSet`: own, former and same-email ids) — else
+     * `{ id }` with the stored
      * `assignedManagerUserId` (iOS `requesterPayload(nil, fallbackUserId:)` plus the legacy manager id). Null without
      * an answer.
      */
     private suspend fun requester(notice: DeferredLeaveNotice, roster: List<JsonObject>): JsonObject? {
         val id = notice.requesterUserId.trim()
         val bare = JsonObject(mapOf("id" to JsonPrimitive(id)))
+        // Their own row first (iOS `users.first { $0.id == requesterId }`), so a same-email or former id's row never
+        // stands in for it.
+        roster.firstOrNull { it.text("id")?.trim() == id }?.let { return it }
         val ids = engine.personIdSet(bare, JsonArray(roster))?.map { it.lowercase() }?.toSet() ?: return null
         roster.firstOrNull { row -> row.text("id")?.trim()?.lowercase()?.let { it in ids } == true }?.let { return it }
         val manager = notice.assignedManagerUserId?.trim().orEmpty()

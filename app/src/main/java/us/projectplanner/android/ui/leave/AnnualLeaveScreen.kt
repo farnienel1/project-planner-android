@@ -24,7 +24,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.Send
+import kotlinx.coroutines.delay
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +53,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.ui.booking.PendingSyncBadge
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -124,6 +138,13 @@ internal object LeavePalette {
     val Ring: Color get() = ppDynamic(PPColor.Navy, Color(0xFF7E8CA5))
     /** iOS `AnnualLeavePalette.card`. */
     val Card: Color get() = ppDynamic(Color.White, Color(0xFF131C2E))
+    /** iOS `AnnualLeavePalette.blue`: Book time off's chips and picked days. */
+    val Blue: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF4C8BE6))
+    /**
+     * A picked day under its white number: iOS [Blue] in light mode (5.7:1); #2F6FD0 in dark mode (4.9:1), where white
+     * on iOS's #4C8BE6 is 3.4:1 (known issue #23).
+     */
+    val SelectedFill: Color get() = ppDynamic(Color(0xFF2563C9), Color(0xFF2F6FD0))
 }
 
 @Composable
@@ -140,12 +161,32 @@ fun AnnualLeaveScreen(
     // #85); a pull sends what is waiting (online only) and asks again for bank holidays that could not be had
     // (`reloadBankHolidays(forceRefresh: true)`).
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    val tooltip by viewModel.tooltip.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
         refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askBankHolidaysAgain) },
+        book = BookActions(
+            onDay = viewModel::tapDay,
+            onSlot = viewModel::pickSlot,
+            onRemove = viewModel::unpick,
+            onSubmit = viewModel::submit,
+        ),
+        tooltip = tooltip,
+        onTooltipClosed = viewModel::tooltipShown,
+        message = message,
+        onMessageShown = viewModel::messageShown,
     )
 }
+
+/** What Book time off's controls call (iOS `HolidayView`'s day buttons, `FlowDayChips` and Submit). */
+internal data class BookActions(
+    val onDay: (LeaveDayCell) -> Unit = {},
+    val onSlot: (String, String) -> Unit = { _, _ -> },
+    val onRemove: (String) -> Unit = {},
+    val onSubmit: () -> Unit = {},
+)
 
 /** The screen for one state, with no live data (tests). */
 @Composable
@@ -156,30 +197,92 @@ internal fun AnnualLeaveContent(
     onTeamMonth: (Int) -> Unit = {},
     onPerson: (String) -> Unit = {},
     refresh: PageRefresh? = null,
+    book: BookActions = BookActions(),
+    tooltip: DayTooltip? = null,
+    onTooltipClosed: () -> Unit = {},
+    message: BookMessage? = null,
+    onMessageShown: () -> Unit = {},
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
-    PPRefreshBox(refresh, "leave", Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
-            item { Header(ui, onPage) }
-            when (ui) {
-                LeaveUi.Loading -> item {
-                    Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(Modifier.fillMaxSize()) {
+        PPRefreshBox(refresh, "leave", Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
+                item { Header(ui, onPage) }
+                when (ui) {
+                    LeaveUi.Loading -> item {
+                        Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                }
-                LeaveUi.RulesUnavailable -> item {
-                    Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
-                }
-                is LeaveUi.Ready -> {
-                    if (ui.offline) item {
-                        Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
+                    LeaveUi.RulesUnavailable -> item {
+                        Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("leave.rulesUnavailable"))
                     }
-                    if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth)
-                    item { Spacer(Modifier.padding(bottom = 28.dp)) }
+                    is LeaveUi.Ready -> {
+                        if (ui.offline) item {
+                            Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
+                        }
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book)
+                        item { Spacer(Modifier.padding(bottom = 28.dp)) }
+                    }
                 }
             }
+        }
+        (message as? BookMessage.Done)?.let { done -> DoneToast(done, onMessageShown, Modifier.align(Alignment.BottomCenter)) }
+    }
+    tooltip?.let { DayTooltipSheet(it, onTooltipClosed) }
+    (message as? BookMessage.Error)?.let { error ->
+        AlertDialog(
+            onDismissRequest = onMessageShown,
+            title = { Text(stringResource(R.string.leave_book_error_title)) },
+            text = { Text(error.text ?: stringResource(R.string.engine_failed), modifier = Modifier.testTag("leave.book.error.text")) },
+            confirmButton = {
+                TextButton(onClick = onMessageShown, modifier = Modifier.testTag("leave.ok")) { Text(stringResource(R.string.ok)) }
+            },
+            modifier = Modifier.testTag("leave.book.error"),
+        )
+    }
+}
+
+/** iOS's toast at the bottom (ink fill, white words), gone after 2.2 s. */
+@Composable
+private fun DoneToast(done: BookMessage.Done, onShown: () -> Unit, modifier: Modifier) {
+    val text = pluralStringResource(if (done.selfBooked) R.plurals.leave_book_done_self else R.plurals.leave_book_done_request, done.days, done.days)
+    LaunchedEffect(done) {
+        delay(TOAST_MILLIS)
+        onShown()
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Card,
+        modifier = modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).testTag("leave.book.toast"),
+    )
+}
+
+/** iOS's toast time (`Task.sleep(nanoseconds: 2_200_000_000)`). */
+private const val TOAST_MILLIS = 2_200L
+
+/** iOS's tooltip sheet: a title, why the day can't be booked, and a whole-pill Close. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayTooltipSheet(tooltip: DayTooltip, onClose: () -> Unit) {
+    val (title, text) = when (tooltip) {
+        DayTooltip.Weekend -> stringResource(R.string.leave_book_weekend_title) to stringResource(R.string.leave_book_weekend_text)
+        is DayTooltip.BankHoliday -> tooltip.name to stringResource(R.string.leave_book_bank_holiday_text, tooltip.name)
+        DayTooltip.AlreadyBooked -> stringResource(R.string.leave_book_already_title) to stringResource(R.string.leave_book_already_text)
+    }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("leave.tooltip")) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.tooltip.title"))
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.tooltip.text"))
+            Text(
+                stringResource(R.string.close),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(PPColor.Navy), textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LeavePalette.Soft).clickable(role = Role.Button, onClick = onClose)
+                    .padding(vertical = 14.dp).testTag("leave.close"),
+            )
         }
     }
 }
@@ -221,16 +324,17 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit, actions: BookActions) {
     balanceItems(ui.balance, BalanceWording.Own, tag = "leave")
-    item { SectionTitle(stringResource(R.string.leave_calendar_title)) }
+    val book = ui.book
+    // iOS: "Book time off" with its intro (and the no-line-manager notice) heads the calendar.
+    if (book != null) item { BookTimeOffHeader(book) } else item { SectionTitle(stringResource(R.string.leave_calendar_title)) }
     item { MonthNavigation(ui.monthTitle, onMonth) }
     item { Legend() }
     if (ui.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_loaded), "leave.holidaysMissing") }
-    item { LeaveCalendar(ui.leadingBlanks, ui.days) }
-    item {
-        Text(stringResource(R.string.leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("leave.readOnly"))
-    }
+    item { LeaveCalendar(ui.leadingBlanks, ui.days, onDay = if (book != null) actions.onDay else null) }
+    if (book != null) item { BookTimeOffSubmit(book, actions) }
+    if (ui.bookUnavailable) item { Notice(stringResource(R.string.engine_failed), "leave.book.unavailable") }
     item { SectionTitle(stringResource(R.string.leave_yours_title)) }
     item {
         Text(stringResource(R.string.leave_year, ui.yearTitle), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("leave.year"))
@@ -573,9 +677,12 @@ private fun LegendItem(fill: Color, label: String, border: Color? = null) {
     }
 }
 
-/** A month of `leaveDayKind` faces (My leave, and a Team person's calendar). */
+/**
+ * A month of `leaveDayKind` faces (My leave, and a Team person's calendar). [onDay] makes each day a button (Book time
+ * off on My leave); null keeps the calendar read only (a Team person's page).
+ */
 @Composable
-internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: String = "leave") {
+internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: String = "leave", onDay: ((LeaveDayCell) -> Unit)? = null) {
     val weekdays = listOf("M", "T", "W", "T", "F", "S", "S")
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
     Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
@@ -584,17 +691,19 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
         }
         cells.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
-                (0 until 7).forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) { week.getOrNull(i)?.let { DayCell(it, tag) } } }
+                (0 until 7).forEach { i -> Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp)) { week.getOrNull(i)?.let { DayCell(it, tag, onDay) } } }
             }
         }
     }
 }
 
 @Composable
-private fun DayCell(cell: LeaveDayCell, tag: String) {
+private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> Unit)? = null) {
     val shape = RoundedCornerShape(10.dp)
-    // The face for `leaveDayKind`'s answer (iOS `faceVisual`): drawing only, the kind is the rulebook's.
-    val (fill: Brush, text, border) = when (cell.kind) {
+    // The face for `leaveDayKind`'s answer (iOS `faceVisual`): drawing only, the kind is the rulebook's. A picked day is
+    // filled blue with a white number (iOS `AnnualLeaveDayFace` `isSelected`).
+    val (fill: Brush, text, border) = if (cell.isSelected) Triple(Brush.linearGradient(listOf(LeavePalette.SelectedFill, LeavePalette.SelectedFill)), Color.White, null)
+    else when (cell.kind) {
         "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.ApprovedFill, LeavePalette.ApprovedFill)), Color.White, null)
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
         "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.ApprovedHalfFill, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
@@ -604,15 +713,26 @@ private fun DayCell(cell: LeaveDayCell, tag: String) {
         else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
     }
     val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
+    val selectedLabel = if (cell.isSelected) stringResource(R.string.leave_book_selected) else null
+    // A picked day reads as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day".
+    val selectedSpoken = cell.spokenDate?.takeIf { cell.isSelected }?.let { spoken ->
+        val slot = when (cell.selectedSlot) {
+            HolidayTimeSlot.AM -> stringResource(R.string.leave_book_slot_am)
+            HolidayTimeSlot.PM -> stringResource(R.string.leave_book_slot_pm)
+            else -> stringResource(R.string.leave_book_slot_full_day)
+        }
+        stringResource(R.string.leave_book_selected_day, spoken, slot)
+    }
     Box(
         Modifier.fillMaxSize().clip(shape).background(fill)
+            .then(if (onDay != null) Modifier.clickable(role = Role.Button) { onDay(cell) } else Modifier)
             .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, LeavePalette.Ring, shape) else Modifier)
-            .semantics { contentDescription = listOfNotNull(cell.dayKey, cell.kind, holidayLabel).joinToString(" ") }
+            .semantics { contentDescription = selectedSpoken ?: listOfNotNull(cell.dayKey, cell.kind, holidayLabel, selectedLabel).joinToString(" ") }
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
         Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = PPInk.textFor(text))
-        if (cell.bankHoliday != null && cell.kind == "none") {
+        if (cell.bankHoliday != null && cell.kind == "none" && !cell.isSelected) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("$tag.day.${cell.dayKey}.bankHoliday"))
         }
     }
@@ -682,6 +802,8 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                 style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
             )
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
+            // iOS `PendingSyncIndicator(leave:)`: the shared badge with the rulebook's word.
+            row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
             // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.
             row.note?.let {
                 Text(
@@ -689,6 +811,147 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                     modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
                 )
             }
+        }
+    }
+}
+
+/** iOS `HolidayView` :637–651: "Book time off", what tapping does, and the no-line-manager notice for a request. */
+@Composable
+private fun BookTimeOffHeader(book: BookTimeOffUi) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).testTag("leave.book"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.leave_book_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.book.title"))
+        Text(
+            stringResource(if (book.selfBooks) R.string.leave_book_intro_self else R.string.leave_book_intro_request),
+            style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.book.intro"),
+        )
+        if (book.noLineManagerNotice) {
+            Text(
+                stringResource(R.string.leave_book_no_line_manager),
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LeavePalette.Soft).padding(12.dp).testTag("leave.noLineManagerNotice"),
+            )
+        }
+    }
+}
+
+/**
+ * iOS `HolidayView.submitButton`: the picked days (`FlowDayChips`), the total and "Remaining after", the allowance warning
+ * (P56), and Submit. Every figure and sentence is the rulebook's; this only lays them out.
+ */
+@Composable
+private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
+    Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).testTag("leave.book.submitSection"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (book.chips.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                book.chips.forEach { chip -> PickChip(chip, actions) }
+            }
+            when (val preview = book.preview) {
+                is BookPreviewUi.Shown -> {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(LeavePalette.Soft).padding(12.dp).testTag("leave.book.total"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(if (preview.oneDay) R.string.leave_book_total_one else R.string.leave_book_total_many, preview.total),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
+                            modifier = Modifier.weight(1f).testTag("leave.book.totalDays"),
+                        )
+                        preview.remainingAfter?.let { remaining ->
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(stringResource(R.string.leave_book_remaining_after), style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2)
+                                Text(
+                                    remaining, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                    color = if (preview.over) PPInk.textFor(LeavePalette.Red) else LeavePalette.Ink,
+                                    modifier = Modifier.testTag("leave.book.remainingAfter"),
+                                )
+                            }
+                        }
+                    }
+                    // The allowance warning only (P56); a day already taken is said by the alert after Submit, as iOS.
+                    preview.warning?.let { words ->
+                        Text(
+                            words, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LeavePalette.RedTint).padding(12.dp)
+                                .testTag("leave.book.warning"),
+                        )
+                    }
+                }
+                BookPreviewUi.Unavailable -> Notice(stringResource(R.string.engine_failed), "leave.book.rulesUnavailable")
+                BookPreviewUi.None -> Unit
+            }
+        }
+        SubmitButton(book, actions.onSubmit)
+    }
+}
+
+/** One `FlowDayChips` row: the day in blue, Full / AM / PM, and ×. */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun PickChip(chip: LeavePickChip, actions: BookActions) {
+    val removeLabel = stringResource(R.string.leave_book_remove, chip.label)
+    // iOS `FlowDayChips` row: the day at its own width, then the slot buttons and ×. At large text or on a small phone
+    // the buttons go under the day and the day wraps only between words (SwiftUI's `Text` in an `HStack`), never mid-word.
+    FlowRow(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Blue.copy(alpha = 0.12f)).padding(8.dp).testTag("leave.book.chip.${chip.dayKey}"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            chip.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(LeavePalette.Blue),
+            modifier = Modifier.padding(end = 8.dp).testTag("leave.book.chip.${chip.dayKey}.label"),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(9.dp)).background(LeavePalette.Card).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                SlotButton(chip, HolidayTimeSlot.FULL_DAY, stringResource(R.string.leave_book_slot_full), actions)
+                SlotButton(chip, HolidayTimeSlot.AM, stringResource(R.string.leave_book_slot_am), actions)
+                SlotButton(chip, HolidayTimeSlot.PM, stringResource(R.string.leave_book_slot_pm), actions)
+            }
+            Icon(
+                Icons.Rounded.Close, contentDescription = removeLabel, tint = LeavePalette.Ink,
+                modifier = Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button) { actions.onRemove(chip.dayKey) }.padding(6.dp)
+                    .testTag("leave.book.chip.${chip.dayKey}.remove"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlotButton(chip: LeavePickChip, slot: String, title: String, actions: BookActions) {
+    val on = chip.slot == slot
+    Text(
+        title,
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold,
+        color = if (on) Color.White else LeavePalette.Ink2,
+        modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (on) LeavePalette.SelectedFill else Color.Transparent)
+            .clickable(role = Role.RadioButton) { actions.onSlot(chip.dayKey, slot) }
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .semantics { selected = on }
+            .testTag("leave.book.chip.${chip.dayKey}.${title.lowercase()}"),
+    )
+}
+
+/** Submit (iOS: paper plane for a request, a tick to book; a spinner while saving; grey until a day is picked). */
+@Composable
+private fun SubmitButton(book: BookTimeOffUi, onSubmit: () -> Unit) {
+    val enabled = book.chips.isNotEmpty() && !book.saving
+    val savingLabel = stringResource(R.string.leave_book_saving)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (book.chips.isNotEmpty()) LeavePalette.LeaveFill else LeavePalette.Ink2.copy(alpha = 0.45f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onSubmit)
+            .padding(vertical = 14.dp)
+            .then(if (book.saving) Modifier.semantics { contentDescription = savingLabel } else Modifier)
+            .testTag("leave.paperplaneFill"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (book.saving) {
+            CircularProgressIndicator(Modifier.size(20.dp).testTag("leave.book.saving"), strokeWidth = 2.dp, color = Color.White)
+        } else {
+            Icon(if (book.selfBooks) Icons.Rounded.CheckCircle else Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(book.submitLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("leave.book.submit"))
         }
     }
 }

@@ -122,9 +122,12 @@ class BookingLeaveNoticesTest {
 
     private fun person(id: String) = JsonObject(mapOf("id" to JsonPrimitive(id)))
 
+    /** The account signed in now ([BookingLeaveNotices.settled] sends only while the asker is). */
+    private var signedIn: String? = "uid-ann"
+
     private fun TestScope.notices(e: CannedEngine = engine) = BookingLeaveNotices(
         e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), reader,
-        NoticeRosterSource { org -> rosters[org] }, queue, backgroundScope,
+        NoticeRosterSource { org -> rosters[org] }, queue, backgroundScope, { signedIn },
     ) { 1_797_206_400_000L }
 
     private val boss = JsonObject(mapOf(
@@ -400,6 +403,33 @@ class BookingLeaveNoticesTest {
     @Test fun withoutARecipientsAnswerNothingIsWritten() = runTest {
         recipientsAnswer = false
         assertTrue(notices().leaveRequested(leave(), pendingSync = false).rulesUnavailable)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun theRequestersOwnRowComesBeforeARowThatListsTheirIdAsFormer() = runTest {
+        val former = JsonObject(mapOf("id" to JsonPrimitive("uid-new"), "formerUserIds" to JsonArray(listOf(JsonPrimitive("uid-ann")))))
+        val own = JsonObject(mapOf("id" to JsonPrimitive("uid-ann"), "firstName" to JsonPrimitive("Ann")))
+        rosters["o1"] = listOf(person("uid-mgr"), former, own)
+        notices().leaveRequested(leave(), pendingSync = false)
+        assertEquals(own, requesters.single())
+    }
+
+    @Test fun aHeldNoticeIsDroppedWhenTheAskerSignedOutBeforeTheWriteSettled() = runTest {
+        val n = notices()
+        n.leaveRequested(leave(), pendingSync = true)
+        signedIn = null
+        n.settled("H-1", "o1", confirmed = true)
+        testScheduler.runCurrent()
+        assertTrue(sink.written.isEmpty())
+        assertTrue(queue.all().isEmpty())
+    }
+
+    @Test fun aHeldNoticeIsDroppedWhenAnotherAccountIsSignedIn() = runTest {
+        val n = notices()
+        n.leaveRequested(leave(), pendingSync = true)
+        signedIn = "uid-bob"
+        n.settled("H-1", "o1", confirmed = true)
+        testScheduler.runCurrent()
         assertTrue(sink.written.isEmpty())
     }
 }

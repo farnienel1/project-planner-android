@@ -32,6 +32,15 @@ interface OpenSessionReads {
 
     /** My Profile's linked Operatives row inputs ([AccountData.profile]'s `linkedRow`), or null. */
     suspend fun linkedRowInputs(): LinkedRowInputs?
+
+    /**
+     * The signed-in person's own leave records as the open session reads them ([us.projectplanner.android.data.OwnLeave],
+     * `leaveRecordsForAccount`), for a queued leave request's check before it is sent; null when this phone cannot judge.
+     */
+    suspend fun ownLeaveRecords(): List<JsonObject>? = null
+
+    /** The organisation's users as the open session reads them (`parseUserDocument`), for the notices; or null. */
+    suspend fun roster(): List<JsonObject>? = null
 }
 
 /**
@@ -78,6 +87,10 @@ class SessionListsReplayReads(
     private val managers: Flow<Live>,
     profile: () -> Flow<AccountLoad<MyProfile>>,
     private val waitMillis: Long = WAIT_MILLIS,
+    /** The organisation's users list (`OrganizationData.users`), or null when not given. */
+    private val users: Flow<Live>? = null,
+    /** The person's own leave records ([us.projectplanner.android.data.OwnLeave]); null when not given or no answer. */
+    private val ownLeave: (suspend () -> List<JsonObject>?)? = null,
 ) : OpenSessionReads {
     private val profileFlow by lazy(profile)
 
@@ -91,6 +104,10 @@ class SessionListsReplayReads(
     override suspend fun linkedRowInputs(): LinkedRowInputs? = waited {
         (profileFlow.first { it !is AccountLoad.Loading } as? AccountLoad.Ready)?.value?.linkedRow
     }
+
+    override suspend fun ownLeaveRecords(): List<JsonObject>? = ownLeave?.let { read -> waited { read() } }
+
+    override suspend fun roster(): List<JsonObject>? = users?.let { list -> waited { (list.first() as? Live.Rows)?.items } }
 
     private suspend fun <T> waited(block: suspend () -> T?): T? = try {
         withTimeoutOrNull(waitMillis) { block() }

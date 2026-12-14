@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import us.projectplanner.android.data.LinkedRowCopier
@@ -19,7 +21,13 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.leaveRecordDayKeys
+import us.projectplanner.android.rulebook.leaveRequestCheck
+import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.replayRefusedIsFinal
+import us.projectplanner.android.rulebook.text
 
 /** What sending one queued entry came to. */
 internal sealed interface ReplayOutcome {
@@ -310,12 +318,38 @@ class OutboxReplayer(
         OutboxOperation.BOOKING_DELETE -> decoded<BookingDeletePayload>(entry) { bookings.delete(entry, it) }
         OutboxOperation.BOOKING_REPLACE -> decoded<BookingReplacePayload>(entry) { bookings.replace(entry, it) }
         OutboxOperation.LEAVE_CREATE -> decoded<DocumentCreatePayload>(entry) {
+            // Checked again before it is sent: a day that has leave by now is refused, never written twice.
+            leaveRecheck(entry, it)?.let { refused -> return@decoded refused }
             // The approver notices held for it go once the server confirms it, now or later (iOS `DeferredLeaveNoticeQueue`).
             val confirmed = { tell { followUps.settled(entry, confirmed = true) } }
             bookings.create(entry, it, late(entry, isCreate = true) { confirmed() }, confirmed = confirmed)
         }
         // Written by a newer build: kept for it, never guessed at.
         else -> ReplayOutcome.Retry(UNKNOWN_OPERATION, countsAsAttempt = false)
+    }
+
+    /**
+     * A queued leave request checked again before it is sent (plan 1.123.0 S3): its own days (`parseHolidayDocument`, then
+     * `leaveRecordDayKeys` in the organisation's zone) against the person's leave as the open session reads it now,
+     * without the request itself (`leaveRequestCheck`). A refusal ends it unsent ([ReplayOutcome.Refused], its held
+     * notices dropped); no answer stops the pass ([ReplayOutcome.NoRules]). Null sends it: no open session of its
+     * organisation and account, or that session's leave could not be read, so this phone cannot judge (iOS sends it
+     * unchecked).
+     */
+    private suspend fun leaveRecheck(entry: OutboxEntry, payload: DocumentCreatePayload): ReplayOutcome? {
+        val reads = context?.current(entry.organizationId, entry.userId) ?: return null
+        val records = reads.ownLeaveRecords() ?: return null
+        val zone = reads.session.timeZone
+        val parsed = engine.parseHolidays(listOf(StoredDocument(payload.documentId, payload.set)), zone) ?: return ReplayOutcome.NoRules
+        // A document the reader rejects is sent as queued: the writer's own checks answer for it.
+        val record = parsed.singleOrNull() ?: return null
+        val slot = record.text("timeSlot") ?: return null
+        val days = engine.leaveRecordDayKeys(record, zone, emptyList()) ?: return ReplayOutcome.NoRules
+        val picks = days.map { LeavePick(it, slot) }
+        val others = records.filter { !(it.text("id")?.trim().equals(payload.documentId.trim(), ignoreCase = true)) }
+        val balance = JsonObject(mapOf("timeZone" to JsonPrimitive(zone), "nonWorkingDayKeys" to JsonArray(emptyList())))
+        val check = engine.leaveRequestCheck(picks, others, balance) ?: return ReplayOutcome.NoRules
+        return check.refusal?.let { ReplayOutcome.Refused(it) }
     }
 
     /** [entry]'s payload as [T], sent with [send]; an unreadable payload counts as a failed try. */

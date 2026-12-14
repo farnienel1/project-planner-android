@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.feedback
 
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.write.WriteResult
 
 /*
@@ -104,6 +105,20 @@ object FeedbackDecision {
     /** iOS `warningResolved(remainingActiveCount:)`: the person's own list now empty → `ALL_WARNINGS_CLEAR`. */
     fun warningResolved(remainingActiveCount: Int): FeedbackEvent =
         if (remainingActiveCount == 0) FeedbackEvent.ALL_WARNINGS_CLEAR else FeedbackEvent.WARNING_RESOLVED
+
+    /**
+     * Book time off (iOS `leaveEvent(pendingSync:success:)` after `submitHoliday`): saved approved → `LEAVE_BOOKED`, a
+     * request → `LEAVE_REQUESTED`; any part waiting for the server (Pending sync or queued) → `SAVED_OFFLINE`; anything
+     * that was not saved → `ACTION_REFUSED`.
+     */
+    fun leave(result: LeaveRequestResult): FeedbackEvent = when (result) {
+        is LeaveRequestResult.Sent -> when {
+            result.pendingSync -> FeedbackEvent.SAVED_OFFLINE
+            result.selfBooked -> FeedbackEvent.LEAVE_BOOKED
+            else -> FeedbackEvent.LEAVE_REQUESTED
+        }
+        else -> FeedbackEvent.ACTION_REFUSED
+    }
 
     /** iOS `event(refusal:success:)`: no refusal text → [success], else `ACTION_REFUSED`. */
     fun refusal(refusal: String?, success: FeedbackEvent): FeedbackEvent =

@@ -221,7 +221,6 @@
     <string name="leave_legend_approved">Approved</string>
     <string name="leave_legend_pending">Pending</string>
     <string name="leave_legend_weekend">Weekend</string>
-    <string name="leave_read_only_note">Booking and changing leave on Android is coming. Use the iPhone or web app for now.</string>
     <string name="leave_yours_title">Your leave</string>
     <string name="leave_year">Leave year: %1$s</string>
     <string name="leave_yours_empty">No leave booked yet.</string>
