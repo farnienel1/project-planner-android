@@ -357,6 +357,9 @@ class MaterialsContentTest {
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.send"))
             rule.assertBeside(hasTestTag("materials.dayTitle"), "materials.history")
             rule.assertBeside(hasTestTag("materials.dayTitle"), "materials.send")
+            // #191 review H1: the spacer takes only what the title and History leave, so both are whole at normal text.
+            rule.onNodeWithTag("materials.dayTitle").assertTextNotCut()
+            rule.onNodeWithTag("materials.history").assertTextNotCut()
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1.quantity"))
             rule.assertBeside(hasText("Twin & Earth 2.5mm grey PVC cable"), "materials.line.m1.quantity")
         }

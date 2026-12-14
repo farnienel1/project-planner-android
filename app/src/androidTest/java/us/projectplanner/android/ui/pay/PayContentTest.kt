@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -309,5 +312,37 @@ class PayContentTest {
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${long.key}"))
             rule.assertBeside(hasText("Christopher Whitehead", substring = true), "pay.users.row.${long.key}.status")
         }
+    }
+
+    /**
+     * #191 review H1: at normal text on common phones the user timesheet row's spacer takes only what the words and the
+     * pills leave (SwiftUI's `Spacer`, InvoicingView.swift:5240–5258), so the status pill, with or without "REV 1", is
+     * whole and a name that fits stays on one line.
+     */
+    @Test fun aTimesheetRowsPillAndNameAreWholeAtNormalText() {
+        val withRev = ollie
+        val signed = ollie.copy(key = "ollie|signed", bucket = "signed", revisionLabel = "")
+        val notSigned = ollie.copy(key = "ollie|unsigned", bucket = "unsigned", revisionLabel = "")
+        rule.showAtNormalTextOn(content = {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(withRev, signed, notSigned), emptyList(), emptyList())),
+                UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
+            )
+        }) { size ->
+            listOf(withRev, signed, notSigned).forEach { row ->
+                val tag = "pay.users.row.${row.key}"
+                rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag(tag))
+                rule.assertTextsNotCut("$tag.status")
+                if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
+                val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                assertEquals("$size: \"Ollie Op\" fits, so one line", 1, name.lineCount())
+            }
+        }
+    }
+
+    private fun SemanticsNodeInteraction.lineCount(): Int {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.first().lineCount
     }
 }

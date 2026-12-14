@@ -37,7 +37,10 @@ data class WholeWordsAutoSize(
         val max = maxFontSize.value
         val sizes = sizes(performLayout(constraints, text, maxFontSize).layoutInput.density)
         val floor = max * minScale
-        val down = sizes.filter { it >= floor }
+        val down = sizes.filter { it >= floor }.let { steps ->
+            // With [stopAtFloor] the last step is iOS's floor exactly (the steps of 0.5 can stop up to 0.5 above it).
+            if (stopAtFloor && steps.last() - floor > EXACT_GAP) steps + floor else steps
+        }
         for (size in down) {
             val layout = performLayout(constraints, text, size.sp)
             if (layout.lineCount <= lines && fitsWholeWords(layout)) return size.sp

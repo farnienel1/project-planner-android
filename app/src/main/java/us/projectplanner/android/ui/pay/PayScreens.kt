@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -170,14 +171,14 @@ private fun NavyEyebrow(text: String) {
 }
 
 @Composable
-private fun RevisionBadge(label: String, tag: String) {
+private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp) {
     if (label.isBlank()) return
     Text(
         label,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Black,
         color = Color.White,
-        modifier = Modifier.padding(start = 6.dp).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
+        modifier = Modifier.padding(start = start).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
     )
 }
 
@@ -455,8 +456,9 @@ internal fun UserTimesheetsContent(
 @Composable
 private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
     // iOS signed-off row (`HStack(spacing: 12)`, InvoicingView.swift:5240–5258): avatar, the words (no line limit),
-    // `Spacer()`, then `statusPill(for:)` (:5557–5563): "REV N" beside the status, on the right. The width is shared as
-    // `HStack` shares it ([IosHStack]): the pills keep their width, the words get the rest.
+    // `Spacer()`, then `statusPill(for:)` (:5557–5563): "REV N" 4 from the status, on the right. The width is shared as
+    // `HStack` shares it ([IosHStack]): the words and the "REV N" + pill group share the row, the spacer gets only what
+    // they leave; neither "REV N" nor the pill has `fixedSize()` on iOS, so the pill can shrink to one line with "…".
     IosHStack(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
         spacing = 12.dp,
@@ -475,7 +477,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
         // iOS `statusPill(for:)`: `HStack(spacing: 4)` of "REV N" (`TimesheetRevisionBadge`, no `fixedSize()`,
         // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
         IosHStack(Modifier.iosShrinksTo(), spacing = 4.dp) {
-            RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
+            RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
             BucketPill(row.bucket, "pay.users.row.${row.key}.status")
         }
     }

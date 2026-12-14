@@ -126,7 +126,8 @@ private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Bo
                 Box(Modifier.size(6.dp).clip(CircleShape).background(ink))
                 Spacer(Modifier.width(3.dp))
             }
-            Text(text, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(ink), maxLines = 1)
+            // No line limit, as iOS (TasksDetailView.swift:940–941, :956–957).
+            Text(text, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(ink))
         }
     }
 }
