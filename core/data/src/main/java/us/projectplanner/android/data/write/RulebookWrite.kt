@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.rulebook.CreateDocument
 
 /**
  * One partial update as a rulebook write builder answers it: `set` (field path → value) and `remove` (field paths to
@@ -66,4 +67,58 @@ object FirestoreValues {
         write.remove.forEach { path -> if (!write.set.containsKey(path)) out[path] = deleteValue }
         return out
     }
+}
+
+/**
+ * The one converter from a create builder's answer ([CreateDocument]: `bookingCreateDocument`,
+ * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, RULEBOOK §1 "Create documents") to the field
+ * map of one whole-document Firestore `set`. Used by [FirestoreWriter.createDocument], [TransactionWriter.createDocument]
+ * and [BatchWrite.CreateDocument]. Plain conversion, no business rule: which fields are Timestamps or the server time,
+ * and whether metadata is added, are the rulebook's answer.
+ *
+ * - each field in `timestampFields` must hold a whole number of epoch milliseconds (written as [WriteSink.timestamp])
+ *   or null (stays null); anything else, a missing field included, is [CreateFields.NoAnswer];
+ * - each `serverTimeFields` key gets [WriteSink.serverTimestamp];
+ * - with `withWriteMetadata`, [metadata] (`writeMetadataFields(uid, 'android')`) and the server `updatedAt` are added;
+ *   without it [metadata] is ignored. Metadata asked for but not given is [CreateFields.NoAnswer];
+ * - refused ([CreateFields.NotAllowed], a programming mistake, nothing written): `documentId` not the `id` field in
+ *   `set` or not the last part of [path]; a `serverTimeFields` key also in `set` or in `timestampFields`; a dotted key
+ *   anywhere (RULEBOOK §1: never with a set).
+ */
+object CreateDocumentFields {
+    fun toFirestore(doc: CreateDocument, sink: WriteSink, path: String, metadata: JsonObject?): CreateFields {
+        val id = (doc.set["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (id != doc.documentId || path.trim().trimEnd('/').substringAfterLast('/') != doc.documentId) return CreateFields.NotAllowed
+        if ((doc.set.keys + doc.timestampFields + doc.serverTimeFields).any { '.' in it }) return CreateFields.NotAllowed
+        if (doc.serverTimeFields.any { it in doc.set || it in doc.timestampFields }) return CreateFields.NotAllowed
+
+        val out = LinkedHashMap<String, Any?>()
+        doc.set.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+        for (key in doc.timestampFields) {
+            out[key] = when (val value = doc.set[key]) {
+                is JsonNull -> null
+                is JsonPrimitive -> value.takeUnless { it.isString }?.longOrNull?.let(sink::timestamp) ?: return CreateFields.NoAnswer
+                else -> return CreateFields.NoAnswer
+            }
+        }
+        doc.serverTimeFields.forEach { out[it] = sink.serverTimestamp }
+        if (doc.withWriteMetadata) {
+            val stamp = metadata ?: return CreateFields.NoAnswer
+            stamp.forEach { (key, value) -> out[key] = FirestoreValues.convert(value) }
+            out["updatedAt"] = sink.serverTimestamp
+        }
+        return CreateFields.Ready(out)
+    }
+}
+
+/** What [CreateDocumentFields.toFirestore] came to. */
+sealed interface CreateFields {
+    /** The fields of the whole-document `set`, in Firestore form. */
+    data class Ready(val fields: Map<String, Any?>) : CreateFields
+
+    /** The answer is not usable as it stands (a Timestamp field that is not a number or null, no metadata): no write. */
+    data object NoAnswer : CreateFields
+
+    /** A caller's mistake (id mismatch, a server-time field also set, a dotted key): no write. */
+    data object NotAllowed : CreateFields
 }

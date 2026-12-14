@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.CreateDocument
 
 /*
  * The payloads of queued booking and leave changes (RULEBOOK §2 "Allowed offline", "Offline delete", "Offline
@@ -42,9 +43,12 @@ data class SyncSummaryBooking(
  *
  * @property collection `bookings` or `managerSiteBookings`.
  * @property documentId the stored document id (a create's new id, made by the screen that queued it).
- * @property isCreate true for a new booking: replayed as a plain create, never a merge (and refused until web P51,
- *   [us.projectplanner.android.data.write.CreateGuard]); false for an edit, replayed as a partial update.
- * @property set a create's whole document, or an edit's changed fields (`bookingUpdateWriteFields` `set`).
+ * @property isCreate true for a new booking: replayed whole through
+ *   [us.projectplanner.android.data.write.FirestoreWriter.createDocument], never a merge (a manager schedule booking
+ *   waits for web P52, [us.projectplanner.android.data.write.CreateGuard]); false for an edit, replayed as a partial
+ *   update.
+ * @property set a create's whole document (`bookingCreateDocument` `set`), or an edit's changed fields
+ *   (`bookingUpdateWriteFields` `set`).
  * @property remove an edit's removed fields (`bookingUpdateWriteFields` `remove`).
  * @property timeZone the organisation's IANA zone when the change was made (the zone [baselineFingerprint] was taken in).
  * @property baselineFingerprint an edit's `bookingDeleteFingerprint` of the booking as last synced, before this edit;
@@ -52,6 +56,9 @@ data class SyncSummaryBooking(
  * @property previous an edit's copy of the booking as last synced (rulebook JSON), for the overtime reopen notice the
  *   replay sends once edits are built (slice 3; iOS `previousBooking`).
  * @property summary the booking after the change, for "Not synced".
+ * @property timestampFields a create's `timestampFields` (fields in [set] holding epoch milliseconds, written as
+ *   Timestamps). Empty for an edit.
+ * @property withWriteMetadata a create's `withWriteMetadata`. An edit always carries the write metadata.
  */
 @Serializable
 data class BookingSavePayload(
@@ -65,7 +72,27 @@ data class BookingSavePayload(
     val baselineFingerprint: String? = null,
     val previous: JsonObject? = null,
     val summary: SyncSummaryBooking? = null,
-)
+    val timestampFields: List<String> = emptyList(),
+    val withWriteMetadata: Boolean = true,
+) {
+    /** A create as the rulebook's create builder gave it, for the writer's `createDocument`. */
+    fun createDocument(): CreateDocument = CreateDocument(documentId, set, timestampFields, serverTimeFields, withWriteMetadata)
+
+    companion object {
+        /** A queued create of [document] (a `bookingCreateDocument` answer) in [collection], taken in [timeZone]. */
+        fun create(collection: String, document: CreateDocument, timeZone: String, summary: SyncSummaryBooking? = null) = BookingSavePayload(
+            collection = collection,
+            documentId = document.documentId,
+            isCreate = true,
+            set = document.set,
+            serverTimeFields = document.serverTimeFields,
+            timeZone = timeZone,
+            summary = summary,
+            timestampFields = document.timestampFields,
+            withWriteMetadata = document.withWriteMetadata,
+        )
+    }
+}
 
 /**
  * A queued booking delete with its tombstone ([OutboxOperation.BOOKING_DELETE]). Only `bookings` and
@@ -118,11 +145,34 @@ data class BookingReplacePayload(
     val replaced: List<ReplacedBookingPayload>,
 )
 
-/** A new document queued whole ([OutboxOperation.LEAVE_CREATE]): a leave request. Waits for web P51. */
+/**
+ * A new document queued whole ([OutboxOperation.LEAVE_CREATE]): a leave request, as `holidayRequestCreateDocument`
+ * gave it. Replayed through [us.projectplanner.android.data.write.FirestoreWriter.createDocument].
+ *
+ * @property timestampFields the create builder's `timestampFields` (written as Timestamps).
+ */
 @Serializable
 data class DocumentCreatePayload(
     val documentPath: String,
     val set: JsonObject,
     val withMetadata: Boolean = true,
     val serverTimeFields: List<String> = emptyList(),
-)
+    val timestampFields: List<String> = emptyList(),
+) {
+    /** The document id: [documentPath]'s last part. */
+    val documentId: String get() = documentPath.trim().trimEnd('/').substringAfterLast('/')
+
+    /** The create as the rulebook's create builder gave it, for the writer's `createDocument`. */
+    fun createDocument(): CreateDocument = CreateDocument(documentId, set, timestampFields, serverTimeFields, withMetadata)
+
+    companion object {
+        /** A queued create of [document] (a `holidayRequestCreateDocument` answer) at [documentPath]. */
+        fun of(documentPath: String, document: CreateDocument) = DocumentCreatePayload(
+            documentPath = documentPath,
+            set = document.set,
+            withMetadata = document.withWriteMetadata,
+            serverTimeFields = document.serverTimeFields,
+            timestampFields = document.timestampFields,
+        )
+    }
+}

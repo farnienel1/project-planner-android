@@ -379,9 +379,11 @@ class OutboxStore(
         val laterKeys = later.set.keys + later.remove
         if (queued.isCreate) {
             if (laterKeys.any { '.' in it }) return null
-            val set = LinkedHashMap(queued.set).apply { later.remove.forEach { remove(it) }; putAll(later.set) }
+            // A field the later edit removes or sets to the server time is no longer a Timestamp field of the create.
+            val set = LinkedHashMap(queued.set).apply { later.remove.forEach { remove(it) }; putAll(later.set); later.serverTimeFields.forEach { remove(it) } }
             val serverTime = (queued.serverTimeFields.filterNot { it in laterKeys } + later.serverTimeFields).distinct()
-            return queued.copy(set = JsonObject(set), serverTimeFields = serverTime, summary = later.summary ?: queued.summary)
+            val timestamps = queued.timestampFields.filterNot { it in later.remove || it in later.serverTimeFields }
+            return queued.copy(set = JsonObject(set), serverTimeFields = serverTime, timestampFields = timestamps, summary = later.summary ?: queued.summary)
         }
         val first = queued.set.keys + queued.remove
         if (first.any { x -> laterKeys.any { y -> x != y && (x.startsWith("$y.") || y.startsWith("$x.")) } }) return null

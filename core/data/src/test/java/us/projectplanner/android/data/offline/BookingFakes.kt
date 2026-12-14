@@ -205,6 +205,10 @@ internal fun deleteEntry(
     id, createdAtMs,
 )
 
+/**
+ * A queued save. A create's `set` holds its `id`, as every create builder's does (`bookingCreateDocument`), and
+ * [timestamps] (field → epoch milliseconds) are its `timestampFields`.
+ */
 internal fun savePayload(
     documentId: String = "b1",
     isCreate: Boolean = false,
@@ -212,15 +216,21 @@ internal fun savePayload(
     remove: List<String> = emptyList(),
     baseline: String? = "fp1",
     collection: String = "bookings",
+    timestamps: Map<String, Long> = emptyMap(),
 ) = BookingSavePayload(
     collection = collection,
     documentId = documentId,
     isCreate = isCreate,
-    set = JsonObject(set.mapValues { JsonPrimitive(it.value) }),
+    set = JsonObject(
+        (if (isCreate) mapOf("id" to JsonPrimitive(documentId)) else emptyMap()) +
+            set.mapValues { JsonPrimitive(it.value) } + timestamps.mapValues { JsonPrimitive(it.value) },
+    ),
     remove = remove,
+    serverTimeFields = if (isCreate) listOf("updatedAt") else emptyList(),
     timeZone = "Europe/London",
     baselineFingerprint = if (isCreate) null else baseline,
     summary = SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = set["timeSlot"]),
+    timestampFields = timestamps.keys.toList(),
 )
 
 internal fun saveEntry(
@@ -237,10 +247,17 @@ internal fun replaceEntry(
     replaced: List<ReplacedBookingPayload> = listOf(ReplacedBookingPayload("bookings", "old1", "fp1")),
     id: String = "r${nextBookingId++}",
     createdAtMs: Long = 20L,
+    collection: String = "bookings",
 ) = bookingEntry(
     OutboxOperation.BOOKING_REPLACE, "booking.replace",
     bookingJson.encodeToJsonElement(
-        BookingReplacePayload(savePayload(documentId = newId, isCreate = true, set = mapOf("timeSlot" to "FULL DAY")), replaced),
+        BookingReplacePayload(
+            savePayload(
+                documentId = newId, isCreate = true, set = mapOf("timeSlot" to "FULL DAY"), collection = collection,
+                timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L),
+            ),
+            replaced,
+        ),
     ) as JsonObject,
     id, createdAtMs,
 )

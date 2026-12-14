@@ -1,0 +1,129 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+/*
+ * RULEBOOK §1 "Create documents" (1.123.0, Android P51): a new labour booking, subcontractor booking or leave request
+ * is built whole by the rulebook. Web lib/canonical/createWrites.ts (`bookingCreateDocument`,
+ * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, `NEW_DOCUMENT_ID_FORM`, `isNewDocumentIdForm`).
+ * iOS twin: not yet; iOS hand-off v1.123.0 (iOS still writes these through `bookingWriteFields`,
+ * `subcontractorBookingCreateFields` and `holidayRequestWriteFields` with its own Timestamp fields).
+ *
+ * Kotlin only passes the input and reads the answer back; which fields are Timestamps, which take the server time and
+ * whether write metadata is added are the rulebook's answer. The write layer turns it into Firestore values
+ * (`CreateDocumentFields` and `FirestoreWriter.createDocument` in core/data). A null return means the engine had no
+ * answer: nothing is written on a guess.
+ */
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.asTexts(): List<String>? = (this as? JsonArray)?.map { it.asText() ?: return null }
+
+/**
+ * A new document as a create builder answers it (`CreateDocument` in createWrites.ts), ready for the write layer.
+ *
+ * @property documentId the id to write at (the same as the `id` field in [set]).
+ * @property set every stored field. A field named in [timestampFields] holds epoch milliseconds (or null).
+ * @property timestampFields fields written as the SDK Timestamp of that instant, never as the number.
+ * @property serverTimeFields fields left out of [set] and written as the server time.
+ * @property withWriteMetadata the app adds `writeMetadataFields(uid, 'android')`.
+ */
+data class CreateDocument(
+    val documentId: String,
+    val set: JsonObject,
+    val timestampFields: List<String>,
+    val serverTimeFields: List<String>,
+    val withWriteMetadata: Boolean,
+)
+
+/** What a create builder answered (`CreateDocumentResult`). */
+sealed interface CreateDocumentAnswer {
+    /** `{ ok: true, … }`: the document to write. */
+    data class Ok(val document: CreateDocument) : CreateDocumentAnswer
+
+    /** `{ ok: false, errors }`: the rulebook refused the input (for example `missing_created_at`, `invalid`). */
+    data class Refused(val errors: List<String>) : CreateDocumentAnswer
+}
+
+/** Reads a `CreateDocumentResult`; null when it is not that shape (no answer is never a write). */
+internal fun readCreateDocumentAnswer(answer: JsonElement?): CreateDocumentAnswer? {
+    val obj = answer as? JsonObject ?: return null
+    return when (obj["ok"].asBool()) {
+        true -> {
+            val documentId = obj["documentId"].asText()?.takeIf { it.isNotEmpty() } ?: return null
+            val set = obj["set"] as? JsonObject ?: return null
+            val timestampFields = obj["timestampFields"].asTexts() ?: return null
+            val serverTimeFields = obj["serverTimeFields"].asTexts() ?: return null
+            val withWriteMetadata = obj["withWriteMetadata"].asBool() ?: return null
+            CreateDocumentAnswer.Ok(CreateDocument(documentId, set, timestampFields, serverTimeFields, withWriteMetadata))
+        }
+        false -> CreateDocumentAnswer.Refused(obj["errors"].asTexts() ?: return null)
+        null -> null
+    }
+}
+
+private suspend fun RulebookEngine.createDocument(function: String, input: JsonObject): CreateDocumentAnswer? =
+    readCreateDocumentAnswer(call(function, args(input)).valueOrNull())
+
+/**
+ * `bookingCreateDocument(input)`: a new labour booking (`organizations/{orgId}/bookings/{id}`). [input] is the
+ * `CanonicalBookingInput` of `bookingWriteFields` (`id`, `operativeId`, `projectId`, `dateMs`, `timeSlot`, `status`,
+ * `bookedBy`, …) with `createdAtMs`, the create instant (required: `missing_created_at` without it). Null when the
+ * engine had no answer. iOS twin: not yet; iOS hand-off v1.123.0.
+ */
+suspend fun RulebookEngine.bookingCreateDocument(input: JsonObject): CreateDocumentAnswer? =
+    createDocument("bookingCreateDocument", input)
+
+/**
+ * `subcontractorBookingCreateDocument(input)`: a new subcontractor booking
+ * (`organizations/{orgId}/subcontractorBookings/{id}`). [input] is `SubcontractorBookingCreateInput` (`id`,
+ * `subcontractorId`, `projectId`, `dateMs`, `timeSlot`, `bookedBy`, `createdAtMs`, …). Null when the engine had no
+ * answer. iOS twin: not yet; iOS hand-off v1.123.0.
+ */
+suspend fun RulebookEngine.subcontractorBookingCreateDocument(input: JsonObject): CreateDocumentAnswer? =
+    createDocument("subcontractorBookingCreateDocument", input)
+
+/**
+ * `holidayRequestCreateDocument(input)`: a new leave request (`organizations/{orgId}/holidayBookings/{id}`, one per
+ * `holidayRequestRanges` range). [input] is `HolidayRequestWriteInput` (`id`, `organizationId`, `userId`,
+ * `startDayKey`, `endDayKey`, `timeSlot`, `status`, `approvedByUserId`, `timeZone` = the organisation's IANA zone).
+ * Refused with `invalid` when the input is unusable. Null when the engine had no answer. iOS twin: not yet; iOS
+ * hand-off v1.123.0.
+ */
+suspend fun RulebookEngine.holidayRequestCreateDocument(input: JsonObject): CreateDocumentAnswer? =
+    createDocument("holidayRequestCreateDocument", input)
+
+/**
+ * `isNewDocumentIdForm(id)`: true when [id] has the form of a new document id (`NEW_DOCUMENT_ID_FORM`, an upper-case
+ * UUID the app makes). Null when the engine had no answer. iOS twin: not yet; iOS hand-off v1.123.0.
+ */
+suspend fun RulebookEngine.isNewDocumentIdForm(id: String): Boolean? =
+    call("isNewDocumentIdForm", args(JsonPrimitive(id)), memo = true).valueOrNull().asBool()
+
+/** `NEW_DOCUMENT_ID_FORM`: the form of a new document id, as the rulebook describes it. */
+data class NewDocumentIdForm(val kind: String, val case: String, val pattern: String, val example: String)
+
+/** The rulebook constant's name, for [newDocumentIdForm]. */
+const val NEW_DOCUMENT_ID_FORM = "NEW_DOCUMENT_ID_FORM"
+
+/**
+ * The `NEW_DOCUMENT_ID_FORM` constant (`{ kind: 'uuid', case: 'upper', pattern, example }`). Null when the engine had no
+ * answer. iOS twin: not yet; iOS hand-off v1.123.0.
+ */
+suspend fun RulebookEngine.newDocumentIdForm(): NewDocumentIdForm? {
+    val v = constant(NEW_DOCUMENT_ID_FORM).valueOrNull() as? JsonObject ?: return null
+    return NewDocumentIdForm(
+        kind = v["kind"].asText() ?: return null,
+        case = v["case"].asText() ?: return null,
+        pattern = v["pattern"].asText() ?: return null,
+        example = v["example"].asText() ?: return null,
+    )
+}
