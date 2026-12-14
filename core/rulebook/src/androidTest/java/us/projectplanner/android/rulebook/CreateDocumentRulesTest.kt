@@ -23,6 +23,7 @@ class CreateDocumentRulesTest {
             """{"id":"A1B2C3D4-0000-4000-8000-000000000001","operativeId":"U-1","projectId":"job-1","dateMs":1797206400000,"timeSlot":"custom","status":"Confirmed","bookedBy":"Sam Lee","workStartTime":"7:00","workEndTime":"16:00","bookingGroupId":"G-1","jobCollection":"projects","createdAtMs":1765700000000}""",
         ))
         val doc = (answer as CreateDocumentAnswer.Ok).document
+        assertEquals(CreateDocumentBuilder.BOOKING, doc.builder)
         assertEquals("A1B2C3D4-0000-4000-8000-000000000001", doc.documentId)
         assertEquals(
             objOf("""{"id":"A1B2C3D4-0000-4000-8000-000000000001","operativeId":"U-1","projectId":"job-1","date":1797206400000,"timeSlot":"CUSTOM_HOURS","bookedBy":"Sam Lee","notes":"","status":"Confirmed","isBreakRemoved":false,"createdAt":1765700000000,"workStartTime":"07:00","workEndTime":"16:00","bookingGroupId":"G-1","jobCollection":"projects"}"""),
@@ -50,6 +51,7 @@ class CreateDocumentRulesTest {
         ))
         assertEquals(
             CreateDocument(
+                builder = CreateDocumentBuilder.SUBCONTRACTOR_BOOKING,
                 documentId = "S-1",
                 set = objOf("""{"id":"S-1","subcontractorId":"firm-1","projectId":"job-1","date":1765670400000,"timeSlot":"FULL DAY","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000}"""),
                 timestampFields = listOf("date", "createdAt"),
@@ -69,6 +71,7 @@ class CreateDocumentRulesTest {
             pending.document.set,
         )
         assertEquals(listOf("startDate", "endDate"), pending.document.timestampFields)
+        assertEquals(CreateDocumentBuilder.HOLIDAY_REQUEST, pending.document.builder)
         assertEquals(listOf("createdAt", "updatedAt"), pending.document.serverTimeFields)
 
         // Approved on a BST day: midnight in London is 23:00 UTC the day before; `approvedAt` takes the server time.

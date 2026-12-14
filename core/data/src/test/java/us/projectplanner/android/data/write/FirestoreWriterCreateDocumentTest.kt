@@ -117,6 +117,30 @@ class FirestoreWriterCreateDocumentTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    /**
+     * Each builder's document goes only into its own collection (CreateDocumentFields.BUILDER_COLLECTIONS, a safety
+     * catch): a labour booking is never written as a leave request or a subcontractor booking, and so on, even with a
+     * matching id. A document whose builder is unknown or blank is refused everywhere.
+     */
+    @Test fun aDocumentIsWrittenOnlyIntoItsOwnBuildersCollection() = runTest {
+        val sink = FakeSink()
+        val w = writer(sink, CreateGuard { true })
+        val docs = listOf(booking, subcontractor, leavePending)
+        val collections = listOf("bookings", "subcontractorBookings", "holidayBookings", "managerSiteBookings", "users")
+        for (doc in docs) for (collection in collections) {
+            val path = "organizations/o1/$collection/${doc.documentId}"
+            val own = CreateDocumentFields.BUILDER_COLLECTIONS[doc.builder] == collection
+            val result = w.createDocument(path, doc, "u1", SyncWriteTrigger.USER_ACTION)
+            if (own) assertEquals("${doc.builder} into $collection", WriteResult.Saved, result)
+            else assertEquals("${doc.builder} into $collection", WriteResult.NotAllowed, result)
+        }
+        assertEquals(listOf("bookings", "subcontractorBookings", "holidayBookings"), sink.sets.map { it.first.split('/')[2] })
+        for (builder in listOf("", "managerSiteBookingCreateDocument")) {
+            assertEquals(WriteResult.NotAllowed, w.createDocument(bookingPath, booking.copy(builder = builder), "u1", SyncWriteTrigger.USER_ACTION))
+        }
+        assertEquals(3, sink.sets.size)
+    }
+
     @Test fun aServerTimeFieldAlsoInSetIsRefused() = runTest {
         val sink = FakeSink()
         val doc = booking.withSet { put("updatedAt", JsonPrimitive(1)) }

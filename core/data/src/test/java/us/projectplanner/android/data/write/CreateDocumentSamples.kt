@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import us.projectplanner.android.rulebook.CreateDocument
+import us.projectplanner.android.rulebook.CreateDocumentBuilder
 
 /*
  * Create builder answers for the writer's JVM tests. Each one is the `expected` answer of a `ruleCalls` entry of
@@ -32,11 +33,20 @@ internal const val LEAVE_PENDING_CREATE_ANSWER =
 internal const val LEAVE_APPROVED_CREATE_ANSWER =
     """{"ok":true,"documentId":"H-2","set":{"id":"H-2","organizationId":"org-1","userId":"U-1","operativeId":null,"startDate":1783292400000,"endDate":1783292400000,"status":"approved","timeSlot":"AM","approvedByUserId":"U-1","cancellationRequestedAt":null,"cancellationRequestedByUserId":null,"decisionNote":null},"timestampFields":["startDate","endDate"],"serverTimeFields":["createdAt","updatedAt","approvedAt"],"withWriteMetadata":true}"""
 
-/** One of the answers above as the rulebook module reads it (`CreateDocumentAnswer.Ok`). */
+/** The builder each answer above came from. */
+private val BUILDERS = mapOf(
+    BOOKING_CREATE_ANSWER to CreateDocumentBuilder.BOOKING,
+    SUBCONTRACTOR_CREATE_ANSWER to CreateDocumentBuilder.SUBCONTRACTOR_BOOKING,
+    LEAVE_PENDING_CREATE_ANSWER to CreateDocumentBuilder.HOLIDAY_REQUEST,
+    LEAVE_APPROVED_CREATE_ANSWER to CreateDocumentBuilder.HOLIDAY_REQUEST,
+)
+
+/** One of the answers above as the rulebook module reads it (`CreateDocumentAnswer.Ok`), with the builder that made it. */
 internal fun createDocumentOf(answer: String): CreateDocument {
     val o = Json.parseToJsonElement(answer).jsonObject
     check(o.getValue("ok").jsonPrimitive.boolean)
     return CreateDocument(
+        builder = BUILDERS.getValue(answer),
         documentId = o.getValue("documentId").jsonPrimitive.content,
         set = o.getValue("set").jsonObject,
         timestampFields = o.getValue("timestampFields").jsonArray.map { it.jsonPrimitive.content },
