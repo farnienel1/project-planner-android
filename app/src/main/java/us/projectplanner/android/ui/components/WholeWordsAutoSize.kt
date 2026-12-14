@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -16,37 +17,39 @@ import androidx.compose.ui.unit.sp
  * The label is drawn at [maxFontSize] when it fits in [lines] lines with every word whole; otherwise a step smaller,
  * down to [minScale] of it (iOS's floor). If it still doesn't fit at the floor, it stays at the floor and wraps on to
  * more lines, at spaces only. Only a single word wider than the whole box at the floor goes smaller still, until it
- * fits (but never under 6 dp as drawn). A word is never split across lines or cut off (owner, 11 Nov: never
- * mid-word). Use with no `maxLines` on the Text, so the wrap at the floor can add lines.
+ * fits. At no step is it drawn under [minDrawn], in dp as drawn (after the phone's text size): there it stops, even if
+ * a word is then wider than the box. Use with no `maxLines` on the Text, so the wrap at the floor can add lines.
  */
-data class WholeWordsAutoSize(val maxFontSize: TextUnit, val minScale: Float, val lines: Int) : TextAutoSize {
+data class WholeWordsAutoSize(
+    val maxFontSize: TextUnit,
+    val minScale: Float,
+    val lines: Int,
+    val minDrawn: Dp = 6.dp,
+) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         val max = maxFontSize.value
+        val density = performLayout(constraints, text, maxFontSize).layoutInput.density
+        // Every size tried, largest first: from the largest in steps, while drawn at minDrawn or more (always the
+        // largest, if even that is drawn smaller).
+        val sizes = generateSequence(max) { it - STEP }
+            .takeWhile { it > 0f && (it == max || with(density) { it.sp.toDp() } >= minDrawn - SLACK) }
+            .toList()
         val floor = max * minScale
-        var size = max
-        while (size >= floor) {
+        val down = sizes.filter { it >= floor }
+        for (size in down) {
             val layout = performLayout(constraints, text, size.sp)
             if (layout.lineCount <= lines && fitsWholeWords(layout)) return size.sp
-            size -= STEP
         }
-        if (fitsWholeWords(performLayout(constraints, text, floor.sp))) return floor.sp
-        // Below the floor, never above it: smaller in steps until the longest word fits, but not under SMALLEST as
-        // drawn (after the phone's text size), so the floor of a small label (the bar's 5 sp) still has room to go.
-        var smallest = floor
-        size = floor - STEP
-        while (size > 0f) {
-            val layout = performLayout(constraints, text, size.sp)
-            if (with(layout.layoutInput.density) { size.sp.toDp() } < SMALLEST) break
-            smallest = size
-            if (fitsWholeWords(layout)) return size.sp
-            size -= STEP
+        if (fitsWholeWords(performLayout(constraints, text, down.last().sp))) return down.last().sp
+        for (size in sizes.drop(down.size)) {
+            if (fitsWholeWords(performLayout(constraints, text, size.sp))) return size.sp
         }
-        return smallest.sp
+        return sizes.last().sp
     }
 
     private companion object {
         const val STEP = 0.5f
-        val SMALLEST = 6.dp
+        val SLACK = 0.01.dp
     }
 }
 
