@@ -32757,6 +32757,827 @@
         "refusal": null,
         "warning": "In Jan 2027 – Dec 2027 you have 3 days of annual leave left (after booked and pending), but this selection needs 4 days. You can still send it, and your line manager can allow it."
       }
+    },
+    {
+      "function": "managerSiteBookingCreateDocument",
+      "name": "project full day with a rate",
+      "input": {
+        "id": "M-1",
+        "organizationId": "org",
+        "userId": "u1",
+        "dateMs": 1765670400000,
+        "createdAtMs": 1765600000000,
+        "timeSlot": "FULL DAY",
+        "locationType": "project",
+        "locationId": "job-1",
+        "otMultiplierOverride": 2
+      },
+      "expected": {
+        "ok": true,
+        "documentId": "M-1",
+        "set": {
+          "id": "M-1",
+          "organizationId": "org",
+          "userId": "u1",
+          "date": 1765670400000,
+          "createdAt": 1765600000000,
+          "timeSlot": "FULL_DAY",
+          "locationType": "project",
+          "isBreakRemoved": false,
+          "locationId": "job-1",
+          "otMultiplierOverride": 2,
+          "jobCollection": "projects"
+        },
+        "timestampFields": [
+          "date",
+          "createdAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "managerSiteBookingCreateDocument",
+      "name": "office custom hours",
+      "input": {
+        "id": "M-2",
+        "organizationId": "org",
+        "userId": "u1",
+        "dateMs": 1765670400000,
+        "createdAtMs": 1765600000000,
+        "timeSlot": "CUSTOM_HOURS",
+        "workStartTime": "08:00",
+        "workEndTime": "12:00",
+        "locationType": "office",
+        "isBreakRemoved": true
+      },
+      "expected": {
+        "ok": true,
+        "documentId": "M-2",
+        "set": {
+          "id": "M-2",
+          "organizationId": "org",
+          "userId": "u1",
+          "date": 1765670400000,
+          "createdAt": 1765600000000,
+          "timeSlot": "CUSTOM_HOURS",
+          "locationType": "office",
+          "isBreakRemoved": true,
+          "workStartTime": "08:00",
+          "workEndTime": "12:00"
+        },
+        "timestampFields": [
+          "date",
+          "createdAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "managerSiteBookingCreateDocument",
+      "name": "refused",
+      "input": {
+        "id": "M",
+        "organizationId": "o",
+        "userId": "u",
+        "dateMs": 1,
+        "timeSlot": "X",
+        "locationType": "custom"
+      },
+      "expected": {
+        "ok": false,
+        "errors": [
+          "missing_created_at",
+          "invalid_time_slot",
+          "missing_location"
+        ]
+      }
+    },
+    {
+      "function": "scheduleQuickSelectDays",
+      "name": "Saturday picks Monday",
+      "input": {
+        "todayDayKey": "2026-12-12",
+        "count": 1
+      },
+      "expected": [
+        "2026-12-14"
+      ]
+    },
+    {
+      "function": "scheduleQuickSelectDays",
+      "name": "skips Christmas bank holidays",
+      "input": {
+        "todayDayKey": "2026-12-24",
+        "count": 3,
+        "bankHolidayDayKeys": [
+          "2026-12-25",
+          "2026-12-28"
+        ]
+      },
+      "expected": [
+        "2026-12-24",
+        "2026-12-29",
+        "2026-12-30"
+      ]
+    },
+    {
+      "function": "holidayCancellationRequestWriteFields",
+      "name": "asked",
+      "input": {
+        "requestedByUserId": "u",
+        "requestedAtMs": 1765600000000
+      },
+      "expected": {
+        "set": {
+          "cancellationRequestedAt": 1765600000000,
+          "cancellationRequestedByUserId": "u"
+        },
+        "timestampFields": [
+          "cancellationRequestedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "holidaySlotChangeWriteFields",
+      "name": "AM to full day",
+      "input": {
+        "storedTimeSlot": "AM",
+        "newTimeSlot": "FULL DAY"
+      },
+      "expected": {
+        "set": {
+          "timeSlot": "FULL DAY"
+        },
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "holidaySlotChangeWriteFields",
+      "name": "no change",
+      "input": {
+        "storedTimeSlot": "PM",
+        "newTimeSlot": "PM"
+      },
+      "expected": null
+    },
+    {
+      "function": "leaveSlotIncreaseCheck",
+      "name": "refused over a weekend (2 leave days)",
+      "input": {
+        "record": {
+          "id": "h1",
+          "userId": "u",
+          "status": "approved",
+          "timeSlot": "AM",
+          "startDayKey": "2026-12-11",
+          "endDayKey": "2026-12-14"
+        },
+        "newTimeSlot": "FULL DAY",
+        "records": [
+          {
+            "id": "h1",
+            "userId": "u",
+            "status": "approved",
+            "timeSlot": "AM",
+            "startDayKey": "2026-12-11",
+            "endDayKey": "2026-12-14"
+          }
+        ],
+        "balance": {
+          "annualLeaveEnabled": true,
+          "daysPerYear": 1,
+          "startMonth": 1,
+          "endMonth": 12,
+          "timeZone": "Europe/London"
+        }
+      },
+      "expected": "In Jan 2026 – Dec 2026 you have 0 days of annual leave left; changing to FULL DAY would need 1 more days than you have available."
+    },
+    {
+      "function": "leaveSlotIncreaseCheck",
+      "name": "allowed",
+      "input": {
+        "record": {
+          "id": "h1",
+          "userId": "u",
+          "status": "approved",
+          "timeSlot": "AM",
+          "startDayKey": "2026-12-11",
+          "endDayKey": "2026-12-14"
+        },
+        "newTimeSlot": "FULL DAY",
+        "records": [
+          {
+            "id": "h1",
+            "userId": "u",
+            "status": "approved",
+            "timeSlot": "AM",
+            "startDayKey": "2026-12-11",
+            "endDayKey": "2026-12-14"
+          }
+        ],
+        "balance": {
+          "annualLeaveEnabled": true,
+          "daysPerYear": 25,
+          "startMonth": 1,
+          "endMonth": 12,
+          "timeZone": "Europe/London"
+        }
+      },
+      "expected": null
+    },
+    {
+      "function": "profilePhotoStoragePath",
+      "name": "path",
+      "args": [
+        "org",
+        "u1"
+      ],
+      "expected": "organizations/org/userProfiles/u1/profile.jpg"
+    },
+    {
+      "function": "profilePhotoWriteFields",
+      "name": "new photo",
+      "input": "https://firebasestorage.googleapis.com/x",
+      "expected": {
+        "set": {
+          "profilePhotoURL": "https://firebasestorage.googleapis.com/x"
+        },
+        "remove": [],
+        "serverTimeFields": [
+          "profilePhotoUpdatedAt",
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "profilePhotoWriteFields",
+      "name": "removed",
+      "input": "",
+      "expected": {
+        "set": {},
+        "remove": [
+          "profilePhotoURL"
+        ],
+        "serverTimeFields": [
+          "profilePhotoUpdatedAt",
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "nextStoredPushTokens",
+      "name": "replaced token dropped",
+      "args": [
+        [
+          "old",
+          "ipad"
+        ],
+        "new",
+        [
+          "old"
+        ]
+      ],
+      "expected": [
+        "new",
+        "ipad"
+      ]
+    },
+    {
+      "function": "nextStoredPushTokens",
+      "name": "eight at most",
+      "args": [
+        [
+          "t1",
+          "t2",
+          "t3",
+          "t4",
+          "t5",
+          "t6",
+          "t7",
+          "t8"
+        ],
+        "now",
+        []
+      ],
+      "expected": [
+        "now",
+        "t1",
+        "t2",
+        "t3",
+        "t4",
+        "t5",
+        "t6",
+        "t7"
+      ]
+    },
+    {
+      "function": "pushTokensReplacedBy",
+      "name": "changed",
+      "args": [
+        "new",
+        "old"
+      ],
+      "expected": [
+        "old"
+      ]
+    },
+    {
+      "function": "pushTokensToRemoveOnSignOut",
+      "name": "both",
+      "args": [
+        "new",
+        "old"
+      ],
+      "expected": [
+        "new",
+        "old"
+      ]
+    },
+    {
+      "function": "pushPayloadRow",
+      "name": "received push",
+      "input": {
+        "notificationId": "n1",
+        "type": "timesheet_signed_by_manager",
+        "deepLinkUserId": "u2",
+        "deepLinkWeekStartMs": "1765152000000",
+        "extra": "x"
+      },
+      "expected": {
+        "notificationId": "n1",
+        "type": "timesheet_signed_by_manager",
+        "deepLinkUserId": "u2",
+        "deepLinkWeekStartMs": 1765152000000
+      }
+    },
+    {
+      "function": "bookingWriteWaitSeconds",
+      "name": "late in the budget",
+      "input": {
+        "full": 2,
+        "elapsedSeconds": 3.5,
+        "timedOut": false
+      },
+      "expected": 1
+    },
+    {
+      "function": "signOutConfirmationText",
+      "name": "changes and drafts",
+      "input": {
+        "pendingCount": 3,
+        "siteAuditDraftCount": 1
+      },
+      "expected": {
+        "title": "Changes waiting to sync",
+        "message": "You have 3 changes waiting to sync. Signing out will discard them.\n\nYour 1 site audit draft on this phone will be deleted.",
+        "pending": true,
+        "buttons": [
+          "Sync now",
+          "Sign out anyway",
+          "Cancel"
+        ]
+      }
+    },
+    {
+      "function": "builderWritesMetadata",
+      "name": "tombstone",
+      "args": [
+        "bookingTombstoneWriteFields"
+      ],
+      "expected": false
+    },
+    {
+      "function": "offlineAvailability",
+      "name": "my list",
+      "args": [
+        "works.my_list"
+      ],
+      "expected": "allowedOffline"
+    },
+    {
+      "function": "offlineAvailability",
+      "name": "mark read",
+      "args": [
+        "notifications.mark_read"
+      ],
+      "expected": "allowedOffline"
+    },
+    {
+      "function": "offlineAvailability",
+      "name": "cancel request",
+      "args": [
+        "annual_leave.cancel_request"
+      ],
+      "expected": "onlineOnly"
+    },
+    {
+      "function": "organizationSessionProfile",
+      "name": "membership",
+      "input": {
+        "organizationId": "other",
+        "userId": "u",
+        "user": {
+          "organizationId": "home",
+          "isActive": true
+        },
+        "membership": {
+          "role": "manager",
+          "permissions": {
+            "manager": true
+          },
+          "accountActive": false
+        }
+      },
+      "expected": {
+        "organizationId": "other",
+        "home": false,
+        "level": "manager",
+        "isSuperAdmin": false,
+        "isActive": false,
+        "source": "membership",
+        "permissions": {
+          "adminAccess": false,
+          "manager": true,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": true,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": false,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": true,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true
+        },
+        "annualLeaveSelfBook": false,
+        "timesheetSelfSign": false,
+        "assignedManagerUserIds": [],
+        "assignedManagerUserId": null,
+        "hasNoLineManager": false
+      }
+    },
+    {
+      "function": "organizationSessionProfile",
+      "name": "members map only",
+      "input": {
+        "organizationId": "other",
+        "userId": "u",
+        "user": {
+          "organizationId": "home"
+        },
+        "membersRole": "member"
+      },
+      "expected": {
+        "organizationId": "other",
+        "home": false,
+        "level": "operative",
+        "isSuperAdmin": false,
+        "isActive": true,
+        "source": "members",
+        "permissions": {
+          "adminAccess": false,
+          "manager": false,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": false,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": true,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": false,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true
+        },
+        "annualLeaveSelfBook": false,
+        "timesheetSelfSign": false,
+        "assignedManagerUserIds": [],
+        "assignedManagerUserId": null,
+        "hasNoLineManager": false
+      }
+    },
+    {
+      "function": "organizationSwitcherRows",
+      "name": "three companies",
+      "input": {
+        "userId": "u",
+        "openOrganizationId": "b",
+        "nowMs": 1765600000000,
+        "organizations": [
+          {
+            "organizationId": "a",
+            "data": {
+              "name": "Alpha",
+              "members": {
+                "u": "admin"
+              }
+            }
+          },
+          {
+            "organizationId": "b",
+            "data": {
+              "name": "Beta"
+            },
+            "membership": {
+              "role": "manager"
+            }
+          },
+          {
+            "organizationId": "c",
+            "data": {
+              "name": "aardvark",
+              "billing": {
+                "status": "canceled",
+                "accessOpen": false
+              }
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "organizationId": "b",
+          "name": "Beta",
+          "role": "Manager",
+          "current": true,
+          "isTrial": false,
+          "trialAccessBlocked": false,
+          "subscriptionHasAccess": true,
+          "canEnter": true,
+          "note": null
+        },
+        {
+          "organizationId": "c",
+          "name": "aardvark",
+          "role": "Member",
+          "current": false,
+          "isTrial": false,
+          "trialAccessBlocked": false,
+          "subscriptionHasAccess": false,
+          "canEnter": false,
+          "note": "subscription is not active"
+        },
+        {
+          "organizationId": "a",
+          "name": "Alpha",
+          "role": "Admin",
+          "current": false,
+          "isTrial": false,
+          "trialAccessBlocked": false,
+          "subscriptionHasAccess": true,
+          "canEnter": true,
+          "note": null
+        }
+      ]
+    },
+    {
+      "function": "settingsHeaderText",
+      "name": "email only",
+      "input": {
+        "email": "jo.smith@x.com",
+        "level": "manager"
+      },
+      "expected": {
+        "displayName": "Jo.smith",
+        "organizationLine": "No organisation linked",
+        "roleBadge": "Manager",
+        "initials": "JO"
+      }
+    },
+    {
+      "function": "accountDeletionOutcome",
+      "name": "deleted",
+      "input": {
+        "status": 200,
+        "body": {
+          "ok": true
+        }
+      },
+      "expected": {
+        "kind": "deleted"
+      }
+    },
+    {
+      "function": "accountDeletionOutcome",
+      "name": "wrong password",
+      "input": {
+        "status": 401,
+        "body": {
+          "error": "Password is incorrect."
+        }
+      },
+      "expected": {
+        "kind": "error",
+        "message": "That password was not accepted.",
+        "ambiguous": true
+      }
+    },
+    {
+      "function": "accountDeletionOutcome",
+      "name": "company names",
+      "input": {
+        "status": 409,
+        "body": {
+          "code": "company_delete_required",
+          "orgs": [
+            {
+              "orgId": "o",
+              "orgName": "Co"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "companyNamesRequired",
+        "message": "You are the only member of this organisation. Deleting your account also deletes the organisation. Type the company name and DELETE to confirm.",
+        "organizations": [
+          {
+            "organizationId": "o",
+            "organizationName": "Co"
+          }
+        ]
+      }
+    },
+    {
+      "function": "formatSiteAddress",
+      "name": "lines with a look-alike x",
+      "input": {
+        "addressLine1": "1 High St",
+        "townCity": "London",
+        "postcode": "sw1× 9hr"
+      },
+      "expected": "1 High St, London, SW1X 9HR"
+    },
+    {
+      "function": "openMapsForProject",
+      "name": "pin",
+      "input": {
+        "latitude": 51.5,
+        "longitude": -0.1,
+        "usesMapPinForLocation": true
+      },
+      "expected": "https://www.google.com/maps?q=51.5,-0.1"
+    },
+    {
+      "function": "appleMapsUrlForProject",
+      "name": "address",
+      "input": {
+        "addressLine1": "1 High St",
+        "postcode": "SW1X 9HR"
+      },
+      "expected": "https://maps.apple.com/?q=1%20High%20St%2C%20SW1X%209HR"
+    },
+    {
+      "function": "annualLeaveAdjustmentsCard",
+      "name": "year shown, Auckland day",
+      "input": {
+        "adjustments": [
+          {
+            "id": "a",
+            "userId": "U",
+            "days": -0.5,
+            "reason": "",
+            "yearKey": "2026-01-01",
+            "createdBy": "m",
+            "createdAtMs": 1797032600000
+          }
+        ],
+        "personIds": [
+          "u"
+        ],
+        "yearKey": "2026-01-01",
+        "hasAllowance": false,
+        "timeZone": "Pacific/Auckland"
+      },
+      "expected": {
+        "title": "Adjustments this leave year",
+        "notCountedNote": "Kept, but not counted while there is no paid allowance.",
+        "rows": [
+          {
+            "id": "a",
+            "amount": "−0.5 day",
+            "negative": true,
+            "reason": "No reason given",
+            "caption": "12 Dec 2026"
+          }
+        ]
+      }
+    },
+    {
+      "function": "homeOverviewChosenMetrics",
+      "name": "duplicates dropped",
+      "input": [
+        "warnings",
+        "warnings",
+        "nope",
+        "managersOnAL"
+      ],
+      "expected": [
+        "warnings",
+        "managersOnAL"
+      ]
+    },
+    {
+      "function": "homeOverviewPills",
+      "name": "admin",
+      "input": {
+        "operative": false,
+        "admin": true,
+        "chosen": [
+          "operativesOnSite",
+          "warnings"
+        ],
+        "figures": {
+          "tasksDueToday": 1,
+          "tasksDueThisWeek": 2,
+          "tasksOverdue": 0,
+          "outstandingTasksAllUsers": 4,
+          "managersOnSiteToday": 1,
+          "peopleOnSiteToday": 5,
+          "operativesOnALToday": 0,
+          "managersOnALToday": 0
+        },
+        "warningsCount": 0,
+        "assignedTasksCount": 3
+      },
+      "expected": [
+        {
+          "id": "operativesOnSite",
+          "title": "People on Site",
+          "value": 5
+        },
+        {
+          "id": "warnings",
+          "title": "Warnings",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "function": "homeWarningsStatusLabel",
+      "name": "scanning",
+      "args": [
+        null
+      ],
+      "expected": "Scanning…"
+    },
+    {
+      "function": "homeUpNextDayHeading",
+      "name": "ordinal",
+      "args": [
+        "2026-05-22"
+      ],
+      "expected": "Friday 22nd May"
+    },
+    {
+      "function": "homeUpNextManagerRowText",
+      "name": "working from home, no times",
+      "input": {
+        "booking": {
+          "locationType": "working_from_home",
+          "timeSlot": "FULL_DAY"
+        },
+        "siteNameByJobId": {},
+        "startText": "07:30",
+        "timeRange": ""
+      },
+      "expected": {
+        "title": "Working from home",
+        "subtitle": "07:30 · Full day"
+      }
+    },
+    {
+      "function": "homeUpNextLabourRowText",
+      "name": "job and booker",
+      "input": {
+        "job": {
+          "siteName": "Station Rd",
+          "jobNumber": "C123"
+        },
+        "startText": "07:30",
+        "bookedByName": "Jo Smith"
+      },
+      "expected": {
+        "title": "Station Rd",
+        "subtitle": "07:30 · C123 · Jo Smith"
+      }
     }
   ],
   "worksCards": [
