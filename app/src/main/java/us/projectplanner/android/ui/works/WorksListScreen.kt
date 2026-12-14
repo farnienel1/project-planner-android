@@ -226,6 +226,9 @@ internal fun WorksListContent(
                                 PickerNote.RulesUnavailable -> stringResource(R.string.engine_failed)
                                 is PickerNote.Failed -> stringResource(R.string.works_picker_not_saved, said.message)
                                 is PickerNote.Refused -> stringResource(R.string.works_picker_not_saved_plain)
+                                is PickerNote.ReplayRefused -> said.message?.takeIf { it.isNotBlank() }
+                                    ?.let { stringResource(R.string.works_picker_list_not_saved_detail, it) }
+                                    ?: stringResource(R.string.works_picker_list_not_saved)
                             }
                             Text(
                                 text,

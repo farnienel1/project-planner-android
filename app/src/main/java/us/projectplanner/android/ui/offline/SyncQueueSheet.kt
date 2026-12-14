@@ -219,5 +219,7 @@ private fun changeTitle(actionId: String): Int = when (actionId) {
     "profile.own_fields" -> R.string.sync_change_profile
     "notifications.own_toggles" -> R.string.sync_change_notifications
     "annual_leave.request" -> R.string.sync_change_annual_leave
+    // iOS never queues My list (Firestore holds it), so it has no title of its own; RULEBOOK §2 queues it (P59).
+    "works.my_list" -> R.string.sync_change_my_list
     else -> R.string.sync_change_other
 }
