@@ -46,6 +46,29 @@ data class RefusedReplay(val entry: OutboxEntry, val message: String?, val atMs:
 data class ReplayReport(val synced: Int, val failed: Int, val refused: Int, val waiting: Int = 0)
 
 /**
+ * Follow-ups that wait for a queued change to settle (iOS `.offlineOutboxEntrySynced` / `.offlineOutboxEntryRefused`,
+ * Core/OfflineSyncCoordinator.swift): the leave approver notices held for a request made offline
+ * ([us.projectplanner.android.data.BookingLeaveNotices], iOS `DeferredLeaveNoticeQueue`).
+ */
+interface OutboxFollowUps {
+    /**
+     * [entry] settled: [confirmed] true once the server confirmed it (at once, or later for a write Firestore held), false
+     * when it left the queue unsent (refused, or discarded from the sync list). Never called while it is still queued.
+     */
+    fun settled(entry: OutboxEntry, confirmed: Boolean)
+
+    /** Sign-out: the queue was cleared, so nothing held for it will ever settle. */
+    fun forgotten() {}
+
+    companion object {
+        /** No follow-ups. */
+        val None: OutboxFollowUps = object : OutboxFollowUps {
+            override fun settled(entry: OutboxEntry, confirmed: Boolean) = Unit
+        }
+    }
+}
+
+/**
  * Sends the queue when the connection returns (parity A81). The twin of iOS `OfflineSyncCoordinator.processOutbox`:
  *
  * - nobody signed in: nothing is sent;
@@ -73,6 +96,8 @@ data class ReplayReport(val synced: Int, val failed: Int, val refused: Int, val 
  * @param rowCopier once a queued `profile.own_fields` change of the person's own mobile number is sent (confirmed now,
  *   or later by Firestore), copies the number onto their own Operatives row (known issue #47), as iOS
  *   `UserStore.saveOwnProfileThenCopy` copies after the awaited profile write, even a late one.
+ * @param followUps told when a queued leave request settles ([OutboxFollowUps]): confirmed by the server (a write
+ *   Firestore held is told when it confirms), refused, or discarded.
  */
 class OutboxReplayer(
     private val store: OutboxStore,
@@ -83,6 +108,7 @@ class OutboxReplayer(
     private val notifier: SyncResultNotifier = SyncResultNotifier { _, _ -> false },
     private val context: ReplaySessionContext? = null,
     private val rowCopier: LinkedRowCopier? = null,
+    private val followUps: OutboxFollowUps = OutboxFollowUps.None,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -129,13 +155,18 @@ class OutboxReplayer(
         latestUid = ""
         refusedState.update { emptyList() }
         store.clearAll()
+        tell { followUps.forgotten() }
     }
 
     /**
      * Discard from the sync list: the entry leaves the queue unsent, as a refused replay does (§2). A Replace's taken
      * changes go back in the queue (iOS `postDropped` → `postReplaceUndone`).
      */
-    suspend fun discard(entryId: String) = store.removeAndRestore(entryId)
+    suspend fun discard(entryId: String) {
+        val entry = store.entries.value.firstOrNull { it.id == entryId }
+        store.removeAndRestore(entryId)
+        if (entry != null) tell { followUps.settled(entry, confirmed = false) }
+    }
 
     /** Undo delete / Undo replace from the sync list (RULEBOOK §2). False when it can't be undone now. */
     suspend fun undo(entryId: String): Boolean = store.undo(entryId)
@@ -229,7 +260,12 @@ class OutboxReplayer(
                 }
                 when (outcome) {
                     ReplayOutcome.Sent -> { store.remove(entry.id); synced++ }
-                    is ReplayOutcome.Refused -> { store.removeAndRestore(entry.id); refuse(entry, outcome.message); refused++ }
+                    is ReplayOutcome.Refused -> {
+                        store.removeAndRestore(entry.id)
+                        refuse(entry, outcome.message)
+                        tell { followUps.settled(entry, confirmed = false) }
+                        refused++
+                    }
                     ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id); synced++ }
                     is ReplayOutcome.Retry -> {
                         store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt)
@@ -269,7 +305,11 @@ class OutboxReplayer(
         OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate)) }
         OutboxOperation.BOOKING_DELETE -> decoded<BookingDeletePayload>(entry) { bookings.delete(entry, it) }
         OutboxOperation.BOOKING_REPLACE -> decoded<BookingReplacePayload>(entry) { bookings.replace(entry, it) }
-        OutboxOperation.LEAVE_CREATE -> decoded<DocumentCreatePayload>(entry) { bookings.create(entry, it, late(entry, isCreate = true)) }
+        OutboxOperation.LEAVE_CREATE -> decoded<DocumentCreatePayload>(entry) {
+            // The approver notices held for it go once the server confirms it, now or later (iOS `DeferredLeaveNoticeQueue`).
+            val confirmed = { tell { followUps.settled(entry, confirmed = true) } }
+            bookings.create(entry, it, late(entry, isCreate = true) { confirmed() }, confirmed = confirmed)
+        }
         // Written by a newer build: kept for it, never guessed at.
         else -> ReplayOutcome.Retry(UNKNOWN_OPERATION, countsAsAttempt = false)
     }
@@ -390,6 +430,7 @@ class OutboxReplayer(
         when (outcome) {
             is ReplayOutcome.Refused -> {
                 refuse(entry, outcome.message)
+                tell { followUps.settled(entry, confirmed = false) }
                 // Outside a pass: the person is told now, as after a pass.
                 if (isBookingSave(entry)) announceRefusals()
             }
@@ -402,6 +443,17 @@ class OutboxReplayer(
     }
 
     private fun isBookingSave(entry: OutboxEntry) = entry.operation == OutboxOperation.BOOKING_SAVE
+
+    /** Runs a follow-up; its failure is never the queue's (the change itself is already settled). */
+    private inline fun tell(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A follow-up that fails is lost, as iOS's notification observers' are.
+        }
+    }
 
     private fun refuse(entry: OutboxEntry, message: String?) {
         refusedState.update { it + RefusedReplay(entry, message, now()) }
