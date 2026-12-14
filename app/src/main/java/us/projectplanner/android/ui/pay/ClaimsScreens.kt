@@ -558,10 +558,9 @@ internal fun ClaimFormDialog(
                             ClaimApproverRow(
                                 stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level),
                                 selected = ui.fields.approver == approver.id,
+                                // Usable while saving or waiting for the server, as iOS's approver `Picker`, which is never
+                                // disabled (`PayeClaimsViews.swift:1061–1070`; owner decision 14 Dec, match the iPhone).
                                 tag = "pay.claims.form.approver.${approver.id}",
-                                // Not while saving, nor while the save waits for the server (known issue #128): the draft
-                                // sent is the one written, and the late Saved closes the form, so a change now would be lost.
-                                enabled = ui.saving == null && !ui.waitingForServer,
                             ) { form.edit { it.copy(approver = approver.id) } }
                         }
                     }
@@ -577,7 +576,8 @@ internal fun ClaimFormDialog(
                         EvidenceLine(
                             entry.text("name").orEmpty(), "pay.claims.form.kept.$i",
                             trailing = stringResource(if (audit) R.string.pay_claims_audit_copy_saved else R.string.pay_claims_saved_tap),
-                            onRemove = if (ui.saving == null && !ui.waitingForServer) ({ form.removeKept(entry) }) else null,
+                            // Always, as iOS's `ClaimEvidenceEditor` rows (`ClaimEvidenceEditor.swift:51–54`; owner 14 Dec).
+                            onRemove = { form.removeKept(entry) },
                             onOpen = { entry.text("path")?.let { onOpen(FileViewerRequest(it, entry.text("name").orEmpty())) } },
                         )
                     }
@@ -587,7 +587,8 @@ internal fun ClaimFormDialog(
                         EvidenceLine(
                             piece.label, "pay.claims.form.pending.$i",
                             trailing = if (piece.kind == "personalSiteAudit") words.siteAuditNote else null,
-                            onRemove = if (ui.saving == null && !ui.waitingForServer) ({ form.removePending(piece) }) else null,
+                            // Always, as iOS (`ClaimEvidenceEditor.swift:55–59`; owner 14 Dec).
+                            onRemove = { form.removePending(piece) },
                         )
                     }
                 }
@@ -617,9 +618,9 @@ internal fun ClaimFormDialog(
                 }
                 ui.evidenceError?.let { item { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) } }
                 // An evidence check with no rulebook answer stays on the Evidence card, never the form's notice (#179 review);
-                // Try again is off while the save is under way or waiting for the server.
+                // Try again works while saving or waiting too, as Add evidence (iOS never turns it off).
                 ui.evidenceRetry?.let { retry ->
-                    item { RulesUnavailableRow("pay.claims.form.evidence", retry.takeIf { ui.saving == null && !ui.waitingForServer }) }
+                    item { RulesUnavailableRow("pay.claims.form.evidence", retry) }
                 }
                 if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink2) }
                 ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }

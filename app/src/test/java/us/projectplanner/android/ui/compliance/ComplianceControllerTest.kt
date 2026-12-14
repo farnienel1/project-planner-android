@@ -204,6 +204,23 @@ class ComplianceControllerTest {
     }
 
     @Test
+    fun whileSavingTheFormCanStillBeEditedAsOnIos() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        advanceUntilIdle()
+        r.controller.save()
+        assertTrue(r.controller.ui.value.form!!.saving)
+        r.controller.edit { it.copy(hasExpiry = true) }
+        assertTrue(r.controller.ui.value.form!!.hasExpiry)
+        assertTrue(r.controller.ui.value.form!!.saving)
+        advanceUntilIdle()
+        val form = r.controller.ui.value.form!!
+        assertEquals(ComplianceProblem.ChooseFile, form.problem)
+        assertTrue(form.hasExpiry)
+        assertFalse(form.saving)
+    }
+
+    @Test
     fun editOpensWithTheStoredValues() = runTest {
         val r = rig()
         r.controller.openEdit(insurance, pl, "2026-12-11")

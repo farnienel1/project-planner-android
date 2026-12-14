@@ -17,9 +17,11 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 
 /**
- * A booking save or delete's outcome (owner question Q23, suggested: Android has no sounds or haptics yet, so a short
- * message): a snackbar, or iOS's "Booking not deleted" alert for a refused labour delete, or the "Booking deleted"
- * alert with the rulebook's signed-timesheet warning. Shape only: every text is a fixed iPhone word or the result's own.
+ * A booking save or delete's outcome, as iOS shows it (owner decision 14 Dec, Q23: match the iPhone): the sound and
+ * haptic alone (played by the save itself), iOS's "Booking not deleted" alert for a refused labour delete from Edit
+ * booking, or the "Booking deleted" alert with the rulebook's signed-timesheet warning. The only short message left is
+ * "Couldn't load the rules — try again" ([BookingEditRouting.shows]). Shape only: every text is a fixed iPhone word or
+ * the result's own.
  *
  * Tags: `"$tag"` (the snackbar host) and `"$tag" + "OK"` (an alert's OK). Used by Daily Overview
  * (`dailyOverview.notice`) and My Schedule (`schedule.notice`).
@@ -29,7 +31,7 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
     val snackbar = remember { SnackbarHostState() }
     val notice = posted?.outcome
     val onShown = { posted?.let { onShownId(it.id) }; Unit }
-    val message = (notice as? BookingEditRouting.Outcome.Message)?.let { m ->
+    val message = (notice as? BookingEditRouting.Outcome.Message)?.takeIf(BookingEditRouting::shows)?.let { m ->
         when (m.kind) {
             BookingEditRouting.MessageKind.SAVED -> stringResource(R.string.booking_saved)
             BookingEditRouting.MessageKind.PENDING_SYNC -> stringResource(R.string.booking_pending_sync)
@@ -45,6 +47,8 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
         when {
             notice == null -> Unit
             notice is BookingEditRouting.Outcome.Silent -> onShown()
+            // iOS: the sound and haptic only (already played); nothing to show.
+            notice is BookingEditRouting.Outcome.Message && message == null -> onShown()
             // Shown first, then cleared: clearing it first would change this effect's key and cancel the snackbar.
             message != null -> {
                 snackbar.showSnackbar(message)

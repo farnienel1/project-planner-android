@@ -164,6 +164,25 @@ class BookingEditRoutingTest {
         assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed, labour = false))
     }
 
+    /**
+     * Owner decision 14 Dec (Q22, Q23): My Schedule's row trash is iOS's `deleteBooking` (`MyScheduleView.swift:1928`),
+     * not `deleteBookingReportingRefusal`: a refused labour delete there is its sound only, no "Booking not deleted".
+     */
+    @Test fun aRefusedRowTrashDeleteIsNoAlert() {
+        assertEquals(
+            Outcome.Message(MessageKind.TEXT, "Denied"),
+            BookingEditRouting.deleteOutcome(BookingEditResult.Failed("Denied", "permission-denied"), labour = true, reportsRefusal = false),
+        )
+        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed, labour = true, reportsRefusal = false))
+    }
+
+    /** Owner decision 14 Dec (Q23): only "Couldn't load the rules — try again" is still shown; the rest is iOS's sound only. */
+    @Test fun onlyTheRulesMessageIsShown() {
+        MessageKind.entries.forEach { kind ->
+            assertEquals("$kind", kind == MessageKind.RULES_UNAVAILABLE, BookingEditRouting.shows(Outcome.Message(kind)))
+        }
+    }
+
     @Test fun theSignedTimesheetWarningTurnsADeleteIntoTheBookingDeletedAlert() {
         val deleted = BookingEditRouting.deleteOutcome(BookingEditResult.Confirmed, labour = true)
         assertEquals(Outcome.DeletedWithWarning("Signed."), BookingEditRouting.withDeleteWarning(deleted, "Signed."))

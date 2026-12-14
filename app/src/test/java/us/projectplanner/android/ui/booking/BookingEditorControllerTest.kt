@@ -23,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EngineState
@@ -114,6 +115,7 @@ class BookingEditorControllerTest {
         dayKey: String = WEDNESDAY,
         canDelete: Boolean = true,
         noAnswer: Set<String> = emptySet(),
+        deleteInPlace: (suspend () -> BookingEditResult)? = null,
     ): BookingEditorController {
         val stored = byKey("docs", doc).jsonObject
         val target = BookingEditTarget(
@@ -131,7 +133,7 @@ class BookingEditorControllerTest {
         // On the test's scheduler, so `advanceUntilIdle` runs the editor's work (a `backgroundScope` would not be run).
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
-        return BookingEditorController(Canned(noAnswer), target, ZONE, scope) { requests += it }
+        return BookingEditorController(Canned(noAnswer), target, ZONE, scope, deleteInPlace) { requests += it }
     }
 
     // MARK: - Slot offering (exactly the rulebook's list, plus Custom)
@@ -270,6 +272,45 @@ class BookingEditorControllerTest {
         c.confirmDelete()
         advanceUntilIdle()
         assertEquals(emptyList<BookingEditRequest?>(), requests)
+    }
+
+    // MARK: - A firm's booking: deleted with the editor open (iOS `SubcontractorBookingEditSheet.swift:150–166`)
+
+    @Test fun aRefusedFirmDeleteKeepsTheEditorOpen() = runTest {
+        var deletes = 0
+        val c = editor("custom", deleteInPlace = { deletes++; BookingEditResult.OnlineOnly("Connect to the internet to change this") })
+        advanceUntilIdle()
+        c.requestDelete()
+        c.confirmDelete()
+        advanceUntilIdle()
+        assertEquals(1, deletes)
+        assertEquals("still open: nothing handed over", emptyList<BookingEditRequest?>(), requests)
+        assertNull("no message in the editor: the refusal sound only", c.ui.value.error)
+        // Still usable: Cancel closes it.
+        c.cancel()
+        assertEquals(listOf<BookingEditRequest?>(null), requests)
+    }
+
+    @Test fun aFirmDeleteThatWentAheadClosesTheEditor() = runTest {
+        var deletes = 0
+        val c = editor("custom", deleteInPlace = { deletes++; BookingEditResult.Confirmed })
+        advanceUntilIdle()
+        c.requestDelete()
+        c.confirmDelete()
+        c.confirmDelete()
+        advanceUntilIdle()
+        assertEquals("once", 1, deletes)
+        assertEquals("closed, with nothing more for the screen to do", listOf<BookingEditRequest?>(null), requests)
+    }
+
+    @Test fun aFirmDeleteWithNoRulebookAnswerSaysSoInTheEditor() = runTest {
+        val c = editor("custom", deleteInPlace = { BookingEditResult.RulesUnavailable })
+        advanceUntilIdle()
+        c.requestDelete()
+        c.confirmDelete()
+        advanceUntilIdle()
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
+        assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
     }
 
     private companion object {

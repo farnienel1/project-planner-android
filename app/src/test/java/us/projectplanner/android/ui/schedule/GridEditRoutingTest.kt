@@ -56,9 +56,10 @@ class GridEditRoutingTest {
         )
     }
 
-    @Test fun aRefusedFirmDeleteIsTheBookingNotDeletedAlert() {
+    /** Only labour's refusal is the alert; a firm's refusal is no alert (iOS keeps its sheet open, `SubcontractorBookingEditSheet.swift:150–166`). */
+    @Test fun aRefusedLabourDeleteIsTheBookingNotDeletedAlertAndAFirmsIsNot() {
         assertEquals(
-            GridEditRouting.Outcome.Deleted(Outcome.NotDeleted("Connect to the internet to change this")),
+            GridEditRouting.Outcome.Deleted(Outcome.Message(MessageKind.TEXT, "Connect to the internet to change this")),
             GridEditRouting.deleteOutcome(BookingEditResult.OnlineOnly("Connect to the internet to change this"), BookingCollection.SUBCONTRACTOR),
         )
         assertEquals(

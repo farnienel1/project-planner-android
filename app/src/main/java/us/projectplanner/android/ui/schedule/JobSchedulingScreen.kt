@@ -306,8 +306,8 @@ internal fun GridChooserContent(chooser: GridChooserUi, job: String, onPick: (St
 
 /**
  * The grid's save alerts (iOS `ScheduleBookingSaveAlert.forEdit`): "Booking saved", "Booking saved — Pending sync",
- * "Booking not saved". A delete shows as on Daily Overview: a short message (owner question Q23, suggested), or the
- * "Booking not deleted" alert.
+ * "Booking not saved". A delete shows as on Daily Overview and iOS (owner decision 14 Dec, Q23): its sound only, the
+ * "Booking not deleted" alert, or the "Booking deleted" alert with the signed-timesheet warning.
  */
 @Composable
 internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -> Unit, modifier: Modifier = Modifier) {
@@ -318,11 +318,13 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
     val message = when (outcome) {
         // Edit booking could not open: the rules message alone, no save title.
         GridEditRouting.Outcome.RulesUnavailable -> stringResource(R.string.engine_failed)
-        else -> (deleted as? BookingEditRouting.Outcome.Message)?.let { messageText(it) }
+        else -> (deleted as? BookingEditRouting.Outcome.Message)?.takeIf(BookingEditRouting::shows)?.let { messageText(it) }
     }
     LaunchedEffect(posted) {
         when {
             deleted is BookingEditRouting.Outcome.Silent -> onShown()
+            // iOS: the delete's sound only (already played); nothing to show.
+            deleted is BookingEditRouting.Outcome.Message && message == null -> onShown()
             message != null -> {
                 snackbar.showSnackbar(message)
                 onShown()
