@@ -54,7 +54,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -70,12 +69,13 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /** iOS `MaterialsOrderingTheme`, light and dark (Settings → Appearance). */
 internal object MaterialsTheme {
@@ -145,7 +145,7 @@ internal fun JobMaterialsContent(
                         stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        autoSize = TextAutoSize.StepBased(minFontSize = titleSize * 0.8f, maxFontSize = titleSize),
+                        autoSize = WholeWordsAutoSize(titleSize, minScale = 0.8f, lines = 1, stopAtFloor = true),
                         modifier = Modifier.weight(1f).testTag("materials.dayTitle"),
                     )
                     if (m.canViewHistory) {

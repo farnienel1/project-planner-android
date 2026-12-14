@@ -21,12 +21,17 @@ import androidx.compose.ui.unit.sp
  * fits. At no step is it drawn under [minDrawn], in dp as drawn (after the phone's text size): there it stops, even if
  * a word is then wider than the box. The last step lands on [minDrawn] exactly, whatever the phone's text size. Use
  * with no `maxLines` on the Text, so the wrap at the floor can add lines.
+ *
+ * With [stopAtFloor] it is iOS's `minimumScaleFactor` exactly: never under the floor. Use it with the Text's `maxLines`
+ * set to [lines] and `TextOverflow.Ellipsis`, so a label that doesn't fit whole even at the floor ends in "…" as on
+ * iOS (owner decision 14 Dec, match iOS).
  */
 data class WholeWordsAutoSize(
     val maxFontSize: TextUnit,
     val minScale: Float,
     val lines: Int,
     val minDrawn: Dp = 6.dp,
+    val stopAtFloor: Boolean = false,
 ) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         val max = maxFontSize.value
@@ -37,6 +42,7 @@ data class WholeWordsAutoSize(
             val layout = performLayout(constraints, text, size.sp)
             if (layout.lineCount <= lines && fitsWholeWords(layout)) return size.sp
         }
+        if (stopAtFloor) return down.last().sp
         if (fitsWholeWords(performLayout(constraints, text, down.last().sp))) return down.last().sp
         for (size in sizes.drop(down.size)) {
             if (fitsWholeWords(performLayout(constraints, text, size.sp))) return size.sp

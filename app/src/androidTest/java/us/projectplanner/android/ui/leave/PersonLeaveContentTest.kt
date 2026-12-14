@@ -3,10 +3,14 @@ package us.projectplanner.android.ui.leave
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -18,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -254,9 +259,14 @@ class PersonLeaveContentTest {
             listOf("personLeave.balance.year", "personLeave.balance.headline", "personLeave.balance.taken", "personLeave.balance.pending", "personLeave.balance.allowance").forEach { tag ->
                 scrollTo(tag)
                 rule.onNodeWithTag(tag).assertUsable()
-                rule.assertTextsNotCut(tag)
+                // A tile's name: two lines, shrinking to 70 %, then "…", as iOS `AnnualLeaveBalanceHero.tile`
+                // (AnnualLeaveDashboardUI.swift:450–451). Every other text in full.
+                rule.onAllNodesWithTag("$tag.label", useUnmergedTree = true).let { labels ->
+                    repeat(labels.fetchSemanticsNodes().size) { labels[it].assertTextMatchesIosLimit(lines = 2, ellipsis = true) }
+                }
+                assertOthersNotCut(tag)
             }
-            rule.assertTextsNotCut("personLeave.balance")
+            assertOthersNotCut("personLeave.balance")
             scrollTo("personLeave.month.next")
             rule.onNodeWithTag("personLeave.month.previous").assertUsable().performClick()
             rule.onNodeWithTag("personLeave.month.next").assertUsable().performClick()
@@ -282,4 +292,14 @@ class PersonLeaveContentTest {
     }
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag(tag))
+
+    /** Every text under [tag] in full, apart from the balance tiles' names (checked against iOS's limit above). */
+    private fun assertOthersNotCut(tag: String) {
+        val notATileName = SemanticsMatcher("not a tile's name") { it.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".label") != true }
+        val texts = rule.onAllNodes(
+            (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and notATileName,
+            useUnmergedTree = true,
+        )
+        repeat(texts.fetchSemanticsNodes().size) { texts[it].assertTextNotCut() }
+    }
 }

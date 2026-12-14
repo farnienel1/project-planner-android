@@ -1,31 +1,34 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.hasTestTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import us.projectplanner.android.data.LeaveBalance
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasAnyAncestor
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.ui.PhoneCondition
-import us.projectplanner.android.ui.showUnderEachCondition
-import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
@@ -277,7 +280,13 @@ class AnnualLeaveContentTest {
             rule.assertTextsNotCut("leave.page.team")
             scrollTo("leave.teamHero")
             rule.onNodeWithTag("leave.teamHero").assertUsable()
-            rule.assertTextsNotCut("leave.teamHero")
+            // Tile names: two lines, shrinking to 70 %, then "…", as iOS `teamHeroTile` (HolidayView.swift:743–744).
+            rule.assertTextsMatchIosLimit("leave.teamHero.label", lines = 2, ellipsis = true)
+            val others = rule.onAllNodes(
+                hasAnyAncestor(hasTestTag("leave.teamHero")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and !hasTestTag("leave.teamHero.label"),
+                useUnmergedTree = true,
+            )
+            repeat(others.fetchSemanticsNodes().size) { others[it].assertTextNotCut() }
             scrollTo("leave.waiting.h2")
             rule.onNodeWithTag("leave.waiting.h2").assertUsable()
             rule.assertTextsNotCut("leave.waiting.h2")

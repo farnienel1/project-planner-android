@@ -8,14 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,7 +25,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,26 +50,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.Icon
+import java.text.DecimalFormat
 import us.projectplanner.android.R
-import us.projectplanner.android.ui.nav.LocalNavigator
-import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
-import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
-import java.text.DecimalFormat
 
 /**
  * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
@@ -411,7 +411,7 @@ private fun BalanceTile(value: String, label: String, tag: String, modifier: Mod
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
             label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = size * 0.7f, maxFontSize = size),
+            modifier = Modifier.testTag("$tag.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
         )
     }
 }
@@ -449,7 +449,7 @@ private fun HeroStat(value: String, label: String, modifier: Modifier) {
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
             label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = size * 0.7f, maxFontSize = size),
+            modifier = Modifier.testTag("leave.teamHero.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
         )
     }
 }
@@ -511,7 +511,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
             val size = MaterialTheme.typography.labelSmall.fontSize
             Text(
                 cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = size * 0.6f, maxFontSize = size),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1, stopAtFloor = true),
             )
         }
     }

@@ -189,7 +189,9 @@ private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
             modifier = Modifier.padding(top = 4.dp).testTag("deadlines.row.${card.id}.due"),
         )
         listOfNotNull(card.location, card.trade).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            // iOS `DLMetaChip` is one line (`lineLimit(1)`, DLComponents.swift:83). iOS draws a chip each for place and
+            // trade at full width (`fixedSize()`, :88); Android one line with "…": a follow-up, as listed in #191.
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp).testTag("deadlines.row.${card.id}.place"))
         }
         ProgressBar(card.progressPercent, ink, Modifier.padding(top = 10.dp))
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

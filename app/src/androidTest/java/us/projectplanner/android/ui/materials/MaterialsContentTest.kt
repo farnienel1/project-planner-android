@@ -1,8 +1,5 @@
 package us.projectplanner.android.ui.materials
 
-import androidx.compose.ui.test.hasText
-import us.projectplanner.android.ui.assertBeside
-import us.projectplanner.android.ui.showAtNormalTextOn
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,21 +24,24 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
-import us.projectplanner.android.ui.showUnderEachCondition
-import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
-import java.time.Instant
+import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class MaterialsContentTest {
@@ -315,7 +316,8 @@ class MaterialsContentTest {
             }
             rule.onNodeWithTag("materials.day.2026-12-10").performClick()
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.dayTitle"))
-            rule.onNodeWithTag("materials.dayTitle").assertUsable().assertTextNotCut()
+            // One line, shrinking to 80 %, then "…": iOS `lineLimit(1)` + `minimumScaleFactor(0.8)` (MaterialsProjectListUI.swift:251–252).
+            rule.onNodeWithTag("materials.dayTitle").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
             rule.onNodeWithTag("materials.history").assertUsable().assertTextNotCut().performClick()
             rule.onNodeWithTag("materials.send").assertUsable().performClick()
             listOf("m1", "m2").forEach { id ->

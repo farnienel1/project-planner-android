@@ -1,14 +1,17 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -177,7 +181,13 @@ class DeadlinesContentTest {
             rule.onNodeWithTag("deadlines.tab.overdue").assertUsable().performClick()
             rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d1"))
             rule.onNodeWithTag("deadlines.row.d1").assertUsable().performClick()
-            rule.assertTextsNotCut("deadlines.row.d1")
+            // The place line is one line with "…" at most, as iOS `DLMetaChip` `lineLimit(1)` (DLComponents.swift:83).
+            rule.onNodeWithTag("deadlines.row.d1.place", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+            val others = rule.onAllNodes(
+                hasAnyAncestor(hasTestTag("deadlines.row.d1")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and !hasTestTag("deadlines.row.d1.place"),
+                useUnmergedTree = true,
+            )
+            repeat(others.fetchSemanticsNodes().size) { others[it].assertTextNotCut() }
             if (condition.dark) rule.textOf("deadlines.row.d1.status").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("tab:overdue", "open:d1") }.flatten(), events)
