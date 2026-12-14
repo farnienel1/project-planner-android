@@ -190,6 +190,9 @@ class ClaimFormDialogTest {
         // The organisation's calendar opens on the day shown (known issue #135).
         rule.waitForDayGrid("December 2026")
         rule.onNodeWithTag("pay.claims.form.to.calendar.day.2026-12-01").assertIsSelected()
+        // iOS `in: from...` (PayeClaimsViews.swift:1041): "To" only offers days from "From" (1 Dec) on, so it cannot page back to November.
+        rule.onNodeWithTag("pay.claims.form.to.calendar.day.2026-12-02").assertIsEnabled()
+        rule.onNodeWithTag("pay.claims.form.to.calendar.previous").assertIsNotEnabled()
     }
 
     /** While a pick is still on its way (copied, checked, cleaned), Save is off: a save now would go without it. */

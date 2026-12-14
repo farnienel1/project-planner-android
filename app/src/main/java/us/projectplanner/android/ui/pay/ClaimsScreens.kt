@@ -542,7 +542,12 @@ internal fun ClaimFormDialog(
                     DayField(if (priceWork) stringResource(R.string.pay_claims_from) else stringResource(R.string.pay_claims_date), ui.fields.from, ui.fromText, "pay.claims.form.from") { day ->
                         form.edit { if (priceWork) it.copy(from = day, to = if (it.to < day) day else it.to) else it.copy(from = day, to = day) }
                     }
-                    if (priceWork) DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to") { day -> form.edit { it.copy(to = day) } }
+                    // iOS `DatePicker("To", selection: $to, in: from...)` (PayeClaimsViews.swift:1041): only days from "From" on.
+                    if (priceWork) {
+                        DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to", firstKey = ui.fields.from.takeIf { it.isNotBlank() }) { day ->
+                            form.edit { it.copy(to = day) }
+                        }
+                    }
                 }
                 if (priceWork) {
                     item { FormCardTitle(stringResource(R.string.pay_claims_approved_by)) }
@@ -664,7 +669,7 @@ private fun FormField(label: String, value: String, tag: String, singleLine: Boo
 
 /** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as `WeeklyReportScreen`). */
 @Composable
-private fun DayField(label: String, dayKey: String, shown: String, tag: String, onPicked: (String) -> Unit) {
+private fun DayField(label: String, dayKey: String, shown: String, tag: String, firstKey: String? = null, onPicked: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     // iOS `DatePicker(label, selection:)`: one control, the whole row, that TalkBack reads with its label and day
     // ("From, Tue 1 Dec, Button") and that opens the calendar. Before, the row was a tap target with no role.
@@ -687,6 +692,7 @@ private fun DayField(label: String, dayKey: String, shown: String, tag: String, 
                 onPicked(key)
                 open = false
             },
+            firstKey = firstKey,
             okTag = "$tag.ok",
             tag = "$tag.calendar",
         )

@@ -1,11 +1,6 @@
 package us.projectplanner.android.ui.dates
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,36 +25,38 @@ import us.projectplanner.android.R
  * The calendar is [OrganizationDayPicker]: today is the organisation's (known issue #135). iOS does not set the zone on
  * this one picker (`MyScheduleView.swift` :1308–1331); its proposal P179 does, and Android follows P179 (owner 14 Dec).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChooseDayDialog(selectedKey: String, onPicked: (Long) -> Unit, onDismiss: () -> Unit, tag: String = "schedule.chooseDay") {
+    DayPickerDialogWindow(onDismiss) { ChooseDayCard(selectedKey, onPicked, onDismiss, tag) }
+}
+
+/** What [ChooseDayDialog] shows: the title, the calendar and Done. Separate so the screen tests can lay it out at a small phone's width. */
+@Composable
+internal fun ChooseDayCard(selectedKey: String, onPicked: (Long) -> Unit, onDismiss: () -> Unit, tag: String = "schedule.chooseDay") {
     var shown by rememberSaveable { mutableStateOf(selectedKey) }
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
+    DayPickerDialogCard(
         modifier = Modifier.testTag(tag),
-        confirmButton = {
+        buttons = {
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag.done")) { Text(stringResource(R.string.day_picker_done)) }
         },
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(
-                stringResource(R.string.schedule_choose_day),
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
-            )
-            OrganizationDayPicker(
-                selectedKey = shown,
-                onPick = { key ->
-                    if (key != shown) {
-                        shown = key
-                        PickedDay.utcMillis(key)?.let(onPicked)
-                        onDismiss()
-                    }
-                },
-                modifier = Modifier.testTag("$tag.picker"),
-                tag = "$tag.calendar",
-            )
-        }
+        Text(
+            stringResource(R.string.schedule_choose_day),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+        )
+        OrganizationDayPicker(
+            selectedKey = shown,
+            onPick = { key ->
+                if (key != shown) {
+                    shown = key
+                    PickedDay.utcMillis(key)?.let(onPicked)
+                    onDismiss()
+                }
+            },
+            modifier = Modifier.testTag("$tag.picker"),
+            tag = "$tag.calendar",
+        )
     }
 }
 

@@ -5,12 +5,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -19,10 +24,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,15 +47,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
 
 /** What the picker has to draw: waiting for the rulebook, its month, or no answer. */
@@ -176,7 +185,17 @@ private fun MonthHeader(
                     .testTag("$tag.title"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                // At large text on a small phone the month shrinks to fit beside the arrows (iOS `minimumScaleFactor`).
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.Ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(17.sp, minScale = TEXT_MIN_SCALE),
+                )
                 Icon(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
@@ -226,7 +245,8 @@ private fun MonthGrid(
                     fontWeight = FontWeight.SemiBold,
                     color = PPInk.Ink2,
                     maxLines = 1,
-                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(13.sp, minScale = TEXT_MIN_SCALE),
                 )
             }
         }
@@ -292,12 +312,16 @@ private fun DayCell(
         Box(Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
             Text(
                 day.number,
-                modifier = Modifier.padding(4.dp).clearAndSetSemantics { },
+                // Its text stays in the tree, so the screen tests can check it is drawn whole; TalkBack reads the cell's
+                // description ("Today, Tuesday, 15 December 2026") in its place.
+                modifier = Modifier.padding(4.dp),
                 fontSize = 19.sp,
                 fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal,
                 color = ink,
                 maxLines = 1,
-                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                // Seven cells across a 320 dp phone at twice the text size: the number shrinks to its cell.
+                autoSize = IosLineLimitShrink(19.sp, minScale = TEXT_MIN_SCALE),
             )
         }
     }
@@ -353,13 +377,14 @@ private fun MonthChooser(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
+                                // Read as the box's description ("September 2026"), as the day numbers.
                                 choice.name,
-                                modifier = Modifier.clearAndSetSemantics { },
                                 fontSize = 17.sp,
                                 fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (!enabled) PPInk.Ink3 else if (shown) accent else PPInk.Ink, // ink3-ok: only a month outside the range is Ink3 (disabled)
                                 maxLines = 1,
-                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                autoSize = IosLineLimitShrink(17.sp, minScale = TEXT_MIN_SCALE),
                             )
                         }
                     }
@@ -375,13 +400,22 @@ private const val MAX_YEAR = 2100
 private const val MONTHS_PER_ROW = 3
 
 /**
+ * How far the picker's texts may shrink to fit (iOS `minimumScaleFactor`): half, which only twice the text size on a
+ * 320 dp phone needs. Layout only, no rule.
+ */
+private const val TEXT_MIN_SCALE = 0.5f
+
+/** Material's date picker dialog width, the most the dialogs' card takes. */
+private val DIALOG_MAX_WIDTH = 360.dp
+
+/**
  * A calendar in a dialog with OK and Cancel (the claim form, Insurance & accreditations, personal site audits, sub
  * contractor documents and the weekly report / pay run dates). It replaces Material's `DatePickerDialog` + `DatePicker`
  * and keeps each caller's handling: a tap only marks the day; OK gives the marked day (`YYYY-MM-DD`) to [onPicked]
  * when there is one, else runs [onNoPick]; Cancel and a tap outside run [onDismiss]. [initialKey] is marked at first
- * (not a day: nothing marked, and the calendar opens on the organisation's current month).
+ * (not a day: nothing marked, and the calendar opens on the organisation's current month). The dialog is
+ * [OrganizationDayPickerCard] in [DayPickerDialogWindow].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrganizationDayPickerDialog(
     initialKey: String?,
@@ -396,21 +430,85 @@ fun OrganizationDayPickerDialog(
     tag: String = "dayPicker",
 ) {
     var marked by rememberSaveable { mutableStateOf(initialKey?.takeIf { OrganizationCalendar.yearMonthOf(it) != null }) }
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = { marked?.let(onPicked) ?: onNoPick() },
-                modifier = okTag?.let { Modifier.testTag(it) } ?: Modifier,
-            ) { Text(okText) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = cancelTag?.let { Modifier.testTag(it) } ?: Modifier) { Text(cancelText) }
+    DayPickerDialogWindow(onDismiss) {
+        OrganizationDayPickerCard(
+            markedKey = marked,
+            onMark = { marked = it },
+            okText = okText,
+            cancelText = cancelText,
+            onOk = { marked?.let(onPicked) ?: onNoPick() },
+            onCancel = onDismiss,
+            firstKey = firstKey,
+            okTag = okTag,
+            cancelTag = cancelTag,
+            tag = tag,
+        )
+    }
+}
+
+/**
+ * What [OrganizationDayPickerDialog] shows: the calendar with [markedKey] marked, and Cancel and OK under it, in
+ * [DayPickerDialogCard]. Separate so the screen tests can lay it out at a small phone's width.
+ */
+@Composable
+internal fun OrganizationDayPickerCard(
+    markedKey: String?,
+    onMark: (String) -> Unit,
+    okText: String,
+    cancelText: String,
+    onOk: () -> Unit,
+    onCancel: () -> Unit,
+    firstKey: String? = null,
+    okTag: String? = null,
+    cancelTag: String? = null,
+    tag: String = "dayPicker",
+) {
+    DayPickerDialogCard(
+        buttons = {
+            TextButton(onClick = onCancel, modifier = cancelTag?.let { Modifier.testTag(it) } ?: Modifier) { Text(cancelText) }
+            TextButton(onClick = onOk, modifier = okTag?.let { Modifier.testTag(it) } ?: Modifier) { Text(okText) }
         },
     ) {
-        // Scrolls at large text, so every day and the buttons can still be reached.
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp)) {
-            OrganizationDayPicker(selectedKey = marked, onPick = { marked = it }, firstKey = firstKey, tag = tag)
+        Spacer(Modifier.height(12.dp))
+        OrganizationDayPicker(selectedKey = markedKey, onPick = onMark, firstKey = firstKey, tag = tag)
+    }
+}
+
+/**
+ * The window of the day picker dialogs, in place of Material's `DatePickerDialog`, whose card is always 360 dp wide
+ * and so is cut off on a phone narrower than that. Tapping outside or Back runs [onDismiss].
+ */
+@Composable
+internal fun DayPickerDialogWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+/**
+ * The day picker dialogs' card: Material's date picker dialog card (its colour, shape and elevation), as wide as the
+ * phone allows up to Material's 360 dp, with 16 dp either side. [content] scrolls (large text on a small phone) and
+ * [buttons] stay under it, at the end, wrapping when they don't fit on one line.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun DayPickerDialogCard(
+    buttons: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp).widthIn(max = DIALOG_MAX_WIDTH).fillMaxWidth().then(modifier),
+        shape = DatePickerDefaults.shape,
+        color = DatePickerDefaults.colors().containerColor,
+        tonalElevation = DatePickerDefaults.TonalElevation,
+    ) {
+        Column {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) { buttons() }
         }
     }
 }
