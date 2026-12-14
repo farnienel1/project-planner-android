@@ -23,6 +23,9 @@ import kotlinx.serialization.json.JsonPrimitive
  *   every Timestamp and drops the booking out of every `date >=` listener (known issue #49, closed for these three);
  * - `managerSiteBookings` stays refused both ways: the rulebook has no create builder for it yet (web P52).
  *
+ * Beside the guard, each create builder's document is written only into its own builder's collection
+ * ([CreateDocumentFields.BUILDER_COLLECTIONS], another safety catch).
+ *
  * Edits keep their own catch ([editWaitsOnP51]): an edit carrying a date-like field as an instant still waits.
  */
 fun interface CreateGuard {

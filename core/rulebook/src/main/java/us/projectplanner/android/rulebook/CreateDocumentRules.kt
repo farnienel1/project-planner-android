@@ -27,9 +27,18 @@ private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnle
 
 private fun JsonElement?.asTexts(): List<String>? = (this as? JsonArray)?.map { it.asText() ?: return null }
 
+/** The names of the rulebook's create builders, as [CreateDocument.builder] carries them. Names only. */
+object CreateDocumentBuilder {
+    const val BOOKING = "bookingCreateDocument"
+    const val SUBCONTRACTOR_BOOKING = "subcontractorBookingCreateDocument"
+    const val HOLIDAY_REQUEST = "holidayRequestCreateDocument"
+}
+
 /**
  * A new document as a create builder answers it (`CreateDocument` in createWrites.ts), ready for the write layer.
  *
+ * @property builder the [CreateDocumentBuilder] that made it, so the write layer writes it only into that builder's
+ *   collection (a labour booking never lands in `holidayBookings`).
  * @property documentId the id to write at (the same as the `id` field in [set]).
  * @property set every stored field. A field named in [timestampFields] holds epoch milliseconds (or null).
  * @property timestampFields fields written as the SDK Timestamp of that instant, never as the number.
@@ -37,6 +46,7 @@ private fun JsonElement?.asTexts(): List<String>? = (this as? JsonArray)?.map { 
  * @property withWriteMetadata the app adds `writeMetadataFields(uid, 'android')`.
  */
 data class CreateDocument(
+    val builder: String,
     val documentId: String,
     val set: JsonObject,
     val timestampFields: List<String>,
@@ -53,8 +63,12 @@ sealed interface CreateDocumentAnswer {
     data class Refused(val errors: List<String>) : CreateDocumentAnswer
 }
 
-/** Reads a `CreateDocumentResult`; null when it is not that shape (no answer is never a write). */
-internal fun readCreateDocumentAnswer(answer: JsonElement?): CreateDocumentAnswer? {
+/**
+ * Reads [builder]'s `CreateDocumentResult`; null when it is not that shape (no answer is never a write): `ok` not a
+ * boolean, an empty or missing `documentId`, `set` not an object, a field list that is not all texts, `withWriteMetadata`
+ * not a boolean, or a refusal without its `errors` texts.
+ */
+internal fun readCreateDocumentAnswer(builder: String, answer: JsonElement?): CreateDocumentAnswer? {
     val obj = answer as? JsonObject ?: return null
     return when (obj["ok"].asBool()) {
         true -> {
@@ -63,7 +77,7 @@ internal fun readCreateDocumentAnswer(answer: JsonElement?): CreateDocumentAnswe
             val timestampFields = obj["timestampFields"].asTexts() ?: return null
             val serverTimeFields = obj["serverTimeFields"].asTexts() ?: return null
             val withWriteMetadata = obj["withWriteMetadata"].asBool() ?: return null
-            CreateDocumentAnswer.Ok(CreateDocument(documentId, set, timestampFields, serverTimeFields, withWriteMetadata))
+            CreateDocumentAnswer.Ok(CreateDocument(builder, documentId, set, timestampFields, serverTimeFields, withWriteMetadata))
         }
         false -> CreateDocumentAnswer.Refused(obj["errors"].asTexts() ?: return null)
         null -> null
@@ -71,7 +85,7 @@ internal fun readCreateDocumentAnswer(answer: JsonElement?): CreateDocumentAnswe
 }
 
 private suspend fun RulebookEngine.createDocument(function: String, input: JsonObject): CreateDocumentAnswer? =
-    readCreateDocumentAnswer(call(function, args(input)).valueOrNull())
+    readCreateDocumentAnswer(function, call(function, args(input)).valueOrNull())
 
 /**
  * `bookingCreateDocument(input)`: a new labour booking (`organizations/{orgId}/bookings/{id}`). [input] is the
@@ -80,7 +94,7 @@ private suspend fun RulebookEngine.createDocument(function: String, input: JsonO
  * engine had no answer. iOS twin: not yet; iOS hand-off v1.123.0.
  */
 suspend fun RulebookEngine.bookingCreateDocument(input: JsonObject): CreateDocumentAnswer? =
-    createDocument("bookingCreateDocument", input)
+    createDocument(CreateDocumentBuilder.BOOKING, input)
 
 /**
  * `subcontractorBookingCreateDocument(input)`: a new subcontractor booking
@@ -89,7 +103,7 @@ suspend fun RulebookEngine.bookingCreateDocument(input: JsonObject): CreateDocum
  * answer. iOS twin: not yet; iOS hand-off v1.123.0.
  */
 suspend fun RulebookEngine.subcontractorBookingCreateDocument(input: JsonObject): CreateDocumentAnswer? =
-    createDocument("subcontractorBookingCreateDocument", input)
+    createDocument(CreateDocumentBuilder.SUBCONTRACTOR_BOOKING, input)
 
 /**
  * `holidayRequestCreateDocument(input)`: a new leave request (`organizations/{orgId}/holidayBookings/{id}`, one per
@@ -99,7 +113,7 @@ suspend fun RulebookEngine.subcontractorBookingCreateDocument(input: JsonObject)
  * hand-off v1.123.0.
  */
 suspend fun RulebookEngine.holidayRequestCreateDocument(input: JsonObject): CreateDocumentAnswer? =
-    createDocument("holidayRequestCreateDocument", input)
+    createDocument(CreateDocumentBuilder.HOLIDAY_REQUEST, input)
 
 /**
  * `isNewDocumentIdForm(id)`: true when [id] has the form of a new document id (`NEW_DOCUMENT_ID_FORM`, an upper-case

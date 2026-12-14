@@ -231,6 +231,7 @@ class BookingReplayTest {
         val payload = DocumentCreatePayload(
             "organizations/o1/holidayBookings/H-1", set, withMetadata = true,
             serverTimeFields = listOf("createdAt", "updatedAt"), timestampFields = listOf("startDate", "endDate"),
+            builder = "holidayRequestCreateDocument",
         )
         store.enqueue(
             bookingEntry(
@@ -248,6 +249,78 @@ class BookingReplayTest {
         assertTrue(fields.containsKey("approvedAt"))
         assertNull(fields["approvedAt"])
         assertEquals("SERVER_TIME", fields["createdAt"])
+    }
+
+    // MARK: - Creates that cannot be written as queued
+
+    /**
+     * A create queued before rulebook 1.123.0 (known issue #49's shape: millisecond numbers in `date` and `createdAt`,
+     * no `timestampFields`, no builder) is never written with numeric dates. It is a failed try each pass, so it stops
+     * at MAX_ATTEMPTS and waits for Retry or Discard, instead of being retried for ever.
+     */
+    @Test fun anOldQueuedCreateIsNeverWrittenWithNumericDatesAndCountsAsATry() = runTest {
+        store.enqueueBookingSave(saveEntry(legacyCreate("n1"), id = "old"))
+        val r = replayer(allowAll)
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertTrue(sink.sets.isEmpty())
+        assertTrue(sink.written.isEmpty())
+        val kept = store.entries.value.single()
+        assertEquals(1, kept.attemptCount)
+        assertEquals(OutboxReplayer.UNREADABLE, kept.lastError)
+        repeat(OutboxReplayer.MAX_ATTEMPTS + 2) { r.replay("u1") }
+        assertEquals(OutboxReplayer.MAX_ATTEMPTS, store.entries.value.single().attemptCount)
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    /**
+     * A create whose Timestamp field is not a number (it would have been "no rulebook answer") or whose `set.id` is not
+     * its document id (it would have been "not allowed") is a counted failure of that entry alone: a later entry in the
+     * same pass is still sent.
+     */
+    @Test fun aBadQueuedCreateDoesNotStopThePass() = runTest {
+        val notANumber = savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("createdAt" to 1_765_700_000_000L))
+            .let { it.copy(set = JsonObject(it.set + ("date" to JsonPrimitive("soon"))), timestampFields = listOf("date", "createdAt")) }
+        val wrongId = savePayload(documentId = "n2", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L))
+            .let { it.copy(set = JsonObject(it.set + ("id" to JsonPrimitive("someone-else")))) }
+        store.enqueueBookingSave(saveEntry(notANumber, id = "bad-date", createdAtMs = 1L))
+        store.enqueueBookingSave(saveEntry(wrongId, id = "bad-id", createdAtMs = 2L))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n3", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "good", createdAtMs = 3L))
+        assertEquals(ReplayReport(1, 2, 0), replayer().replay("u1"))
+        assertEquals("organizations/o1/bookings/n3", sink.sets.single().first)
+        assertEquals(listOf("bad-date", "bad-id"), store.entries.value.map { it.id })
+        store.entries.value.forEach {
+            assertEquals(1, it.attemptCount)
+            assertEquals(OutboxReplayer.UNREADABLE, it.lastError)
+        }
+    }
+
+    /**
+     * A `bookingCreateDocument` answer is only ever written into `bookings`: queued under the subcontractor collection
+     * it is not written, and counts as a try (CreateDocumentFields.BUILDER_COLLECTIONS, a safety catch).
+     */
+    @Test fun aCreateFromAnotherBuildersCollectionIsNotWritten() = runTest {
+        val labourAnswer = savePayload(documentId = "n1", isCreate = true, collection = "subcontractorBookings", timestamps = mapOf("date" to 1_797_206_400_000L))
+        store.enqueueBookingSave(saveEntry(labourAnswer))
+        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertTrue(sink.sets.isEmpty())
+        assertEquals(1, store.entries.value.single().attemptCount)
+    }
+
+    /** An old queued leave request (no builder, no `timestampFields`) is never written either, and counts as a try. */
+    @Test fun anOldQueuedLeaveRequestIsNotWrittenAndCounts() = runTest {
+        val set = JsonObject(mapOf(
+            "id" to JsonPrimitive("H-1"), "startDate" to JsonPrimitive(1_797_811_200_000L), "endDate" to JsonPrimitive(1_797_984_000_000L),
+        ))
+        val old = JsonObject(mapOf(
+            "documentPath" to JsonPrimitive("organizations/o1/holidayBookings/H-1"), "set" to set,
+            "withMetadata" to JsonPrimitive(true), "serverTimeFields" to JsonArray(listOf(JsonPrimitive("createdAt"), JsonPrimitive("updatedAt"))),
+        ))
+        store.enqueue(bookingEntry(OutboxOperation.LEAVE_CREATE, "annual_leave.request", old, "l-old", 10L))
+        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertTrue(sink.sets.isEmpty())
+        val kept = store.entries.value.single()
+        assertEquals(1, kept.attemptCount)
+        assertEquals(OutboxReplayer.UNREADABLE, kept.lastError)
     }
 
     /** An edit of a create held for an app update never overtakes it: it waits in the same pass, not sent, not counted. */
@@ -372,6 +445,24 @@ class BookingReplayTest {
             ),
             writes,
         )
+    }
+
+    /**
+     * An old queued Replace whose new booking has no builder (numbers in its dates): nothing is created or deleted, and it
+     * is a failed try, never "no rulebook answer" for the whole pass.
+     */
+    @Test fun anOldQueuedReplaceIsNotWrittenAndCounts() = runTest {
+        sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
+        store.enqueueBookingReplace(replaceEntry(id = "r-old", legacy = true))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n3", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "good", createdAtMs = 99L))
+        assertEquals(ReplayReport(1, 1, 0), replayer().replay("u1"))
+        assertTrue(sink.committed.all { it.isEmpty() })
+        assertTrue("organizations/o1/bookings/old1" in sink.docs)
+        assertEquals("organizations/o1/bookings/n3", sink.sets.single().first)
+        val kept = store.entries.value.single()
+        assertEquals("r-old", kept.id)
+        assertEquals(1, kept.attemptCount)
+        assertEquals(OutboxReplayer.UNREADABLE, kept.lastError)
     }
 
     @Test fun aReplaceWhoseBookingChangedIsRefusedAndRecorded() = runTest {
