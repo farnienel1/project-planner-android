@@ -140,6 +140,7 @@
     <string name="sync_change_profile">My profile</string>
     <string name="sync_change_notifications">My notifications</string>
     <string name="sync_change_annual_leave">Annual leave request</string>
+    <string name="sync_change_my_list">My list</string>
     <string name="sync_change_other">Change</string>
     <!-- iOS OfflineOutboxEntry.displayTitle and OfflineSyncQueueSheet / NotSyncedView buttons (Swift strings, P38). -->
     <string name="sync_change_labour_booking">Labour booking</string>

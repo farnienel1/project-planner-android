@@ -20,6 +20,14 @@ class OfflineRulesTest {
         assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("not.an.action"))
     }
 
+    /** 1.124.0 (RULEBOOK §36): P59 My list and P39 mark read allowed offline; P57 own leave cancel and slot change online only. */
+    @Test fun theIdsAddedIn1_124_0() = runTest {
+        assertEquals(OfflineAvailability.ALLOWED_OFFLINE, engine.offlineAvailability("works.my_list"))
+        assertEquals(OfflineAvailability.ALLOWED_OFFLINE, engine.offlineAvailability("notifications.mark_read"))
+        assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("annual_leave.cancel_request"))
+        assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("annual_leave.change_slot"))
+    }
+
     @Test fun lastUpdatedIsInTheOrganisationsZone() = runTest {
         // 24 Oct 2026 13:05 UTC is 14:05 in London (summer time until 25 Oct).
         assertEquals("Last updated 24 Oct 2026, 14:05", engine.offlineLastUpdatedLabel("2026-10-24T13:05:00Z", "Europe/London"))
