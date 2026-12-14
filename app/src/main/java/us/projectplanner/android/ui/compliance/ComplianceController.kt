@@ -137,6 +137,12 @@ class ComplianceController(
     private val _ui = MutableStateFlow(ComplianceUi())
     val ui: StateFlow<ComplianceUi> = _ui.asStateFlow()
     private var saving: Job? = null
+    /**
+     * The file the save under way is uploading, kept until that save ends (known issue #138). iOS's save takes its own
+     * copy of the picked file when Save is pressed (`save(details, file)`, `InsuranceAccreditationsView.swift:627`), so a
+     * pick during the save (Choose file is never disabled, :527) only replaces the form's `file` (:606).
+     */
+    private var uploading: PickedComplianceFile? = null
 
     /** Asks the offline table again (at start and whenever the connection changes). */
     fun refreshGate() {
@@ -226,7 +232,9 @@ class ComplianceController(
 
     /**
      * Checks the picked copy (`uploadAllowed` for `org_compliance_document`), removes its location and keeps it,
-     * replacing an earlier pick. A copy whose location could not be removed is deleted and refused.
+     * replacing an earlier pick. A copy whose location could not be removed is deleted and refused. Works while saving
+     * too, as iOS (owner decision 14 Dec, Q-compliance): the earlier pick is then deleted only if the save is not
+     * uploading it ([uploading]); the save deletes it when it ends (known issue #138).
      */
     fun pick(file: PickedComplianceFile) {
         scope.launch {
@@ -243,7 +251,7 @@ class ComplianceController(
                         return@launch
                     }
                     _ui.update { it.copy(form = it.form?.copy(file = file, problem = null)) }
-                    earlier?.takeIf { it != file }?.let(::delete)
+                    earlier?.takeIf { it != file && it != uploading }?.let(::delete)
                 }
                 is UploadCheckResult.Refused -> {
                     delete(file)
@@ -260,14 +268,27 @@ class ComplianceController(
     /** A pick that could not be read (the picker's file is gone): shown as the rulebook words an empty file. */
     fun pickFailed(problem: ComplianceProblem) = setFormProblem(problem)
 
-    /** Save: the rulebook's form check, then the file, then the editor's write (iOS `OrgComplianceDocumentForm.submit`). */
+    /**
+     * Save: the rulebook's form check, then the file, then the editor's write (iOS `OrgComplianceDocumentForm.submit`).
+     * The save sends the form as it was when Save was pressed, file included (iOS :614–627). Once saved the form closes
+     * and every file it held goes, a newer pick included (iOS `dismiss()`, :632). A failed save keeps the form with its
+     * newer pick, if any (iOS :629–630), and deletes the file it tried if the form no longer holds it.
+     */
     fun save() {
         val form = _ui.value.form ?: return
         if (form.saving) return
         _ui.update { it.copy(form = form.copy(saving = true, problem = null)) }
+        uploading = form.file
         saving = scope.launch {
             val problem = run(form)
-            if (problem == null) form.file?.let(::delete)
+            uploading = null
+            val now = _ui.value.form?.file
+            if (problem == null) {
+                form.file?.let(::delete)
+                now?.takeIf { it != form.file }?.let(::delete)
+            } else {
+                form.file?.takeIf { it != now }?.let(::delete)
+            }
             _ui.update { ui ->
                 val current = ui.form ?: return@update ui
                 if (problem == null) ui.copy(form = null) else ui.copy(form = current.copy(saving = false, problem = problem))
@@ -292,19 +313,31 @@ class ComplianceController(
         return problemOf(outcome)
     }
 
-    /** Cancel or Back: a save still uploading is cancelled (the editor deletes what it uploaded); the pick is deleted. */
+    /**
+     * Cancel or Back (both off while saving, as iOS: `.disabled(saving)`, :586, `.interactiveDismissDisabled(saving)`,
+     * :598), or a new form: a save still uploading is cancelled (the editor deletes what it uploaded); the picks are
+     * deleted, the one the save was uploading included.
+     */
     fun closeForm() {
+        val sent = uploading
         saving?.cancel()
         saving = null
-        _ui.value.form?.file?.let(::delete)
+        uploading = null
+        val held = _ui.value.form?.file
+        held?.let(::delete)
+        sent?.takeIf { it != held }?.let(::delete)
         _ui.update { it.copy(form = null) }
     }
 
-    /** The page is gone ([scope] is cancelled): stop a save and delete the pick on this thread. */
+    /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
     fun release() {
+        val sent = uploading
         saving?.cancel()
         saving = null
-        _ui.value.form?.file?.source?.file?.delete()
+        uploading = null
+        val held = _ui.value.form?.file
+        held?.source?.file?.delete()
+        sent?.takeIf { it != held }?.source?.file?.delete()
         _ui.update { it.copy(form = null) }
     }
 

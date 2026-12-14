@@ -18,6 +18,11 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
 
@@ -180,8 +185,10 @@ class WorksListContentTest {
 
     /**
      * Launch checklist 6.7: the Projects list at the largest text, in dark mode, on a small phone and all together: the
-     * title, the status tiles (count and name drawn whole), the search field and filter menu, and a job card can be
-     * reached and pressed.
+     * title, the status tiles, the search field and filter menu, and a job card can be reached and pressed. The status
+     * tiles are as iOS's `WorksDashboardStatsRow` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov
+     * "wrap"): the count on one line (`lineLimit(1)`, `WorksDashboardCard.swift:227`) and the name on two at most
+     * (`lineLimit(2)`, :232), each ending in "…" where it does not fit (SwiftUI's default tail truncation).
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val opened = mutableListOf<String>()
@@ -191,7 +198,16 @@ class WorksListContentTest {
             rule.onNodeWithTag("projects.title").assertUsable().assertTextNotCut()
             listOf("active", "upcoming", "completed").forEach { tab ->
                 rule.onNodeWithTag("projects.tile.$tab").assertUsable()
-                rule.assertTextsNotCut("projects.tile.$tab")
+                val texts = rule.onAllNodes(
+                    hasAnyAncestor(hasTestTag("projects.tile.$tab")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
+                    useUnmergedTree = true,
+                )
+                val count = texts.fetchSemanticsNodes().size
+                assertTrue("count and name in projects.tile.$tab", count == 2)
+                repeat(count) { i ->
+                    val words = texts[i].fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+                    texts[i].assertTextMatchesIosLimit(lines = if (words.all(Char::isDigit)) 1 else 2, ellipsis = true)
+                }
             }
             rule.onNodeWithTag("projects.tile.active").performClick()
             rule.onNodeWithTag("projects.search").assertUsable()
