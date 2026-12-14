@@ -72,7 +72,10 @@ class LeaveReplayRecheckTest {
     ))
 
     private fun open(org: String = "o1", uid: String = "u1") = context.opened(object : OpenSessionReads {
-        override val session = Session(organizationId = org, uid = uid)
+        override val session = Session(
+            uid = uid, email = null, organizationId = org, organizationName = "Acme", timeZone = "Europe/London",
+            permissionLevel = "operative", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+        )
         override suspend fun bookingAccess(): ReplayBookingAccess? = null
         override suspend fun linkedRowInputs(): LinkedRowInputs? = null
         override suspend fun ownLeaveRecords(): List<JsonObject>? = records
