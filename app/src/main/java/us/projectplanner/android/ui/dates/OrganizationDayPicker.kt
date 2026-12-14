@@ -306,8 +306,9 @@ private fun DayCell(
 ) {
     // iOS's graphical picker: the picked day in a light circle of the tint with its number in the tint, or a solid tint
     // circle with a white number when the picked day is today; today otherwise has its number in the tint. The light
-    // circle is [accentTint], opaque, so the number stands out the same on any card in dark mode (a see-through tint of
-    // the accent over Date Overview's dark grey card left the number under 3:1).
+    // circle is [accentTint], opaque, so the number stands out the same on any card. A see-through tint of the accent
+    // depended on the card behind it in dark mode: about 4.0:1 on Date Overview's card, 3.3:1 on the dialogs' and
+    // 2.75:1 on a Material `Card` (#3A3A3C), under 3:1.
     val fill = when {
         isSelected && isToday -> accent
         isSelected -> accentTint

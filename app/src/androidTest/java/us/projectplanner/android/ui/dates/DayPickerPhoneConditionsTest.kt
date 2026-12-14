@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +25,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.overview.OverviewCard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -136,10 +136,11 @@ class DayPickerPhoneConditionsTest {
     @Test fun theCalendarOnAPageFitsEachPhone() = rule.showUnderEachCondition(
         content = {
             WithOrgCalendar(calendar) {
-                // As Date Overview hosts it (DailyOverviewScreen.kt: a Material `Card` in a scrolling column), so dark mode
-                // is checked on the card the app draws behind it.
+                // As Date Overview hosts it: the screen's own card (`OverviewCard`, DailyOverviewScreen.kt, on the page's
+                // surface colour with 22 dp corners) in a scrolling column, so dark mode is checked on the card the app
+                // draws behind it.
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Card(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
+                    OverviewCard(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
                         OrganizationDayPicker(selectedKey = "2026-12-08", onPick = {}, tag = "page")
                     }
                 }
