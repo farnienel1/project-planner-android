@@ -443,6 +443,7 @@ internal fun UserTimesheetsContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
     Row(
@@ -457,7 +458,9 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
             } else period
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // iOS puts "REV N" beside the status pill (`statusPill(for:)`, InvoicingView.swift:5558–5563). Launch
+            // checklist 6.7: here it sits after the period and goes to the next line whole when it doesn't fit.
+            FlowRow(verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
             }

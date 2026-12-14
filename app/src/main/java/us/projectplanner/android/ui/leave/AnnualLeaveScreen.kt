@@ -282,7 +282,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    // iOS `teamPersonRow` (HolidayView.swift:1093–1099): the initials in a fixed circle. Launch checklist 6.7:
+                    // at the largest text they shrink to fit the circle instead of being cut.
+                    Text(
+                        initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
+                        autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelLarge.fontSize, minScale = 1f, lines = 1),
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))

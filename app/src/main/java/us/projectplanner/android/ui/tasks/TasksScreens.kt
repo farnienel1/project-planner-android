@@ -118,6 +118,7 @@ private fun PeopleLine(icon: ImageVector, names: List<String>) {
 }
 
 /** A task card (iOS `MyTasksRedesignTaskCard` / `ProjectTaskRow`), without its action buttons (writes come later). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: () -> Unit) {
     val stripe = if (task.overdue) PPInk.Red else toneColour(task.statusTone).first
@@ -137,7 +138,10 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         if (!showJob) task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
         PeopleLine(Icons.Rounded.Badge, task.managers)
         PeopleLine(Icons.Rounded.Person, task.operatives)
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // iOS `MyTasksRedesignTaskCard`: the checklist row, then the priority pill pushed right (TasksDetailView.swift:727–731).
+        // Launch checklist 6.7: when the due words, the checklist count and the pill don't fit on one line (the largest
+        // text), the pill goes to the next line whole instead of being squeezed to nothing.
+        FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 task.dueLabel,
                 style = MaterialTheme.typography.bodySmall,

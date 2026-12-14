@@ -269,7 +269,9 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                     Spacer(Modifier.width(6.dp))
                     val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                     else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
-                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
+                    // iOS: `lineLimit(1)` (MaterialsProjectListUI.swift:137–140). Launch checklist 6.7: here the line wraps
+                    // between words beside the status at the largest text, never cut.
+                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("materials.line.${line.id}.meta"))
                 }
             }
         }

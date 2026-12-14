@@ -224,6 +224,10 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
+                // iOS `OperativeTabButton` (OperativesView.swift:1319–1335): `lineLimit(1)` in a third of the capsule.
+                // Launch checklist 6.7: a name wider than its third at the largest text ("Inactive") shrinks as a whole
+                // word instead of splitting.
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 1),
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
             )
@@ -250,12 +254,13 @@ internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 4
 /** A small tinted capsule (iOS `ManagerStatusPill`). */
 @Composable
 internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f)) {
+    // iOS `ManagerStatusPill` (ManagersView.swift:306–319) is one line (`lineLimit(1)`) and truncates. Launch checklist
+    // 6.7: here it wraps between words when it doesn't fit ("Expires 20 Dec 2026" at the largest text), never cut.
     Text(
         text,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = PPInk.textFor(colour),
-        maxLines = 1,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -444,7 +449,13 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val ink = if (on) PPColor.Navy else Color.White.copy(alpha = 0.85f)
-                Text(segmentTitle(segment), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ink)
+                // iOS `manageUsersStatusChips` (ManageUsersView.swift:528–560): the name and its count in a third of the
+                // row. Launch checklist 6.7: a name wider than the room left at the largest text shrinks as a whole word.
+                Text(
+                    segmentTitle(segment), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ink,
+                    autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodySmall.fontSize, minScale = 1f, lines = 1),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "${ui.counts[segment] ?: 0}",

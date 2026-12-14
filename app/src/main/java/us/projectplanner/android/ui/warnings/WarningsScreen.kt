@@ -302,14 +302,20 @@ private fun NoticeRowView(row: NoticeRow) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () -> Unit) {
     StripeCard(PPInk.Slate, tag = "warnings.approved.${card.key}") {
         Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+            // iOS `approvedClashesSection` (WarningsDetailView.swift:1361–1384): the words, then Un-approve on the right.
+            // Launch checklist 6.7: when both don't fit on one line (the largest text, a small phone), Un-approve goes to
+            // the next line whole instead of squeezing the words until they split.
+            FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                }
                 if (r.approveGate !is ActionGate.RulesUnavailable) {
                     if (r.unapproving == card.key) {
                         CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.key}.busy"), strokeWidth = 2.dp)

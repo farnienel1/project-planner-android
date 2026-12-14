@@ -451,7 +451,12 @@ fun MenuRow(
         IconTile(icon, tint, tile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
+            // A single word wider than the room left beside the detail ("Operative" on a small phone at the largest
+            // text) shrinks as a whole word; otherwise the title is drawn at full size and wraps at spaces.
+            Text(
+                title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyLarge.fontSize, minScale = 1f, lines = 2),
+            )
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp)) }

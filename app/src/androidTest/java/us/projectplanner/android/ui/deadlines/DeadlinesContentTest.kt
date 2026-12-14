@@ -174,7 +174,7 @@ class DeadlinesContentTest {
             rule.onNodeWithTag("deadlines.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("deadlines.summary").assertUsable().assertTextNotCut()
             tabs.forEach { (key, _, _) -> rule.onNodeWithTag("deadlines.tab.$key").assertUsable().assertTextNotCut() }
-            rule.onNodeWithTag("deadlines.tab.overdue").performClick()
+            rule.onNodeWithTag("deadlines.tab.overdue").assertUsable().performClick()
             rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d1"))
             rule.onNodeWithTag("deadlines.row.d1").assertUsable().performClick()
             rule.assertTextsNotCut("deadlines.row.d1")

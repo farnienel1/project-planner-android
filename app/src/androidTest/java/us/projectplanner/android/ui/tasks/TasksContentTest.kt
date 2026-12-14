@@ -284,8 +284,8 @@ class TasksContentTest {
                 rule.onNodeWithTag("tasks.tab.$key").assertUsable().assertTextNotCut()
             }
             listOf("mine", "everyone").forEach { key -> rule.onNodeWithTag("tasks.scope.$key").assertUsable().assertTextNotCut() }
-            rule.onNodeWithTag("tasks.scope.mine").performClick()
-            rule.onNodeWithTag("tasks.tab.overdue").performClick()
+            rule.onNodeWithTag("tasks.scope.mine").assertUsable().performClick()
+            rule.onNodeWithTag("tasks.tab.overdue").assertUsable().performClick()
             rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag("tasks.row.t-late"))
             rule.onNodeWithTag("tasks.row.t-late").assertUsable().performClick()
             rule.assertTextsNotCut("tasks.row.t-late")
