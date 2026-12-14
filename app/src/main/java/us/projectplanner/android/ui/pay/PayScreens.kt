@@ -457,8 +457,9 @@ internal fun UserTimesheetsContent(
 private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
     // iOS signed-off row (`HStack(spacing: 12)`, InvoicingView.swift:5240–5258): avatar, the words (no line limit),
     // `Spacer()`, then `statusPill(for:)` (:5557–5563): "REV N" 4 from the status, on the right. The width is shared as
-    // `HStack` shares it ([IosHStack]): the words and the "REV N" + pill group share the row, the spacer gets only what
-    // they leave; neither "REV N" nor the pill has `fixedSize()` on iOS, so the pill can shrink to one line with "…".
+    // `HStack` shares it ([IosHStack]): the words are offered the row less the "REV N" + pill group's narrowest width;
+    // that group (shrinkable) and then the spacer get only what is left. Neither "REV N" nor the pill has `fixedSize()`
+    // on iOS, so when the words need the room the pill shrinks to one line with "…".
     IosHStack(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
         spacing = 12.dp,
