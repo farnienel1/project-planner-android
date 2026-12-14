@@ -30,7 +30,9 @@ class LeaveRequestFollowUpsTest {
         override fun settled(entry: OutboxEntry, confirmed: Boolean) {
             told += entry.entityId to confirmed
         }
-        override fun forgotten() {
+        override suspend fun forgotten() {
+            // Takes a moment, as clearing a file does: the sign-out must still wait for it.
+            kotlinx.coroutines.delay(10)
             forgotten++
         }
     }
@@ -111,10 +113,33 @@ class LeaveRequestFollowUpsTest {
         assertEquals(listOf("H-1" to false), told)
     }
 
-    @Test fun signingOutForgetsThem() = runTest {
+    @Test fun signingOutForgetsThemBeforeItReturns() = runTest {
         store.enqueue(leaveEntry())
         replayer().forgetAccount()
+        // Awaited: done before the next account can sign in, so it never wipes that account's held notices.
         assertEquals(1, forgotten)
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun aLateConfirmationAfterSignOutTellsNothing() = runTest {
+        sink.answerAtOnce = null
+        store.enqueue(leaveEntry())
+        val r = replayer()
+        r.replay("u1")
+        r.forgetAccount()
+        sink.finish!!(null)
+        testScheduler.runCurrent()
+        assertTrue("nothing is done for the old account", told.isEmpty())
+    }
+
+    @Test fun aLateConfirmationForAnotherAccountTellsNothing() = runTest {
+        sink.answerAtOnce = null
+        store.enqueue(leaveEntry())
+        val r = replayer()
+        r.replay("u1")
+        r.signedIn("u2")
+        sink.finish!!(null)
+        testScheduler.runCurrent()
         assertTrue(told.isEmpty())
     }
 

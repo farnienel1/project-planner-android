@@ -57,8 +57,11 @@ interface OutboxFollowUps {
      */
     fun settled(entry: OutboxEntry, confirmed: Boolean)
 
-    /** Sign-out: the queue was cleared, so nothing held for it will ever settle. */
-    fun forgotten() {}
+    /**
+     * Sign-out: the queue was cleared, so nothing held for it will ever settle. Awaited by
+     * [OutboxReplayer.forgetAccount], so it has finished before the next account signs in.
+     */
+    suspend fun forgotten() {}
 
     companion object {
         /** No follow-ups. */
@@ -155,6 +158,7 @@ class OutboxReplayer(
         latestUid = ""
         refusedState.update { emptyList() }
         store.clearAll()
+        // Awaited, not launched: a new account's held notices are never wiped by the old account's sign-out.
         tell { followUps.forgotten() }
     }
 
@@ -323,12 +327,13 @@ class OutboxReplayer(
 
     /**
      * Hears a write Firestore held past its wait: a later failure is read as an immediate one ([lateFailure]); a later
-     * confirmation runs [confirmed], if any.
+     * confirmation runs [confirmed], if any, only while the account that queued it is still the one signed in (as
+     * [lateFailure]): after a sign-out or an account switch nothing is done for the old account.
      */
     private fun late(entry: OutboxEntry, isCreate: Boolean, confirmed: (suspend () -> Unit)? = null): (Throwable?) -> Unit =
         { error ->
             if (error != null) lateScope.launch { lateFailure(entry, error, isCreate) }
-            else if (confirmed != null) lateScope.launch { confirmed() }
+            else if (confirmed != null) lateScope.launch { if (entry.userId.trim() == latestUid) confirmed() }
         }
 
     private suspend fun sendPartial(entry: OutboxEntry, payload: PartialUpdatePayload): ReplayOutcome {

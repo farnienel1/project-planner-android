@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -30,8 +31,10 @@ import us.projectplanner.android.rulebook.holidayRequestNotice
 import us.projectplanner.android.rulebook.holidayRequestRecipients
 import us.projectplanner.android.rulebook.holidayRequestSubmittedType
 import us.projectplanner.android.rulebook.notificationCreateFields
+import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.text
 
-/** One person booked in one save: the id the bookings are filed under and the organisation days booked. */
+/** One booked id in one save: the id the bookings are filed under and the organisation days booked under it. */
 data class BookedPerson(val bookedPersonId: String, val dayKeys: List<String>)
 
 /**
@@ -65,8 +68,10 @@ data class BookingNoticeSave(
  * @property organizationId the organisation the request was saved in; the notice is written there, also when another
  *   organisation is open by the time it is sent (as iOS).
  * @property actorUid the account that asked (the rows' `actorUserId`, the writer's uid).
- * @property requester the requester as `holidayRequestRecipients` takes them (the person as `parseUserDocument`
- *   reads them, or `{ id }`).
+ * @property requesterUserId the requester's account id. Only the id is kept on the phone: the person is read from
+ *   the organisation's roster when the notice is sent (iOS `holidayRequestTargets`), never from a stored copy.
+ * @property assignedManagerUserId the requester's stored line manager id, sent only when the roster has no row for
+ *   them (iOS `DeferredLeaveNotice.assignedManagerUserId`, the same fallback).
  * @property requesterName the name the notice shows; the caller's, until web P189 names the rule.
  * @property startDayKey the first day, [endDayKey] the last (`YYYY-MM-DD`, organisation days).
  */
@@ -75,7 +80,8 @@ data class DeferredLeaveNotice(
     val holidayId: String,
     val organizationId: String,
     val actorUid: String,
-    val requester: JsonObject,
+    val requesterUserId: String,
+    val assignedManagerUserId: String? = null,
     val requesterName: String?,
     val startDayKey: String,
     val endDayKey: String?,
@@ -208,15 +214,14 @@ class BookingLeaveNotices(
     // MARK: - Bookings
 
     /**
-     * "You've Been Booked" for everyone [save] booked (iOS `notifyBookedUsers`). Each booked id is resolved to its
-     * account by `bookingCreatedRecipients` (never the booker: booking yourself tells nobody); booked ids that are the
-     * same account give that person one row listing all their days.
+     * "You've Been Booked" for everyone [save] booked (iOS `notifyBookedUsers`, NotificationService.swift :569–603): one
+     * row per booked id, its account named by `bookingCreatedRecipients` (never the booker: booking yourself tells
+     * nobody), every day booked under that id in the row (`bookingCreatedNotice`, P55). Two booked ids that are one
+     * account give two rows, as on iOS: the rulebook has no rule that joins them yet (a web proposal).
      */
     suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport {
         if (save.people.isEmpty()) return NoticeReport()
         val bookedBy = engine.bookingBookedByText(save.booker) ?: return NoticeReport(rulesUnavailable = true)
-        // One row per person per save (P55): the rulebook names each booked id's account; ids of one account join.
-        val byRecipient = LinkedHashMap<String, Pair<String, MutableSet<String>>>()
         var report = NoticeReport()
         for (person in save.people) {
             val recipients = engine.bookingCreatedRecipients(listOf(person.bookedPersonId), save.booker, save.roster, save.catalogue)
@@ -225,11 +230,7 @@ class BookingLeaveNotices(
                 continue
             }
             val recipient = recipients.firstOrNull() ?: continue
-            byRecipient.getOrPut(recipient) { person.bookedPersonId to linkedSetOf() }.second += person.dayKeys
-        }
-        for ((recipient, entry) in byRecipient) {
-            val (bookedPersonId, dayKeys) = entry
-            val answer = engine.bookingCreatedNotice(recipient, bookedPersonId, bookedBy, save.job, dayKeys.toList())
+            val answer = engine.bookingCreatedNotice(recipient, person.bookedPersonId, bookedBy, save.job, person.dayKeys)
             val notice = answer?.value
             report += when {
                 answer == null -> NoticeReport(rulesUnavailable = true)
@@ -284,8 +285,9 @@ class BookingLeaveNotices(
         settled(entry.entityId, entry.organizationId, confirmed)
     }
 
-    override fun forgotten() {
-        scope.launch { queue.clear() }
+    /** Awaited by the sign-out ([OutboxFollowUps.forgotten]), so the next account's held notices are never wiped. */
+    override suspend fun forgotten() {
+        queue.clear()
     }
 
     /**
@@ -296,7 +298,8 @@ class BookingLeaveNotices(
     private suspend fun send(notice: DeferredLeaveNotice, trigger: String): NoticeReport {
         val roster = rosters.roster(notice.organizationId) ?: return NoticeReport(notWritten = 1)
         val type = engine.holidayRequestSubmittedType() ?: return NoticeReport(rulesUnavailable = true)
-        val recipients = engine.holidayRequestRecipients(notice.requester, roster) ?: return NoticeReport(rulesUnavailable = true)
+        val requester = requester(notice, roster) ?: return NoticeReport(rulesUnavailable = true)
+        val recipients = engine.holidayRequestRecipients(requester, roster) ?: return NoticeReport(rulesUnavailable = true)
         var report = NoticeReport()
         for (approver in recipients) {
             val answer = engine.holidayRequestNotice(
@@ -315,6 +318,22 @@ class BookingLeaveNotices(
             }
         }
         return report
+    }
+
+    /**
+     * The requester as `holidayRequestRecipients` takes them, read now (iOS `holidayRequestTargets`,
+     * NotificationService.swift :2324–2349): their row on [roster] — the one whose id is among the ids the rulebook
+     * says they go by (`personIdSet`: own, former and same-email ids) — else `{ id }` with the stored
+     * `assignedManagerUserId` (iOS `requesterPayload(nil, fallbackUserId:)` plus the legacy manager id). Null without
+     * an answer.
+     */
+    private suspend fun requester(notice: DeferredLeaveNotice, roster: List<JsonObject>): JsonObject? {
+        val id = notice.requesterUserId.trim()
+        val bare = JsonObject(mapOf("id" to JsonPrimitive(id)))
+        val ids = engine.personIdSet(bare, JsonArray(roster))?.map { it.lowercase() }?.toSet() ?: return null
+        roster.firstOrNull { row -> row.text("id")?.trim()?.lowercase()?.let { it in ids } == true }?.let { return it }
+        val manager = notice.assignedManagerUserId?.trim().orEmpty()
+        return if (manager.isEmpty()) bare else JsonObject(bare + ("assignedManagerUserId" to JsonPrimitive(manager)))
     }
 
     // MARK: - One row

@@ -36,6 +36,8 @@ class BookingLeaveNoticesTest {
     /** The leave saves approved (`canSelfBookAnnualLeave`): nobody is told. */
     private var selfBooks = false
     private var recipientsAnswer = true
+    /** The requester each `holidayRequestRecipients` call was given. */
+    private val requesters = mutableListOf<JsonObject>()
 
     private val noticeRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "bookingBookedByText" to { a ->
@@ -58,7 +60,14 @@ class BookingLeaveNoticesTest {
                 "relatedId" to ((i["job"] as? JsonObject)?.get("id") ?: JsonNull),
             ))
         },
+        // As the rulebook for the cases here: the person's own id and the ids listed on their roster row.
+        "personIdSet" to { a ->
+            val id = text(a[0].jsonObject["id"])!!
+            val row = a[1].jsonArray.map { it.jsonObject }.firstOrNull { text(it["id"]).equals(id, ignoreCase = true) || (it["formerUserIds"] as? JsonArray)?.any { f -> text(f) == id } == true }
+            JsonArray((listOfNotNull(id, row?.let { text(it["id"]) })).distinct().map(::JsonPrimitive))
+        },
         "holidayRequestRecipients" to { a ->
+            requesters += a[0].jsonObject
             if (!recipientsAnswer) JsonPrimitive("not a list")
             else if (selfBooks) JsonArray(emptyList())
             // The organisation's approvers are its roster here, never the requester.
@@ -138,7 +147,8 @@ class BookingLeaveNoticesTest {
         holidayId = holidayId,
         organizationId = org,
         actorUid = "uid-ann",
-        requester = person("uid-ann"),
+        requesterUserId = "uid-ann",
+        assignedManagerUserId = "uid-old-mgr",
         requesterName = "Ann Lee",
         startDayKey = "2026-09-01",
         endDayKey = "2026-09-02",
@@ -172,14 +182,18 @@ class BookingLeaveNoticesTest {
         assertFalse(fields.containsKey("updatedAt"))
     }
 
-    @Test fun bookedIdsOfOneAccountGiveThatPersonOneRow() = runTest {
+    @Test fun eachBookedIdGetsItsOwnRowAsOnTheIphone() = runTest {
+        // Two booked ids that are one account: one row each (iOS `notifyBookedUsers`); no Kotlin grouping.
         notices().bookingCreated(save(
             BookedPerson("op-ann", listOf("2026-12-14")),
             BookedPerson("uid-ann", listOf("2026-12-16")),
         ))
-        val (path, fields) = sink.sets.single().let { it.first to it.second }
-        assertEquals("organizations/o1/notifications/N-UID-ANN-OP-ANN", path)
-        assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-14, 2026-12-16.", fields["message"])
+        assertEquals(
+            listOf("organizations/o1/notifications/N-UID-ANN-OP-ANN", "organizations/o1/notifications/N-UID-ANN-UID-ANN"),
+            sink.sets.map { it.first },
+        )
+        assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-14.", sink.sets[0].second["message"])
+        assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-16.", sink.sets[1].second["message"])
     }
 
     @Test fun bookingYourselfTellsNobody() = runTest {
@@ -323,8 +337,52 @@ class BookingLeaveNoticesTest {
         val n = notices()
         n.leaveRequested(leave(), pendingSync = true)
         n.forgotten()
-        testScheduler.runCurrent()
         assertTrue(queue.all().isEmpty())
+    }
+
+    @Test fun theNextAccountsHeldNoticesSurviveTheLastSignOut() = runTest {
+        // The sign-out's clear is awaited, so a notice the next account holds afterwards is never wiped by it.
+        val n = notices()
+        n.leaveRequested(leave(), pendingSync = true)
+        n.forgotten()
+        val next = leave(holidayId = "H-2").copy(actorUid = "uid-bob", requesterUserId = "uid-bob")
+        n.leaveRequested(next, pendingSync = true)
+        testScheduler.runCurrent()
+        assertEquals(listOf(next), queue.all())
+    }
+
+    @Test fun settlingTheSameRecordTwiceSendsOnce() = runTest {
+        val n = notices()
+        n.leaveRequested(leave(), pendingSync = true)
+        n.settled("H-1", "o1", confirmed = true)
+        n.settled("H-1", "o1", confirmed = true)
+        testScheduler.runCurrent()
+        assertEquals(1, sink.sets.size)
+    }
+
+    @Test fun onlyTheRequestersIdIsKeptOnThePhone() = runTest {
+        notices().leaveRequested(leave(), pendingSync = true)
+        val saved = queueFile.text!!
+        assertTrue(saved, "\"requesterUserId\":\"uid-ann\"" in saved)
+        assertFalse(saved, "\"requester\":" in saved)
+    }
+
+    @Test fun theRequesterIsReadFromTheRosterWhenTheNoticeIsSent() = runTest {
+        val annRow = JsonObject(mapOf(
+            "id" to JsonPrimitive("UID-ANN"), "assignedManagerUserIds" to JsonArray(listOf(JsonPrimitive("uid-mgr"))),
+        ))
+        rosters["o1"] = listOf(person("uid-mgr"), annRow)
+        notices().leaveRequested(leave(), pendingSync = false)
+        // Their roster row as it is now, never the stored line manager fallback.
+        assertEquals(annRow, requesters.single())
+    }
+
+    @Test fun aRequesterMissingFromTheRosterIsSentWithTheStoredManager() = runTest {
+        notices().leaveRequested(leave(), pendingSync = false)
+        assertEquals(
+            JsonObject(mapOf("id" to JsonPrimitive("uid-ann"), "assignedManagerUserId" to JsonPrimitive("uid-old-mgr"))),
+            requesters.single(),
+        )
     }
 
     @Test fun withoutTheOrganisationsRosterNothingIsWritten() = runTest {
