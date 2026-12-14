@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.tabs
 
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -393,7 +394,13 @@ private fun RowScope.BarButton(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(painter, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 12.sp)
+        // iOS `tabButton(for:)` (`ContentView.swift:946–950`): a fixed 10 pt that never grows, up to two lines. Here the
+        // name grows with the phone's text size but shrinks back (to half, iOS's size at font scale 2.0) before a word
+        // would be split or cut (launch checklist 6.7, owner 11 Nov).
+        Text(
+            label, fontWeight = FontWeight.Medium, color = tint, textAlign = TextAlign.Center, lineHeight = 12.sp,
+            autoSize = WholeWordsAutoSize(10.sp, minScale = 0.5f, lines = 2),
+        )
     }
 }
 
