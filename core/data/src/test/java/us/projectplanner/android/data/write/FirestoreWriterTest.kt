@@ -119,8 +119,8 @@ class FirestoreWriterTest {
     }
 
     /**
-     * Known issue #128: a server that never answers (a sign-out or account switch mid-save) ends the wait at 20 s (owner
-     * decision 23 Nov; iOS `writeWaitSeconds`) as Pending sync: Firestore holds the write, sent once, and the caller
+     * Known issue #128: a server that never answers (a sign-out or account switch mid-save) ends the wait at 15 s (owner
+     * answer 14 Dec, known issue #137, "copy the iPhone"; iOS `FirestoreWriteAck.defaultTimeoutSeconds`) as Pending sync: Firestore holds the write, sent once, and the caller
      * hears its late outcome.
      */
     @Test fun withNoWaitLimitAServerThatNeverAnswersIsPendingSyncAtTheLimit() = runTest {
@@ -129,7 +129,7 @@ class FirestoreWriterTest {
         val heard = mutableListOf<Throwable?>()
         val result = writer(sink, pending = pending)
             .update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null, onSettledAfterTimeout = { heard += it })
-        assertEquals(20_000L, FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
+        assertEquals(15_000L, FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
         assertEquals(WriteResult.PendingSync, result)
         assertTrue(pending.isPending("users/u1"))

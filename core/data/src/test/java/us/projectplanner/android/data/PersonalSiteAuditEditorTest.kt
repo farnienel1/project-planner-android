@@ -223,7 +223,7 @@ class PersonalSiteAuditEditorTest {
     }
 
     /**
-     * Known issue #128: no answer in 20 s is "waiting for the server" and the photos the held audit names are kept; a late
+     * Known issue #128: no answer in 15 s is "waiting for the server" and the photos the held audit names are kept; a late
      * confirmation keeps them, a late refusal deletes them as a refusal in time does (`fileDeletePermission`).
      */
     @Test
@@ -263,7 +263,7 @@ class PersonalSiteAuditEditorTest {
         assertEquals(1, r.sink.sets.size)
         save.cancel()
         runCurrent()
-        assertTrue("cancelled within the 20 s", save.isCancelled)
+        assertTrue("cancelled within the 15 s", save.isCancelled)
         assertTrue("kept while Firestore holds the audit", r.store.deletes.isEmpty())
         r.sink.finish!!(Refusal("permission-denied"))
         runCurrent()
