@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,13 +53,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -116,7 +115,6 @@ fun JobMaterialsScreen(
  * the write layer. [onSend] opens the selected day's Send list (iOS `AdminManagerMaterialsView` paper plane: staff
  * outside operative mode, greyed out on a day with no lines); today it offers "Send via WhatsApp" only.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JobMaterialsContent(
     ui: PageState<JobMaterialsUi>,
@@ -139,44 +137,39 @@ internal fun JobMaterialsContent(
         stateItems(ui, "materials") { m ->
             item {
                 val sendLabel = stringResource(R.string.materials_send_list)
-                // iOS (MaterialsProjectListUI.swift:247–270): the day title, then Quote/Order History and the action on the
-                // right. Launch checklist 6.7: when they don't all fit (the largest text on a small phone), the buttons go
-                // to the next line instead of squeezing the title to nothing.
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // iOS (MaterialsProjectListUI.swift:248–252): the day title on one line (`lineLimit(1)`), shrinking to 80 %
+                    // (`minimumScaleFactor(0.8)`), then "…", beside Quote/Order History and the action.
+                    val titleSize = MaterialTheme.typography.titleMedium.fontSize
                     Text(
                         stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
-                        modifier = Modifier.padding(end = 8.dp).testTag("materials.dayTitle"),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = titleSize * 0.8f, maxFontSize = titleSize),
+                        modifier = Modifier.weight(1f).testTag("materials.dayTitle"),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (m.canViewHistory) {
-                            Text(
-                                stringResource(R.string.materials_history_button),
-                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-                                modifier = Modifier.weight(1f, fill = false).clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
-                                    .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
+                    if (m.canViewHistory) {
+                        Text(
+                            stringResource(R.string.materials_history_button),
+                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                            modifier = Modifier.clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
+                                .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
+                        )
+                    }
+                    val day = m.days.firstOrNull { it.selected }?.dayKey
+                    if (!m.operativeMode && day != null) {
+                        val enabled = m.lines.isNotEmpty()
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
+                                .clickable(enabled = enabled, role = Role.Button) { onSend(day) }
+                                .semantics { contentDescription = sendLabel }.testTag("materials.send"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Send, contentDescription = null,
+                                tint = if (enabled) MaterialsTheme.Success else PPInk.Ink3.copy(alpha = 0.5f), modifier = Modifier.size(16.dp),
                             )
-                        }
-                        val day = m.days.firstOrNull { it.selected }?.dayKey
-                        if (!m.operativeMode && day != null) {
-                            val enabled = m.lines.isNotEmpty()
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
-                                    .clickable(enabled = enabled, role = Role.Button) { onSend(day) }
-                                    .semantics { contentDescription = sendLabel }.testTag("materials.send"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.Send, contentDescription = null,
-                                    tint = if (enabled) MaterialsTheme.Success else PPInk.Ink3.copy(alpha = 0.5f), modifier = Modifier.size(16.dp),
-                                )
-                            }
                         }
                     }
                 }
@@ -232,16 +225,8 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
                 ) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val ink = if (day.selected) PPColor.Navy else if (day.hasLines) Color.White else PPColor.OnNavySecondary
-                        // iOS `MaterialsDayStrip` (MaterialsProjectListUI.swift:52–73): seven equal columns. Launch checklist 6.7:
-                        // at the largest text on a small phone "Mon" and the date shrink as whole words instead of splitting.
-                        Text(
-                            day.weekday, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1,
-                            autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelSmall.fontSize, minScale = 0.6f, lines = 1),
-                        )
-                        Text(
-                            day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink, maxLines = 1,
-                            autoSize = WholeWordsAutoSize(MaterialTheme.typography.titleMedium.fontSize, minScale = 0.6f, lines = 1),
-                        )
+                        Text(day.weekday, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink)
+                        Text(day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
                     }
                     if (day.hasLines && !day.selected) {
                         Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).clip(CircleShape).background(PPColor.WarningAmber).testTag("materials.day.${day.dayKey}.dot"))
@@ -261,7 +246,6 @@ private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     ) { Icon(icon, contentDescription = null, tint = Color.White) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MaterialLineCard(line: MaterialLineUi) {
     PPCard(tag = "materials.line.${line.id}") {
@@ -269,14 +253,12 @@ private fun MaterialLineCard(line: MaterialLineUi) {
             IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                // iOS `MaterialsLineCard` (MaterialsProjectListUI.swift:117–134): the name and subtitle beside the quantity
-                // badge. Launch checklist 6.7: when the badge would squeeze the name until a word splits (the largest
-                // text), the badge goes to the next line whole.
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.padding(end = 8.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) {
                         Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         line.quantity,
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
@@ -289,9 +271,8 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                     Spacer(Modifier.width(6.dp))
                     val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                     else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
-                    // iOS: `lineLimit(1)` (MaterialsProjectListUI.swift:137–140). Launch checklist 6.7: here the line wraps
-                    // between words beside the status at the largest text, never cut.
-                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("materials.line.${line.id}.meta"))
+                    // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
+                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
                 }
             }
         }

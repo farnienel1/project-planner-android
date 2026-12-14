@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,7 +116,6 @@ private fun PeopleLine(icon: ImageVector, names: List<String>) {
 }
 
 /** A task card (iOS `MyTasksRedesignTaskCard` / `ProjectTaskRow`), without its action buttons (writes come later). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: () -> Unit) {
     val stripe = if (task.overdue) PPInk.Red else toneColour(task.statusTone).first
@@ -138,26 +135,20 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         if (!showJob) task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
         PeopleLine(Icons.Rounded.Badge, task.managers)
         PeopleLine(Icons.Rounded.Person, task.operatives)
-        // iOS `MyTasksRedesignTaskCard`: the checklist row, then the priority pill pushed right (TasksDetailView.swift:727–731).
-        // Launch checklist 6.7: when the due words, the checklist count and the pill don't fit on one line (the largest
-        // text), the pill goes to the next line whole instead of being squeezed to nothing.
-        // No weighted spacer in a FlowRow: at the largest text on a small phone it took the line and the pill was never
-        // laid out. The words wrap as one item and SpaceBetween pushes the pill right, or onto its own line.
-        FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    task.dueLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PPInk.textFor(toneColour(task.dueTone).first),
-                    modifier = Modifier.testTag("$tag.${task.id}.due"),
-                )
-                Text(
-                    if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PPInk.Ink2,
-                )
-            }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                task.dueLabel,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = PPInk.textFor(toneColour(task.dueTone).first),
+                modifier = Modifier.testTag("$tag.${task.id}.due"),
+            )
+            Text(
+                if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.Ink2,
+            )
+            Spacer(Modifier.weight(1f))
             Capsule(task.priorityLabel, task.priorityTone)
         }
         if (!showJob) task.createdBy?.let {
@@ -392,7 +383,6 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskDetailContent(
     ui: TaskDetailUi,
@@ -407,14 +397,12 @@ internal fun TaskDetailContent(
         onBack = onBack,
         subtitle = ready?.card?.details,
         header = {
-            // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6798): the priority and the job line, which
-            // has no line limit. Launch checklist 6.7: at the largest text a capsule that doesn't fit wraps to the next
-            // line whole, and the job line wraps between words instead of ending in "…".
-            if (ready != null) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ready != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Capsule(ready.card.statusLabel, ready.card.statusTone, "task.status")
                 Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
                 ready.card.jobLine?.let { line ->
-                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
+                    // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6797): the job line has no line limit.
+                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
                 }
             }
         },

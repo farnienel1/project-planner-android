@@ -189,9 +189,7 @@ private fun DeadlineCard(card: DeadlineCardUi, onClick: () -> Unit) {
             modifier = Modifier.padding(top = 4.dp).testTag("deadlines.row.${card.id}.due"),
         )
         listOfNotNull(card.location, card.trade).joinToString(" · ").takeIf { it.isNotBlank() }?.let {
-            // iOS `DLDeadlineCard` row 3 (DLComponents.swift:257–265): the location and trade chips. Launch checklist 6.7:
-            // the line wraps between words at the largest text instead of ending in "…".
-            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 2.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         ProgressBar(card.progressPercent, ink, Modifier.padding(top = 10.dp))
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

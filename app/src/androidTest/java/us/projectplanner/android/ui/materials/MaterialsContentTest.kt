@@ -333,8 +333,9 @@ class MaterialsContentTest {
     }
 
     /**
-     * #191 review M1: at normal text on a 360 and a 412 dp phone, a long line name wraps beside its quantity badge, and
-     * Quote/Order History and Send stay on the day title's line, as iOS (MaterialsProjectListUI.swift:117–134, 247–270).
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, a long line name wraps beside its quantity badge
+     * (MaterialsProjectListUI.swift:119–132), and Quote/Order History and Send stay on the day title's line, the title
+     * one line shrinking to 80 % then "…" (:247–270), as iOS.
      */
     @Test fun theQuantityAndTheDayButtonsStayBesideTheirWordsAtNormalText() {
         val long = draft.copy(name = "Twin & Earth 2.5mm grey PVC cable")

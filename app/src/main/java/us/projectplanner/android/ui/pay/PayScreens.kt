@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -443,42 +441,33 @@ internal fun UserTimesheetsContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
-    // Launch checklist 6.7: the status pill goes under the words when both don't fit on one line (the largest text on a
-    // small phone) instead of squeezing "Line manager: Mia Manager" until it splits mid-word.
-    FlowRow(
+    // iOS signed-off row (InvoicingView.swift:5240–5258): avatar, the words (no line limit) taking the room, `Spacer()`,
+    // then `statusPill(for:)` (:5557–5563): "REV N" beside the status, on the right.
+    Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(row.name, size = 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
-                val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
-                    stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
-                } else period
-                // iOS puts "REV N" beside the status pill (`statusPill(for:)`, InvoicingView.swift:5558–5563). Launch
-                // checklist 6.7: here it sits after the period and goes to the next line whole when it doesn't fit.
-                FlowRow(verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                    RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
-                }
-                row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
-            }
+        Avatar(row.name, size = 40.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
+            val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
+                stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
+            } else period
+            Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
+        RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
+        Spacer(Modifier.width(4.dp))
         BucketPill(row.bucket, "pay.users.row.${row.key}.status")
     }
 }
 
 // MARK: - A65 own timesheet / A67 Review timesheet (read only)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
@@ -493,10 +482,9 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
                     RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
                 }
-                // Launch checklist 6.7: at the largest text or on a small phone the second pill wraps to the next line
-                // whole, instead of being squeezed until its word splits. iOS shows the signature pill alone in its
-                // `statusLine` (InvoicingView.swift:8304–8320).
-                FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (owner question: the
+                // bucket pill beside it is Android's).
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
                     else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
                     BucketPill(ready.bucket, "pay.sheet.status")

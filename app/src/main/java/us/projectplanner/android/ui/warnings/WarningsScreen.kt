@@ -20,8 +20,6 @@ import androidx.compose.runtime.remember
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,7 +95,6 @@ internal data class WarningsContentActions(
     val onUnapprove: (String) -> Unit = {},
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WarningsContent(
     ui: WarningsUi,
@@ -140,10 +137,7 @@ internal fun WarningsContent(
                         HeaderChip(stringResource(R.string.warnings_filter_materials, materials), selected = filter == FILTER_MATERIALS, tag = "warnings.filter.materials") { filter = FILTER_MATERIALS }
                         HeaderChip(stringResource(R.string.warnings_filter_qualifications, qualifications), selected = filter == FILTER_QUALIFICATIONS, tag = "warnings.filter.qualifications") { filter = FILTER_QUALIFICATIONS }
                     }
-                    // iOS `warningsSortControl` (WarningsDetailView.swift:524–534): "Sort", Oldest, Newest in one row.
-                    // Launch checklist 6.7: at the largest text on a small phone a chip that doesn't fit wraps to the next
-                    // line whole, instead of being squeezed until "Newest" splits.
-                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.warnings_sort_label), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                         HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest") { onSort("oldest") }
                         HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest") { onSort("newest") }
@@ -302,20 +296,14 @@ private fun NoticeRowView(row: NoticeRow) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () -> Unit) {
     StripeCard(PPInk.Slate, tag = "warnings.approved.${card.key}") {
         Column(Modifier.padding(14.dp)) {
-            // iOS `approvedClashesSection` (WarningsDetailView.swift:1361–1384): the words, then Un-approve on the right.
-            // Launch checklist 6.7: when both don't fit on one line (the largest text, a small phone), Un-approve goes to
-            // the next line whole instead of squeezing the words until they split.
-            FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Slate)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.warnings_approved_row, card.personName, ScheduleFormat.fullDay(card.dayKey)), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
                 if (r.approveGate !is ActionGate.RulesUnavailable) {
                     if (r.unapproving == card.key) {
                         CircularProgressIndicator(Modifier.size(20.dp).testTag("warnings.approved.${card.key}.busy"), strokeWidth = 2.dp)

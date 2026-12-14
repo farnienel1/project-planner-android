@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -63,7 +62,6 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
@@ -190,18 +188,14 @@ private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: S
 }
 
 /**
- * iOS `PPStat` (PPHomeComponents.swift:191–220): the three share the row (`maxWidth: .infinity`) and the label takes up
- * to two lines (`lineLimit(2)`). Launch checklist 6.7: then on at spaces; only a single word wider than its share shrinks,
- * so "Pending invite" is never cut at the largest text.
+ * iOS `PPStat` (PPDesign/PPHomeComponents.swift:198–219): the three share the row (`maxWidth: .infinity`, :218) and the
+ * label is at most two lines (`lineLimit(2)`, :208), then "…" (owner, 14 Dec: as the iPhone, at every text size).
  */
 @Composable
 internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(end = 12.dp).testTag(tag)) {
         Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
-        Text(
-            label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary,
-            autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodySmall.fontSize, minScale = 1f, lines = 2),
-        )
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -225,10 +219,8 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
-                // iOS `OperativeTabButton` (OperativesView.swift:1319–1335): `lineLimit(1)` in a third of the capsule.
-                // Launch checklist 6.7: a name wider than its third at the largest text ("Inactive") shrinks as a whole
-                // word instead of splitting.
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 1),
+                // iOS `OperativeTabButton` (OperativesView.swift:1327–1331): `lineLimit(1)` in a third of the capsule, then "…".
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
             )
@@ -254,14 +246,16 @@ internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 4
 
 /** A small tinted capsule (iOS `ManagerStatusPill`). */
 @Composable
-internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f)) {
-    // iOS `ManagerStatusPill` (ManagersView.swift:306–319) is one line (`lineLimit(1)`) and truncates. Launch checklist
-    // 6.7: here it wraps between words when it doesn't fit ("Expires 20 Dec 2026" at the largest text), never cut.
+internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f), maxLines: Int = 1) {
+    // iOS `ManagerStatusPill` (ManagersView.swift:306–319) is one line (`lineLimit(1)`, :314) and truncates. The badges,
+    // profile chips and expiry pill that reuse it have no line limit on iOS and pass [maxLines] = Int.MAX_VALUE.
     Text(
         text,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = PPInk.textFor(colour),
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -419,15 +413,12 @@ private fun RoleCapsule(selected: RoleTab, onSelect: (RoleTab) -> Unit, tag: Str
                     RoleTab.Operatives -> R.string.people_tab_operatives
                 },
             )
-            // iOS `manageUsersRoleButton` (ManageUsersView.swift:510–520): a third of the capsule each. Launch checklist 6.7:
-            // a name wider than its third at the largest text ("Operatives") shrinks as a whole word, never split.
             Text(
                 title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 1),
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(tab) }.padding(vertical = 9.dp).testTag("$tag.tab.${tab.kind}"),
             )
@@ -450,11 +441,10 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val ink = if (on) PPColor.Navy else Color.White.copy(alpha = 0.85f)
-                // iOS `manageUsersStatusChips` (ManageUsersView.swift:528–560): the name and its count in a third of the
-                // row. Launch checklist 6.7: a name wider than the room left at the largest text shrinks as a whole word.
+                // iOS `manageUsersStatusChips` (ManageUsersView.swift:537–538): the name and its count in an `HStack` with no
+                // line limit, so the name wraps beside the count rather than pushing it out.
                 Text(
                     segmentTitle(segment), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ink,
-                    autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodySmall.fontSize, minScale = 1f, lines = 1),
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -552,18 +542,20 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // Badges wrap onto a second line with large text instead of squeezing "Electrician" mid-word.
+                // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Badge text has no line limit on iOS (ManageUsersView.swift:938–940).
+                    val any = Int.MAX_VALUE
                     when (tab) {
-                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint)
-                        RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint)
-                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint)
+                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint, maxLines = any)
+                        RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint, maxLines = any)
+                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint, maxLines = any)
                     }
-                    row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint) }
-                    if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
+                    row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint, maxLines = any) }
+                    if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate, maxLines = any)
                     when (row.segment) {
-                        RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint)
-                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint)
+                        RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint, maxLines = any)
+                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint, maxLines = any)
                         RosterSegment.Active -> Unit
                     }
                 }
@@ -617,7 +609,6 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCe
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -631,11 +622,9 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 val segment = segmentTitle(p.segment)
                 if (segment !in this) add(segment)
             }
-            // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159). Launch checklist 6.7: at the
-            // largest text or on a small phone a whole chip wraps to the next line instead of being squeezed off the end
-            // (as the leave legend, iOS `PPWrapLayout`).
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
-                chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint) }
+            // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159).
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
+                chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) } // no line limit (UserProfileSummaryView.swift:152–157)
             }
         }
     }
@@ -713,7 +702,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                 IconChip(Icons.Rounded.School, PPInk.Amber, PPInk.AmberTint)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val text = when {
                         row.expiry == null -> stringResource(R.string.person_no_expiry)
                         row.tone == "expired" -> stringResource(R.string.person_expired, row.expiry)
@@ -724,19 +713,19 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                         "expiringSoon" -> PPInk.Amber to PPInk.AmberTint
                         else -> PPInk.Ink2 to PPInk.SlateTint
                     }
-                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg)
-                    // With large text a side-by-side "View certificate" squeezed the name until "CSCS" split
-                    // mid-word; it sits under the expiry pill instead. iOS qualificationRow (UserProfileSummaryView.swift:223) keeps it beside.
-                    val url = row.certificateUrl
-                    if (url != null) {
-                        Text(
-                            stringResource(R.string.person_view_certificate),
-                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Blue,
-                            modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.heightIn(min = 32.dp).padding(vertical = 6.dp).testTag("$tag.viewCertificate"),
-                        )
-                    } else {
-                        Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
-                    }
+                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg, maxLines = Int.MAX_VALUE) // no line limit (UserProfileSummaryView.swift:235–240)
+                }
+                // iOS `qualificationRow` (UserProfileSummaryView.swift:223–257): "View certificate" beside the name and
+                // expiry, the name at most two lines (`lineLimit(2)`, :234).
+                val url = row.certificateUrl
+                if (url != null) {
+                    Text(
+                        stringResource(R.string.person_view_certificate),
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Blue,
+                        modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.padding(6.dp).testTag("$tag.viewCertificate"),
+                    )
+                } else {
+                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
                 }
             }
         }

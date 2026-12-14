@@ -433,9 +433,9 @@ fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp
 }
 
 /**
- * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPMenuComponents.swift:63–103:
- * the title and subtitle have no line limit and wrap, the row at least 54 dp, 64 with a subtitle). Launch checklist 6.7:
- * at the largest text a long title ("My Overtime, Expenses & Price Work") or subtitle wraps instead of ending in "…".
+ * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPDesign/PPMenuComponents.swift:
+ * 63–106: the title and subtitle have no line limit and wrap (:76–84), the detail is one line (`lineLimit(1)`, :94), the
+ * row at least 54 dp, 64 with a subtitle (:104)).
  */
 @Composable
 fun MenuRow(
@@ -457,15 +457,10 @@ fun MenuRow(
         IconTile(icon, tint, tile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            // A single word wider than the room left beside the detail ("Operative" on a small phone at the largest
-            // text) shrinks as a whole word; otherwise the title is drawn at full size and wraps at spaces.
-            Text(
-                title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor,
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyLarge.fontSize, minScale = 1f, lines = 2),
-            )
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp)) }
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp)) }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
     }
 }
@@ -477,9 +472,9 @@ fun RowDivider(start: Dp = 60.dp) {
 }
 
 /**
- * A label and its value on one line ("Client · Acme"). Launch checklist 6.7: when the two don't fit on one line (the
- * largest text, a small phone, a long value), the value goes under the label and wraps between words, never cut; iOS's
- * field rows put the value under the label always (`DLFieldRow`, DLComponents.swift:610–630).
+ * A label and its value ("Client · Acme"). iOS's field rows put the value under the label with no line limit
+ * (`DLFieldRow`, DLComponents.swift:617–625). Here the value sits beside the label when both fit on one line and goes
+ * under it, wrapping, when they don't (owner question: always under, as iOS?).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -562,13 +557,8 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
-            // iOS `statMiniCard` (InvoicingView.swift:567–583): `lineLimit(2)`, no scale. Launch checklist 6.7: up to two lines
-            // at full size, then on at spaces; only a single word wider than the tile ("Overdue" at the largest text)
-            // shrinks, so no word is cut or split.
-            Text(
-                label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = 2),
-            )
+            // iOS `statMiniCard` (InvoicingView.swift:567–583): at most two lines (`lineLimit(2)`, :577), no scale, then "…".
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
