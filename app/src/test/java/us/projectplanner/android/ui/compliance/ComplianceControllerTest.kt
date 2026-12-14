@@ -91,7 +91,18 @@ class ComplianceControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** Holds each upload until completed (a save mid-upload). */
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        /** Whether each uploaded file was still on disk when its bytes were sent. */
+        val present = mutableListOf<Boolean>()
+        /** The upload fails once the gate opens. */
+        var fail = false
+        override suspend fun put(path: String, file: File, contentType: String) {
+            gate?.await()
+            present += file.exists()
+            if (fail) throw java.io.IOException("upload failed")
+            puts += path
+        }
         override suspend fun delete(path: String) = Unit
     }
 
@@ -304,6 +315,67 @@ class ComplianceControllerTest {
         assertEquals(listOf("organizations/org1/compliance/u1_1.pdf"), r.store.puts)
         assertEquals(1, r.sink.transactions)
         assertFalse(file.source.file.exists())
+    }
+
+    /**
+     * Known issue #138, now reachable as Choose file works while saving (owner decision 14 Dec, Q-compliance, match the
+     * iPhone: `InsuranceAccreditationsView.swift:527` is never disabled). iOS's save takes its own copy of the picked
+     * file when Save is pressed (`save(details, file)`, :627, a value); a pick during the save only replaces the form's
+     * `file` (:606), never what the save is sending, and a saved form closes with the newer pick (`dismiss()`, :632).
+     * Here: a file picked while the save uploads never deletes the file being uploaded; once saved, both are deleted.
+     */
+    @Test
+    fun aPickDuringSaveNeverDeletesTheFileBeingUploadedAsOnIos() = runTest {
+        val r = rig()
+        r.store.gate = kotlinx.coroutines.CompletableDeferred()
+        r.controller.openAdd(insurance, "2026-12-11")
+        val first = pick()
+        r.controller.pick(first)
+        advanceUntilIdle()
+        r.controller.save()
+        advanceUntilIdle()
+        assertTrue("held mid-upload", r.controller.ui.value.form!!.saving)
+        val second = pick("PL-2027.pdf")
+        r.controller.pick(second)
+        advanceUntilIdle()
+        assertEquals("the newer pick shows in the form, as iOS", second, r.controller.ui.value.form!!.file)
+        assertTrue("the file being uploaded is still there", first.source.file.exists())
+        r.store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the upload sent its file", listOf(true), r.store.present)
+        assertEquals(listOf("organizations/org1/compliance/u1_1.pdf"), r.store.puts)
+        assertNull("saved: the form closes", r.controller.ui.value.form)
+        assertFalse("the uploaded copy is deleted", first.source.file.exists())
+        assertFalse("the newer pick closes with the form, as iOS", second.source.file.exists())
+    }
+
+    /**
+     * As iOS (`submit()`, :629–630): a failed save keeps the form open with the newer pick for the next Save; the
+     * file the failed save tried is no longer in the form, so it is deleted.
+     */
+    @Test
+    fun aFailedSaveKeepsTheNewerPickAndDeletesTheOneItTried() = runTest {
+        val r = rig()
+        r.store.gate = kotlinx.coroutines.CompletableDeferred()
+        r.store.fail = true
+        r.controller.openAdd(insurance, "2026-12-11")
+        val first = pick()
+        r.controller.pick(first)
+        advanceUntilIdle()
+        r.controller.save()
+        advanceUntilIdle()
+        val second = pick("PL-2027.pdf")
+        r.controller.pick(second)
+        advanceUntilIdle()
+        r.store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the upload had its file", listOf(true), r.store.present)
+        val form = r.controller.ui.value.form!!
+        assertFalse(form.saving)
+        assertTrue(form.problem is ComplianceProblem.SaveFailed)
+        assertEquals(second, form.file)
+        assertTrue(second.source.file.exists())
+        assertFalse(first.source.file.exists())
     }
 
     @Test

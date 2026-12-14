@@ -22,6 +22,11 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import org.junit.Assert.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class JobDetailContentTest {
@@ -131,8 +136,10 @@ class JobDetailContentTest {
 
     /**
      * Launch checklist 6.7: a job's page at the largest text, in dark mode, on a small phone and all together: Back,
-     * the title, the hero's figures, every Manage tile (its name drawn whole) and the location row can be reached and
-     * pressed.
+     * the title, the hero's figures, every Manage tile and the location row can be reached and pressed. Each tile's
+     * name is as iOS's `PPQuickActionTile` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov
+     * "wrap"): two lines at most, ending in "…" where it does not fit (`lineLimit(2, reservesSpace: true)`,
+     * `PPHomeComponents.swift:360`; tail truncation is SwiftUI's default).
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         var backs = 0
@@ -146,7 +153,7 @@ class JobDetailContentTest {
             listOf(JobTile.Scheduling, JobTile.Tasks, JobTile.Deadlines).forEach { tile ->
                 rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.tile.${tile.name}"))
                 rule.onNodeWithTag("job.tile.${tile.name}").assertUsable()
-                rule.assertTextsNotCut("job.tile.${tile.name}")
+                tileNames(tile).forEach { it.assertTextMatchesIosLimit(lines = 2, ellipsis = true) }
             }
             rule.onNodeWithTag("job.tile.Tasks").performClick()
             if (condition.dark) rule.textOf("job.tile.Tasks").assertStandsOutInDark()
@@ -158,4 +165,16 @@ class JobDetailContentTest {
         assertEquals(List(times) { JobTile.Tasks }, opened)
         assertEquals(times, locations)
     }
+
+    /** The name of a Manage tile (every text in it but its count badge), each as its own node. */
+    private fun tileNames(tile: JobTile) =
+        rule.onAllNodes(
+            hasAnyAncestor(hasTestTag("job.tile.${tile.name}")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and
+                !hasTestTag("job.tile.${tile.name}.badge"),
+            useUnmergedTree = true,
+        ).let { nodes ->
+            val count = nodes.fetchSemanticsNodes().size
+            assertTrue("no name in job.tile.${tile.name}", count > 0)
+            List(count) { nodes[it] }
+        }
 }

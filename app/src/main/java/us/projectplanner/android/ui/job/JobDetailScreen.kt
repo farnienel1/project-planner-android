@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.job
 
-import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.IosLineLimitShrink
+import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTile
@@ -323,6 +325,9 @@ private fun TileGrid(job: JobUi.Ready, onOpenTile: (JobTile) -> Unit) {
     }
 }
 
+/** iOS `PPQuickActionTile`'s label size, 12.5 pt (`PPHomeComponents.swift:340`). */
+private val TILE_NAME_SIZE = 12.5.sp
+
 @Composable
 private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
@@ -335,14 +340,21 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
             IconTile(tile.tile.icon(), tint, background, size = 40.dp)
             Text(
                 stringResource(tile.tile.label(operativeMode)),
-                style = MaterialTheme.typography.labelLarge,
+                // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,
+                // `PPHomeComponents.swift:340`, :357).
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = TILE_NAME_SIZE),
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.Ink,
                 textAlign = TextAlign.Center,
-                // iOS `PPQuickActionTile` (`PPHomeComponents.swift:357–361`): up to two lines, shrinking to 85 % to keep
-                // words whole; never split mid-word (launch checklist 6.7, owner 11 Nov).
-                autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.85f, lines = 2),
-                modifier = Modifier.padding(top = 8.dp),
+                // iOS `PPQuickActionTile` (owner decision 14 Dec, Q-tiles, match the iPhone; replaces the 11 Nov "wrap"):
+                // two lines, both always reserved (`lineLimit(2, reservesSpace: true)`, `PPHomeComponents.swift:360`),
+                // shrinking to 85 % (`minimumScaleFactor(0.85)`, :361), then ending in "…" (SwiftUI's default tail
+                // truncation), at most 82 wide (`labelMaxWidth`, :326, :362).
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = IosLineLimitShrink(TILE_NAME_SIZE, minScale = 0.85f),
+                modifier = Modifier.padding(top = 8.dp).widthIn(max = 82.dp),
             )
         }
         val badge = tile.badge
