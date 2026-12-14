@@ -389,8 +389,17 @@ internal class BookingReplay(
         return null
     }
 
-    /** A queued new document (a leave request): written whole as its create builder gave it ([FirestoreWriter.createDocument]). */
-    suspend fun create(entry: OutboxEntry, payload: DocumentCreatePayload, late: (Throwable?) -> Unit): ReplayOutcome {
+    /**
+     * A queued new document (a leave request): written whole as its create builder gave it ([FirestoreWriter.createDocument]).
+     * [confirmed] runs when the server confirmed it within the wait ([WriteResult.Saved]); a write Firestore holds past
+     * the wait is heard through [late].
+     */
+    suspend fun create(
+        entry: OutboxEntry,
+        payload: DocumentCreatePayload,
+        late: (Throwable?) -> Unit,
+        confirmed: (() -> Unit)? = null,
+    ): ReplayOutcome {
         val document = payload.createDocument()
         unsendableCreate(payload.documentPath, document)?.let { return it }
         return when (val result = writer.createDocument(
@@ -400,7 +409,8 @@ internal class BookingReplay(
             trigger = SyncWriteTrigger.OFFLINE_REPLAY,
             onSettledAfterTimeout = late,
         )) {
-            WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
+            WriteResult.Saved -> { confirmed?.invoke(); ReplayOutcome.Sent }
+            WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
             WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
             WriteResult.NotAllowed -> ReplayOutcome.Retry(
                 if (!writer.createDocumentAllowed(payload.documentPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
