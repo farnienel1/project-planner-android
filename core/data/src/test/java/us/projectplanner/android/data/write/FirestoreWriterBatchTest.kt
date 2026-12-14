@@ -15,7 +15,7 @@ class FirestoreWriterBatchTest {
     private val pending = PendingWrites()
     private val fields = JsonObject(mapOf("status" to JsonPrimitive("approved")))
 
-    private fun writer(sink: FakeSink, guard: CreateGuard = CreateGuard.UntilP51) =
+    private fun writer(sink: FakeSink, guard: CreateGuard = CreateGuard.App) =
         FirestoreWriter(engine, sink, pending, waitMillis = 1_000, createGuard = guard)
 
     private val set = BatchWrite.SetDocument("organizations/o1/warningResolutions/k1", fields, withMetadata = true, serverTimeFields = listOf("resolvedAt"))
@@ -76,6 +76,24 @@ class FirestoreWriterBatchTest {
         val booking = BatchWrite.SetDocument("organizations/o1/bookings/n1", fields, withMetadata = true)
         assertEquals(WriteResult.NotAllowed, writer(sink).batch(listOf(set, booking), "u1", SyncWriteTrigger.USER_ACTION))
         assertTrue(sink.batches.isEmpty())
+    }
+
+    /**
+     * Rulebook 1.123.0: the same booking goes through as a create builder's document ([BatchWrite.CreateDocument]),
+     * beside the other operations, with its Timestamp fields as Timestamps.
+     */
+    @Test fun aBookingCreateDocumentGoesInTheBatchWhereAPlainSetCannot() = runTest {
+        val sink = FakeSink()
+        val doc = createDocumentOf(BOOKING_CREATE_ANSWER)
+        val create = BatchWrite.CreateDocument("organizations/o1/bookings/${doc.documentId}", doc)
+        assertEquals(WriteResult.Saved, writer(sink).batch(listOf(set, create, delete), "u1", SyncWriteTrigger.USER_ACTION))
+        val ops = sink.batches.single()
+        assertEquals(3, ops.size)
+        val written = (ops[1] as SinkOp.SetDoc)
+        assertFalse(written.merge)
+        assertEquals("TIMESTAMP(1797206400000)", written.fields["date"])
+        assertEquals("SERVER_TIME", written.fields["updatedAt"])
+        assertEquals(1, engine.calls.count { it == "writeMetadataFields" })
     }
 
     @Test fun aDottedKeyInASetStopsTheWholeBatch() = runTest {
