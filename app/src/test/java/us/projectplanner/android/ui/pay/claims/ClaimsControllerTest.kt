@@ -342,26 +342,85 @@ class ClaimsControllerTest {
     }
 
     /**
-     * #179 review (A): a photo taken just before Save. While it is still being checked and cleaned, Save is off and a
-     * Save tap does nothing, so the save can't go with the evidence from before the photo; once it is in, Save is on.
+     * Owner decision 14 Dec (Q-claim-pick, match the iPhone): Save does not wait for a pick still being copied or
+     * checked. iOS adds each pick to the form at once, in the picker's own callback (`ClaimEvidenceEditor.swift:107–109`,
+     * :112–114, :117–123, with `pending.append` at :155–158 and :198–201), so it never has a pick in flight; its Save is
+     * on whenever the draft passes (`PayeClaimsViews.swift:928`) and uploads the `evidence` copied at Save (:1131). So
+     * here a pick still on its way when Save is pressed is not in that save: it joins the form when it lands, and goes
+     * with the form when the saved form closes, as iOS's `dismiss()` (:1165) drops a pick added during the save. The
+     * pick being uploaded is never deleted before its upload ends.
      */
     @Test
-    fun saveStaysOffWhileAPickIsStillBeingChecked() = runTest {
-        val engine = Engine(allowedAs("image/jpeg"))
+    fun saveDoesNotWaitForAPickStillOnItsWayAsOnIos() = runTest {
+        val drafts = mutableListOf<JsonObject>()
+        val engine = Engine(
+            HashMap(editAnswers()).apply {
+                put("payeClaimEvidenceWriteFields") { a -> a[0] }
+                put("priceWorkUpdateWriteFields") { a ->
+                    val draft = a[0].jsonObject["draft"]!!.jsonObject
+                    drafts += draft
+                    obj("set" to obj("title" to draft["title"]!!), "remove" to JsonArray(emptyList()))
+                }
+            },
+        )
+        val store = Store()
+        val late = pick(".pdf")
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(engine, editor(engine, Sink()), session, this, "priceWork", claims, { _, _ -> cleaned.await(); LocationStrip.Clean }, LOCATION_REFUSED, NOT_CHECKED)
-        readyPriceWork(form)
-        form.addEvidence(PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo"))
+        val strip: suspend (File, String) -> LocationStrip = { f, _ -> if (f == late) cleaned.await(); LocationStrip.Clean }
+        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, this, "priceWork", claims, strip, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(item)
         advanceUntilIdle()
-        assertTrue("Save is off while the photo is checked", !form.ui.value!!.canSave)
+        form.addEvidence(pdfPick())
+        advanceUntilIdle()
+        val picked = form.ui.value!!.pending.single()
+        form.addEvidence(pdfPick(late))
+        advanceUntilIdle()
+        assertTrue("Save is on while a pick is still on its way, as iOS", form.ui.value!!.canSave)
         form.save()
         advanceUntilIdle()
-        assertNull("a Save tap now starts nothing", form.ui.value!!.saving)
-        assertNull(form.ui.value!!.notice)
+        assertEquals("one upload: the pick in the form at Save", listOf("organizations/org1/payeClaims/u2/new.pdf"), store.puts)
+        val evidence = drafts.single()["evidence"]!!.jsonArray.map { it.jsonObject["path"]!!.jsonPrimitive.content }
+        assertEquals("the kept receipt and the pick taken at Save", listOf("organizations/org1/payeClaims/u2/old.pdf", "organizations/org1/payeClaims/u2/new.pdf"), evidence)
+        assertTrue("saved", form.ui.value!!.done)
+        awaitDeleted(picked.source.file)
+        assertTrue("the pick still on its way is untouched", late.exists())
         cleaned.complete(Unit)
         advanceUntilIdle()
-        assertEquals(1, form.ui.value!!.pending.size)
-        assertTrue("Save is back once the photo is in", form.ui.value!!.canSave)
+        form.close()
+        awaitDeleted(late)
+    }
+
+    /**
+     * As iOS: a pick still on its way at Save lands in the form when the save fails, kept for the next Save (iOS keeps
+     * `evidence` when `submit()` fails, `PayeClaimsViews.swift:1134–1138`).
+     */
+    @Test
+    fun aPickOnItsWayAtSaveStaysInTheFormWhenTheSaveFails() = runTest {
+        val engine = Engine(HashMap(editAnswers()).apply { put("payeClaimEvidenceWriteFields") { a -> a[0] } })
+        val store = Store().apply { gate = CompletableDeferred() }
+        val late = pick(".pdf")
+        val cleaned = CompletableDeferred<Unit>()
+        val strip: suspend (File, String) -> LocationStrip = { f, _ -> if (f == late) cleaned.await(); LocationStrip.Clean }
+        val form = ClaimFormController(engine, editor(engine, Sink(), store), session, this, "priceWork", claims, strip, LOCATION_REFUSED, NOT_CHECKED)
+        form.open(item)
+        advanceUntilIdle()
+        form.addEvidence(pdfPick())
+        advanceUntilIdle()
+        form.addEvidence(pdfPick(late))
+        advanceUntilIdle()
+        form.save()
+        advanceUntilIdle()
+        assertTrue("saving without waiting for the pick", form.ui.value!!.saving != null)
+        cleaned.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the pick joins the form, not the save", 2, form.ui.value!!.pending.size)
+        // No `priceWorkUpdateWriteFields` answer: the write has no rules, so the save ends without saving.
+        store.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("not saved", !form.ui.value!!.done)
+        assertNull(form.ui.value!!.saving)
+        assertEquals(2, form.ui.value!!.pending.size)
+        assertTrue(late.exists())
     }
 
     /** The screen's part (moving the camera's file, copying a picked one, drawing an audit copy) keeps Save off too. */

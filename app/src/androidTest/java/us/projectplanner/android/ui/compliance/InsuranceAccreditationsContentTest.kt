@@ -227,4 +227,47 @@ class InsuranceAccreditationsContentTest {
         assertEquals(true, form.hasExpiry)
         rule.onNodeWithTag("orgCompliance.form.hasExpiry").assertIsOn()
     }
+
+    /**
+     * Owner decision 14 Dec (Q-compliance, match the iPhone): while saving, Choose file stays usable, as iOS's, which
+     * is never disabled (`InsuranceAccreditationsView.swift:527`), and Cancel is off (`.disabled(saving)`, :586); the
+     * sheet can't be swiped away either (`.interactiveDismissDisabled(saving)`, :598), so Android's back arrow is gone
+     * while saving.
+     */
+    @Test fun whileSavingChooseFileWorksAndCancelIsOffAsOnIos() {
+        val section = ComplianceSectionView(
+            "insurance", "PI & PL insurance", "", "", "", emptyList(),
+            issuerLabel = "Insurer", referenceLabel = "Policy number", coverLabel = "Cover amount",
+            documentTypes = listOf(ComplianceDocumentType("public_liability", "Public liability")),
+        )
+        var form by mutableStateOf(
+            ComplianceForm(
+                mode = ComplianceFormMode.Add(section), docType = "public_liability", docTypeLabel = "Public liability",
+                title = "Public liability", titleTouched = false, issuer = "", reference = "", cover = "", hasExpiry = false, expiresOn = "",
+                saving = true,
+            ),
+        )
+        var chosen = 0
+        var closed = 0
+        rule.setContent {
+            ComplianceFormDialog(
+                form, labels = mapOf("save" to "Save", "cancel" to "Cancel", "docType" to "Type"),
+                saveOffline = null, onEdit = {}, onChooseFile = { chosen++ }, onSave = {}, onClose = { closed++ },
+            )
+        }
+        rule.onNodeWithTag("orgCompliance.form.chooseFile").assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(1, chosen)
+        rule.onNodeWithTag("orgCompliance.form.back").assertDoesNotExist()
+        rule.onNodeWithTag("orgCompliance.form.page").performScrollToNode(hasTestTag("orgCompliance.form.cancel"))
+        rule.onNodeWithTag("orgCompliance.form.cancel").assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(0, closed)
+        form = form.copy(saving = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgCompliance.form.cancel").assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(1, closed)
+        rule.onNodeWithTag("orgCompliance.form.back").assertExists()
+    }
 }
