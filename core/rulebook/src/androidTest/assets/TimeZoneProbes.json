@@ -1,7 +1,7 @@
 {
- "nodeVersion": "v20.20.2",
- "icu": "78.2",
- "tz": "2025c",
+ "nodeVersion": "v22.23.5",
+ "icu": "78.3",
+ "tz": "2026e",
  "probes": [
   {
    "name": "organizationTimeZone(GB)",
