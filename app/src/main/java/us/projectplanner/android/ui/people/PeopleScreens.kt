@@ -624,7 +624,9 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
             }
             // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159).
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
-                chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) } // no line limit (UserProfileSummaryView.swift:152–157)
+                // No line limit (UserProfileSummaryView.swift:152–157); like SwiftUI's `HStack`, the chips share the width
+                // rather than the first ones taking it all.
+                chips.forEach { Pill(it, PPInk.Blue, Modifier.weight(1f, fill = false), background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) }
             }
         }
     }

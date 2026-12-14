@@ -243,7 +243,8 @@ class PeopleContentTest {
                 // OperativesView.swift:349–353).
                 rule.onNodeWithTag("operatives.stat.$key.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
                 rule.assertTextsNotCut("operatives.stat.$key", except = hasTestTag("operatives.stat.$key.label"))
-                rule.onNodeWithTag("operatives.segment.$key").assertUsable().assertTextNotCut()
+                // iOS segment: one line (`lineLimit(1)`, OperativesView.swift:1327–1330), then "…".
+                rule.onNodeWithTag("operatives.segment.$key").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
             }
             rule.onNodeWithTag("operatives.segment.pending").performClick()
             rule.onNodeWithTag("operatives.page").performScrollToNode(hasTestTag("operatives.row.ollie"))
@@ -274,7 +275,8 @@ class PeopleContentTest {
             rule.onNodeWithTag("manageUsers.tab.managers").performClick()
             listOf("active", "inactive", "pending").forEach { key ->
                 rule.onNodeWithTag("manageUsers.segment.$key").assertUsable()
-                rule.assertTextsNotCut("manageUsers.segment.$key")
+                // iOS status chip: name and count with no line limit and no scale (ManageUsersView.swift:537–543).
+                rule.assertTextsMatchIosLimit("manageUsers.segment.$key", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             }
             rule.onNodeWithTag("manageUsers.segment.inactive").performClick()
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.usersMissingLineManager"))

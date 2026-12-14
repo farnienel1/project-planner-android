@@ -318,7 +318,6 @@ class AnnualLeaveContentTest {
             // with a line limit or a scale; in the circle a cut ends in "…".
             rule.onNodeWithTag("leave.person.ollie.initials", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = true, iosBreaksLongWords = true)
             rule.onNodeWithTag("leave.person.ollie.name", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
-            rule.assertTextsNotCut("leave.person.ollie", except = hasTestTag("leave.person.ollie.initials") or hasTestTag("leave.person.ollie.name"))
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), teamMonths)

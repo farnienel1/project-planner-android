@@ -313,7 +313,8 @@ class MaterialsContentTest {
             listOf("materials.week.title", "materials.week.count").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
             days.forEach { day ->
                 rule.onNodeWithTag("materials.day.${day.dayKey}").assertUsable()
-                rule.assertTextsNotCut("materials.day.${day.dayKey}")
+                // iOS `MaterialsDayStrip`: weekday and date with no line limit and no scale (MaterialsProjectListUI.swift:64–70).
+                rule.assertTextsMatchIosLimit("materials.day.${day.dayKey}", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             }
             rule.onNodeWithTag("materials.day.2026-12-10").performClick()
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.dayTitle"))

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -185,7 +186,12 @@ class PayContentTest {
             listOf("mine", "overtime", "users").forEach { tile ->
                 rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$tile"))
                 rule.onNodeWithTag("pay.landing.$tile").assertUsable().performClick()
-                rule.assertTextsNotCut("pay.landing.$tile")
+                // iOS `PPMenuRow`: title and subtitle with no line limit (PPMenuComponents.swift:75–82), the detail one
+                // line (:89–93).
+                rule.onAllNodesWithTag("pay.landing.$tile.detail", useUnmergedTree = true).let { details ->
+                    repeat(details.fetchSemanticsNodes().size) { details[it].assertTextMatchesIosLimit(lines = 1, ellipsis = true) }
+                }
+                rule.assertTextsMatchIosLimit("pay.landing.$tile", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("pay.landing.$tile.detail"))
             }
             if (condition.dark) rule.onNode(hasText("Operative Timesheets") and hasAnyAncestor(hasTestTag("pay.landing.users")), useUnmergedTree = true).assertStandsOutInDark()
             listOf("awaiting", "signed", "exported").forEach { count ->
@@ -224,7 +230,11 @@ class PayContentTest {
             rule.assertTextsNotCut("pay.users.section.awaiting")
             rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
             rule.onNodeWithTag("pay.users.row.${ollie.key}").assertUsable().performClick()
-            rule.assertTextsNotCut("pay.users.row.${ollie.key}")
+            // iOS row (InvoicingView.swift:5240–5258): name, period and line manager with no line limit; "REV N"
+            // (SignedTimesheetChangeViews.swift:77–80) no limit; the status one line (`lineLimit(1)`, :5549).
+            val status = "pay.users.row.${ollie.key}.status"
+            rule.assertTextsMatchIosLimit(status, lines = 1, ellipsis = true)
+            rule.assertTextsMatchIosLimit("pay.users.row.${ollie.key}", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasAnyAncestor(hasTestTag(status)))
             if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("pay.users.row.${ollie.key}")), useUnmergedTree = true).assertStandsOutInDark()
         }
         val times = PhoneCondition.entries.size
@@ -248,9 +258,9 @@ class PayContentTest {
             rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
             rule.assertTextsNotCut("pay.sheet.operativeSigned")
             rule.onNodeWithTag("pay.sheet.status").assertUsable()
-            // Android's bucket pill (iOS shows none: follow-up 3, it goes in the follow-up PR) is drawn as iOS's
-            // `statusLine` pills beside it: no line limit, no scale (InvoicingView.swift:8307–8321).
-            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            // Android's bucket pill (iOS shows none here: follow-up 3, it goes in the follow-up PR) is iOS's list status
+            // pill, one line then "…" (`statusPillLabel`, `lineLimit(1)`, InvoicingView.swift:5549).
+            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = 1, ellipsis = true)
             listOf("labour", "extras", "total").forEach { row ->
                 rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.$row"))
                 rule.onNodeWithTag("pay.sheet.$row").assertUsable()

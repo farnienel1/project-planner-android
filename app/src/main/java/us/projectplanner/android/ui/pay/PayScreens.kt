@@ -185,7 +185,8 @@ private fun BucketPill(bucket: String, tag: String) {
         "awaiting" -> Triple(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint)
         else -> Triple(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint)
     }
-    StatusPill(text, colour, tint, Modifier.testTag(tag))
+    // iOS `statusPillLabel` (InvoicingView.swift:5542–5555): one line (`lineLimit(1)`, :5549), then "…".
+    StatusPill(text, colour, tint, Modifier.testTag(tag), maxLines = 1)
 }
 
 @Composable

@@ -30,6 +30,7 @@ import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showAtNormalTextOn
@@ -269,7 +270,8 @@ class WarningsContentTest {
             }
             scrollTo("warnings.approved.b3|b4")
             rule.onNodeWithTag("warnings.approved.b3|b4").assertUsable()
-            rule.assertTextsNotCut("warnings.approved.b3|b4")
+            // iOS approved row: name, day and Un-approve with no line limit and no scale (WarningsDetailView.swift:1364–1380).
+            rule.assertTextsMatchIosLimit("warnings.approved.b3|b4", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size
