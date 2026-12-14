@@ -24,6 +24,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.test.hasText
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +87,32 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.strip.2026-12-10").performClick()
         assertEquals(listOf(1, -1), shifts)
         assertEquals(listOf("2026-12-10"), picked)
+    }
+
+    /**
+     * iOS draws each week-strip day number in the rounded design at title2 (22), semibold, bold on the chosen day, with
+     * monospaced digits (`MyScheduleView.swift:1676–1679`). Android draws it in Nunito, the owner's 14 Dec stand-in for
+     * SF Rounded, at 22 sp, with the same weights. The weekday above it keeps the app's normal font, as iOS's (:1673).
+     */
+    @Test fun theStripsDayNumbersAreInTheRoundedFontAsIos() {
+        show(ready(operative = false))
+        week.forEach { key ->
+            val number = key.takeLast(2).trimStart('0')
+            val layout = textLayoutIn("schedule.strip.$key", number)
+            assertEquals("$key: Nunito, as iOS's rounded design", PPFont.RoundedDigits, layout.layoutInput.style.fontFamily)
+            assertEquals("$key: title2's 22", 22.sp, layout.layoutInput.style.fontSize)
+            val weight = if (key == "2026-12-08") FontWeight.Bold else FontWeight.SemiBold
+            assertEquals("$key: semibold, bold when chosen", weight, layout.layoutInput.style.fontWeight)
+            val weekday = textLayoutIn("schedule.strip.$key", ScheduleFormat.weekday(key))
+            assertTrue("$key: the weekday keeps the normal font", weekday.layoutInput.style.fontFamily != PPFont.RoundedDigits)
+        }
+    }
+
+    private fun textLayoutIn(tag: String, text: String): TextLayoutResult {
+        val node = rule.onNode(hasAnyAncestor(hasTestTag(tag)) and hasText(text, substring = false), useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.single()
     }
 
     @Test fun anEmptyDaySaysSo() {

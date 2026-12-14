@@ -11,6 +11,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import us.projectplanner.android.R
 import us.projectplanner.android.ui.settings.ThemeChoice
 
 /**
@@ -72,6 +76,21 @@ object PPSystem {
 
     /** `secondarySystemBackground`. */
     val SecondaryBackground: Color get() = ppDynamic(Color(0xFFF2F2F7), Color(0xFF1C1C1E))
+}
+
+/**
+ * Fonts that stand in for iOS's. Look only, no rule.
+ *
+ * [RoundedDigits] is Nunito (SIL Open Font License 1.1, text in `assets/licenses/nunito-OFL.txt`), chosen by the owner
+ * on 14 Dec to stand in for iOS's SF Rounded (`.design(.rounded)`), which may not be bundled on Android. Only the digits
+ * 0–9 are bundled (subsets of Nunito's static semibold and bold), each 600 units wide, so the figures line up as iOS's
+ * `.monospacedDigit()`. Used only for My Schedule's week-strip day numbers (iOS `MyScheduleView.swift:1677–1679`).
+ */
+object PPFont {
+    val RoundedDigits = FontFamily(
+        Font(R.font.nunito_digits_semibold, FontWeight.SemiBold),
+        Font(R.font.nunito_digits_bold, FontWeight.Bold),
+    )
 }
 
 /**
