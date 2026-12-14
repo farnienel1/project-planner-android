@@ -14,15 +14,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +61,8 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.IosHStack
+import us.projectplanner.android.ui.components.iosFixedSize
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -69,6 +71,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
@@ -444,15 +447,15 @@ internal fun UserTimesheetsContent(
 
 @Composable
 private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
-    // iOS signed-off row (InvoicingView.swift:5240–5258): avatar, the words (no line limit) taking the room, `Spacer()`,
-    // then `statusPill(for:)` (:5557–5563): "REV N" beside the status, on the right.
-    Row(
+    // iOS signed-off row (`HStack(spacing: 12)`, InvoicingView.swift:5240–5258): avatar, the words (no line limit),
+    // `Spacer()`, then `statusPill(for:)` (:5557–5563): "REV N" beside the status, on the right. The width is shared as
+    // `HStack` shares it ([IosHStack]): the pills keep their width, the words get the rest.
+    IosHStack(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
-        verticalAlignment = Alignment.CenterVertically,
+        spacing = 12.dp,
     ) {
         Avatar(row.name, size = 40.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column {
             Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
@@ -461,9 +464,12 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
-        RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
-        Spacer(Modifier.width(4.dp))
-        BucketPill(row.bucket, "pay.users.row.${row.key}.status")
+        Spacer(Modifier.iosSpacer())
+        Row(Modifier.iosFixedSize(), verticalAlignment = Alignment.CenterVertically) {
+            RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
+            Spacer(Modifier.width(4.dp))
+            BucketPill(row.bucket, "pay.users.row.${row.key}.status")
+        }
     }
 }
 
@@ -483,9 +489,9 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
                     RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
                 }
-                // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (owner question: the
-                // bucket pill beside it is Android's).
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
+                // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).
+                IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
                     if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
                     else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
                     BucketPill(ready.bucket, "pay.sheet.status")

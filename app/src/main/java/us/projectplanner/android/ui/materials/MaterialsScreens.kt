@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +64,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.IosHStack
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -70,6 +72,7 @@ import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -137,17 +140,20 @@ internal fun JobMaterialsContent(
         stateItems(ui, "materials") { m ->
             item {
                 val sendLabel = stringResource(R.string.materials_send_list)
-                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // iOS `HStack(spacing: 8)` (MaterialsProjectListUI.swift:247–262): the day title, `Spacer(minLength: 4)`,
+                // Quote/Order History, sharing the width as `HStack` does ([IosHStack]).
+                IosHStack(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), spacing = 8.dp) {
                     // iOS (MaterialsProjectListUI.swift:248–252): the day title on one line (`lineLimit(1)`), shrinking to 80 %
-                    // (`minimumScaleFactor(0.8)`), then "…", beside Quote/Order History and the action.
+                    // (`minimumScaleFactor(0.8)`), then "…".
                     val titleSize = MaterialTheme.typography.titleMedium.fontSize
                     Text(
                         stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         autoSize = WholeWordsAutoSize(titleSize, minScale = 0.8f, lines = 1, stopAtFloor = true),
-                        modifier = Modifier.weight(1f).testTag("materials.dayTitle"),
+                        modifier = Modifier.testTag("materials.dayTitle"),
                     )
+                    Spacer(Modifier.iosSpacer().widthIn(min = 4.dp))
                     if (m.canViewHistory) {
                         Text(
                             stringResource(R.string.materials_history_button),
@@ -159,7 +165,6 @@ internal fun JobMaterialsContent(
                     val day = m.days.firstOrNull { it.selected }?.dayKey
                     if (!m.operativeMode && day != null) {
                         val enabled = m.lines.isNotEmpty()
-                        Spacer(Modifier.width(8.dp))
                         Box(
                             Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
                                 .clickable(enabled = enabled, role = Role.Button) { onSend(day) }

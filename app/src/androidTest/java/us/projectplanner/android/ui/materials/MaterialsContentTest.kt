@@ -320,7 +320,8 @@ class MaterialsContentTest {
             rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.dayTitle"))
             // One line, shrinking to 80 %, then "…": iOS `lineLimit(1)` + `minimumScaleFactor(0.8)` (MaterialsProjectListUI.swift:251–252).
             rule.onNodeWithTag("materials.dayTitle").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
-            rule.onNodeWithTag("materials.history").assertUsable().assertTextNotCut().performClick()
+            // iOS `Button("Quote/Order History")`: no line limit, no scale (MaterialsProjectListUI.swift:255–262).
+            rule.onNodeWithTag("materials.history").assertUsable().assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true).performClick()
             rule.onNodeWithTag("materials.send").assertUsable().performClick()
             listOf("m1", "m2").forEach { id ->
                 rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.$id"))
