@@ -1,0 +1,220 @@
+package us.projectplanner.android.ui.leave
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/**
+ * Book time off on My leave (S3; iOS `HolidayView` :637–651, `submitButton`, the tooltip sheet, toast and error alert):
+ * the words, order and states with canned answers. The answers themselves are the rulebook's (core/data
+ * LeaveRequesterTest, core/rulebook LeaveRequestRulesTest).
+ */
+@RunWith(AndroidJUnit4::class)
+class BookTimeOffContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val days = (1..31).map { d ->
+        val key = "2026-12-%02d".format(d)
+        LeaveDayCell(
+            key, d, if (d == 11) "approvedFull" else "none", isToday = d == 8, isWeekend = d in setOf(5, 6, 12, 13, 19, 20, 26, 27),
+            bankHoliday = if (d == 25) "Christmas Day" else null, isLocked = d == 11, isSelected = d == 14 || d == 15,
+        )
+    }
+
+    private val shown = BookPreviewUi.Shown(total = "1.5", oneDay = false, remainingAfter = "-0.5", over = true, warning = null, refusal = null)
+
+    private fun book(
+        selfBooks: Boolean = false,
+        chips: List<LeavePickChip> = listOf(LeavePickChip("2026-12-14", "Mon 14 Dec", "FULL DAY"), LeavePickChip("2026-12-15", "Tue 15 Dec", "AM")),
+        preview: BookPreviewUi = shown,
+        saving: Boolean = false,
+        noLineManagerNotice: Boolean = false,
+    ) = BookTimeOffUi(selfBooks, if (selfBooks) "Submit" else "Submit request", noLineManagerNotice, chips, preview, saving)
+
+    private fun ready(book: BookTimeOffUi? = book()) = LeaveUi.Ready(
+        page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1, days = days,
+        yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = emptyList(), waiting = emptyList(), people = emptyList(),
+        teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(),
+        awayToday = 0, offline = false, book = book,
+    )
+
+    private val tapped = mutableListOf<String>()
+    private val slots = mutableListOf<Pair<String, String>>()
+    private val removed = mutableListOf<String>()
+    private var submits = 0
+    private val actions = BookActions(
+        onDay = { tapped += it.dayKey },
+        onSlot = { day, slot -> slots += day to slot },
+        onRemove = { removed += it },
+        onSubmit = { submits++ },
+    )
+
+    private fun show(ui: LeaveUi, tooltip: DayTooltip? = null, message: BookMessage? = null) =
+        rule.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, book = actions, tooltip = tooltip, message = message) }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
+
+    @Test fun aRequestShowsTheIPhonesWordsInItsOrder() {
+        show(ready(book(noLineManagerNotice = true)))
+        scrollTo("leave.book")
+        rule.onNodeWithText("Book time off").assertIsDisplayed()
+        rule.onNodeWithText("Tap the days you want. Each day can be a full day, morning, or afternoon. Your line manager approves the request.").assertIsDisplayed()
+        rule.onNodeWithText("Your requests go to the company admins until a line manager is set.").assertIsDisplayed()
+        // The header comes before the month, the month before the chips and Submit.
+        val header = rule.onNodeWithTag("leave.book").fetchSemanticsNode().boundsInRoot.top
+        val month = rule.onNodeWithTag("leave.month.title").fetchSemanticsNode().boundsInRoot.top
+        assert(header < month)
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithText("Mon 14 Dec").assertIsDisplayed()
+        rule.onNodeWithText("1.5 days").assertIsDisplayed()
+        rule.onNodeWithText("Remaining after").assertIsDisplayed()
+        rule.onNodeWithTag("leave.book.remainingAfter").assertIsDisplayed()
+        rule.onNodeWithText("Submit request").assertIsDisplayed()
+    }
+
+    @Test fun selfBookingSaysItBooksStraightOntoTheAllowance() {
+        show(ready(book(selfBooks = true)))
+        scrollTo("leave.book")
+        rule.onNodeWithText("Tap the days you want. Each day can be a full day, morning, or afternoon. These book straight onto your allowance.").assertIsDisplayed()
+        rule.onNodeWithTag("leave.noLineManagerNotice").assertDoesNotExist()
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithText("Submit").assertIsDisplayed()
+    }
+
+    @Test fun theAllowanceWarningAndTheRefusalAreTheRulebooksWords() {
+        val warning = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left (after booked and pending), but this selection needs 2 days. You can still send it, and your line manager can allow it."
+        show(ready(book(preview = shown.copy(warning = warning))))
+        scrollTo("leave.book.warning")
+        rule.onNodeWithText(warning).assertIsDisplayed()
+    }
+
+    @Test fun aRefusalIsShown() {
+        val refusal = "One or more selected days already have an annual leave booking or request."
+        show(ready(book(preview = shown.copy(refusal = refusal))))
+        scrollTo("leave.book.refusal")
+        rule.onNodeWithText(refusal).assertIsDisplayed()
+    }
+
+    @Test fun withoutTheRulesTheSummarySaysSo() {
+        show(ready(book(preview = BookPreviewUi.Unavailable)))
+        scrollTo("leave.book.rulesUnavailable")
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    @Test fun nothingPickedLeavesSubmitGrey() {
+        show(ready(book(chips = emptyList(), preview = BookPreviewUi.None)))
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithTag("leave.paperplaneFill").assertIsNotEnabled()
+        rule.onNodeWithTag("leave.book.total").assertDoesNotExist()
+    }
+
+    @Test fun whileSavingTheButtonSpinsAndCannotBePressedAgain() {
+        show(ready(book(saving = true)))
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithTag("leave.book.saving", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("leave.paperplaneFill").assertIsNotEnabled()
+    }
+
+    @Test fun theControlsCallTheirActions() {
+        show(ready())
+        scrollTo("leave.day.2026-12-16")
+        rule.onNodeWithTag("leave.day.2026-12-16").performClick()
+        scrollTo("leave.book.chip.2026-12-15")
+        rule.onNodeWithTag("leave.book.chip.2026-12-15.pm", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("leave.book.chip.2026-12-14.remove", useUnmergedTree = true).performClick()
+        scrollTo("leave.paperplaneFill")
+        rule.onNodeWithTag("leave.paperplaneFill").performClick()
+        assertEquals(listOf("2026-12-16"), tapped)
+        assertEquals(listOf("2026-12-15" to "PM"), slots)
+        assertEquals(listOf("2026-12-14"), removed)
+        assertEquals(1, submits)
+    }
+
+    @Test fun theTooltipSheetsSayWhyADayCannotBeBooked() {
+        show(ready(), tooltip = DayTooltip.BankHoliday("Christmas Day"))
+        rule.onNodeWithTag("leave.tooltip.title").assertTextEquals("Christmas Day")
+        rule.onNodeWithText("Christmas Day is a bank holiday. It cannot be booked as annual leave and it is not taken out of your allowance.").assertIsDisplayed()
+        rule.onNodeWithTag("leave.close").assertIsDisplayed()
+    }
+
+    @Test fun theWeekendAndAlreadyBookedSheets() {
+        var tooltip: DayTooltip? by mutableStateOf(DayTooltip.Weekend)
+        rule.setContent { AnnualLeaveContent(ready(), onPage = {}, onMonth = {}, book = actions, tooltip = tooltip) }
+        rule.onNodeWithTag("leave.tooltip.title").assertTextEquals("Weekend")
+        rule.onNodeWithText("Weekends cannot be booked as annual leave.").assertIsDisplayed()
+        rule.runOnIdle { tooltip = DayTooltip.AlreadyBooked }
+        rule.onNodeWithTag("leave.tooltip.title").assertTextEquals("Already booked")
+        rule.onNodeWithText("This day already has annual leave on it.").assertIsDisplayed()
+    }
+
+    @Test fun aSaveShowsTheIPhonesToast() {
+        show(ready(), message = BookMessage.Done(selfBooked = false, days = 2))
+        rule.onNodeWithText("Annual leave request submitted for 2 days.").assertIsDisplayed()
+    }
+
+    @Test fun aSelfBookingShowsItsToast() {
+        show(ready(), message = BookMessage.Done(selfBooked = true, days = 1))
+        rule.onNodeWithText("Annual leave booked for 1 day.").assertIsDisplayed()
+    }
+
+    @Test fun anErrorIsAnAlert() {
+        show(ready(), message = BookMessage.Error("Connect to the internet to change this"))
+        rule.onNodeWithText("Error").assertIsDisplayed()
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+        rule.onNodeWithTag("leave.ok").assertIsDisplayed()
+    }
+
+    @Test fun anErrorWithoutTheRulesSaysSo() {
+        show(ready(), message = BookMessage.Error(null))
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    @Test fun aRequestStillQueuedSaysPendingSync() {
+        show(ready().copy(mine = listOf(LeaveRow("h9", null, "17 Dec 2026", "AM", "pending", 0.5, pendingSync = true))))
+        scrollTo("leave.mine.h9")
+        rule.onNodeWithTag("leave.mine.h9.pendingSync").assertIsDisplayed()
+        rule.onNodeWithText("Pending sync").assertIsDisplayed()
+    }
+
+    /** Launch checklist 6.7: the whole section at 320 dp, in dark mode and at 2× text, nothing cut. */
+    @Test fun bookTimeOffStaysWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val warning = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left (after booked and pending), but this selection needs 2 days. You can still send it, and your line manager can allow it."
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready(book(noLineManagerNotice = true, preview = shown.copy(warning = warning))), onPage = {}, onMonth = {}, book = actions)
+        }) { _ ->
+            scrollTo("leave.book")
+            rule.onNodeWithTag("leave.book.title").assertUsable().assertTextNotCut()
+            rule.assertTextsNotCut("leave.book")
+            listOf("leave.book.chip.2026-12-14", "leave.book.chip.2026-12-15", "leave.book.total", "leave.book.warning").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            scrollTo("leave.paperplaneFill")
+            rule.onNodeWithTag("leave.paperplaneFill").assertUsable()
+            rule.assertTextsNotCut("leave.paperplaneFill")
+            scrollTo("leave.day.2026-12-14")
+            rule.onNodeWithTag("leave.day.2026-12-14").assertUsable()
+            rule.assertTextsNotCut("leave.day.2026-12-14")
+        }
+    }
+}

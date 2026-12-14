@@ -1,0 +1,250 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.DocumentCreatePayload
+import us.projectplanner.android.data.offline.MemoryOutboxFile
+import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.LeavePick
+
+/**
+ * Book time off with a stand-in engine. The canned answers copy web lib/canonical (leaveRequestCheck.ts,
+ * leaveRequests.ts `holidayRequestRanges`, recordsDocuments.ts `holidayRequestCreateDocument`, offline.ts) for the cases
+ * used here; core/rulebook LeaveRequestRulesTest runs the real pack on the emulator.
+ */
+class LeaveRequesterTest {
+    private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private var refusal: String? = null
+    private var warning: String? = null
+    private var leaveOffline = "allowedOffline"
+    private var rangesAnswer = true
+    /** The `status` each create was asked for. */
+    private val createdStatus = mutableListOf<String?>()
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "leaveRequestCheck" to { _ -> JsonObject(mapOf("refusal" to (refusal?.let(::JsonPrimitive) ?: JsonNull), "warning" to (warning?.let(::JsonPrimitive) ?: JsonNull))) },
+        // As the rulebook for the cases here: consecutive picks of one slot make one range (14 + 15 Dec), the rest one each.
+        "holidayRequestRanges" to { a ->
+            if (!rangesAnswer) JsonPrimitive("not a list")
+            else {
+                val picks = a[0].jsonArray.map { text(it.jsonObject["dayKey"])!! to text(it.jsonObject["timeSlot"])!! }.sortedBy { it.first }
+                val ranges = mutableListOf<Triple<String, String, String>>()
+                for ((day, slot) in picks) {
+                    val last = ranges.lastOrNull()
+                    if (last != null && last.third == slot && day == "2026-12-15" && last.second == "2026-12-14") ranges[ranges.lastIndex] = Triple(last.first, day, slot)
+                    else ranges += Triple(day, day, slot)
+                }
+                JsonArray(ranges.map { (s, e, slot) -> JsonObject(mapOf("startDayKey" to JsonPrimitive(s), "endDayKey" to JsonPrimitive(e), "timeSlot" to JsonPrimitive(slot))) })
+            }
+        },
+        "holidayRequestCreateDocument" to { a ->
+            val i = a[0].jsonObject
+            createdStatus += text(i["status"])
+            val id = text(i["id"])!!
+            JsonObject(mapOf(
+                "ok" to JsonPrimitive(true),
+                "documentId" to JsonPrimitive(id),
+                "set" to JsonObject(mapOf(
+                    "id" to JsonPrimitive(id),
+                    "organizationId" to i["organizationId"]!!,
+                    "userId" to i["userId"]!!,
+                    "operativeId" to JsonNull,
+                    "startDate" to JsonPrimitive(1_797_811_200_000L),
+                    "endDate" to JsonPrimitive(1_797_811_200_000L),
+                    "status" to i["status"]!!,
+                    "timeSlot" to i["timeSlot"]!!,
+                    "approvedByUserId" to i["approvedByUserId"]!!,
+                )),
+                "timestampFields" to JsonArray(listOf(JsonPrimitive("startDate"), JsonPrimitive("endDate"))),
+                "serverTimeFields" to JsonArray(listOf(JsonPrimitive("createdAt"), JsonPrimitive("updatedAt"))),
+                "withWriteMetadata" to JsonPrimitive(true),
+            ))
+        },
+        "offlineAvailability" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content == "annual_leave.request") leaveOffline else "onlineOnly") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "replayRefusedIsFinal" to { _ -> JsonPrimitive(true) },
+        "leaveDaysInRange" to { a -> JsonPrimitive(if (text(a[0].jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5) },
+        "leaveAllowanceDaysText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.toDouble().let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) },
+        // 20 days a year, every pending or approved booking counted.
+        "annualLeaveBalance" to { a ->
+            val used = a[0].jsonObject["bookings"]!!.jsonArray.sumOf { if (text(it.jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5 }
+            JsonObject(mapOf("hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(1.0 - used)))
+        },
+    )
+    private val engine = CannedEngine(rules)
+    private val sink = FakeSink()
+    private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+    private val online = MutableStateFlow(true)
+
+    /** What the requester handed the notices, in order. */
+    private val told = mutableListOf<String>()
+    private var holdRequested: CompletableDeferred<Unit>? = null
+    private var queuedWhenHeld: Int? = null
+    private val notices = object : LeaveRequestNotices {
+        override suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport {
+            queuedWhenHeld = store.entries.value.size
+            holdRequested?.await()
+            told += "requested:${notice.holidayId}:${notice.startDayKey}-${notice.endDayKey}:$pendingSync"
+            return NoticeReport()
+        }
+        override fun settled(entityId: String, organizationId: String, confirmed: Boolean) {
+            told += "settled:$entityId:$organizationId:$confirmed"
+        }
+    }
+
+    private var ids = 0
+    private fun TestScope.requester() = LeaveRequester(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), store, online, notices, backgroundScope,
+        now = { 42L }, newId = { "ID-${++ids}" },
+    )
+
+    private fun basis(selfBooks: Boolean = false, balance: JsonObject? = JsonObject(mapOf("timeZone" to JsonPrimitive("Europe/London")))) = LeaveRequestBasis(
+        organizationId = "o1",
+        uid = "uid-ann",
+        timeZone = "Europe/London",
+        todayKey = "2026-12-14",
+        person = JsonObject(mapOf("id" to JsonPrimitive("uid-ann"), "displayName" to JsonPrimitive("Ann Lee"))),
+        roster = emptyList(),
+        records = emptyList(),
+        nonWorkingDayKeys = emptyList(),
+        balance = balance,
+        selfBooks = selfBooks,
+        submitLabel = if (selfBooks) "Submit" else "Submit request",
+        noLineManagerNotice = false,
+        requesterName = "Ann Lee",
+    )
+
+    private val picks = listOf(LeavePick("2026-12-15", "FULL DAY"), LeavePick("2026-12-14", "FULL DAY"), LeavePick("2026-12-17", "AM"))
+
+    @Test fun aRequestIsOneDocumentPerRangeAndTellsTheApprovers() = runTest {
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false), requester().submit(basis(), picks))
+        assertEquals(listOf("organizations/o1/holidayBookings/ID-1", "organizations/o1/holidayBookings/ID-2"), sink.sets.map { it.first })
+        val first = sink.sets.first().second
+        assertEquals("pending", first["status"])
+        assertEquals("TIMESTAMP(1797811200000)", first["startDate"])
+        assertEquals("SERVER_TIME", first["createdAt"])
+        assertEquals("uid-ann", first["updatedBy"])
+        assertEquals(listOf("pending", "pending"), createdStatus)
+        assertEquals(listOf("requested:ID-1:2026-12-14-2026-12-15:false", "requested:ID-2:2026-12-17-2026-12-17:false"), told)
+    }
+
+    @Test fun selfBookedLeaveIsApprovedAndTellsNobody() = runTest {
+        assertEquals(LeaveRequestResult.Sent(selfBooked = true, pendingSync = false), requester().submit(basis(selfBooks = true), picks))
+        assertEquals(listOf("approved", "approved"), createdStatus)
+        assertEquals("uid-ann", sink.sets.first().second["approvedByUserId"])
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun aDayAlreadyTakenIsRefusedAndNothingIsWritten() = runTest {
+        refusal = "One or more selected days already have an annual leave booking or request."
+        assertEquals(LeaveRequestResult.Refused(refusal!!), requester().submit(basis(), picks))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun theAllowanceWarningNeverStopsTheRequest() = runTest {
+        warning = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left (after booked and pending), but this selection needs 2 days. You can still send it, and your line manager can allow it."
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false), requester().submit(basis(), picks))
+        assertEquals(2, sink.sets.size)
+    }
+
+    @Test fun withoutRangesNothingIsWritten() = runTest {
+        rangesAnswer = false
+        assertEquals(LeaveRequestResult.RulesUnavailable, requester().submit(basis(), picks))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aServerRefusalIsShownAndTellsNobody() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val result = requester().submit(basis(), picks)
+        assertTrue(result.toString(), result is LeaveRequestResult.Failed || result is LeaveRequestResult.Refused)
+        assertEquals(1, sink.sets.size)
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun aSlowServerLeavesItPendingAndTheNoticeIsHeldBeforeTheLateAnswerIsPassedOn() = runTest {
+        sink.answerAtOnce = null
+        val held = CompletableDeferred<Unit>()
+        holdRequested = held
+        val r = requester()
+        val save = async { r.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))) }
+        // The writer gives up waiting after FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS: Pending sync.
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        // The server answers while the notice is still being handed over: the answer waits for it.
+        sink.finish!!(null)
+        testScheduler.runCurrent()
+        assertTrue(told.toString(), told.isEmpty())
+        held.complete(Unit)
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), save.await())
+        testScheduler.runCurrent()
+        assertEquals(listOf("requested:ID-1:2026-12-17-2026-12-17:true", "settled:ID-1:o1:true"), told)
+    }
+
+    @Test fun offlineARequestIsQueuedAndItsNoticeHeldFirst() = runTest {
+        online.value = false
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), requester().submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
+        assertTrue(sink.written.isEmpty())
+        val entry = store.entries.value.single()
+        assertEquals(OutboxOperation.LEAVE_CREATE, entry.operation)
+        assertEquals("annual_leave.request", entry.actionId)
+        assertEquals("ID-1", entry.entityId)
+        assertEquals("uid-ann", entry.userId)
+        val payload = Json.decodeFromJsonElement(DocumentCreatePayload.serializer(), entry.payload)
+        assertEquals("organizations/o1/holidayBookings/ID-1", payload.documentPath)
+        assertEquals("holidayRequestCreateDocument", payload.builder)
+        assertEquals(listOf("requested:ID-1:2026-12-17-2026-12-17:true"), told)
+        assertEquals("held before the entry existed", 0, queuedWhenHeld)
+    }
+
+    @Test fun offlineAnOnlineOnlyRuleQueuesNothingAndTellsNobody() = runTest {
+        online.value = false
+        leaveOffline = "onlineOnly"
+        assertEquals(LeaveRequestResult.OnlineOnly("Connect to the internet to change this"), requester().submit(basis(), picks))
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun thePreviewIsTheRulebooksFigures() = runTest {
+        warning = "Over"
+        val preview = requester().preview(basis(), listOf(LeavePick("2026-12-14", "FULL DAY"), LeavePick("2026-12-15", "AM")))!!
+        assertEquals("1.5", preview.total)
+        assertEquals(1.5, preview.totalDays, 0.0)
+        assertEquals("-0.5", preview.remainingAfter)
+        assertTrue(preview.over)
+        assertEquals("Over", preview.warning)
+        assertNull(preview.refusal)
+    }
+
+    @Test fun thePreviewShowsNoRemainingWhileTheBalanceLoads() = runTest {
+        val preview = requester().preview(basis(balance = null), listOf(LeavePick("2026-12-14", "FULL DAY")))!!
+        assertEquals("1", preview.total)
+        assertNull(preview.remainingAfter)
+    }
+}

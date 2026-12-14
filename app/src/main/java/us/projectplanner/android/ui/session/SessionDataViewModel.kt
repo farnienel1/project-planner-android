@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -17,6 +18,9 @@ import us.projectplanner.android.data.BankHolidays
 import us.projectplanner.android.data.DataParityLogStore
 import us.projectplanner.android.data.DataParityMonitor
 import us.projectplanner.android.data.DataParityServer
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.OwnLeave
+import us.projectplanner.android.data.ViewerState
 import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
@@ -83,6 +87,15 @@ class SessionDataViewModel @Inject constructor(
             jobs = org.jobs,
             managers = org.managers,
             profile = { accountData(session, this, config, viewModelScope).profile },
+            users = org.users,
+            // A queued leave request is checked again against the person's own leave before it is sent (S3).
+            ownLeave = {
+                val viewer = org.viewer.first { it !is ViewerState.Loading } as? ViewerState.Ready
+                val operatives = org.operatives.first() as? Live.Rows
+                val leave = org.leave.first { it != null } as? Live.Rows
+                if (viewer == null || operatives == null || leave == null) null
+                else OwnLeave.records(engine, session, viewer.viewer, operatives.items, leave.items)
+            },
         )
         replayContext.opened(reads)
         replayReads = reads

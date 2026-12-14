@@ -17,6 +17,11 @@ import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingLeaveNotices
+import us.projectplanner.android.data.DeferredLeaveNoticeQueue
+import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
+import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
@@ -178,13 +183,50 @@ object DataModule {
         iconNumber: AppIconNumber,
         replayContext: ReplaySessionContext,
         rowCopier: LinkedRowCopier,
+        notices: BookingLeaveNotices,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
         notifier = AndroidSyncResultNotifier(context, iconNumber),
         context = replayContext,
         rowCopier = rowCopier,
+        // A leave request queued offline tells its approvers once the server confirms it (iOS `DeferredLeaveNoticeQueue`).
+        followUps = notices,
     )
+
+    /**
+     * The booking and leave request notices (plan 1.123.0 S2, S3; iOS `NotificationService`): a leave request's
+     * notices held on this phone ("deferred-leave-notices.json", iOS `deferred_leave_notices_v1`) until the server
+     * confirms it, sent from the app's scope, never a screen's.
+     */
+    @Provides @Singleton
+    fun provideBookingLeaveNotices(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+    ): BookingLeaveNotices = BookingLeaveNotices(
+        engine, writer, reader,
+        SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        DeferredLeaveNoticeQueue(AtomicOutboxFile(File(context.filesDir, "deferred-leave-notices.json"))),
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        { auth.currentUid },
+    )
+
+    /**
+     * Book time off (plan 1.123.0 S3; iOS `HolidayView.submitHoliday`): the person's own leave, online through the
+     * writer, offline through the queue when the rulebook allows it.
+     */
+    @Provides @Singleton
+    fun provideLeaveRequester(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        store: OutboxStore,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+    ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * The open session as the offline replay reads it (known issues #47, #50; iOS `JobAccessContext` and `UserStore`):

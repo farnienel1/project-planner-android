@@ -4,7 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -18,6 +27,14 @@ import us.projectplanner.android.data.AnnualLeaveData
 import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
+import us.projectplanner.android.data.LeaveRequestResult
+import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.data.Session
@@ -39,7 +56,66 @@ data class LeaveDayCell(
     val isWeekend: Boolean,
     /** The bank holiday's name on this day (`bankHolidaysForRegion`), or null. */
     val bankHoliday: String? = null,
+    /** `leaveDayKind`'s `isLocked`: a full day of leave, so no more can be booked on it. */
+    val isLocked: Boolean = false,
+    /** Picked for Book time off (iOS: filled blue, white number). */
+    val isSelected: Boolean = false,
 )
+
+/** One picked day under the calendar (iOS `FlowDayChips`): "Mon 14 Dec" and its slot (`FULL DAY`, `AM`, `PM`). */
+data class LeavePickChip(val dayKey: String, val label: String, val slot: String)
+
+/** The summary under the chips (iOS `HolidayView.submitButton`), every figure and sentence the rulebook's. */
+sealed interface BookPreviewUi {
+    /** Nothing picked. */
+    data object None : BookPreviewUi
+
+    /** The engine had no answer: "Couldn't load the rules — try again". */
+    data object Unavailable : BookPreviewUi
+
+    /**
+     * [total] `leaveAllowanceDaysText` of the days picked, [oneDay] for "day" / "days"; [remainingAfter] null without an
+     * allowance; [warning] `leaveRequestCheck`'s allowance warning (P56), [refusal] its "already has leave" refusal.
+     */
+    data class Shown(
+        val total: String,
+        val oneDay: Boolean,
+        val remainingAfter: String?,
+        val over: Boolean,
+        val warning: String?,
+        val refusal: String?,
+    ) : BookPreviewUi
+}
+
+/**
+ * Book time off on My leave (iOS `HolidayView` :637–651 and `submitButton`). [selfBooks] (`canSelfBookAnnualLeave`)
+ * picks the intro, the button's icon and the toast; [submitLabel] is `leaveSubmitLabel`; [noLineManagerNotice] from
+ * `lineManagerRequiredError`.
+ */
+data class BookTimeOffUi(
+    val selfBooks: Boolean,
+    val submitLabel: String,
+    val noLineManagerNotice: Boolean,
+    val chips: List<LeavePickChip>,
+    val preview: BookPreviewUi,
+    val saving: Boolean,
+)
+
+/** What a day tap says instead of picking it (iOS `bankHolidayAlertTitle` / `bankHolidayTooltip` sheet). */
+sealed interface DayTooltip {
+    data object Weekend : DayTooltip
+    data class BankHoliday(val name: String) : DayTooltip
+    data object AlreadyBooked : DayTooltip
+}
+
+/** What a save said, shown once (iOS `successMessage` toast, or the "Error" alert). */
+sealed interface BookMessage {
+    /** "Annual leave booked for N days." or "Annual leave request submitted for N days." ([days] = days picked). */
+    data class Done(val selfBooked: Boolean, val days: Int) : BookMessage
+
+    /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
+    data class Error(val text: String?) : BookMessage
+}
 
 /** One leave record as the iPhone's `HolidayRowView` writes it. Display only. */
 data class LeaveRow(
@@ -56,6 +132,8 @@ data class LeaveRow(
      * Null when there is none.
      */
     val note: String? = null,
+    /** Queued on this phone and not yet sent (iOS "Pending sync"). */
+    val pendingSync: Boolean = false,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -155,6 +233,8 @@ sealed interface LeaveUi {
         val balance: BalanceUi? = null,
         /** Some bank holidays did not load: a small notice under the calendar. */
         val holidaysMissing: Boolean = false,
+        /** Book time off; null shows no booking section (the rules for it had no answer). */
+        val book: BookTimeOffUi? = null,
     ) : LeaveUi
 }
 
@@ -164,21 +244,114 @@ sealed interface LeaveUi {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
+class AnnualLeaveViewModel @Inject constructor(
+    private val requester: LeaveRequester,
+    private val outbox: OutboxStore,
+) : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val teamMonthOffset = MutableStateFlow(0)
     private val page = MutableStateFlow(LeavePage.Mine)
 
-    val ui: StateFlow<LeaveUi> = combine(data, monthOffset, teamMonthOffset) { d, offset, team -> Triple(d, offset, team) }
+    /** Book time off's picks, day key → slot (iOS `selectedDates` + `selectedDaySlots`); kept across months. */
+    private val picks = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val saving = MutableStateFlow(false)
+    private val messageState = MutableStateFlow<BookMessage?>(null)
+    private val tooltipState = MutableStateFlow<DayTooltip?>(null)
+
+    /** The last save's outcome, until [messageShown]. */
+    val message: StateFlow<BookMessage?> = messageState.asStateFlow()
+
+    /** The sheet a day tap opened instead of picking the day, until [tooltipShown]. */
+    val tooltip: StateFlow<DayTooltip?> = tooltipState.asStateFlow()
+
+    private val state: StateFlow<AnnualLeaveState> = combine(data, monthOffset, teamMonthOffset) { d, offset, team -> Triple(d, offset, team) }
         .flatMapLatest { (d, offset, team) -> d?.state(offset, team) ?: flowOf(AnnualLeaveState.Loading) }
-        .let { state -> combine(state, page) { s, p -> present(s, p) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveUi.Loading)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnnualLeaveState.Loading)
+
+    /** The picks' summary, asked again when the picks or the person's leave change. */
+    private val preview: Flow<BookPreviewUi> = combine(state.map { (it as? AnnualLeaveState.Ready)?.request }.distinctUntilChanged(), picks) { basis, p -> basis to p }
+        .mapLatest { (basis, p) ->
+            when {
+                p.isEmpty() -> BookPreviewUi.None
+                basis == null -> BookPreviewUi.Unavailable
+                else -> requester.preview(basis, p.map { (day, slot) -> LeavePick(day, slot) })?.let(::previewUi) ?: BookPreviewUi.Unavailable
+            }
+        }
+
+    val ui: StateFlow<LeaveUi> = combine(state, page, picks, preview, saving) { s, p, chosen, summary, busy ->
+        present(s, p, chosen, summary, busy)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LeaveUi.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val org = shared.organization(session)
-        data.value = AnnualLeaveData(shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope)
+        data.value = AnnualLeaveData(
+            shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+            queue = outbox.entries,
+        )
+    }
+
+    /**
+     * A day tapped on My leave (iOS `dayCell`'s button): a weekend or bank holiday says why it can't be booked, a full
+     * day of leave says it is already booked, a free day is picked as a full day (or un-picked). A half day opens iOS's
+     * slot editor, which is not on Android yet: nothing happens.
+     */
+    fun tapDay(cell: LeaveDayCell) {
+        when {
+            cell.isWeekend -> tooltipState.value = DayTooltip.Weekend
+            cell.bankHoliday != null -> tooltipState.value = DayTooltip.BankHoliday(cell.bankHoliday)
+            cell.isLocked -> tooltipState.value = DayTooltip.AlreadyBooked
+            cell.kind != KIND_NONE -> Unit
+            else -> picks.update { if (cell.dayKey in it) it - cell.dayKey else it + (cell.dayKey to HolidayTimeSlot.FULL_DAY) }
+        }
+    }
+
+    /** A chip's Full / AM / PM. */
+    fun pickSlot(dayKey: String, slot: String) {
+        picks.update { if (dayKey in it) it + (dayKey to slot) else it }
+    }
+
+    /** A chip's ×. */
+    fun unpick(dayKey: String) {
+        picks.update { it - dayKey }
+    }
+
+    fun tooltipShown() {
+        tooltipState.value = null
+    }
+
+    fun messageShown() {
+        messageState.value = null
+    }
+
+    /**
+     * Submit (iOS `submitHoliday`): saved through [LeaveRequester]; the picks clear once it is saved. The save runs to
+     * its end even if the page closes, so a request is never left half told.
+     */
+    fun submit() {
+        val basis = (state.value as? AnnualLeaveState.Ready)?.request ?: return
+        val chosen = picks.value
+        if (chosen.isEmpty() || saving.value) return
+        saving.value = true
+        viewModelScope.launch {
+            val result = try {
+                withContext(NonCancellable) { requester.submit(basis, chosen.map { (day, slot) -> LeavePick(day, slot) }) }
+            } finally {
+                saving.value = false
+            }
+            Feedback.play(FeedbackDecision.leave(result))
+            messageState.value = when (result) {
+                is LeaveRequestResult.Sent -> {
+                    picks.value = emptyMap()
+                    BookMessage.Done(result.selfBooked, chosen.size)
+                }
+                is LeaveRequestResult.Refused -> BookMessage.Error(result.message)
+                is LeaveRequestResult.OnlineOnly -> BookMessage.Error(result.message)
+                is LeaveRequestResult.Failed -> BookMessage.Error(result.message)
+                LeaveRequestResult.RulesUnavailable -> BookMessage.Error(null)
+            }
+        }
     }
 
     /** Pull to refresh: the bank holiday years that could not be had are asked for again ([AnnualLeaveData.askBankHolidaysAgain]). */
@@ -198,6 +371,27 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
         teamMonthOffset.value += by
     }
 
+    private fun present(state: AnnualLeaveState, chosen: LeavePage, picked: Map<String, String>, summary: BookPreviewUi, busy: Boolean): LeaveUi =
+        when (val ui = present(state, chosen)) {
+            is LeaveUi.Ready -> {
+                val request = (state as AnnualLeaveState.Ready).request
+                ui.copy(
+                    days = ui.days.map { it.copy(isSelected = it.dayKey in picked) },
+                    book = request?.let { basis ->
+                        BookTimeOffUi(
+                            selfBooks = basis.selfBooks,
+                            submitLabel = basis.submitLabel,
+                            noLineManagerNotice = basis.noLineManagerNotice,
+                            chips = chips(picked),
+                            preview = summary,
+                            saving = busy,
+                        )
+                    },
+                )
+            }
+            else -> ui
+        }
+
     private fun present(state: AnnualLeaveState, chosen: LeavePage): LeaveUi = when (state) {
         AnnualLeaveState.Loading -> LeaveUi.Loading
         AnnualLeaveState.RulesUnavailable -> LeaveUi.RulesUnavailable
@@ -212,7 +406,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
                 days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys),
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
-                mine = state.mine.map { row(it.record, null, it.days, it.note) },
+                mine = state.mine.map { row(it.record, null, it.days, it.note).copy(pendingSync = it.pendingSync) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
@@ -228,6 +422,24 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
     }
 
     companion object {
+        private const val KIND_NONE = "none"
+        private val chipFormat = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+
+        /** The chips in day order, each "Mon 14 Dec" (iOS `AnnualLeaveDateFormat.singleDay`). Display only. */
+        internal fun chips(picked: Map<String, String>): List<LeavePickChip> = picked.toSortedMap().map { (day, slot) ->
+            LeavePickChip(day, runCatching { LocalDate.parse(day).format(chipFormat) }.getOrDefault(day), slot)
+        }
+
+        /** The rulebook's summary as shown ([BookPreviewUi.Shown]). Display only. */
+        internal fun previewUi(preview: LeaveSelectionPreview): BookPreviewUi = BookPreviewUi.Shown(
+            total = preview.total,
+            oneDay = kotlin.math.abs(preview.totalDays - 1) < 0.001,
+            remainingAfter = preview.remainingAfter,
+            over = preview.over,
+            warning = preview.warning,
+            refusal = preview.refusal,
+        )
+
         internal val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
         private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
@@ -307,6 +519,7 @@ class AnnualLeaveViewModel @Inject constructor() : ViewModel() {
                 isToday = key == todayKey,
                 isWeekend = key in weekendDayKeys,
                 bankHoliday = bankHolidays[key],
+                isLocked = (answer["isLocked"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
             )
         }
 
