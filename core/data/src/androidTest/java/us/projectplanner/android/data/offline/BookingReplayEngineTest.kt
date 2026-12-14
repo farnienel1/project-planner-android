@@ -21,13 +21,16 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.CreateDocumentAnswer
+import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 
 /**
  * Booking items replayed with the real packed rulebook (RULEBOOK §2 "Offline delete", "Offline Replace", "Not
  * synced") and a stand-in for Firestore that runs transactions in memory: no Firestore, so it runs in CI's emulator
- * job. Every expected value was checked with node against canonical-business.js. The app's [CreateGuard] is on, so no
- * new booking is ever written (known issue #49).
+ * job. Every expected value was checked with node against canonical-business.js. The app's [CreateGuard] is on: a new
+ * labour booking is written only as the rulebook's `bookingCreateDocument` gives it (rulebook 1.123.0, known issue #49
+ * closed for creates); a manager schedule booking's create waits for web P52.
  */
 @RunWith(AndroidJUnit4::class)
 class BookingReplayEngineTest {
@@ -85,6 +88,20 @@ class BookingReplayEngineTest {
         summary = SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = slot),
     )
 
+    /** 24 Nov 2026, 00:00 UTC (midnight in London): the new booking's day. */
+    private val dayMs = 1795478400000L
+
+    /** A queued create of a new labour booking, as the real `bookingCreateDocument` builds it. */
+    private suspend fun created(documentId: String, slot: String = "FULL DAY", collection: String = "bookings"): BookingSavePayload {
+        val input = JsonObject(mapOf(
+            "id" to JsonPrimitive(documentId), "operativeId" to JsonPrimitive("OP-1"), "projectId" to JsonPrimitive("Job-1"),
+            "dateMs" to JsonPrimitive(dayMs), "timeSlot" to JsonPrimitive(slot), "status" to JsonPrimitive("Confirmed"),
+            "bookedBy" to JsonPrimitive("Booker"), "createdAtMs" to JsonPrimitive(now),
+        ))
+        val doc = (engine.bookingCreateDocument(input) as CreateDocumentAnswer.Ok).document
+        return BookingSavePayload.create(collection, doc, zone, SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = slot))
+    }
+
     private fun saveEntry(payload: BookingSavePayload, id: String) = entry(
         OutboxOperation.BOOKING_SAVE, if (payload.isCreate) "booking.create" else "booking.edit",
         json.encodeToJsonElement(payload) as JsonObject, id,
@@ -93,7 +110,7 @@ class BookingReplayEngineTest {
     private suspend fun replaceEntry(id: String = "r1"): OutboxEntry = entry(
         OutboxOperation.BOOKING_REPLACE, "booking.replace",
         json.encodeToJsonElement(BookingReplacePayload(
-            save("new1", isCreate = true, slot = "FULL DAY"),
+            created("new1"),
             listOf(ReplacedBookingPayload("bookings", "old1", fingerprint(stored()), summary = attempted)),
         )) as JsonObject,
         id, at = 2L,
@@ -169,8 +186,25 @@ class BookingReplayEngineTest {
         assertEquals("Deleted on another device", row.detail)
     }
 
-    @Test fun aNewBookingIsNeverWrittenBeforeP51() = runTest {
-        store.enqueueBookingSave(saveEntry(save("n1", isCreate = true), "c1"))
+    /** Rulebook 1.123.0: a queued new booking is written whole, `date` and `createdAt` as Timestamps, never numbers. */
+    @Test fun aNewBookingIsWrittenWholeWithTimestamps() = runTest {
+        store.enqueueBookingSave(saveEntry(created("n1"), "c1"))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertTrue(sink.updates.isEmpty())
+        val (path, fields) = sink.sets.single()
+        assertEquals("organizations/o1/bookings/n1", path)
+        assertEquals("TIMESTAMP($dayMs)", fields["date"])
+        assertEquals("TIMESTAMP($now)", fields["createdAt"])
+        assertEquals(MemorySink.SERVER_TIME, fields["updatedAt"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("u1", fields["updatedBy"])
+        assertEquals("n1", fields["id"])
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** A new manager schedule booking is never written until web P52: kept, not counted as a try. */
+    @Test fun aNewManagerScheduleBookingWaitsForP52() = runTest {
+        store.enqueueBookingSave(saveEntry(created("n1", collection = "managerSiteBookings"), "c1"))
         assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
         assertTrue(sink.updates.isEmpty())
         assertTrue(sink.sets.isEmpty())
@@ -191,12 +225,18 @@ class BookingReplayEngineTest {
         assertTrue(sink.committed.single().isEmpty())
     }
 
-    /** The rulebook says create only (the replaced booking is gone); the create waits for P51, so nothing is written. */
-    @Test fun aReplaceThatWouldCreateWaitsForP51() = runTest {
+    /**
+     * The rulebook says create only (the replaced booking is gone): the new booking alone is created, through
+     * `createDocument`, its `date` a Timestamp.
+     */
+    @Test fun aReplaceThatOnlyCreatesWritesTheNewBookingWithTimestamps() = runTest {
         store.enqueueBookingReplace(replaceEntry())
-        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
-        assertTrue(sink.committed.isEmpty())
-        assertEquals(0, store.entries.value.single().attemptCount)
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields) = sink.committed.single().single()
+        assertEquals("organizations/o1/bookings/new1", path)
+        assertEquals("TIMESTAMP($dayMs)", fields!!["date"])
+        assertEquals("android", fields["updatedFrom"])
+        assertTrue(store.entries.value.isEmpty())
     }
 
     @Test fun deletingTheNewBookingOfAQueuedReplaceDropsIt() = runTest {
@@ -238,6 +278,7 @@ private class MemorySink : WriteSink {
     var updateError: String? = null
     override val serverTimestamp: Any = SERVER_TIME
     override val deleteField: Any = "DELETE"
+    override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
 
     override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) {
         updates += path to fields

@@ -187,8 +187,8 @@ internal class WriterRulesRig(private val tag: String) {
         )
     }
 
-    /** The app's own writer over [db]. [guard] is the app's ([CreateGuard.UntilP51]) unless a test says why not. */
-    fun writer(db: FirebaseFirestore, guard: CreateGuard = CreateGuard.UntilP51) =
+    /** The app's own writer over [db]. [guard] is the app's ([CreateGuard.App]) unless a test says why not. */
+    fun writer(db: FirebaseFirestore, guard: CreateGuard = CreateGuard.App) =
         FirestoreWriter(TestEngine.engine, FirestoreWriteSink(db), PendingWrites(), createGuard = guard)
 
     /**
@@ -211,7 +211,7 @@ internal class WriterRulesRig(private val tag: String) {
 
     fun recordingWriter(db: FirebaseFirestore): Pair<FirestoreWriter, RecordingSink> {
         val sink = RecordingSink(FirestoreWriteSink(db))
-        return FirestoreWriter(TestEngine.engine, sink, PendingWrites(), createGuard = CreateGuard.UntilP51) to sink
+        return FirestoreWriter(TestEngine.engine, sink, PendingWrites(), createGuard = CreateGuard.App) to sink
     }
 
     /** The person as the app's session holds them: `parseUserDocument` and `permissionLevelOf`, in [ZONE]. */

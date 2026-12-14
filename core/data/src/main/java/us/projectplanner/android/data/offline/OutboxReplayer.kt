@@ -201,7 +201,7 @@ class OutboxReplayer(
         var waiting = 0
         if (uid.isEmpty()) return ReplayReport(0, 0, 0)
         store.load()
-        // The documents of entries left unsent in this pass (held for P51, retried, or at the try limit): a later entry
+        // The documents of entries left unsent in this pass (held for an app update, retried, or at the try limit): a later entry
         // of the same one waits too, so an edit never overtakes its own create or Replace (iOS sends the queue in order).
         val held = mutableSetOf<String>()
         for (id in store.entries.value.map { it.id }) {
