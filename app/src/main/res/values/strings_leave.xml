@@ -33,4 +33,38 @@
     <string name="leave_report_not_on_team">This person isn\'t on your annual leave team, so their report isn\'t shown.</string>
     <string name="leave_report_day">%1$s day</string>
     <string name="leave_report_days">%1$s days</string>
+
+    <!-- Book time off on My leave (iOS HolidayView :637–651, submitButton, dayCell, the tooltip sheet and toast). -->
+    <string name="leave_book_title">Book time off</string>
+    <string name="leave_book_intro_request">Tap the days you want. Each day can be a full day, morning, or afternoon. Your line manager approves the request.</string>
+    <string name="leave_book_intro_self">Tap the days you want. Each day can be a full day, morning, or afternoon. These book straight onto your allowance.</string>
+    <string name="leave_book_no_line_manager">Your requests go to the company admins until a line manager is set.</string>
+    <!-- FlowDayChips' slot buttons. -->
+    <string name="leave_book_slot_full">Full</string>
+    <string name="leave_book_slot_am">AM</string>
+    <string name="leave_book_slot_pm">PM</string>
+    <string name="leave_book_remove">Remove %1$s</string>
+    <!-- iOS AnnualLeaveDateFormat.dayCount: "1 day", "1.5 days". -->
+    <string name="leave_book_total_one">%1$s day</string>
+    <string name="leave_book_total_many">%1$s days</string>
+    <string name="leave_book_remaining_after">Remaining after</string>
+    <string name="leave_book_saving">Saving</string>
+    <string name="leave_book_weekend_title">Weekend</string>
+    <string name="leave_book_weekend_text">Weekends cannot be booked as annual leave.</string>
+    <string name="leave_book_bank_holiday_text">%1$s is a bank holiday. It cannot be booked as annual leave and it is not taken out of your allowance.</string>
+    <string name="leave_book_already_title">Already booked</string>
+    <string name="leave_book_already_text">This day already has annual leave on it.</string>
+    <string name="leave_book_selected">selected</string>
+    <!-- TalkBack for a picked day, as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day". -->
+    <string name="leave_book_selected_day">%1$s, selected, %2$s</string>
+    <string name="leave_book_slot_full_day">Full day</string>
+    <plurals name="leave_book_done_request">
+        <item quantity="one">Annual leave request submitted for %1$d day.</item>
+        <item quantity="other">Annual leave request submitted for %1$d days.</item>
+    </plurals>
+    <plurals name="leave_book_done_self">
+        <item quantity="one">Annual leave booked for %1$d day.</item>
+        <item quantity="other">Annual leave booked for %1$d days.</item>
+    </plurals>
+    <string name="leave_book_error_title">Error</string>
 </resources>
