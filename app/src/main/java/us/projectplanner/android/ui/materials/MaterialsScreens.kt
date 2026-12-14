@@ -61,6 +61,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -220,8 +221,16 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
                 ) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val ink = if (day.selected) PPColor.Navy else if (day.hasLines) Color.White else PPColor.OnNavySecondary
-                        Text(day.weekday, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink)
-                        Text(day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+                        // iOS `MaterialsDayStrip` (MaterialsProjectListUI.swift:52–73): seven equal columns. Launch checklist 6.7:
+                        // at the largest text on a small phone "Mon" and the date shrink as whole words instead of splitting.
+                        Text(
+                            day.weekday, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1,
+                            autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelSmall.fontSize, minScale = 0.6f, lines = 1),
+                        )
+                        Text(
+                            day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink, maxLines = 1,
+                            autoSize = WholeWordsAutoSize(MaterialTheme.typography.titleMedium.fontSize, minScale = 0.6f, lines = 1),
+                        )
                     }
                     if (day.hasLines && !day.selected) {
                         Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).clip(CircleShape).background(PPColor.WarningAmber).testTag("materials.day.${day.dayKey}.dot"))

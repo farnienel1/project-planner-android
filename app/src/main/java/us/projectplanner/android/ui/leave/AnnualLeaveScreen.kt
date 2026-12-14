@@ -36,6 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -281,14 +283,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                     .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
-                    // iOS `teamPersonRow` (HolidayView.swift:1093–1099): the initials in a fixed circle. Launch checklist 6.7:
-                    // at the largest text they shrink to fit the circle instead of being cut.
-                    Text(
-                        initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge,
-                        autoSize = WholeWordsAutoSize(MaterialTheme.typography.labelLarge.fontSize, minScale = 1f, lines = 1),
-                    )
-                }
+                // iOS `teamPersonRow` (HolidayView.swift:1093–1099): the initials in a fixed 38 pt circle. Launch checklist 6.7:
+                // here the circle is at least 36 dp and grows with the initials, so at the largest text they are not cut.
+                Text(
+                    initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                    modifier = Modifier.drawBehind { drawCircle(PPColor.Navy) }.layout { measurable, constraints ->
+                        val text = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        val side = maxOf(36.dp.roundToPx(), text.width, text.height)
+                        layout(side, side) { text.place((side - text.width) / 2, (side - text.height) / 2) }
+                    },
+                )
                 Spacer(Modifier.width(12.dp))
                 Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)

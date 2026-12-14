@@ -404,16 +404,22 @@ fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> U
     )
 }
 
-/** A card with a coloured stripe down its left edge (job, leave and booking cards). */
+/**
+ * A card with a coloured stripe down its left edge (job, leave and booking cards). Launch checklist 6.7: the stripe is
+ * drawn behind the content rather than sized from the content's intrinsic height, because a wrapping row inside
+ * (FlowRow) under-reports that height at the largest text and its second line was clipped off the card.
+ */
 @Composable
 fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+    Column(
+        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
+            .drawBehind { drawRect(stripe, size = Size(5.dp.toPx(), size.height)) }
+            .border(1.dp, PPInk.Line, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .padding(start = 5.dp),
     ) {
-        Box(Modifier.width(5.dp).fillMaxHeight().background(stripe))
         Column(Modifier.padding(14.dp), content = content)
     }
 }

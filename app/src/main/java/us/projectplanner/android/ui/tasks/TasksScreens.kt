@@ -141,20 +141,23 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         // iOS `MyTasksRedesignTaskCard`: the checklist row, then the priority pill pushed right (TasksDetailView.swift:727–731).
         // Launch checklist 6.7: when the due words, the checklist count and the pill don't fit on one line (the largest
         // text), the pill goes to the next line whole instead of being squeezed to nothing.
-        FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                task.dueLabel,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = PPInk.textFor(toneColour(task.dueTone).first),
-                modifier = Modifier.testTag("$tag.${task.id}.due"),
-            )
-            Text(
-                if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
-                style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink2,
-            )
-            Spacer(Modifier.weight(1f))
+        // No weighted spacer in a FlowRow: at the largest text on a small phone it took the line and the pill was never
+        // laid out. The words wrap as one item and SpaceBetween pushes the pill right, or onto its own line.
+        FlowRow(Modifier.padding(top = 8.dp).fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    task.dueLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.textFor(toneColour(task.dueTone).first),
+                    modifier = Modifier.testTag("$tag.${task.id}.due"),
+                )
+                Text(
+                    if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PPInk.Ink2,
+                )
+            }
             Capsule(task.priorityLabel, task.priorityTone)
         }
         if (!showJob) task.createdBy?.let {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -537,6 +538,7 @@ private fun Notice(title: String, message: String?, names: List<String>, tag: St
 
 /** iOS `ManageUserRowView` without its write buttons: avatar, name, email or ghost badge, role and status badges. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: () -> Unit) {
     PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -550,7 +552,8 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Badges wrap onto a second line with large text instead of squeezing "Electrician" mid-word.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when (tab) {
                         RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint)
                         RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint)
@@ -710,7 +713,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                 IconChip(Icons.Rounded.School, PPInk.Amber, PPInk.AmberTint)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                     val text = when {
                         row.expiry == null -> stringResource(R.string.person_no_expiry)
                         row.tone == "expired" -> stringResource(R.string.person_expired, row.expiry)
@@ -722,16 +725,18 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                         else -> PPInk.Ink2 to PPInk.SlateTint
                     }
                     Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg)
-                }
-                val url = row.certificateUrl
-                if (url != null) {
-                    Text(
-                        stringResource(R.string.person_view_certificate),
-                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Blue,
-                        modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.padding(6.dp).testTag("$tag.viewCertificate"),
-                    )
-                } else {
-                    Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
+                    // With large text a side-by-side "View certificate" squeezed the name until "CSCS" split
+                    // mid-word; it sits under the expiry pill instead. iOS qualificationRow (UserProfileSummaryView.swift:223) keeps it beside.
+                    val url = row.certificateUrl
+                    if (url != null) {
+                        Text(
+                            stringResource(R.string.person_view_certificate),
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Blue,
+                            modifier = Modifier.clickable(role = Role.Button) { onOpen(url) }.heightIn(min = 32.dp).padding(vertical = 6.dp).testTag("$tag.viewCertificate"),
+                        )
+                    } else {
+                        Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
+                    }
                 }
             }
         }
