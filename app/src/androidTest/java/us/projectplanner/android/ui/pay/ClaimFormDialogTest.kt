@@ -46,6 +46,9 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.waitForDayGrid
 
 /**
  * The Add price work form (iOS `AddPayeClaimSheet` in `PayeClaimsViews`) with a stand-in controller: the approvers, the
@@ -102,9 +105,14 @@ class ClaimFormDialogTest {
         notice = notice,
     )
 
+    /** The organisation's calendar for the From and To pickers (known issue #135), on the app's engine. */
+    private val calendar = OrgCalendarForTests.calendar()
+
     private fun show(fake: FakeForm) {
         rule.setContent {
-            ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = {}, onPickAudit = {}, onOpen = {})
+            WithOrgCalendar(calendar) {
+                ClaimFormDialog(fake.ui, "priceWork", words, fake, claimFolder = { File(rule.activity.cacheDir, "claims") }, onClose = {}, onPickAudit = {}, onOpen = {})
+            }
         }
     }
 
@@ -179,6 +187,9 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.from").assert(isRole(Role.Button)).assertTextEquals("From", "Tue 1 Dec").assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("pay.claims.form.to").assert(isRole(Role.Button)).assertTextEquals("To", "Tue 1 Dec").performClick()
         rule.onNodeWithTag("pay.claims.form.to.ok").assertExists()
+        // The organisation's calendar opens on the day shown (known issue #135).
+        rule.waitForDayGrid("December 2026")
+        rule.onNodeWithTag("pay.claims.form.to.calendar.day.2026-12-01").assertIsSelected()
     }
 
     /** While a pick is still on its way (copied, checked, cleaned), Save is off: a save now would go without it. */

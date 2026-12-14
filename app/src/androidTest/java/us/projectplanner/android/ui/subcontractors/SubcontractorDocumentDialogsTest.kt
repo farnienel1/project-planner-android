@@ -24,6 +24,9 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import java.io.File
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.waitForDayGrid
 
 /**
  * A firm's document sheets (iOS `SubcontractorDocumentUploadSheet`, `SubcontractorDocumentExpirySheet`) with canned
@@ -46,23 +49,30 @@ class SubcontractorDocumentDialogsTest {
 
     private val calls = mutableListOf<String>()
 
+    /** The organisation's calendar for the expiry picker (known issue #135), on the app's engine. */
+    private val calendar = OrgCalendarForTests.calendar()
+
     private fun file(name: String) = PendingFile(UploadSource(File("/nonexistent/$name"), name, "application/pdf", photo = false), name)
 
     private fun upload(files: List<String> = listOf("Cover.pdf"), uploading: Boolean = false, today: String? = "2026-12-12") = rule.setContent {
-        UploadDocumentsDialog(
-            PendingUpload("insurance", "Insurance", files.map(::file)),
-            uploading = uploading,
-            expiryLabel = "Expiry date (optional)",
-            viewModel = Days(today),
-            onCancel = { calls += "cancel" },
-            onUpload = { calls += "upload:$it" },
-        )
+        WithOrgCalendar(calendar) {
+            UploadDocumentsDialog(
+                PendingUpload("insurance", "Insurance", files.map(::file)),
+                uploading = uploading,
+                expiryLabel = "Expiry date (optional)",
+                viewModel = Days(today),
+                onCancel = { calls += "cancel" },
+                onUpload = { calls += "upload:$it" },
+            )
+        }
     }
 
     private val cover = SubcontractorDocument("d1", "organizations/o/subcontractors/s1/documents/u_1.pdf", "Cover.pdf", "application/pdf", 1, "u", "2027-01-01")
 
     private fun editExpiry(edit: ExpiryEdit = ExpiryEdit("insurance", cover)) = rule.setContent {
-        EditExpiryDialog(edit, "Expiry date (optional)", Days("2026-12-12"), onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" })
+        WithOrgCalendar(calendar) {
+            EditExpiryDialog(edit, "Expiry date (optional)", Days("2026-12-12"), onCancel = { calls += "cancel" }, onSave = { calls += "save:$it" })
+        }
     }
 
     /** A December day cell of the date picker. */
@@ -119,6 +129,7 @@ class SubcontractorDocumentDialogsTest {
         upload()
         rule.onNodeWithTag("subdocs.upload.expiry.toggle").performClick()
         rule.onNodeWithTag("subdocs.upload.expiry.day").performClick()
+        rule.waitForDayGrid("December 2026")
         rule.onNode(decemberDay(20)).performClick()
         rule.onNodeWithTag("subdocs.upload.expiry.day.ok").performClick()
         rule.waitForIdle()

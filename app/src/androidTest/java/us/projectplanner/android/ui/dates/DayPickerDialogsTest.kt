@@ -41,8 +41,12 @@ class DayPickerDialogsTest {
 
     private val events = mutableListOf<String>()
 
+    /** The organisation's calendar on the app's engine (London, 12 December 2026). */
+    private val calendar = OrgCalendarForTests.calendar()
+
     @Test fun chooseADayOpensOnTheDayShownWithANamedDoneButton() {
-        rule.setContent { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) }
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithTag("schedule.chooseDay").assertIsDisplayed()
         rule.onNodeWithText("Choose a day").assertIsDisplayed()
         rule.onNode(decemberDay(8) and isSelected()).assertExists()
@@ -54,7 +58,8 @@ class DayPickerDialogsTest {
     }
 
     @Test fun aPickReachesTheViewModelBeforeTheDialogCloses() {
-        rule.setContent { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }, tag = "other.chooseDay") }
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }, tag = "other.chooseDay") } }
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithTag("other.chooseDay").assertIsDisplayed()
         rule.onNode(decemberDay(15)).performClick()
         rule.waitForIdle()
@@ -62,14 +67,20 @@ class DayPickerDialogsTest {
     }
 
     @Test fun theDayAlreadyShownIsNotAPick() {
-        rule.setContent { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) }
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog("2026-12-08", onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
+        rule.waitForIdle()
+        assertTrue(events.isEmpty())
+        // Tapping the day already shown is not a pick either (iOS `onDayPicked`: the selected day changed).
+        rule.onNode(decemberDay(8) and isSelected()).performClick()
         rule.waitForIdle()
         assertTrue(events.isEmpty())
     }
 
     @Test fun dateOverviewsCalendarOpensOnTodayAndOffersOnlyTheRulebooksDays() {
         val bounds = DayPickerBounds("2026-12-12", "2026-12-10", "2026-12-14")
-        rule.setContent { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) }
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } }
+        rule.waitForDayGrid("December 2026")
         rule.onNode(decemberDay(12) and isSelected()).assertExists()
         rule.onNode(decemberDay(9)).assertIsNotEnabled()
         rule.onNode(decemberDay(15)).assertIsNotEnabled()
@@ -80,7 +91,8 @@ class DayPickerDialogsTest {
 
     @Test fun atTwiceTheFontSizeTheCalendarsDaysCanStillBeReachedAndPicked() {
         val bounds = DayPickerBounds("2026-12-12", "2026-12-10", "2026-12-14")
-        rule.setContent { SmallPhoneLargeFont { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } }
+        rule.setContent { SmallPhoneLargeFont { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } } }
+        rule.waitForDayGrid("December 2026")
         rule.onNode(decemberDay(10)).assertIsDisplayed()
         rule.onNode(decemberDay(14)).assertIsDisplayed().performClick()
         rule.waitForIdle()
