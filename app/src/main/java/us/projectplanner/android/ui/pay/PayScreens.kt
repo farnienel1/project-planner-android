@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -544,7 +545,8 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
-        Spacer(Modifier.iosSpacer())
+        // iOS `Spacer()` in an `HStack` keeps at least 8 (the system spacing), as the materials rows.
+        Spacer(Modifier.iosSpacer().widthIn(min = 8.dp))
         // iOS `statusPill(for:)`: `HStack(spacing: 4)` of "REV N" (`TimesheetRevisionBadge`, no `fixedSize()`,
         // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
         IosHStack(Modifier.iosShrinksTo().testTag("pay.users.row.${row.key}.group"), spacing = 4.dp) {

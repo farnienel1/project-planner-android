@@ -23,9 +23,10 @@ import androidx.compose.ui.unit.dp
  *
  * As `HStack`: the items other than spacers are served from the least flexible (ideal width minus narrowest width) to
  * the most. Each is offered an equal share of what is left among them; it takes its ideal width when that is less, and
- * the room it does not use goes to the items after it. Room still left then goes to items short of their ideal, so a
- * row whose items all fit cuts none ([iosHStackWidths]). A text offered less than its longest word breaks it, as SwiftUI `Text` does. Copy iOS's
- * modifiers item by item:
+ * the room it does not use goes to the items after it. Each item is sized once and never given room back afterwards: this
+ * matches SwiftUI's single pass ([iosHStackWidths]), so an item offered less than its ideal stays short even when a
+ * later item leaves room over. `layoutPriority` is not supported. A text offered less than its longest word breaks it,
+ * as SwiftUI `Text` does. Copy iOS's modifiers item by item:
  * - [iosFixedSize] only where iOS has `.fixedSize()` (or a fixed frame): the item keeps its ideal width.
  * - [iosShrinksTo] where iOS's item cannot get narrower than a floor, such as a one-line text ending in "…" (it never
  *   goes below the "…") or a nested [IosHStack]: the item takes its share, but not less than that floor.
@@ -126,8 +127,8 @@ fun Modifier.iosSpacer(): Modifier = this.then(IosItem(Kind.Spacer))
  * As SwiftUI's `HStack`: spacers are not in the divide (their own width is set aside). The other items are served from
  * the least flexible (ideal minus narrowest) to the most, each offered an equal share of what is left; a fixed item
  * takes its ideal, a shrinkable one its share between its floor and its ideal, a plain one its share up to its ideal.
- * Then what is left goes, least flexible first, to any item still short of its ideal, so that when every item's ideal
- * fits, every item gets it and nothing is cut. Only then do the spacers split the remainder evenly.
+ * This matches SwiftUI's single pass: each item is sized once, and room left over is never given back to an earlier
+ * item; it goes to the spacers, which split it evenly. `layoutPriority` is not supported.
  */
 internal fun iosHStackWidths(kinds: List<Kind?>, ideal: List<Int>, narrowest: List<Int>, maxWidth: Int, gap: Int): IntArray {
     val n = kinds.size
@@ -148,11 +149,6 @@ internal fun iosHStackWidths(kinds: List<Kind?>, ideal: List<Int>, narrowest: Li
             else -> if (ideal[i] <= narrowest[i]) ideal[i] else minOf(ideal[i], share)
         }
         left -= widths[i]
-    }
-    order.forEach { i ->
-        val more = minOf(ideal[i] - widths[i], left).coerceAtLeast(0)
-        widths[i] += more
-        left -= more
     }
     val extra = left.coerceAtLeast(0)
     spacerIndices.forEachIndexed { k, i ->
